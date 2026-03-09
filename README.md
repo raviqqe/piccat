@@ -1,3 +1,3 @@
 # Hathaway
 
-[Project Hathaway](https://gundam-official.com/hathaway/)
+Project [Hathaway](https://gundam-official.com/hathaway/)
