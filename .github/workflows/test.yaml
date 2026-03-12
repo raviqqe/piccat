@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - run: tools/coverage.sh
-      - uses: k1low/octocov-action@1ad702b3118b6a055c00b01db68ca0d9f6641dbc # v1.4.0
+      - uses: k1low/octocov-action@73d561f65d59e66899ed5c87e4621a913b5d5c20 # v1.5.0
   test:
     needs:
       - build
