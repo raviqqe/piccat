@@ -29,7 +29,7 @@ pub enum Error {
     PositionSizeExceeded {
         /// A predicted ratio.
         ratio: Decimal,
-        /// A maximum position ratio.
+        /// A maximum ratio.
         maximum_ratio: Decimal,
     },
     /// A secret store error.
