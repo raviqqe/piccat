@@ -7,7 +7,7 @@ use core::{
 use rust_decimal::Error as DecimalError;
 
 /// A broker error.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum BrokerError {
     /// A connection failure.
     Connection(String),

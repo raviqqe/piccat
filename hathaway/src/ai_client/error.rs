@@ -7,7 +7,7 @@ use core::{
 use serde_json::Error as JsonError;
 
 /// An AI client error.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum AiError {
     /// An other error.
     Other(String),

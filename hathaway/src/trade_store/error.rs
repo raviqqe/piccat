@@ -6,7 +6,7 @@ use core::{
 };
 
 /// A trade store error.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum StoreError {
     /// A database query failure.
     Query(String),

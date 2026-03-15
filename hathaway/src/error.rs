@@ -8,7 +8,7 @@ use core::{
 use rust_decimal::Decimal;
 
 /// An error.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum Error {
     /// An AI client error.
     Ai(AiError),
@@ -18,10 +18,10 @@ pub enum Error {
     Cache(CacheError),
     /// An insufficient cash reserve.
     InsufficientCashReserve {
-        /// A required amount.
-        required: Decimal,
-        /// An available amount.
-        available: Decimal,
+        /// A predicted ratio.
+        ratio: Decimal,
+        /// A minimum ratio.
+        minimum_ratio: Decimal,
     },
     /// Missing market data for a symbol.
     MissingMarketData(String),
@@ -47,12 +47,12 @@ impl Display for Error {
             Self::Broker(error) => write!(formatter, "broker: {error}"),
             Self::Cache(error) => write!(formatter, "cache: {error}"),
             Self::InsufficientCashReserve {
-                required,
-                available,
+                ratio,
+                minimum_ratio,
             } => {
                 write!(
                     formatter,
-                    "insufficient cash reserve: required {required}, available {available}"
+                    "insufficient cash reserve: ratio {ratio}, minimum {minimum_ratio}"
                 )
             }
             Self::MissingMarketData(symbol) => {
@@ -109,11 +109,11 @@ mod tests {
     fn display_insufficient_cash_reserve() {
         assert_eq!(
             Error::InsufficientCashReserve {
-                required: Decimal::new(10000, 2),
-                available: Decimal::new(5000, 2),
+                ratio: Decimal::new(3, 2),
+                minimum_ratio: Decimal::new(50, 2),
             }
             .to_string(),
-            "insufficient cash reserve: required 100.00, available 50.00",
+            "insufficient cash reserve: ratio 0.03, minimum 0.50",
         );
     }
 

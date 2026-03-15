@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Error, Order, OrderSide, OrderType, Portfolio, TradeAction, ai_client::AiClient,
-    broker::BrokerClient, trade_store::TradeStore,
+    Error, Order, OrderSide, OrderType, TradeAction, ai_client::AiClient, broker::BrokerClient,
+    trade_store::TradeStore,
 };
 use futures::future::join_all;
 use log::{error, info, warn};
@@ -58,22 +58,19 @@ impl TradingAgent {
         );
 
         loop {
-            match self.run_cycle().await {
-                Ok(()) => {
-                    info!(
-                        "cycle completed, sleeping for {}s",
-                        self.config.cycle_interval().as_secs()
-                    );
+            if let Err(error) = self.run_cycle().await {
+                // TODO Report an error.
+                error!("cycle failed: {error}");
+                info!("backing off for {}s", self.config.error_backoff().as_secs());
 
-                    sleep(self.config.cycle_interval()).await;
-                }
-                Err(error) => {
-                    // TODO Report an error.
-                    error!("cycle failed: {error}");
-                    info!("backing off for {}s", self.config.error_backoff().as_secs());
+                sleep(self.config.error_backoff()).await;
+            } else {
+                info!(
+                    "cycle completed, sleeping for {}s",
+                    self.config.cycle_interval().as_secs()
+                );
 
-                    sleep(self.config.error_backoff()).await;
-                }
+                sleep(self.config.cycle_interval()).await;
             }
         }
     }
@@ -116,13 +113,21 @@ impl TradingAgent {
                     }
                 })
                 .sum::<Decimal>();
+        let cash_ratio = portfolio.cash() / total_value;
+
+        if cash_ratio < self.config.minimum_cash_reserve_ratio() {
+            return Err(Error::InsufficientCashReserve {
+                ratio: cash_ratio,
+                minimum_ratio: self.config.minimum_cash_reserve_ratio(),
+            });
+        }
 
         for (action, result) in decision.actions().iter().zip(
             join_all(
                 decision
                     .actions()
                     .iter()
-                    .map(|action| self.run_action(action, &portfolio, &market_data, total_value)),
+                    .map(|action| self.run_action(action, &market_data, total_value)),
             )
             .await,
         ) {
@@ -138,7 +143,6 @@ impl TradingAgent {
     async fn run_action(
         &self,
         action: &TradeAction,
-        portfolio: &Portfolio,
         market_data: &HashMap<&str, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
@@ -157,18 +161,6 @@ impl TradingAgent {
                 return Err(Error::PositionSizeExceeded {
                     estimated: estimated_cost,
                     maximum: maximum_position_size,
-                });
-            }
-
-            // TODO Validate the cash reserve ratio against the total value on every cycle
-            // and return errors.
-            let available =
-                portfolio.cash() - total_value * self.config.minimum_cash_reserve_ratio();
-
-            if estimated_cost > available {
-                return Err(Error::InsufficientCashReserve {
-                    required: estimated_cost,
-                    available,
                 });
             }
         }
@@ -378,38 +370,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_order_exceeding_cash_reserve() {
-        // Total portfolio value: $100,000 cash + 10 × $151 (market price) = $101,510.
-        // Reserve ratio 5%: $5,075.50 reserve.
-        // Available: $100,000 - $5,075.50 = $94,924.50.
-        // Order: 100 shares × $950 = $95,000 > $94,924.50.
-        let agent = create_agent_with_config(
-            vec![Ok(TradeDecision::new(
-                vec![TradeAction::new(
-                    "MSFT".into(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(950_00, 2),
-                    },
-                    Decimal::new(100, 0),
-                    "Large position".into(),
-                    Decimal::new(80, 2),
+    async fn reject_cycle_with_low_cash_reserve_ratio() {
+        // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
+                vec![],
+                "Hold".into(),
+                "Low risk".into(),
+            ))])),
+            Box::new(StubBrokerClient::new(
+                Portfolio::new(
+                    Decimal::new(100_00, 2),
+                    vec![Position::new(
+                        "AAPL".into(),
+                        Decimal::new(3, 0),
+                        Decimal::new(100_00, 2),
+                    )],
+                ),
+                vec![MarketData::new(
+                    "AAPL".into(),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    1_000_000,
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                    None,
                 )],
-                "Bullish".into(),
-                "Moderate risk".into(),
-            ))],
+            )),
+            Box::new(FakeTradeStore::new()),
+            vec!["AAPL".into()],
             AgentConfig::new(
-                Decimal::new(5, 2),
-                Decimal::ONE,
+                Decimal::new(50, 2),
+                Decimal::new(50, 2),
                 Duration::from_secs(60),
                 Duration::from_secs(300),
             ),
         );
 
-        agent.run_cycle().await.unwrap();
-
-        assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(store(&agent).recorded_orders().await.is_empty());
-        assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
+        assert_eq!(
+            agent.run_cycle().await.unwrap_err(),
+            Error::InsufficientCashReserve {
+                ratio: Decimal::new(25, 2),
+                minimum_ratio: Decimal::new(50, 2),
+            }
+        );
     }
 }
