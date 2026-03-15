@@ -197,7 +197,7 @@ mod tests {
         Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction, TradeDecision,
         ai_client::StubAiClient, broker::StubBrokerClient, trade_store::FakeTradeStore,
     };
-    use chrono::DateTime;
+    use chrono::{DateTime, Utc};
     use core::any::Any;
     use rust_decimal::Decimal;
     use tokio::time::Duration;
@@ -269,6 +269,14 @@ mod tests {
             .expect("unexpected store type")
     }
 
+    async fn orders(agent: &TradingAgent) -> Vec<Order> {
+        agent
+            .store()
+            .orders(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn execute_hold_decision() {
         let agent = create_agent(vec![Ok(TradeDecision::new(
@@ -280,7 +288,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(store(&agent).recorded_orders().await.is_empty());
+        assert!(orders(&agent).await.is_empty());
         assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
     }
 
@@ -303,14 +311,14 @@ mod tests {
 
         agent.run_cycle().await.unwrap();
 
-        let orders = broker(&agent).submitted_orders().await;
+        let submitted = broker(&agent).submitted_orders().await;
 
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].symbol(), "MSFT");
-        assert_eq!(orders[0].side(), OrderSide::Buy);
-        assert_eq!(orders[0].quantity(), Decimal::new(5, 0));
+        assert_eq!(submitted.len(), 1);
+        assert_eq!(submitted[0].symbol(), "MSFT");
+        assert_eq!(submitted[0].side(), OrderSide::Buy);
+        assert_eq!(submitted[0].quantity(), Decimal::new(5, 0));
 
-        let stored = store(&agent).recorded_orders().await;
+        let stored = orders(&agent).await;
 
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].failed(), Some(false));
@@ -334,13 +342,13 @@ mod tests {
 
         agent.run_cycle().await.unwrap();
 
-        let orders = broker(&agent).submitted_orders().await;
+        let submitted = broker(&agent).submitted_orders().await;
 
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].symbol(), "AAPL");
-        assert_eq!(orders[0].side(), OrderSide::Sell);
+        assert_eq!(submitted.len(), 1);
+        assert_eq!(submitted[0].symbol(), "AAPL");
+        assert_eq!(submitted[0].side(), OrderSide::Sell);
 
-        let stored = store(&agent).recorded_orders().await;
+        let stored = orders(&agent).await;
 
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].failed(), Some(false));
@@ -366,7 +374,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(store(&agent).recorded_orders().await.is_empty());
+        assert!(orders(&agent).await.is_empty());
         assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
     }
 
@@ -424,7 +432,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(store(&agent).recorded_orders().await.is_empty());
+        assert!(orders(&agent).await.is_empty());
     }
 
     #[tokio::test]
@@ -479,7 +487,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(store(&agent).recorded_orders().await.is_empty());
+        assert!(orders(&agent).await.is_empty());
     }
 
     #[tokio::test]
@@ -536,7 +544,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert_eq!(broker(&agent).submitted_orders().await.len(), 1);
-        assert_eq!(store(&agent).recorded_orders().await.len(), 1);
+        assert_eq!(orders(&agent).await.len(), 1);
     }
 
     #[tokio::test]
