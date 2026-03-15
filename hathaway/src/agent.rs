@@ -65,6 +65,7 @@ impl TradingAgent {
 
                 sleep(self.config.error_backoff()).await;
             } else {
+                // TODO Allow custom cycle intervals.
                 info!(
                     "cycle completed, sleeping for {}s",
                     self.config.cycle_interval().as_secs()
