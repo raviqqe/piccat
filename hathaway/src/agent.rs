@@ -370,6 +370,175 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_limit_buy_order_exceeding_position_ratio() {
+        // Total value: $500 + 5 × $100 = $1,000.
+        // Position ratio: 2 × $100 / $1,000 = 0.20 > 0.10 maximum.
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
+                vec![TradeAction::new(
+                    "AAPL".into(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(100_00, 2),
+                    },
+                    Decimal::new(2, 0),
+                    "Doubling down".into(),
+                    Decimal::new(80, 2),
+                )],
+                "Bullish".into(),
+                "Moderate risk".into(),
+            ))])),
+            Box::new(StubBrokerClient::new(
+                Portfolio::new(
+                    Decimal::new(500_00, 2),
+                    vec![Position::new(
+                        "AAPL".into(),
+                        Decimal::new(5, 0),
+                        Decimal::new(100_00, 2),
+                    )],
+                ),
+                vec![MarketData::new(
+                    "AAPL".into(),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    1_000_000,
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                    None,
+                )],
+            )),
+            Box::new(FakeTradeStore::new()),
+            vec!["AAPL".into()],
+            AgentConfig::new(
+                Decimal::new(5, 2),
+                Decimal::new(10, 2),
+                Duration::from_secs(60),
+                Duration::from_secs(300),
+            ),
+        );
+
+        agent.run_cycle().await.unwrap();
+
+        assert!(broker(&agent).submitted_orders().await.is_empty());
+        assert!(store(&agent).recorded_orders().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reject_market_buy_order_exceeding_position_ratio() {
+        // Total value: $500 + 5 × $100 = $1,000.
+        // Position ratio: 2 × $100 / $1,000 = 0.20 > 0.10 maximum.
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
+                vec![TradeAction::new(
+                    "AAPL".into(),
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(2, 0),
+                    "Doubling down".into(),
+                    Decimal::new(80, 2),
+                )],
+                "Bullish".into(),
+                "Moderate risk".into(),
+            ))])),
+            Box::new(StubBrokerClient::new(
+                Portfolio::new(
+                    Decimal::new(500_00, 2),
+                    vec![Position::new(
+                        "AAPL".into(),
+                        Decimal::new(5, 0),
+                        Decimal::new(100_00, 2),
+                    )],
+                ),
+                vec![MarketData::new(
+                    "AAPL".into(),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    1_000_000,
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                    None,
+                )],
+            )),
+            Box::new(FakeTradeStore::new()),
+            vec!["AAPL".into()],
+            AgentConfig::new(
+                Decimal::new(5, 2),
+                Decimal::new(10, 2),
+                Duration::from_secs(60),
+                Duration::from_secs(300),
+            ),
+        );
+
+        agent.run_cycle().await.unwrap();
+
+        assert!(broker(&agent).submitted_orders().await.is_empty());
+        assert!(store(&agent).recorded_orders().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn submit_buy_order_at_position_ratio_limit() {
+        // Total value: $500 + 5 × $100 = $1,000.
+        // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
+                vec![TradeAction::new(
+                    "AAPL".into(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(100_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    "Small position".into(),
+                    Decimal::new(70, 2),
+                )],
+                "Cautious".into(),
+                "Low risk".into(),
+            ))])),
+            Box::new(StubBrokerClient::new(
+                Portfolio::new(
+                    Decimal::new(500_00, 2),
+                    vec![Position::new(
+                        "AAPL".into(),
+                        Decimal::new(5, 0),
+                        Decimal::new(100_00, 2),
+                    )],
+                ),
+                vec![MarketData::new(
+                    "AAPL".into(),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    Decimal::new(100_00, 2),
+                    1_000_000,
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                    None,
+                )],
+            )),
+            Box::new(FakeTradeStore::new()),
+            vec!["AAPL".into()],
+            AgentConfig::new(
+                Decimal::new(5, 2),
+                Decimal::new(10, 2),
+                Duration::from_secs(60),
+                Duration::from_secs(300),
+            ),
+        );
+
+        agent.run_cycle().await.unwrap();
+
+        assert_eq!(broker(&agent).submitted_orders().await.len(), 1);
+        assert_eq!(store(&agent).recorded_orders().await.len(), 1);
+    }
+
+    #[tokio::test]
     async fn reject_cycle_with_low_cash_reserve_ratio() {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
         let agent = TradingAgent::new(
