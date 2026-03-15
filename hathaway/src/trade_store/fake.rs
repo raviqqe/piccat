@@ -21,10 +21,6 @@ impl FakeTradeStore {
         }
     }
 
-    pub async fn recorded_orders(&self) -> Vec<Order> {
-        self.orders.lock().await.clone()
-    }
-
     pub async fn recorded_decisions(&self) -> Vec<TradeDecision> {
         self.decisions.lock().await.clone()
     }
