@@ -1,17 +1,186 @@
-//! Hathaway.
+//! Hathaway, the AI-powered stock and ETF trading agent.
 
+use cfg_elif::expr::feature;
 use clap::Parser;
-use core::error::Error;
+use core::{error::Error, str::FromStr};
+use hathaway::{
+    AgentConfig, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore, SecretStore,
+    TradingAgent, build_system_prompt,
+};
+use log::info;
+use rust_decimal::Decimal;
+use tokio::time::Duration;
+
+const DEFAULT_OPENAI_MODEL: &str = "gpt-4o";
+const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
+const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
+const DEFAULT_IB_CLIENT_ID: i32 = 1;
+const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
+#[cfg(feature = "valkey")]
+const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
+const DEFAULT_MIN_CASH_RESERVE: &str = "5";
+const DEFAULT_MAX_POSITION_SIZE: &str = "5";
+const DEFAULT_CYCLE_INTERVAL: u64 = 60;
+const DEFAULT_ERROR_BACKOFF: u64 = 300;
+
+const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
+    "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
+    "XOM", "PG", "MA", "HD", "AVGO", "MRK", "COST", "PEP", "SPY", "QQQ", "IWM", "DIA", "VTI",
+    "VOO", "VEA", "VWO", "BND", "GLD",
+];
 
 #[derive(clap::Parser)]
-#[command(about, version)]
-struct Arguments {}
+#[command(about = "AI-powered stock and ETF trading agent", version)]
+struct Arguments {
+    /// An OpenAI model to use.
+    #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
+    openai_model: String,
+    /// An OpenAI model temperature.
+    #[arg(long, env, default_value_t = DEFAULT_OPENAI_TEMPERATURE)]
+    openai_temperature: f32,
+    /// A TWS or IB Gateway address (host:port).
+    #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
+    ib_gateway_address: String,
+    /// A TWS API client identifier.
+    #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
+    ib_client_id: i32,
+    /// A PostgreSQL database URL.
+    #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
+    postgres_url: String,
+    /// A Valkey or Redis URL.
+    #[cfg(feature = "valkey")]
+    #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
+    valkey_url: String,
+    /// Ticker symbols to watch.
+    #[arg(long, env, value_delimiter = ',')]
+    symbol: Vec<String>,
+    /// Minimum cash reserve as a percentage of cash balance.
+    #[arg(
+        long,
+        env,
+        default_value = DEFAULT_MIN_CASH_RESERVE,
+        value_parser = parse_percentage,
+    )]
+    min_cash_reserve: Decimal,
+    /// Maximum position size as a percentage of total portfolio value.
+    #[arg(
+        long,
+        env,
+        default_value = DEFAULT_MAX_POSITION_SIZE,
+        value_parser = parse_percentage,
+    )]
+    max_position_size: Decimal,
+    /// Interval between trading cycles in seconds.
+    #[arg(long, env, default_value_t = DEFAULT_CYCLE_INTERVAL)]
+    cycle_interval: u64,
+    /// Backoff duration after errors in seconds.
+    #[arg(long, env, default_value_t = DEFAULT_ERROR_BACKOFF)]
+    error_backoff: u64,
+}
+
+fn parse_percentage(value: &str) -> Result<Decimal, String> {
+    let number = Decimal::from_str(value).map_err(|error| error.to_string())?;
+
+    if number < Decimal::ZERO || number > Decimal::ONE_HUNDRED {
+        return Err(format!("{number} is not in the range [0, 100]"));
+    }
+
+    Ok(number)
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let _ = Arguments::parse();
+    env_logger::init();
 
-    println!("Hello, world!");
+    let arguments = Arguments::parse();
+
+    let symbols = if arguments.symbol.is_empty() {
+        DEFAULT_WATCH_SYMBOLS
+            .iter()
+            .map(|symbol| symbol.to_string())
+            .collect()
+    } else {
+        arguments.symbol
+    };
+
+    info!(
+        "initializing agent with model={}, watching {} symbols",
+        arguments.openai_model,
+        symbols.len(),
+    );
+
+    let _cache = feature!(if ("valkey") {
+        hathaway::ValkeyCache::new(&arguments.valkey_url).await?
+    } else {
+        hathaway::MemoryCache::new()
+    });
+
+    let secret_store = feature!(if ("aws") {
+        hathaway::AwsSecretStore::new().await
+    } else {
+        hathaway::EnvironmentSecretStore::new()
+    });
+
+    TradingAgent::new(
+        Box::new(OpenAiClient::new(
+            secret_store.get("openai_api_key").await?,
+            arguments.openai_model,
+            build_system_prompt(arguments.max_position_size, arguments.min_cash_reserve),
+            arguments.openai_temperature,
+        )),
+        Box::new(
+            InteractiveBrokersBrokerClient::new(
+                &arguments.ib_gateway_address,
+                arguments.ib_client_id,
+            )
+            .await?,
+        ),
+        Box::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
+        symbols,
+        AgentConfig::new(
+            arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
+            arguments.max_position_size / Decimal::ONE_HUNDRED,
+            Duration::from_secs(arguments.cycle_interval),
+            Duration::from_secs(arguments.error_backoff),
+        ),
+    )
+    .run()
+    .await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_zero_percentage() {
+        assert_eq!(parse_percentage("0").unwrap(), Decimal::ZERO);
+    }
+
+    #[test]
+    fn parse_hundred_percentage() {
+        assert_eq!(parse_percentage("100").unwrap(), Decimal::ONE_HUNDRED);
+    }
+
+    #[test]
+    fn parse_fractional_percentage() {
+        assert_eq!(parse_percentage("5.5").unwrap(), Decimal::new(55, 1));
+    }
+
+    #[test]
+    fn reject_negative_percentage() {
+        assert!(parse_percentage("-1").is_err());
+    }
+
+    #[test]
+    fn reject_over_hundred_percentage() {
+        assert!(parse_percentage("100.1").is_err());
+    }
+
+    #[test]
+    fn reject_non_numeric_percentage() {
+        assert!(parse_percentage("abc").is_err());
+    }
 }

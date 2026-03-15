@@ -1,3 +1,29 @@
 {
-  "words": ["buildx", "clippy", "codegen", "goreleaser", "octocov", "raviqqe", "uninlined"]
+  "words": [
+    "backtesting",
+    "bigserial",
+    "buildx",
+    "chrono",
+    "clippy",
+    "codegen",
+    "conid",
+    "conids",
+    "ebitda",
+    "goreleaser",
+    "hathaway",
+    "ibapi",
+    "macd",
+    "mafty",
+    "marketdata",
+    "moka",
+    "octocov",
+    "ohlcv",
+    "raviqqe",
+    "rustls",
+    "serde",
+    "sqlx",
+    "timestamptz",
+    "uninlined",
+    "valkey"
+  ]
 }
