@@ -6,7 +6,7 @@ use core::{
 };
 
 /// A cache error.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum CacheError {
     /// A connection failure.
     Connection(String),

@@ -7,7 +7,7 @@ use core::{
 use std::env::VarError;
 
 /// A secret store error.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum SecretError {
     /// A secret not found.
     NotFound(String),
