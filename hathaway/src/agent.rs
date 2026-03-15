@@ -148,19 +148,19 @@ impl TradingAgent {
     ) -> Result<(), Error> {
         if action.side() == OrderSide::Buy {
             // TODO Fix calculation.
-            let estimated_cost = action.quantity()
+            let ratio = action.quantity()
                 * match action.r#type() {
                     OrderType::Limit { price } => price,
                     OrderType::Market => *market_data
                         .get(action.symbol())
                         .ok_or_else(|| Error::MissingMarketData(action.symbol().into()))?,
-                };
-            let maximum_position_size = total_value * self.config.maximum_position_ratio();
+                }
+                / total_value;
 
-            if estimated_cost > maximum_position_size {
+            if ratio > self.config.maximum_position_ratio() {
                 return Err(Error::PositionSizeExceeded {
-                    estimated: estimated_cost,
-                    maximum: maximum_position_size,
+                    ratio,
+                    maximum_ratio: self.config.maximum_position_ratio(),
                 });
             }
         }
