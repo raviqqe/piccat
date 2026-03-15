@@ -3,7 +3,7 @@ builds:
   - id: hathaway
     binary: hathaway
     builder: rust
+    command: build
     flags: --release -p=hathaway
     targets:
-      - x86_64-unknown-linux-gnu
       - aarch64-unknown-linux-gnu
