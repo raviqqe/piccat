@@ -1,0 +1,22 @@
+Can you implement an AI stock trading agent in the `hathaway` crate?
+
+- The agent runs as a server on some cloud infrastructure.
+  - Currently, we plan to deploy it on AWS.
+  - However, any vendor specific part should be abstracted away using general data types and traits.
+- The server keeps running in a loop while:
+  - Talking to the OpenAI API to run the AI model.
+  - Trading stocks/ETFs via the Interactive Brokers API.
+  - Storing all trade history and state into a PostgreSQL-compatible database.
+- Optionally, use a Valkey-compatible database for caching and low-latency data fetches.
+- It is similar to OpenClaw by concept but focused on automated stock/ETF trading.
+- All the secrets should be fetched by some key management system.
+  - In the case of AWS, we can use AWS Secrets Manager.
+- In terms of trading strategies, you can use anything from the long term to the short term, and from the fundamental to the technical.
+- Deliberate and embed the initial prompt for the AI model in the code base.
+  - This is very important for the project to succeed.
+  - Emulate a senior equity research analyst at JP Morgan with over 30 years of experience evaluating companies for the firm's $2T asset management division.
+- The agent trades both stock and ETF.
+  - It does not trade options for now.
+  - It uses only a cash account but not a margin account for now.
+  - It trades only US stocks and ETFs for now.
+- There is no limit on the eventual code size, or the data size on the databases.

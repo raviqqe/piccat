@@ -1,22 +1,46 @@
-//! Hathaway.
+//! Hathaway, the AI-powered stock and ETF trading agent.
 
-extern crate alloc;
+mod agent;
+mod ai_client;
+mod asset;
+mod broker;
+mod cache;
+mod error;
+mod fundamentals;
+mod market_data;
+mod order;
+mod order_side;
+mod order_type;
+mod portfolio;
+mod position;
+mod prompt;
+mod secret_store;
+mod trade_action;
+mod trade_decision;
+mod trade_store;
 
-use alloc::collections::BTreeSet;
+pub use self::{
+    agent::{AgentConfig, TradingAgent},
+    ai_client::{AiClient, AiError, OpenAiClient},
+    asset::Asset,
+    broker::{BrokerClient, BrokerError, InteractiveBrokersBrokerClient},
+    cache::{Cache, CacheError, MemoryCache},
+    error::Error,
+    fundamentals::Fundamentals,
+    market_data::MarketData,
+    order::Order,
+    order_side::OrderSide,
+    order_type::OrderType,
+    portfolio::Portfolio,
+    position::Position,
+    prompt::build_system_prompt,
+    secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
+    trade_action::TradeAction,
+    trade_decision::TradeDecision,
+    trade_store::{PostgresTradeStore, StoreError, TradeStore},
+};
 
-/// Discover stocks to invest.
-pub fn discover_stocks() -> BTreeSet<String> {
-    ["AAPL".into(), "GOOG".into(), "MSFT".into()].into()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn discover_stocks_with_fixtures() {
-        let stocks = discover_stocks();
-
-        assert_eq!(stocks, ["AAPL".into(), "GOOG".into(), "MSFT".into()].into());
-    }
-}
+#[cfg(feature = "valkey")]
+pub use self::cache::ValkeyCache;
+#[cfg(feature = "aws")]
+pub use self::secret_store::AwsSecretStore;
