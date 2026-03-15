@@ -27,10 +27,10 @@ pub enum Error {
     MissingMarketData(String),
     /// A position size exceeding the maximum.
     PositionSizeExceeded {
-        /// An estimated cost.
-        estimated: Decimal,
-        /// A maximum position size.
-        maximum: Decimal,
+        /// A predicted ratio.
+        ratio: Decimal,
+        /// A maximum position ratio.
+        maximum_ratio: Decimal,
     },
     /// A secret store error.
     Secret(SecretError),
@@ -58,10 +58,13 @@ impl Display for Error {
             Self::MissingMarketData(symbol) => {
                 write!(formatter, "missing market data for {symbol}")
             }
-            Self::PositionSizeExceeded { estimated, maximum } => {
+            Self::PositionSizeExceeded {
+                ratio,
+                maximum_ratio,
+            } => {
                 write!(
                     formatter,
-                    "position size exceeded: estimated {estimated}, maximum {maximum}"
+                    "position size exceeded: estimated {ratio}, maximum {maximum_ratio}"
                 )
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
@@ -129,11 +132,11 @@ mod tests {
     fn display_position_size_exceeded() {
         assert_eq!(
             Error::PositionSizeExceeded {
-                estimated: Decimal::new(50000, 2),
-                maximum: Decimal::new(10000, 2),
+                ratio: Decimal::new(3, 2),
+                maximum_ratio: Decimal::new(1, 2),
             }
             .to_string(),
-            "position size exceeded: estimated 500.00, maximum 100.00",
+            "position size exceeded: estimated 0.03, maximum 0.01",
         );
     }
 
