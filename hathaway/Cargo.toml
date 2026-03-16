@@ -36,7 +36,7 @@ futures = "0.3.32"
 ibapi = "2.10.0"
 log = "0.4.29"
 moka = { version = "0.12.14", features = ["future"] }
-redis = { version = "0.27.6", default-features = false, features = [
+redis = { version = "1.0.5", default-features = false, features = [
   "aio",
   "connection-manager",
   "tokio-comp",
