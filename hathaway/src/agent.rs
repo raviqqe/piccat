@@ -65,12 +65,15 @@ impl TradingAgent {
                 Err(error) => {
                     // TODO Report an error.
                     error!("cycle failed: {error}");
-                    info!("backing off for {}s", self.config.error_backoff().as_secs());
+                    info!(
+                        "backing off for {}s",
+                        self.config.error_backoff().as_secs_f64()
+                    );
 
                     sleep(self.config.error_backoff()).await;
                 }
                 Ok(interval) => {
-                    info!("cycle completed, sleeping for {}s", interval.as_secs());
+                    info!("cycle completed, sleeping for {}s", interval.as_secs_f64());
 
                     sleep(interval).await;
                 }
