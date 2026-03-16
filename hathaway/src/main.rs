@@ -116,7 +116,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     });
 
     let secret_store = feature!(if ("aws") {
-        hathaway::AwsSecretStore::new().await
+        hathaway::AwsSecretStore::new().await?
     } else {
         hathaway::EnvironmentSecretStore::new()
     });
