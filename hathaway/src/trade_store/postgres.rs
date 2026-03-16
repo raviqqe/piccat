@@ -29,10 +29,7 @@ impl TradeStore for PostgresTradeStore {
     async fn create_order(&self, order: &Order) -> Result<(), StoreError> {
         debug!("recording order for {}", order.symbol());
 
-        let (r#type, limit_price) = match order.r#type() {
-            OrderType::Market => ("market", None),
-            OrderType::Limit { price } => ("limit", Some(price)),
-        };
+        let (order_type, limit_price) = serialize_order_type(order.r#type());
 
         sqlx::query(
             "INSERT INTO orders (id, symbol, side, order_type, limit_price, quantity, failed, created_at)
@@ -41,7 +38,7 @@ impl TradeStore for PostgresTradeStore {
         .bind(order.id())
         .bind(order.symbol())
         .bind(serialize_order_side(order.side()))
-        .bind(r#type)
+        .bind(order_type)
         .bind(limit_price)
         .bind(order.quantity())
         .bind(order.failed())
@@ -70,14 +67,38 @@ impl TradeStore for PostgresTradeStore {
             decision.actions().len()
         );
 
-        sqlx::query(
-            "INSERT INTO decisions (actions, market_outlook, risk_assessment) VALUES ($1, $2, $3)",
+        let mut transaction = self.pool.begin().await?;
+
+        let row = sqlx::query(
+            "INSERT INTO decisions (market_outlook, risk_assessment) VALUES ($1, $2) RETURNING id",
         )
-        .bind(serde_json::to_value(decision.actions())?)
         .bind(decision.market_outlook())
         .bind(decision.risk_assessment())
-        .execute(&self.pool)
+        .fetch_one(&mut *transaction)
         .await?;
+
+        let decision_id: Uuid = row.try_get("id")?;
+
+        for action in decision.actions() {
+            let (order_type, limit_price) = serialize_order_type(action.r#type());
+
+            sqlx::query(
+                "INSERT INTO trade_actions (decision_id, symbol, side, order_type, limit_price, quantity, rationale, confidence)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(decision_id)
+            .bind(action.symbol())
+            .bind(serialize_order_side(action.side()))
+            .bind(order_type)
+            .bind(limit_price)
+            .bind(action.quantity())
+            .bind(action.rationale())
+            .bind(action.confidence())
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }
@@ -143,12 +164,6 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
-impl From<serde_json::Error> for StoreError {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Query(error.to_string())
-    }
-}
-
 const fn serialize_order_side(side: OrderSide) -> &'static str {
     match side {
         OrderSide::Buy => "buy",
@@ -161,6 +176,13 @@ fn deserialize_order_side(value: &str) -> Result<OrderSide, StoreError> {
         "buy" => Ok(OrderSide::Buy),
         "sell" => Ok(OrderSide::Sell),
         other => Err(StoreError::Query(format!("unknown order side: {other}"))),
+    }
+}
+
+const fn serialize_order_type(order_type: OrderType) -> (&'static str, Option<Decimal>) {
+    match order_type {
+        OrderType::Market => ("market", None),
+        OrderType::Limit { price } => ("limit", Some(price)),
     }
 }
 
