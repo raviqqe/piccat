@@ -6,7 +6,13 @@ publish.workspace = true
 
 [features]
 default = []
-aws = ["dep:aws-config", "dep:aws-sdk-secretsmanager"]
+aws = [
+  "dep:aws-config",
+  "dep:aws-sdk-secretsmanager",
+  "dep:aws-smithy-http-client",
+  "dep:base64",
+  "dep:webpki-root-certs",
+]
 valkey = ["dep:redis"]
 
 [dependencies]
@@ -17,6 +23,11 @@ async-openai = { version = "0.33.1", default-features = false, features = [
 async-trait = "0.1.89"
 aws-config = { version = "1.8.15", optional = true }
 aws-sdk-secretsmanager = { version = "1.102.0", optional = true }
+aws-smithy-http-client = { version = "1.1.12", default-features = false, features = [
+  "default-client",
+  "rustls-aws-lc",
+], optional = true }
+base64 = { version = "0.22.1", optional = true }
 cfg-elif = "0.6.5"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
@@ -44,6 +55,7 @@ sqlx = { version = "0.8.6", default-features = false, features = [
 ] }
 tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "signal", "time"] }
 uuid = { version = "1.17.0", features = ["serde", "v4"] }
+webpki-root-certs = { version = "1.0.6", optional = true }
 
 [dev-dependencies]
 pretty_assertions = "1.4.1"
