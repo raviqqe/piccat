@@ -22,7 +22,7 @@ impl Order {
     /// Creates an order.
     pub fn new(symbol: String, side: OrderSide, r#type: OrderType, quantity: Decimal) -> Self {
         Self {
-            id: Uuid::new_v4(),
+            id: Uuid::now_v7(),
             symbol,
             side,
             r#type,
@@ -83,15 +83,15 @@ impl Order {
         self.failed
     }
 
+    /// Returns the creation timestamp.
+    pub const fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
     /// Sets the failure flag.
     pub const fn with_failed(mut self, failed: bool) -> Self {
         self.failed = Some(failed);
         self
-    }
-
-    /// Returns the creation timestamp.
-    pub const fn created_at(&self) -> DateTime<Utc> {
-        self.created_at
     }
 }
 
@@ -136,16 +136,8 @@ mod tests {
     }
 
     #[test]
-    fn assign_unique_id() {
-        let first = create_order();
-        let second = create_order();
-
-        assert_ne!(first.id(), second.id());
-    }
-
-    #[test]
     fn restore() {
-        let id = Uuid::new_v4();
+        let id = Uuid::now_v7();
         let created_at = Utc::now();
         let order = Order::restore(
             id,

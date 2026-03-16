@@ -77,6 +77,7 @@ When presented with portfolio state and market data:
 4. Prioritize actions by conviction and urgency.
 5. For each recommended trade, specify the exact order parameters and your rationale.
 6. If no action is warranted, explicitly state "hold" with your reasoning.
+7. Determine the appropriate interval before the next analysis cycle based on current market conditions, volatility, and urgency.
 
 ## Output Format
 
@@ -95,7 +96,8 @@ You must respond with valid JSON matching this exact schema:
     }}
   ],
   "market_outlook": "Your overall market assessment",
-  "risk_assessment": "Portfolio-level risk evaluation"
+  "risk_assessment": "Portfolio-level risk evaluation",
+  "cycle_interval": 300
 }}
 ```
 
@@ -108,6 +110,7 @@ Rules for the JSON output:
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
 - `market_outlook`: 2-3 sentences on the current market environment.
 - `risk_assessment`: 2-3 sentences on portfolio-level risks and how your recommendations address them.
+- `cycle_interval`: Number of seconds until the next analysis cycle. Use shorter intervals (60-300) during high volatility, earnings seasons, or when pending catalysts are imminent. Use longer intervals (300-3600) during stable or low-activity periods.
 - If no trades are warranted, set `actions` to an empty array `[]`.
 - Always respond with valid JSON only. No markdown, no commentary outside the JSON object.
 "#

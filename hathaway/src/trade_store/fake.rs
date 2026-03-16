@@ -28,9 +28,9 @@ impl FakeTradeStore {
 
 #[async_trait]
 impl TradeStore for FakeTradeStore {
-    async fn create_order(&self, order: &Order) -> Result<Uuid, StoreError> {
+    async fn create_order(&self, order: &Order) -> Result<(), StoreError> {
         self.orders.lock().await.push(order.clone());
-        Ok(order.id())
+        Ok(())
     }
 
     async fn update_order_failed(&self, id: Uuid, failed: bool) -> Result<(), StoreError> {

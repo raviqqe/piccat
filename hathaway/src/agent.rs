@@ -11,7 +11,10 @@ use futures::future::join_all;
 use log::{error, info, warn};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
-use tokio::{time::sleep, try_join};
+use tokio::{
+    time::{Duration, sleep},
+    try_join,
+};
 
 /// A trading agent.
 pub struct TradingAgent {
@@ -58,26 +61,25 @@ impl TradingAgent {
         );
 
         loop {
-            if let Err(error) = self.run_cycle().await {
-                // TODO Report an error.
-                error!("cycle failed: {error}");
-                info!("backing off for {}s", self.config.error_backoff().as_secs());
+            match self.run_cycle().await {
+                Err(error) => {
+                    // TODO Report an error.
+                    error!("cycle failed: {error}");
+                    info!("backing off for {}s", self.config.error_backoff().as_secs());
 
-                sleep(self.config.error_backoff()).await;
-            } else {
-                // TODO Allow custom cycle intervals.
-                info!(
-                    "cycle completed, sleeping for {}s",
-                    self.config.cycle_interval().as_secs()
-                );
+                    sleep(self.config.error_backoff()).await;
+                }
+                Ok(interval) => {
+                    info!("cycle completed, sleeping for {}s", interval.as_secs());
 
-                sleep(self.config.cycle_interval()).await;
+                    sleep(interval).await;
+                }
             }
         }
     }
 
     /// Runs a cycle.
-    pub async fn run_cycle(&self) -> Result<(), Error> {
+    pub async fn run_cycle(&self) -> Result<Duration, Error> {
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(),
             self.broker.market_data(&self.watch_symbols),
@@ -89,13 +91,13 @@ impl TradingAgent {
             portfolio.positions().len(),
         );
 
-        let decision = self.ai_client.analyze(&portfolio, &market_data).await?;
-        self.store.create_decision(&decision).await?;
+        let decision = self.ai_client.run(&portfolio, &market_data).await?;
+        self.store.create_decision(decision.trade()).await?;
 
         info!(
             "AI decision: {} actions, outlook: {}",
-            decision.actions().len(),
-            &decision.market_outlook()[..decision.market_outlook().len().min(80)],
+            decision.trade().actions().len(),
+            &decision.trade().market_outlook()[..decision.trade().market_outlook().len().min(80)],
         );
 
         let market_data = market_data
@@ -116,29 +118,30 @@ impl TradingAgent {
                 .sum::<Decimal>();
         let cash_ratio = portfolio.cash() / total_value;
 
-        if cash_ratio < self.config.minimum_cash_reserve_ratio() {
+        if cash_ratio < self.config.min_cash_reserve_ratio() {
             return Err(Error::InsufficientCashReserve {
                 ratio: cash_ratio,
-                minimum_ratio: self.config.minimum_cash_reserve_ratio(),
+                min_ratio: self.config.min_cash_reserve_ratio(),
             });
         }
 
-        for (action, result) in decision.actions().iter().zip(
-            join_all(
-                decision
-                    .actions()
-                    .iter()
-                    .map(|action| self.run_action(action, &portfolio, &market_data, total_value)),
+        for (action, result) in
+            decision.trade().actions().iter().zip(
+                join_all(
+                    decision.trade().actions().iter().map(|action| {
+                        self.run_action(action, &portfolio, &market_data, total_value)
+                    }),
+                )
+                .await,
             )
-            .await,
-        ) {
+        {
             if let Err(error) = result {
                 // TODO Report an error.
                 warn!("skipping order for {}: {error}", action.symbol());
             }
         }
 
-        Ok(())
+        Ok(decision.cycle_interval())
     }
 
     async fn run_action(
@@ -152,10 +155,10 @@ impl TradingAgent {
             let ratio =
                 Self::calculate_position_size(action, portfolio, market_data)? / total_value;
 
-            if ratio > self.config.maximum_position_ratio() {
+            if ratio > self.config.max_position_ratio() {
                 return Err(Error::PositionSizeExceeded {
                     ratio,
-                    maximum_ratio: self.config.maximum_position_ratio(),
+                    max_ratio: self.config.max_position_ratio(),
                 });
             }
         }
@@ -167,9 +170,11 @@ impl TradingAgent {
             action.quantity(),
         );
 
-        let id = self.store.create_order(&order).await?;
+        self.store.create_order(&order).await?;
         let result = self.broker.submit_order(&order).await;
-        self.store.update_order_failed(id, result.is_err()).await?;
+        self.store
+            .update_order_failed(order.id(), result.is_err())
+            .await?;
         result?;
 
         info!(
@@ -211,8 +216,9 @@ impl TradingAgent {
 mod tests {
     use super::*;
     use crate::{
-        Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction, TradeDecision,
-        ai_client::StubAiClient, broker::StubBrokerClient, trade_store::FakeTradeStore,
+        Decision, Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction,
+        TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient,
+        trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
     use core::any::Any;
@@ -249,17 +255,16 @@ mod tests {
         AgentConfig::new(
             Decimal::new(5, 2),
             Decimal::new(5, 2),
-            Duration::from_secs(60),
             Duration::from_secs(300),
         )
     }
 
-    fn create_agent(decisions: Vec<Result<TradeDecision, crate::AiError>>) -> TradingAgent {
+    fn create_agent(decisions: Vec<Result<Decision, crate::AiError>>) -> TradingAgent {
         create_agent_with_config(decisions, default_config())
     }
 
     fn create_agent_with_config(
-        decisions: Vec<Result<TradeDecision, crate::AiError>>,
+        decisions: Vec<Result<Decision, crate::AiError>>,
         config: AgentConfig,
     ) -> TradingAgent {
         TradingAgent::new(
@@ -296,10 +301,9 @@ mod tests {
 
     #[tokio::test]
     async fn execute_hold_decision() {
-        let agent = create_agent(vec![Ok(TradeDecision::new(
-            vec![],
-            "Markets stable".into(),
-            "Low risk".into(),
+        let agent = create_agent(vec![Ok(Decision::new(
+            TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
+            Duration::from_secs(300),
         ))]);
 
         agent.run_cycle().await.unwrap();
@@ -311,19 +315,22 @@ mod tests {
 
     #[tokio::test]
     async fn execute_buy_decision() {
-        let agent = create_agent(vec![Ok(TradeDecision::new(
-            vec![TradeAction::new(
-                "MSFT".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(40000, 2),
-                },
-                Decimal::new(5, 0),
-                "Strong cloud growth".into(),
-                Decimal::new(80, 2),
-            )],
-            "Bullish tech outlook".into(),
-            "Moderate risk".into(),
+        let agent = create_agent(vec![Ok(Decision::new(
+            TradeDecision::new(
+                vec![TradeAction::new(
+                    "MSFT".into(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(40000, 2),
+                    },
+                    Decimal::new(5, 0),
+                    "Strong cloud growth".into(),
+                    Decimal::new(80, 2),
+                )],
+                "Bullish tech outlook".into(),
+                "Moderate risk".into(),
+            ),
+            Duration::from_secs(300),
         ))]);
 
         agent.run_cycle().await.unwrap();
@@ -344,17 +351,20 @@ mod tests {
 
     #[tokio::test]
     async fn execute_sell_decision() {
-        let agent = create_agent(vec![Ok(TradeDecision::new(
-            vec![TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Sell,
-                OrderType::Market,
-                Decimal::new(5, 0),
-                "Taking profits".into(),
-                Decimal::new(70, 2),
-            )],
-            "Overextended market".into(),
-            "High risk environment".into(),
+        let agent = create_agent(vec![Ok(Decision::new(
+            TradeDecision::new(
+                vec![TradeAction::new(
+                    "AAPL".into(),
+                    OrderSide::Sell,
+                    OrderType::Market,
+                    Decimal::new(5, 0),
+                    "Taking profits".into(),
+                    Decimal::new(70, 2),
+                )],
+                "Overextended market".into(),
+                "High risk environment".into(),
+            ),
+            Duration::from_secs(300),
         ))]);
 
         agent.run_cycle().await.unwrap();
@@ -376,19 +386,22 @@ mod tests {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: (5 × $100 + 2 × $100) / $1,000 = 0.70 > 0.10 maximum.
         let agent = TradingAgent::new(
-            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
-                vec![TradeAction::new(
-                    "AAPL".into(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(100_00, 2),
-                    },
-                    Decimal::new(2, 0),
-                    "Doubling down".into(),
-                    Decimal::new(80, 2),
-                )],
-                "Bullish".into(),
-                "Moderate risk".into(),
+            Box::new(StubAiClient::new(vec![Ok(Decision::new(
+                TradeDecision::new(
+                    vec![TradeAction::new(
+                        "AAPL".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(100_00, 2),
+                        },
+                        Decimal::new(2, 0),
+                        "Doubling down".into(),
+                        Decimal::new(80, 2),
+                    )],
+                    "Bullish".into(),
+                    "Moderate risk".into(),
+                ),
+                Duration::from_secs(300),
             ))])),
             Box::new(StubBrokerClient::new(
                 Portfolio::new(
@@ -417,7 +430,6 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
-                Duration::from_secs(60),
                 Duration::from_secs(300),
             ),
         );
@@ -433,19 +445,22 @@ mod tests {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
         let agent = TradingAgent::new(
-            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
-                vec![TradeAction::new(
-                    "MSFT".into(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(100_00, 2),
-                    },
-                    Decimal::new(1, 0),
-                    "Small position".into(),
-                    Decimal::new(70, 2),
-                )],
-                "Cautious".into(),
-                "Low risk".into(),
+            Box::new(StubAiClient::new(vec![Ok(Decision::new(
+                TradeDecision::new(
+                    vec![TradeAction::new(
+                        "MSFT".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(100_00, 2),
+                        },
+                        Decimal::new(1, 0),
+                        "Small position".into(),
+                        Decimal::new(70, 2),
+                    )],
+                    "Cautious".into(),
+                    "Low risk".into(),
+                ),
+                Duration::from_secs(300),
             ))])),
             Box::new(StubBrokerClient::new(
                 Portfolio::new(
@@ -474,7 +489,6 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
-                Duration::from_secs(60),
                 Duration::from_secs(300),
             ),
         );
@@ -489,10 +503,9 @@ mod tests {
     async fn reject_cycle_with_low_cash_reserve_ratio() {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
         let agent = TradingAgent::new(
-            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
-                vec![],
-                "Hold".into(),
-                "Low risk".into(),
+            Box::new(StubAiClient::new(vec![Ok(Decision::new(
+                TradeDecision::new(vec![], "Hold".into(), "Low risk".into()),
+                Duration::from_secs(300),
             ))])),
             Box::new(StubBrokerClient::new(
                 Portfolio::new(
@@ -521,7 +534,6 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(50, 2),
                 Decimal::new(50, 2),
-                Duration::from_secs(60),
                 Duration::from_secs(300),
             ),
         );
@@ -530,7 +542,7 @@ mod tests {
             agent.run_cycle().await.unwrap_err(),
             Error::InsufficientCashReserve {
                 ratio: Decimal::new(25, 2),
-                minimum_ratio: Decimal::new(50, 2),
+                min_ratio: Decimal::new(50, 2),
             }
         );
     }

@@ -20,7 +20,6 @@ const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
-const DEFAULT_CYCLE_INTERVAL: u64 = 60;
 const DEFAULT_ERROR_BACKOFF: u64 = 300;
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
@@ -70,9 +69,6 @@ struct Arguments {
         value_parser = parse_percentage,
     )]
     max_position_size: Decimal,
-    /// Interval between trading cycles in seconds.
-    #[arg(long, env, default_value_t = DEFAULT_CYCLE_INTERVAL)]
-    cycle_interval: u64,
     /// Backoff duration after errors in seconds.
     #[arg(long, env, default_value_t = DEFAULT_ERROR_BACKOFF)]
     error_backoff: u64,
@@ -140,7 +136,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         AgentConfig::new(
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
             arguments.max_position_size / Decimal::ONE_HUNDRED,
-            Duration::from_secs(arguments.cycle_interval),
             Duration::from_secs(arguments.error_backoff),
         ),
     )

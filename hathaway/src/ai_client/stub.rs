@@ -1,17 +1,17 @@
 //! A stub AI client for testing.
 
 use super::AiError;
-use crate::{MarketData, Portfolio, TradeDecision, ai_client::AiClient};
+use crate::{Decision, MarketData, Portfolio, ai_client::AiClient};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
 pub struct StubAiClient {
-    decisions: Mutex<Vec<Result<TradeDecision, AiError>>>,
+    decisions: Mutex<Vec<Result<Decision, AiError>>>,
 }
 
 impl StubAiClient {
-    pub fn new(decisions: Vec<Result<TradeDecision, AiError>>) -> Self {
+    pub fn new(decisions: Vec<Result<Decision, AiError>>) -> Self {
         Self {
             decisions: Mutex::new(decisions.into_iter().rev().collect()),
         }
@@ -20,11 +20,11 @@ impl StubAiClient {
 
 #[async_trait]
 impl AiClient for StubAiClient {
-    async fn analyze(
+    async fn run(
         &self,
         _portfolio: &Portfolio,
         _market_data: &[MarketData],
-    ) -> Result<TradeDecision, AiError> {
+    ) -> Result<Decision, AiError> {
         self.decisions
             .lock()
             .await

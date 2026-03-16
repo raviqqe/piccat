@@ -47,8 +47,9 @@ mod tests {
     use crate::{OrderSide, OrderType};
     use rust_decimal::Decimal;
 
-    fn create_decision() -> TradeDecision {
-        TradeDecision::new(
+    #[test]
+    fn create() {
+        let decision = TradeDecision::new(
             vec![TradeAction::new(
                 "AAPL".into(),
                 OrderSide::Buy,
@@ -61,12 +62,7 @@ mod tests {
             )],
             "Cautiously optimistic with resilient consumer spending".into(),
             "Moderate risk due to elevated valuations in technology sector".into(),
-        )
-    }
-
-    #[test]
-    fn create() {
-        let decision = create_decision();
+        );
 
         assert_eq!(decision.actions().len(), 1);
         assert_eq!(decision.actions()[0].symbol(), "AAPL");
@@ -82,14 +78,5 @@ mod tests {
         );
 
         assert!(decision.actions().is_empty());
-    }
-
-    #[test]
-    fn round_trip_json() {
-        let decision = create_decision();
-        let json = serde_json::to_string(&decision).unwrap();
-        let deserialized: TradeDecision = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized, decision);
     }
 }

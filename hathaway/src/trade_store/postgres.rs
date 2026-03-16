@@ -26,8 +26,8 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn create_order(&self, order: &Order) -> Result<Uuid, StoreError> {
-        debug!("recording order {} for {}", order.id(), order.symbol());
+    async fn create_order(&self, order: &Order) -> Result<(), StoreError> {
+        debug!("recording order for {}", order.symbol());
 
         let (r#type, limit_price) = match order.r#type() {
             OrderType::Market => ("market", None),
@@ -49,7 +49,7 @@ impl TradeStore for PostgresTradeStore {
         .execute(&self.pool)
         .await?;
 
-        Ok(order.id())
+        Ok(())
     }
 
     async fn update_order_failed(&self, id: Uuid, failed: bool) -> Result<(), StoreError> {
