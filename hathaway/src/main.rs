@@ -20,7 +20,7 @@ const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
-const DEFAULT_ERROR_BACKOFF: f64 = 300.0;
+const DEFAULT_ERROR_BACKOFF: f64 = 10.0;
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
     "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",

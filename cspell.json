@@ -25,6 +25,7 @@
     "sqlx",
     "timestamptz",
     "uninlined",
+    "uuidv7",
     "valkey"
   ]
 }

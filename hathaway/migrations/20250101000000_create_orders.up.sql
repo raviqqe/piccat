@@ -9,4 +9,4 @@ CREATE TABLE orders (
     created_at TIMESTAMPTZ NOT NULL
 );
 
-CREATE INDEX idx_orders_created_at ON orders (created_at);
+CREATE INDEX orders_created_at_index ON orders (created_at);
