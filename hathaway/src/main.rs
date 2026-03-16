@@ -20,7 +20,7 @@ const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
-const DEFAULT_ERROR_BACKOFF: u64 = 300;
+const DEFAULT_ERROR_BACKOFF: f64 = 300.0;
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
     "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
@@ -71,7 +71,7 @@ struct Arguments {
     max_position_size: Decimal,
     /// Backoff duration after errors in seconds.
     #[arg(long, env, default_value_t = DEFAULT_ERROR_BACKOFF)]
-    error_backoff: u64,
+    error_backoff: f64,
 }
 
 fn parse_percentage(value: &str) -> Result<Decimal, String> {
@@ -136,7 +136,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         AgentConfig::new(
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
             arguments.max_position_size / Decimal::ONE_HUNDRED,
-            Duration::from_secs(arguments.error_backoff),
+            Duration::from_secs_f64(arguments.error_backoff),
         ),
     )
     .run()
