@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Error, Order, OrderSide, OrderType, TradeAction, ai_client::AiClient, broker::BrokerClient,
-    trade_store::TradeStore,
+    Error, Order, OrderSide, OrderType, Portfolio, TradeAction, ai_client::AiClient,
+    broker::BrokerClient, trade_store::TradeStore,
 };
 use futures::future::join_all;
 use log::{error, info, warn};
@@ -128,7 +128,7 @@ impl TradingAgent {
                 decision
                     .actions()
                     .iter()
-                    .map(|action| self.run_action(action, &market_data, total_value)),
+                    .map(|action| self.run_action(action, &portfolio, &market_data, total_value)),
             )
             .await,
         ) {
@@ -144,19 +144,13 @@ impl TradingAgent {
     async fn run_action(
         &self,
         action: &TradeAction,
+        portfolio: &Portfolio,
         market_data: &HashMap<&str, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
         if action.side() == OrderSide::Buy {
-            // TODO Fix calculation.
-            let ratio = action.quantity()
-                * match action.r#type() {
-                    OrderType::Limit { price } => price,
-                    OrderType::Market => *market_data
-                        .get(action.symbol())
-                        .ok_or_else(|| Error::MissingMarketData(action.symbol().into()))?,
-                }
-                / total_value;
+            let ratio =
+                Self::calculate_position_size(action, portfolio, market_data)? / total_value;
 
             if ratio > self.config.maximum_position_ratio() {
                 return Err(Error::PositionSizeExceeded {
@@ -187,6 +181,29 @@ impl TradingAgent {
         );
 
         Ok(())
+    }
+
+    fn calculate_position_size(
+        action: &TradeAction,
+        portfolio: &Portfolio,
+        market_data: &HashMap<&str, Decimal>,
+    ) -> Result<Decimal, Error> {
+        Ok(portfolio
+            .position(action.symbol())
+            .map(|position| {
+                market_data
+                    .get(position.symbol())
+                    .map(|&price| position.market_value(price))
+                    .unwrap_or_else(|| position.cost_basis())
+            })
+            .unwrap_or_default()
+            + action.quantity()
+                * match action.r#type() {
+                    OrderType::Limit { price } => price,
+                    OrderType::Market => *market_data
+                        .get(action.symbol())
+                        .ok_or_else(|| Error::MissingMarketData(action.symbol().into()))?,
+                })
     }
 }
 
@@ -355,33 +372,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_order_exceeding_position_size() {
-        let agent = create_agent(vec![Ok(TradeDecision::new(
-            vec![TradeAction::new(
-                "BRK.B".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(500_000_00, 2),
-                },
-                Decimal::new(10, 0),
-                "Value play".into(),
-                Decimal::new(90, 2),
-            )],
-            "Neutral".into(),
-            "High concentration risk".into(),
-        ))]);
-
-        agent.run_cycle().await.unwrap();
-
-        assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(orders(&agent).await.is_empty());
-        assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn reject_limit_buy_order_exceeding_position_ratio() {
+    async fn reject_buy_order_exceeding_position_ratio() {
         // Total value: $500 + 5 × $100 = $1,000.
-        // Position ratio: 2 × $100 / $1,000 = 0.20 > 0.10 maximum.
+        // Position ratio: (5 × $100 + 2 × $100) / $1,000 = 0.70 > 0.10 maximum.
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
                 vec![TradeAction::new(
@@ -436,68 +429,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_market_buy_order_exceeding_position_ratio() {
-        // Total value: $500 + 5 × $100 = $1,000.
-        // Position ratio: 2 × $100 / $1,000 = 0.20 > 0.10 maximum.
-        let agent = TradingAgent::new(
-            Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
-                vec![TradeAction::new(
-                    "AAPL".into(),
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(2, 0),
-                    "Doubling down".into(),
-                    Decimal::new(80, 2),
-                )],
-                "Bullish".into(),
-                "Moderate risk".into(),
-            ))])),
-            Box::new(StubBrokerClient::new(
-                Portfolio::new(
-                    Decimal::new(500_00, 2),
-                    vec![Position::new(
-                        "AAPL".into(),
-                        Decimal::new(5, 0),
-                        Decimal::new(100_00, 2),
-                    )],
-                ),
-                vec![MarketData::new(
-                    "AAPL".into(),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    1_000_000,
-                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                        .unwrap()
-                        .into(),
-                    None,
-                )],
-            )),
-            Box::new(FakeTradeStore::new()),
-            vec!["AAPL".into()],
-            AgentConfig::new(
-                Decimal::new(5, 2),
-                Decimal::new(10, 2),
-                Duration::from_secs(60),
-                Duration::from_secs(300),
-            ),
-        );
-
-        agent.run_cycle().await.unwrap();
-
-        assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(orders(&agent).await.is_empty());
-    }
-
-    #[tokio::test]
     async fn submit_buy_order_at_position_ratio_limit() {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(TradeDecision::new(
                 vec![TradeAction::new(
-                    "AAPL".into(),
+                    "MSFT".into(),
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(100_00, 2),
@@ -595,5 +533,145 @@ mod tests {
                 minimum_ratio: Decimal::new(50, 2),
             }
         );
+    }
+
+    mod position_size {
+        use super::*;
+
+        fn market_data<'a>(entries: &[(&'a str, Decimal)]) -> HashMap<&'a str, Decimal> {
+            entries.iter().copied().collect()
+        }
+
+        #[test]
+        fn calculate_for_limit_order_without_existing_position() {
+            let action = TradeAction::new(
+                "MSFT".into(),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::new(400_00, 2),
+                },
+                Decimal::new(5, 0),
+                "Strong growth".into(),
+                Decimal::new(80, 2),
+            );
+
+            assert_eq!(
+                TradingAgent::calculate_position_size(
+                    &action,
+                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &market_data(&[]),
+                )
+                .unwrap(),
+                Decimal::new(2_000_00, 2),
+            );
+        }
+
+        #[test]
+        fn calculate_for_market_order_without_existing_position() {
+            let action = TradeAction::new(
+                "AAPL".into(),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(3, 0),
+                "Momentum".into(),
+                Decimal::new(75, 2),
+            );
+
+            assert_eq!(
+                TradingAgent::calculate_position_size(
+                    &action,
+                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &market_data(&[("AAPL", Decimal::new(150_00, 2))]),
+                )
+                .unwrap(),
+                Decimal::new(450_00, 2),
+            );
+        }
+
+        #[test]
+        fn include_existing_position_with_market_data() {
+            let action = TradeAction::new(
+                "AAPL".into(),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::new(150_00, 2),
+                },
+                Decimal::new(2, 0),
+                "Adding to position".into(),
+                Decimal::new(80, 2),
+            );
+
+            assert_eq!(
+                TradingAgent::calculate_position_size(
+                    &action,
+                    &Portfolio::new(
+                        Decimal::new(10_000_00, 2),
+                        vec![Position::new(
+                            "AAPL".into(),
+                            Decimal::new(5, 0),
+                            Decimal::new(140_00, 2),
+                        )],
+                    ),
+                    &market_data(&[("AAPL", Decimal::new(150_00, 2))]),
+                )
+                .unwrap(),
+                // 5 × $150 (existing at market price) + 2 × $150 (order) = $1,050.
+                Decimal::new(1_050_00, 2),
+            );
+        }
+
+        #[test]
+        fn fall_back_to_cost_basis_without_market_data() {
+            let action = TradeAction::new(
+                "AAPL".into(),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::new(150_00, 2),
+                },
+                Decimal::new(2, 0),
+                "Adding to position".into(),
+                Decimal::new(80, 2),
+            );
+
+            assert_eq!(
+                TradingAgent::calculate_position_size(
+                    &action,
+                    &Portfolio::new(
+                        Decimal::new(10_000_00, 2),
+                        vec![Position::new(
+                            "AAPL".into(),
+                            Decimal::new(5, 0),
+                            Decimal::new(140_00, 2),
+                        )],
+                    ),
+                    &market_data(&[]),
+                )
+                .unwrap(),
+                // 5 × $140 (existing at cost basis) + 2 × $150 (order) = $1,000.
+                Decimal::new(1_000_00, 2),
+            );
+        }
+
+        #[test]
+        fn fail_for_market_order_without_market_data() {
+            let action = TradeAction::new(
+                "AAPL".into(),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(1, 0),
+                "Buy".into(),
+                Decimal::new(70, 2),
+            );
+
+            assert_eq!(
+                TradingAgent::calculate_position_size(
+                    &action,
+                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &market_data(&[]),
+                )
+                .unwrap_err(),
+                Error::MissingMarketData("AAPL".into()),
+            );
+        }
     }
 }
