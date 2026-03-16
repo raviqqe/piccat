@@ -21,7 +21,7 @@ pub enum Error {
         /// A predicted ratio.
         ratio: Decimal,
         /// A minimum ratio.
-        minimum_ratio: Decimal,
+        min_ratio: Decimal,
     },
     /// Missing market data for a symbol.
     MissingMarketData(String),
@@ -30,7 +30,7 @@ pub enum Error {
         /// A predicted ratio.
         ratio: Decimal,
         /// A maximum ratio.
-        maximum_ratio: Decimal,
+        max_ratio: Decimal,
     },
     /// A secret store error.
     Secret(SecretError),
@@ -46,25 +46,19 @@ impl Display for Error {
             Self::Ai(error) => write!(formatter, "AI: {error}"),
             Self::Broker(error) => write!(formatter, "broker: {error}"),
             Self::Cache(error) => write!(formatter, "cache: {error}"),
-            Self::InsufficientCashReserve {
-                ratio,
-                minimum_ratio,
-            } => {
+            Self::InsufficientCashReserve { ratio, min_ratio } => {
                 write!(
                     formatter,
-                    "insufficient cash reserve: ratio {ratio}, minimum {minimum_ratio}"
+                    "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
             Self::MissingMarketData(symbol) => {
                 write!(formatter, "missing market data for {symbol}")
             }
-            Self::PositionSizeExceeded {
-                ratio,
-                maximum_ratio,
-            } => {
+            Self::PositionSizeExceeded { ratio, max_ratio } => {
                 write!(
                     formatter,
-                    "position size exceeded: estimated {ratio}, maximum {maximum_ratio}"
+                    "position size exceeded: estimated {ratio}, maximum {max_ratio}"
                 )
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
@@ -113,7 +107,7 @@ mod tests {
         assert_eq!(
             Error::InsufficientCashReserve {
                 ratio: Decimal::new(3, 2),
-                minimum_ratio: Decimal::new(50, 2),
+                min_ratio: Decimal::new(50, 2),
             }
             .to_string(),
             "insufficient cash reserve: ratio 0.03, minimum 0.50",
@@ -133,7 +127,7 @@ mod tests {
         assert_eq!(
             Error::PositionSizeExceeded {
                 ratio: Decimal::new(3, 2),
-                maximum_ratio: Decimal::new(1, 2),
+                max_ratio: Decimal::new(1, 2),
             }
             .to_string(),
             "position size exceeded: estimated 0.03, maximum 0.01",

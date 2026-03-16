@@ -5,6 +5,7 @@ mod ai_client;
 mod asset;
 mod broker;
 mod cache;
+mod decision;
 mod error;
 mod fundamentals;
 mod market_data;
@@ -25,6 +26,7 @@ pub use self::{
     asset::Asset,
     broker::{BrokerClient, BrokerError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
+    decision::Decision,
     error::Error,
     fundamentals::Fundamentals,
     market_data::MarketData,

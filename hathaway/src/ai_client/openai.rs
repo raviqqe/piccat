@@ -1,7 +1,7 @@
 //! The OpenAI API client.
 
 use super::AiError;
-use crate::{MarketData, Portfolio, TradeDecision, ai_client::AiClient};
+use crate::{Decision, MarketData, Portfolio, ai_client::AiClient};
 use async_openai::{
     Client,
     config::OpenAIConfig,
@@ -73,11 +73,11 @@ impl OpenAiClient {
 
 #[async_trait]
 impl AiClient for OpenAiClient {
-    async fn analyze(
+    async fn run(
         &self,
         portfolio: &Portfolio,
         market_data: &[MarketData],
-    ) -> Result<TradeDecision, AiError> {
+    ) -> Result<Decision, AiError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
         let request = CreateResponse {
             model: Some(self.model.clone()),
@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::{Fundamentals, Position};
     use chrono::DateTime;
+    use core::time::Duration;
     use rust_decimal::Decimal;
 
     #[test]
@@ -152,5 +153,46 @@ mod tests {
         assert!(message.contains("AAPL"));
         assert!(message.contains("portfolio"));
         assert!(message.contains("market_data"));
+    }
+
+    #[test]
+    fn deserialize_response() {
+        let json = r#"{
+            "actions": [
+                {
+                    "symbol": "AAPL",
+                    "side": "buy",
+                    "type": {"limit": {"price": "150.00"}},
+                    "quantity": "10",
+                    "rationale": "Strong growth",
+                    "confidence": "0.85"
+                }
+            ],
+            "market_outlook": "Bullish",
+            "risk_assessment": "Moderate risk",
+            "cycle_interval": 300
+        }"#;
+
+        let decision: Decision = serde_json::from_str(json).unwrap();
+
+        assert_eq!(decision.trade().actions().len(), 1);
+        assert_eq!(decision.trade().actions()[0].symbol(), "AAPL");
+        assert_eq!(decision.trade().market_outlook(), "Bullish");
+        assert_eq!(decision.cycle_interval(), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn deserialize_hold_response() {
+        let json = r#"{
+            "actions": [],
+            "market_outlook": "Stable",
+            "risk_assessment": "Low",
+            "cycle_interval": 3600
+        }"#;
+
+        let decision: Decision = serde_json::from_str(json).unwrap();
+
+        assert!(decision.trade().actions().is_empty());
+        assert_eq!(decision.cycle_interval(), Duration::from_secs(3600));
     }
 }
