@@ -13,6 +13,7 @@
     "goreleaser",
     "hathaway",
     "ibapi",
+    "ibgateway",
     "macd",
     "mafty",
     "marketdata",
