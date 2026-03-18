@@ -144,7 +144,9 @@ impl TradingAgent {
             }
         }
 
-        Ok(decision.cycle_interval())
+        Ok(decision
+            .cycle_interval()
+            .max(self.config.min_cycle_interval()))
     }
 
     async fn run_action(
@@ -258,6 +260,7 @@ mod tests {
         AgentConfig::new(
             Decimal::new(5, 2),
             Decimal::new(5, 2),
+            Duration::ZERO,
             Duration::from_secs(300),
         )
     }
@@ -314,6 +317,24 @@ mod tests {
         assert!(broker(&agent).submitted_orders().await.is_empty());
         assert!(orders(&agent).await.is_empty());
         assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn clamp_cycle_interval_to_minimum() {
+        let agent = create_agent_with_config(
+            vec![Ok(Decision::new(
+                TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
+                Duration::from_secs(30),
+            ))],
+            AgentConfig::new(
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+                Duration::from_secs(120),
+                Duration::from_secs(300),
+            ),
+        );
+
+        assert_eq!(agent.run_cycle().await.unwrap(), Duration::from_secs(120),);
     }
 
     #[tokio::test]
@@ -433,6 +454,7 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
+                Duration::ZERO,
                 Duration::from_secs(300),
             ),
         );
@@ -492,6 +514,7 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
+                Duration::ZERO,
                 Duration::from_secs(300),
             ),
         );
@@ -537,6 +560,7 @@ mod tests {
             AgentConfig::new(
                 Decimal::new(50, 2),
                 Decimal::new(50, 2),
+                Duration::ZERO,
                 Duration::from_secs(300),
             ),
         );
