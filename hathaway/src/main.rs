@@ -3,13 +3,13 @@
 use cfg_elif::expr::feature;
 use clap::Parser;
 use core::{error::Error, str::FromStr};
+use duration_string::DurationString;
 use hathaway::{
     AgentConfig, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore, SecretStore,
     TradingAgent, build_system_prompt,
 };
 use log::info;
 use rust_decimal::Decimal;
-use tokio::time::Duration;
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-4o";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
@@ -20,7 +20,8 @@ const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
-const DEFAULT_ERROR_BACKOFF: f64 = 10.0;
+const DEFAULT_ERROR_BACKOFF: &str = "10s";
+const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
     "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
@@ -69,9 +70,12 @@ struct Arguments {
         value_parser = parse_percentage,
     )]
     max_position_size: Decimal,
-    /// Backoff duration after errors in seconds.
-    #[arg(long, env, default_value_t = DEFAULT_ERROR_BACKOFF)]
-    error_backoff: f64,
+    /// Backoff duration after errors.
+    #[arg(long, env, default_value = DEFAULT_ERROR_BACKOFF)]
+    error_backoff: DurationString,
+    /// Minimum cycle interval.
+    #[arg(long, env, default_value = DEFAULT_MIN_CYCLE_INTERVAL)]
+    min_cycle_interval: DurationString,
 }
 
 fn parse_percentage(value: &str) -> Result<Decimal, String> {
@@ -121,7 +125,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Box::new(OpenAiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
-            build_system_prompt(arguments.max_position_size, arguments.min_cash_reserve),
+            build_system_prompt(
+                arguments.max_position_size,
+                arguments.min_cash_reserve,
+                arguments.min_cycle_interval.into(),
+            ),
             arguments.openai_temperature,
         )),
         Box::new(
@@ -136,7 +144,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         AgentConfig::new(
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
             arguments.max_position_size / Decimal::ONE_HUNDRED,
-            Duration::from_secs_f64(arguments.error_backoff),
+            arguments.min_cycle_interval.into(),
+            arguments.error_backoff.into(),
         ),
     )
     .run()

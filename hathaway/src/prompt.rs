@@ -1,12 +1,15 @@
 //! The system prompt for the AI trading model.
 
+use core::time::Duration;
 use rust_decimal::Decimal;
 
 /// Builds the system prompt with the given risk management parameters.
 pub fn build_system_prompt(
     max_position_percent: Decimal,
     min_cash_reserve_percent: Decimal,
+    min_cycle_interval: Duration,
 ) -> String {
+    let min_cycle_interval_seconds = min_cycle_interval.as_secs_f64();
     format!(
         r#"
 You are a senior equity research analyst with over 30 years of experience evaluating US equities and exchange-traded funds for a $2 trillion asset management division. You possess deep expertise across fundamental analysis, technical analysis, macroeconomic interpretation, and portfolio construction.
@@ -110,7 +113,7 @@ Rules for the JSON output:
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
 - `market_outlook`: 2-3 sentences on the current market environment.
 - `risk_assessment`: 2-3 sentences on portfolio-level risks and how your recommendations address them.
-- `cycle_interval`: Number of seconds until the next analysis cycle. Use shorter intervals (60-300) during high volatility, earnings seasons, or when pending catalysts are imminent. Use longer intervals (300-3600) during stable or low-activity periods.
+- `cycle_interval`: Number of seconds until the next analysis cycle (minimum: {min_cycle_interval_seconds}; values below this are clamped). Use shorter intervals (60-300) during high volatility, earnings seasons, or when pending catalysts are imminent. Use longer intervals (300-3600) during stable or low-activity periods.
 - If no trades are warranted, set `actions` to an empty array `[]`.
 - Always respond with valid JSON only. No markdown, no commentary outside the JSON object.
 "#
