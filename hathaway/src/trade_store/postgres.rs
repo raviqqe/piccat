@@ -32,8 +32,8 @@ impl TradeStore for PostgresTradeStore {
         let (order_type, limit_price) = serialize_order_type(order.r#type());
 
         sqlx::query(
-            "INSERT INTO orders (id, symbol, side, order_type, limit_price, quantity, failed, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "insert into orders (id, symbol, side, order_type, limit_price, quantity, failed, created_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(order.id())
         .bind(order.symbol())
@@ -52,7 +52,7 @@ impl TradeStore for PostgresTradeStore {
     async fn update_order_failed(&self, id: Uuid, failed: bool) -> Result<(), StoreError> {
         debug!("updating order {id} failed={failed}");
 
-        sqlx::query("UPDATE orders SET failed = $1 WHERE id = $2")
+        sqlx::query("update orders set failed = $1 where id = $2")
             .bind(failed)
             .bind(id)
             .execute(&self.pool)
@@ -70,7 +70,7 @@ impl TradeStore for PostgresTradeStore {
         let mut transaction = self.pool.begin().await?;
 
         let row = sqlx::query(
-            "INSERT INTO decisions (market_outlook, risk_assessment) VALUES ($1, $2) RETURNING id",
+            "insert into decisions (market_outlook, risk_assessment) values ($1, $2) returning id",
         )
         .bind(decision.market_outlook())
         .bind(decision.risk_assessment())
@@ -83,8 +83,8 @@ impl TradeStore for PostgresTradeStore {
             let (order_type, limit_price) = serialize_order_type(action.r#type());
 
             sqlx::query(
-                "INSERT INTO trade_actions (decision_id, symbol, side, order_type, limit_price, quantity, rationale, confidence)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                "insert into trade_actions (decision_id, symbol, side, order_type, limit_price, quantity, rationale, confidence)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(decision_id)
             .bind(action.symbol())
@@ -111,10 +111,10 @@ impl TradeStore for PostgresTradeStore {
         debug!("fetching orders from {from} to {to}");
 
         sqlx::query(
-            "SELECT id, symbol, side, order_type, limit_price, quantity, failed, created_at
-             FROM orders
-             WHERE created_at >= $1 AND created_at <= $2
-             ORDER BY created_at",
+            "select id, symbol, side, order_type, limit_price, quantity, failed, created_at
+             from orders
+             where created_at >= $1 and created_at <= $2
+             order by created_at",
         )
         .bind(from)
         .bind(to)

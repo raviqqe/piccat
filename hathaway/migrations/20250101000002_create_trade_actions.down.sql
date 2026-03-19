@@ -1,1 +1,1 @@
-DROP TABLE trade_actions;
+drop table trade_actions;

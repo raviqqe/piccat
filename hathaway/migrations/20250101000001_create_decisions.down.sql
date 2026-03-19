@@ -1,1 +1,1 @@
-DROP TABLE decisions;
+drop table decisions;
