@@ -1,6 +1,6 @@
-CREATE TABLE decisions (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    market_outlook TEXT NOT NULL,
-    risk_assessment TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+create table decisions (
+    id uuid primary key default uuidv7(),
+    market_outlook text not null,
+    risk_assessment text not null,
+    created_at timestamptz not null default now()
 );

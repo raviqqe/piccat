@@ -1,13 +1,13 @@
-CREATE TABLE trade_actions (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    decision_id UUID NOT NULL REFERENCES decisions (id),
-    symbol TEXT NOT NULL,
-    side TEXT NOT NULL,
-    order_type TEXT NOT NULL,
-    limit_price NUMERIC,
-    quantity NUMERIC NOT NULL,
-    rationale TEXT NOT NULL,
-    confidence NUMERIC NOT NULL
+create table trade_actions (
+    id uuid primary key default uuidv7(),
+    decision_id uuid not null references decisions (id),
+    symbol text not null,
+    side text not null,
+    order_type text not null,
+    limit_price numeric,
+    quantity numeric not null,
+    rationale text not null,
+    confidence numeric not null
 );
 
-CREATE INDEX trade_actions_decision_id_index ON trade_actions (decision_id);
+create index trade_actions_decision_id_index on trade_actions (decision_id);
