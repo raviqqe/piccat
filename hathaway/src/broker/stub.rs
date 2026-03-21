@@ -1,7 +1,7 @@
 //! A stub broker.
 
 use super::BrokerError;
-use crate::{MarketData, Order, Portfolio, broker::BrokerClient};
+use crate::{MarketData, Order, OrderFulfillment, OrderType, Portfolio, broker::BrokerClient};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
@@ -36,8 +36,12 @@ impl BrokerClient for StubBrokerClient {
         Ok(self.market_data.clone())
     }
 
-    async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
+    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
         self.submitted_orders.lock().await.push(order.clone());
-        Ok(())
+
+        Ok(OrderFulfillment::new(match order.r#type() {
+            OrderType::Limit { price } => price,
+            OrderType::Market => rust_decimal::Decimal::ZERO,
+        }))
     }
 }

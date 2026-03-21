@@ -5,6 +5,7 @@ create table order_submissions (
 
 create table order_fulfillments (
     order_id uuid primary key references order_submissions (order_id),
+    price numeric not null,
     created_at timestamptz not null
 );
 

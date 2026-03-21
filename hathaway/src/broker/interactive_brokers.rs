@@ -4,7 +4,7 @@
 
 use super::BrokerError;
 use crate::{
-    Fundamentals, MarketData, Order, OrderSide, OrderType, Portfolio, Position,
+    Fundamentals, MarketData, Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position,
     broker::BrokerClient,
 };
 use async_trait::async_trait;
@@ -217,7 +217,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         .collect())
     }
 
-    async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
+    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
         debug!("submitting order for {} {}", order.side(), order.symbol());
 
         let quantity = order
@@ -244,6 +244,8 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
+        let mut price = None;
+
         while let Some(update) = subscription.next().await {
             match update? {
                 PlaceOrder::OrderStatus(status) => {
@@ -251,6 +253,10 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         "order {order_id} status: {}, filled: {}",
                         status.status, status.filled
                     );
+
+                    if status.filled > 0.0 {
+                        price = Some(Decimal::try_from(status.average_fill_price)?);
+                    }
                 }
                 PlaceOrder::Message(notice) => {
                     if notice.code >= 2100 {
@@ -264,7 +270,9 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             }
         }
 
-        Ok(())
+        Ok(OrderFulfillment::new(price.ok_or_else(|| {
+            BrokerError::Other("order completed without a fill price".into())
+        })?))
     }
 }
 

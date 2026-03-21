@@ -1,7 +1,10 @@
 //! A PostgreSQL trade store.
 
 use super::StoreError;
-use crate::{Order, OrderSide, OrderSubmission, OrderType, TradeDecision, trade_store::TradeStore};
+use crate::{
+    Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType, TradeDecision,
+    trade_store::TradeStore,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use log::debug;
@@ -44,16 +47,18 @@ impl TradeStore for PostgresTradeStore {
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        result: &Result<(), String>,
+        result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError> {
         match result {
-            Ok(()) => {
+            Ok(fulfillment) => {
                 debug!("recording order fulfillment for {order_id}");
 
                 sqlx::query(
-                    "insert into order_fulfillments (order_id, created_at) values ($1, now())",
+                    "insert into order_fulfillments (order_id, price, created_at)
+                     values ($1, $2, now())",
                 )
                 .bind(order_id)
+                .bind(fulfillment.price())
                 .execute(&self.pool)
                 .await?;
             }
@@ -61,7 +66,8 @@ impl TradeStore for PostgresTradeStore {
                 debug!("recording order failure for {order_id}");
 
                 sqlx::query(
-                    "insert into order_failures (order_id, message, created_at) values ($1, $2, now())",
+                    "insert into order_failures (order_id, message, created_at)
+                     values ($1, $2, now())",
                 )
                 .bind(order_id)
                 .bind(message)
