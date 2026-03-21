@@ -26,28 +26,6 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn create_order(&self, order: &Order) -> Result<(), StoreError> {
-        debug!("recording order for {}", order.symbol());
-
-        let (order_type, limit_price) = serialize_order_type(order.r#type());
-
-        sqlx::query(
-            "insert into orders (id, symbol, side, order_type, limit_price, quantity, created_at)
-             values ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(order.id())
-        .bind(order.symbol())
-        .bind(serialize_order_side(order.side()))
-        .bind(order_type)
-        .bind(limit_price)
-        .bind(order.quantity())
-        .bind(order.created_at())
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
-    }
-
     async fn create_order_submission(
         &self,
         submission: &OrderSubmission,
@@ -105,18 +83,29 @@ impl TradeStore for PostgresTradeStore {
         let decision_id: Uuid = row.try_get("id")?;
 
         for action in decision.actions() {
-            let (order_type, limit_price) = serialize_order_type(action.r#type());
+            let order = action.order();
+            let (order_type, limit_price) = serialize_order_type(order.r#type());
 
             sqlx::query(
-                "insert into trade_actions (decision_id, symbol, side, order_type, limit_price, quantity, rationale, confidence)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8)",
+                "insert into orders (id, symbol, side, order_type, limit_price, quantity, created_at)
+                 values ($1, $2, $3, $4, $5, $6, $7)",
             )
-            .bind(decision_id)
-            .bind(action.symbol())
-            .bind(serialize_order_side(action.side()))
+            .bind(order.id())
+            .bind(order.symbol())
+            .bind(serialize_order_side(order.side()))
             .bind(order_type)
             .bind(limit_price)
-            .bind(action.quantity())
+            .bind(order.quantity())
+            .bind(order.created_at())
+            .execute(&mut *transaction)
+            .await?;
+
+            sqlx::query(
+                "insert into trade_actions (decision_id, order_id, rationale, confidence)
+                 values ($1, $2, $3, $4)",
+            )
+            .bind(decision_id)
+            .bind(order.id())
             .bind(action.rationale())
             .bind(action.confidence())
             .execute(&mut *transaction)

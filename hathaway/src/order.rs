@@ -9,11 +9,13 @@ use uuid::Uuid;
 /// A trade order for a single asset.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Order {
+    #[serde(default = "Uuid::now_v7")]
     id: Uuid,
     symbol: String,
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
+    #[serde(default = "Utc::now")]
     created_at: DateTime<Utc>,
 }
 
