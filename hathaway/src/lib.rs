@@ -20,6 +20,7 @@ mod portfolio;
 mod position;
 mod prompt;
 mod secret_store;
+mod timer;
 mod trade_action;
 mod trade_decision;
 mod trade_store;
@@ -43,6 +44,7 @@ pub use self::{
     position::Position,
     prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
+    timer::{ClockTimer, Timer},
     trade_action::TradeAction,
     trade_decision::TradeDecision,
     trade_store::{PostgresTradeStore, StoreError, TradeStore},

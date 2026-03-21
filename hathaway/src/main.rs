@@ -8,8 +8,8 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    AgentConfig, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore, SecretStore,
-    TradingAgent, build_system_prompt,
+    AgentConfig, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore,
+    SecretStore, TradingAgent, build_system_prompt,
 };
 use log::info;
 use rust_decimal::Decimal;
@@ -153,6 +153,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .await?,
         ),
         Arc::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
+        Arc::new(ClockTimer::new()),
         symbols,
         AgentConfig::new(
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
