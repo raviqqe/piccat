@@ -17,13 +17,13 @@ jobs:
           - --all-features
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: raviqqe/cargo-cache@98cf6adfd93fe558bc3ae1735b97f10998f2067f # v1.0.3
+      - uses: ./.github/actions/setup
       - run: cargo build ${{ matrix.features }}
   unit_test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: raviqqe/cargo-cache@98cf6adfd93fe558bc3ae1735b97f10998f2067f # v1.0.3
+      - uses: ./.github/actions/setup
       - run: cargo test
   coverage:
     permissions:
@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
       - run: tools/coverage.sh
       - uses: k1low/octocov-action@73d561f65d59e66899ed5c87e4621a913b5d5c20 # v1.5.0
   test:

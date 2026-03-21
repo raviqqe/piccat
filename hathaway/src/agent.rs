@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Error, Order, OrderSide, OrderType, Portfolio, TradeAction, ai_client::AiClient,
-    broker::BrokerClient, trade_store::TradeStore,
+    Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
+    ai_client::AiClient, broker::BrokerClient, trade_store::TradeStore,
 };
 use futures::future::join_all;
 use log::{error, info, warn};
@@ -178,7 +178,7 @@ impl TradingAgent {
         self.store.create_order(&order).await?;
         let result = self.broker.submit_order(&order).await;
         self.store
-            .update_order_failed(order.id(), result.is_err())
+            .create_order_submission(&OrderSubmission::new(order.id(), Some(result.is_ok())))
             .await?;
         result?;
 
@@ -221,8 +221,8 @@ impl TradingAgent {
 mod tests {
     use super::*;
     use crate::{
-        Decision, Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction,
-        TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient,
+        Decision, Fundamentals, MarketData, OrderSubmission, OrderType, Portfolio, Position,
+        TradeAction, TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient,
         trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
@@ -305,6 +305,14 @@ mod tests {
             .unwrap()
     }
 
+    async fn order_submissions(agent: &TradingAgent) -> Vec<OrderSubmission> {
+        agent
+            .store()
+            .order_submissions(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn execute_hold_decision() {
         let agent = create_agent(vec![Ok(Decision::new(
@@ -369,7 +377,11 @@ mod tests {
         let stored = orders(&agent).await;
 
         assert_eq!(stored.len(), 1);
-        assert_eq!(stored[0].failed(), Some(false));
+
+        let results = order_submissions(&agent).await;
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].fulfilled(), Some(true));
         assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
     }
 
@@ -402,7 +414,11 @@ mod tests {
         let stored = orders(&agent).await;
 
         assert_eq!(stored.len(), 1);
-        assert_eq!(stored[0].failed(), Some(false));
+
+        let results = order_submissions(&agent).await;
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].fulfilled(), Some(true));
     }
 
     #[tokio::test]

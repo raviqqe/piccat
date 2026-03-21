@@ -1,15 +1,15 @@
 //! A fake trade store for testing.
 
 use super::StoreError;
-use crate::{Order, TradeDecision, trade_store::TradeStore};
+use crate::{Order, OrderSubmission, TradeDecision, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
-use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct FakeTradeStore {
     orders: Mutex<Vec<Order>>,
+    order_submissions: Mutex<Vec<OrderSubmission>>,
     decisions: Mutex<Vec<TradeDecision>>,
 }
 
@@ -17,6 +17,7 @@ impl FakeTradeStore {
     pub fn new() -> Self {
         Self {
             orders: Mutex::new(vec![]),
+            order_submissions: Mutex::new(vec![]),
             decisions: Mutex::new(vec![]),
         }
     }
@@ -33,13 +34,11 @@ impl TradeStore for FakeTradeStore {
         Ok(())
     }
 
-    async fn update_order_failed(&self, id: Uuid, failed: bool) -> Result<(), StoreError> {
-        let mut orders = self.orders.lock().await;
-
-        if let Some(order) = orders.iter_mut().find(|order| order.id() == id) {
-            *order = order.clone().with_failed(failed);
-        }
-
+    async fn create_order_submission(
+        &self,
+        submission: &OrderSubmission,
+    ) -> Result<(), StoreError> {
+        self.order_submissions.lock().await.push(submission.clone());
         Ok(())
     }
 
@@ -59,6 +58,29 @@ impl TradeStore for FakeTradeStore {
             .await
             .iter()
             .filter(|order| order.created_at() >= from && order.created_at() <= to)
+            .cloned()
+            .collect())
+    }
+
+    async fn order_submissions(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<OrderSubmission>, StoreError> {
+        let orders = self.orders.lock().await;
+
+        Ok(self
+            .order_submissions
+            .lock()
+            .await
+            .iter()
+            .filter(|result| {
+                orders.iter().any(|order| {
+                    order.id() == result.order_id()
+                        && order.created_at() >= from
+                        && order.created_at() <= to
+                })
+            })
             .cloned()
             .collect())
     }

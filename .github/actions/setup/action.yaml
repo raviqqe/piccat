@@ -1,0 +1,7 @@
+name: setup
+inputs: {}
+outputs: {}
+runs:
+  using: composite
+  steps:
+    - uses: raviqqe/cargo-cache@98cf6adfd93fe558bc3ae1735b97f10998f2067f # v1.0.3
