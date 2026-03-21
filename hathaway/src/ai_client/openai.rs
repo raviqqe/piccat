@@ -1,7 +1,7 @@
 //! The OpenAI API client.
 
 use super::AiError;
-use crate::{Decision, MarketData, Portfolio, ai_client::AiClient};
+use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
 use async_openai::{
     Client,
     config::OpenAIConfig,
@@ -33,10 +33,21 @@ impl OpenAiClient {
         }
     }
 
-    fn build_user_prompt(portfolio: &Portfolio, market_data: &[MarketData]) -> String {
+    fn build_user_prompt(
+        portfolio: &Portfolio,
+        market_data: &[MarketData],
+        concluded_submissions: &[(Order, OrderSubmission)],
+    ) -> String {
         serde_json::json!({
             "portfolio": portfolio,
             "market_data": market_data,
+            "concluded_submissions": concluded_submissions
+                .iter()
+                .map(|(order, submission)| serde_json::json!({
+                    "order": order,
+                    "result": submission.result(),
+                }))
+                .collect::<Vec<_>>(),
         })
         .to_string()
     }
@@ -77,12 +88,17 @@ impl AiClient for OpenAiClient {
         &self,
         portfolio: &Portfolio,
         market_data: &[MarketData],
+        concluded_submissions: &[(Order, OrderSubmission)],
     ) -> Result<Decision, AiError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
         let request = CreateResponse {
             model: Some(self.model.clone()),
             instructions: Some(self.system_prompt.clone()),
-            input: InputParam::Text(Self::build_user_prompt(portfolio, market_data)),
+            input: InputParam::Text(Self::build_user_prompt(
+                portfolio,
+                market_data,
+                concluded_submissions,
+            )),
             temperature: Some(self.temperature),
             previous_response_id: previous_response_id.clone(),
             ..Default::default()
@@ -120,7 +136,7 @@ impl From<OpenAIError> for AiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fundamentals, Position};
+    use crate::{Fundamentals, OrderFulfillment, OrderSide, OrderType, Position};
     use chrono::DateTime;
     use core::time::Duration;
     use rust_decimal::Decimal;
@@ -148,11 +164,37 @@ mod tests {
                     .into(),
                 Some(Fundamentals::new().set_pe_ratio(Decimal::new(2850, 2))),
             )],
+            &[],
         );
 
         assert!(message.contains("AAPL"));
         assert!(message.contains("portfolio"));
         assert!(message.contains("market_data"));
+        assert!(message.contains("concluded_submissions"));
+    }
+
+    #[test]
+    fn build_user_message_with_concluded_submissions() {
+        let order = Order::new(
+            "AAPL".into(),
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(15000, 2),
+            },
+            Decimal::new(10, 0),
+        );
+        let submission = OrderSubmission::new(order.id())
+            .with_result(Ok(OrderFulfillment::new(Decimal::new(15000, 2))));
+
+        let message = OpenAiClient::build_user_prompt(
+            &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+            &[],
+            &[(order, submission)],
+        );
+
+        assert!(message.contains("concluded_submissions"));
+        assert!(message.contains("AAPL"));
+        assert!(message.contains("result"));
     }
 
     #[test]
