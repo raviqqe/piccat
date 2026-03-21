@@ -11,8 +11,8 @@ use uuid::Uuid;
 pub struct FakeTradeStore {
     orders: Mutex<Vec<Order>>,
     order_submissions: Mutex<Vec<OrderSubmission>>,
-    order_fulfillments: Mutex<Vec<Uuid>>,
-    order_failures: Mutex<Vec<(Uuid, String)>>,
+    order_fulfillments: Mutex<Vec<(Uuid, OrderFulfillment, DateTime<Utc>)>>,
+    order_failures: Mutex<Vec<(Uuid, String, DateTime<Utc>)>>,
     decisions: Mutex<Vec<TradeDecision>>,
 }
 
@@ -48,12 +48,17 @@ impl TradeStore for FakeTradeStore {
         result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError> {
         match result {
-            Ok(_) => self.order_fulfillments.lock().await.push(order_id),
-            Err(message) => self
-                .order_failures
-                .lock()
-                .await
-                .push((order_id, message.clone())),
+            Ok(fulfillment) => self.order_fulfillments.lock().await.push((
+                order_id,
+                fulfillment.clone(),
+                Utc::now(),
+            )),
+            Err(message) => {
+                self.order_failures
+                    .lock()
+                    .await
+                    .push((order_id, message.clone(), Utc::now()))
+            }
         }
 
         Ok(())
@@ -89,30 +94,38 @@ impl TradeStore for FakeTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<OrderSubmission>, StoreError> {
+    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
         let orders = self.orders.lock().await;
+        let submissions = self.order_submissions.lock().await;
         let fulfillments = self.order_fulfillments.lock().await;
         let failures = self.order_failures.lock().await;
 
-        Ok(self
-            .order_submissions
-            .lock()
-            .await
+        Ok(submissions
             .iter()
-            .filter(|submission| {
-                orders.iter().any(|order| {
-                    order.id() == submission.order_id()
-                        && order.created_at() >= from
-                        && order.created_at() <= to
-                })
-            })
-            .map(|submission| {
-                if fulfillments.contains(&submission.order_id()) {
-                    submission.clone().with_fulfilled(true)
-                } else if failures.iter().any(|(id, _)| *id == submission.order_id()) {
-                    submission.clone().with_fulfilled(false)
+            .filter_map(|submission| {
+                let order = orders
+                    .iter()
+                    .find(|order| order.id() == submission.order_id())?
+                    .clone();
+
+                if let Some((_, fulfillment, concluded_at)) = fulfillments
+                    .iter()
+                    .find(|(id, _, _)| *id == submission.order_id())
+                {
+                    (*concluded_at >= from && *concluded_at <= to).then(|| {
+                        (
+                            order,
+                            submission.clone().with_result(Ok(fulfillment.clone())),
+                        )
+                    })
+                } else if let Some((_, message, concluded_at)) = failures
+                    .iter()
+                    .find(|(id, _, _)| *id == submission.order_id())
+                {
+                    (*concluded_at >= from && *concluded_at <= to)
+                        .then(|| (order, submission.clone().with_result(Err(message.clone()))))
                 } else {
-                    submission.clone()
+                    None
                 }
             })
             .collect())

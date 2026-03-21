@@ -1,9 +1,10 @@
 //! An order fulfillment.
 
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
 /// A fulfillment of an order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct OrderFulfillment {
     price: Decimal,
 }

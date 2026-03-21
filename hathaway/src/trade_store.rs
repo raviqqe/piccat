@@ -37,10 +37,11 @@ pub trait TradeStore {
         to: DateTime<Utc>,
     ) -> Result<Vec<Order>, StoreError>;
 
-    /// Returns all order submissions within a time range.
+    /// Returns concluded order submissions within a time range based on
+    /// conclusion time, paired with their orders.
     async fn order_submissions(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<OrderSubmission>, StoreError>;
+    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError>;
 }

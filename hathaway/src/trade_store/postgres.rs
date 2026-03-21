@@ -142,7 +142,7 @@ impl TradeStore for PostgresTradeStore {
         sqlx::query(
             "select id, symbol, side, order_type, limit_price, quantity, created_at
              from orders
-             where created_at >= $1 and created_at <= $2
+             where created_at between $1 and $2
              order by created_at",
         )
         .bind(from)
@@ -158,30 +158,53 @@ impl TradeStore for PostgresTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<OrderSubmission>, StoreError> {
-        debug!("fetching order submissions from {from} to {to}");
+    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
+        debug!("fetching concluded order submissions from {from} to {to}");
 
         sqlx::query(
             "select
+                 orders.id,
+                 orders.symbol,
+                 orders.side,
+                 orders.order_type,
+                 orders.limit_price,
+                 orders.quantity,
+                 orders.created_at,
                  order_submissions.order_id,
-                 case
-                     when order_fulfillments.order_id is not null then true
-                     when order_failures.order_id is not null then false
-                 end as fulfilled,
-                 order_submissions.created_at
+                 order_fulfillments.price as fulfillment_price,
+                 order_failures.message as failure_message,
+                 order_submissions.created_at as submission_created_at
              from order_submissions
              join orders on orders.id = order_submissions.order_id
              left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id
              left join order_failures on order_failures.order_id = order_submissions.order_id
-             where orders.created_at >= $1 and orders.created_at <= $2
-             order by orders.created_at",
+             where order_fulfillments.created_at between $1 and $2
+                or order_failures.created_at between $1 and $2
+             order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
         )
         .bind(from)
         .bind(to)
         .fetch_all(&self.pool)
         .await?
         .iter()
-        .map(OrderSubmission::try_from)
+        .map(|row| {
+            let fulfillment_price: Option<Decimal> = row.try_get("fulfillment_price")?;
+            let failure_message: Option<String> = row.try_get("failure_message")?;
+
+            Ok((
+                Order::try_from(row)?,
+                OrderSubmission::restore(
+                    row.try_get("order_id")?,
+                    match (fulfillment_price, failure_message) {
+                        (Some(price), None) => Some(Ok(OrderFulfillment::new(price))),
+                        (None, Some(message)) => Some(Err(message)),
+                        (None, None) => None,
+                        (Some(_), Some(_)) => unreachable!(),
+                    },
+                    row.try_get("submission_created_at")?,
+                ),
+            ))
+        })
         .collect()
     }
 }
@@ -206,18 +229,6 @@ impl TryFrom<&PgRow> for Order {
                 other => return Err(StoreError::Query(format!("unknown order type: {other}"))),
             },
             row.try_get("quantity")?,
-            row.try_get("created_at")?,
-        ))
-    }
-}
-
-impl TryFrom<&PgRow> for OrderSubmission {
-    type Error = StoreError;
-
-    fn try_from(row: &PgRow) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
-            row.try_get("order_id")?,
-            row.try_get("fulfilled")?,
             row.try_get("created_at")?,
         ))
     }

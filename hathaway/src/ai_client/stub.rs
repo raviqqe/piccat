@@ -1,7 +1,7 @@
 //! A stub AI client for testing.
 
 use super::AiError;
-use crate::{Decision, MarketData, Portfolio, ai_client::AiClient};
+use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
@@ -24,6 +24,7 @@ impl AiClient for StubAiClient {
         &self,
         _portfolio: &Portfolio,
         _market_data: &[MarketData],
+        _concluded_submissions: &[(Order, OrderSubmission)],
     ) -> Result<Decision, AiError> {
         self.decisions
             .lock()
