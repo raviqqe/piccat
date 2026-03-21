@@ -12,6 +12,7 @@ mod error;
 mod fundamentals;
 mod market_data;
 mod order;
+mod order_fulfillment;
 mod order_side;
 mod order_submission;
 mod order_type;
@@ -34,6 +35,7 @@ pub use self::{
     fundamentals::Fundamentals,
     market_data::MarketData,
     order::Order,
+    order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_submission::OrderSubmission,
     order_type::OrderType,

@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{MarketData, Order, Portfolio};
+use crate::{MarketData, Order, OrderFulfillment, Portfolio};
 use async_trait::async_trait;
 
 /// A broker that executes trades and provides market data.
@@ -21,5 +21,5 @@ pub trait BrokerClient {
     async fn market_data(&self, symbols: &[String]) -> Result<Vec<MarketData>, BrokerError>;
 
     /// Submits an order for execution.
-    async fn submit_order(&self, order: &Order) -> Result<(), BrokerError>;
+    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError>;
 }

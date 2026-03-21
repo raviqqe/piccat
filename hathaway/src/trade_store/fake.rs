@@ -1,7 +1,7 @@
 //! A fake trade store for testing.
 
 use super::StoreError;
-use crate::{Order, OrderSubmission, TradeDecision, trade_store::TradeStore};
+use crate::{Order, OrderFulfillment, OrderSubmission, TradeDecision, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
@@ -45,10 +45,10 @@ impl TradeStore for FakeTradeStore {
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        result: &Result<(), String>,
+        result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError> {
         match result {
-            Ok(()) => self.order_fulfillments.lock().await.push(order_id),
+            Ok(_) => self.order_fulfillments.lock().await.push(order_id),
             Err(message) => self
                 .order_failures
                 .lock()

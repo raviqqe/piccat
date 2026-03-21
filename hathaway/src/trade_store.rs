@@ -8,7 +8,7 @@ mod postgres;
 #[cfg(test)]
 pub use self::fake::FakeTradeStore;
 pub use self::{error::StoreError, postgres::PostgresTradeStore};
-use crate::{Order, OrderSubmission, TradeDecision};
+use crate::{Order, OrderFulfillment, OrderSubmission, TradeDecision};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ pub trait TradeStore {
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        result: &Result<(), String>,
+        result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError>;
 
     /// Records a trade decision.
