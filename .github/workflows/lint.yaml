@@ -17,13 +17,20 @@ jobs:
           - --features aws,valkey
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: raviqqe/cargo-cache@98cf6adfd93fe558bc3ae1735b97f10998f2067f # v1.0.3
+      - uses: ./.github/actions/setup
       - run: cargo clippy ${{ matrix.features }} -- -D warnings
-  format:
+  rust_format:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - run: cargo fmt -- --check
+  sql_format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
+      - run: cargo install --locked sqruff
+      - run: sqruff lint
   unused_dependencies:
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +53,8 @@ jobs:
   lint:
     needs:
       - clippy
-      - format
+      - rust_format
+      - sql_format
       - spell_check
       - readme
       - unused_dependencies

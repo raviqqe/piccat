@@ -5,7 +5,6 @@ create table orders (
     order_type text not null,
     limit_price numeric,
     quantity numeric not null,
-    failed boolean,
     created_at timestamptz not null
 );
 

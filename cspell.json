@@ -25,6 +25,7 @@
     "rustls",
     "serde",
     "sqlx",
+    "sqruff",
     "timestamptz",
     "uninlined",
     "uuidv7",

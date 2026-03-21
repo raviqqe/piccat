@@ -11,6 +11,7 @@ mod fundamentals;
 mod market_data;
 mod order;
 mod order_side;
+mod order_submission;
 mod order_type;
 mod portfolio;
 mod position;
@@ -32,6 +33,7 @@ pub use self::{
     market_data::MarketData,
     order::Order,
     order_side::OrderSide,
+    order_submission::OrderSubmission,
     order_type::OrderType,
     portfolio::Portfolio,
     position::Position,

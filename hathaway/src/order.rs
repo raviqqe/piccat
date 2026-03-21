@@ -14,7 +14,6 @@ pub struct Order {
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
-    failed: Option<bool>,
     created_at: DateTime<Utc>,
 }
 
@@ -27,7 +26,6 @@ impl Order {
             side,
             r#type,
             quantity,
-            failed: None,
             created_at: Utc::now(),
         }
     }
@@ -39,7 +37,6 @@ impl Order {
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
-        failed: Option<bool>,
         created_at: DateTime<Utc>,
     ) -> Self {
         Self {
@@ -48,7 +45,6 @@ impl Order {
             side,
             r#type,
             quantity,
-            failed,
             created_at,
         }
     }
@@ -78,20 +74,9 @@ impl Order {
         self.quantity
     }
 
-    /// Returns whether the order submission failed.
-    pub const fn failed(&self) -> Option<bool> {
-        self.failed
-    }
-
     /// Returns the creation timestamp.
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
-    }
-
-    /// Sets the failure flag.
-    pub const fn with_failed(mut self, failed: bool) -> Self {
-        self.failed = Some(failed);
-        self
     }
 }
 
@@ -117,13 +102,6 @@ mod tests {
         assert_eq!(order.symbol(), "AAPL");
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
-        assert_eq!(order.failed(), None);
-    }
-
-    #[test]
-    fn set_failed() {
-        assert_eq!(create_order().with_failed(true).failed(), Some(true));
-        assert_eq!(create_order().with_failed(false).failed(), Some(false));
     }
 
     #[test]
@@ -145,12 +123,10 @@ mod tests {
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),
-            Some(false),
             created_at,
         );
 
         assert_eq!(order.id(), id);
-        assert_eq!(order.failed(), Some(false));
         assert_eq!(order.created_at(), created_at);
     }
 }

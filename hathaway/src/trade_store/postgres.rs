@@ -1,7 +1,7 @@
 //! A PostgreSQL trade store.
 
 use super::StoreError;
-use crate::{Order, OrderSide, OrderType, TradeDecision, trade_store::TradeStore};
+use crate::{Order, OrderSide, OrderSubmission, OrderType, TradeDecision, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use log::debug;
@@ -32,8 +32,8 @@ impl TradeStore for PostgresTradeStore {
         let (order_type, limit_price) = serialize_order_type(order.r#type());
 
         sqlx::query(
-            "insert into orders (id, symbol, side, order_type, limit_price, quantity, failed, created_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "insert into orders (id, symbol, side, order_type, limit_price, quantity, created_at)
+             values ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(order.id())
         .bind(order.symbol())
@@ -41,7 +41,6 @@ impl TradeStore for PostgresTradeStore {
         .bind(order_type)
         .bind(limit_price)
         .bind(order.quantity())
-        .bind(order.failed())
         .bind(order.created_at())
         .execute(&self.pool)
         .await?;
@@ -49,14 +48,24 @@ impl TradeStore for PostgresTradeStore {
         Ok(())
     }
 
-    async fn update_order_failed(&self, id: Uuid, failed: bool) -> Result<(), StoreError> {
-        debug!("updating order {id} failed={failed}");
+    async fn create_order_submission(
+        &self,
+        submission: &OrderSubmission,
+    ) -> Result<(), StoreError> {
+        debug!(
+            "recording order submission for {} fulfilled={:?}",
+            submission.order_id(),
+            submission.fulfilled()
+        );
 
-        sqlx::query("update orders set failed = $1 where id = $2")
-            .bind(failed)
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "insert into order_submissions (order_id, fulfilled, created_at) values ($1, $2, $3)",
+        )
+        .bind(submission.order_id())
+        .bind(submission.fulfilled())
+        .bind(submission.created_at())
+        .execute(&self.pool)
+        .await?;
 
         Ok(())
     }
@@ -111,7 +120,7 @@ impl TradeStore for PostgresTradeStore {
         debug!("fetching orders from {from} to {to}");
 
         sqlx::query(
-            "select id, symbol, side, order_type, limit_price, quantity, failed, created_at
+            "select id, symbol, side, order_type, limit_price, quantity, created_at
              from orders
              where created_at >= $1 and created_at <= $2
              order by created_at",
@@ -122,6 +131,29 @@ impl TradeStore for PostgresTradeStore {
         .await?
         .iter()
         .map(Order::try_from)
+        .collect()
+    }
+
+    async fn order_submissions(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<OrderSubmission>, StoreError> {
+        debug!("fetching order submissions from {from} to {to}");
+
+        sqlx::query(
+            "select order_id, fulfilled, order_submissions.created_at
+             from order_submissions
+             join orders on id = order_id
+             where orders.created_at >= $1 and orders.created_at <= $2
+             order by orders.created_at",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(OrderSubmission::try_from)
         .collect()
     }
 }
@@ -146,7 +178,18 @@ impl TryFrom<&PgRow> for Order {
                 other => return Err(StoreError::Query(format!("unknown order type: {other}"))),
             },
             row.try_get("quantity")?,
-            row.try_get("failed")?,
+            row.try_get("created_at")?,
+        ))
+    }
+}
+
+impl TryFrom<&PgRow> for OrderSubmission {
+    type Error = StoreError;
+
+    fn try_from(row: &PgRow) -> Result<Self, Self::Error> {
+        Ok(Self::restore(
+            row.try_get("order_id")?,
+            row.try_get("fulfilled")?,
             row.try_get("created_at")?,
         ))
     }
