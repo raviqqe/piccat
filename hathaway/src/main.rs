@@ -25,6 +25,8 @@ const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
+const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
+const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
     "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
@@ -79,6 +81,12 @@ struct Arguments {
     /// Minimum cycle interval.
     #[arg(long, env, default_value = DEFAULT_MIN_CYCLE_INTERVAL)]
     min_cycle_interval: DurationString,
+    /// Minimum rationale length in characters.
+    #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
+    min_rationale_length: usize,
+    /// Minimum risk assessment length in characters.
+    #[arg(long, env, default_value_t = DEFAULT_MIN_RISK_ASSESSMENT_LENGTH)]
+    min_risk_assessment_length: usize,
 }
 
 fn parse_percentage(value: &str) -> Result<Decimal, String> {
@@ -132,6 +140,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
                 arguments.min_cycle_interval.into(),
+                arguments.min_rationale_length,
+                arguments.min_risk_assessment_length,
             ),
             arguments.openai_temperature,
         )),
@@ -149,6 +159,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             arguments.max_position_size / Decimal::ONE_HUNDRED,
             arguments.min_cycle_interval.into(),
             arguments.error_backoff.into(),
+            arguments.min_rationale_length,
+            arguments.min_risk_assessment_length,
         ),
     )
     .run()

@@ -95,6 +95,15 @@ impl TradingAgent {
             &decision.trade().market_outlook()[..decision.trade().market_outlook().len().min(80)],
         );
 
+        if decision.trade().risk_assessment().chars().count()
+            < self.config.min_risk_assessment_length()
+        {
+            return Err(Error::RiskAssessmentTooShort {
+                length: decision.trade().risk_assessment().chars().count(),
+                min_length: self.config.min_risk_assessment_length(),
+            });
+        }
+
         let market_data = market_data
             .iter()
             .map(|data| (data.symbol(), data.close()))
@@ -149,6 +158,13 @@ impl TradingAgent {
         total_value: Decimal,
     ) -> Result<(), Error> {
         let order = action.order();
+
+        if action.rationale().chars().count() < self.config.min_rationale_length() {
+            return Err(Error::RationaleTooShort {
+                length: action.rationale().chars().count(),
+                min_length: self.config.min_rationale_length(),
+            });
+        }
 
         if order.side() == OrderSide::Buy {
             let ratio = Self::calculate_position_size(order, portfolio, market_data)? / total_value;
@@ -267,6 +283,8 @@ mod tests {
             Decimal::new(5, 2),
             Duration::ZERO,
             Duration::from_secs(300),
+            50,
+            50,
         )
     }
 
@@ -302,7 +320,11 @@ mod tests {
     #[tokio::test]
     async fn execute_hold_decision() {
         let (agent, broker, store) = create_agent(vec![Ok(Decision::new(
-            TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
+            TradeDecision::new(
+                vec![],
+                "Markets stable".into(),
+                "Portfolio risk remains low with balanced exposure across all sectors".into(),
+            ),
             Duration::from_secs(300),
         ))]);
 
@@ -323,7 +345,11 @@ mod tests {
     async fn clamp_cycle_interval_to_minimum() {
         let (agent, _, _) = create_agent_with_config(
             vec![Ok(Decision::new(
-                TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
+                TradeDecision::new(
+                    vec![],
+                    "Markets stable".into(),
+                    "Portfolio risk remains low with balanced exposure across all sectors".into(),
+                ),
                 Duration::from_secs(30),
             ))],
             AgentConfig::new(
@@ -331,6 +357,8 @@ mod tests {
                 Decimal::new(5, 2),
                 Duration::from_secs(120),
                 Duration::from_secs(300),
+                50,
+                50,
             ),
         );
 
@@ -350,11 +378,12 @@ mod tests {
                         },
                         Decimal::new(5, 0),
                     ),
-                    "Strong cloud growth".into(),
+                    "Strong cloud revenue growth and expanding enterprise adoption drive upside"
+                        .into(),
                     Decimal::new(80, 2),
                 )],
                 "Bullish tech outlook".into(),
-                "Moderate risk".into(),
+                "Moderate portfolio risk with concentrated technology sector exposure".into(),
             ),
             Duration::from_secs(300),
         ))]);
@@ -397,11 +426,11 @@ mod tests {
                         OrderType::Market,
                         Decimal::new(5, 0),
                     ),
-                    "Taking profits".into(),
+                    "Taking profits after significant appreciation beyond the target price".into(),
                     Decimal::new(70, 2),
                 )],
                 "Overextended market".into(),
-                "High risk environment".into(),
+                "Elevated portfolio risk due to high valuations and macro uncertainty".into(),
             ),
             Duration::from_secs(300),
         ))]);
@@ -470,11 +499,11 @@ mod tests {
                             },
                             Decimal::new(2, 0),
                         ),
-                        "Doubling down".into(),
+                        "Doubling down on strong fundamentals despite short-term volatility".into(),
                         Decimal::new(80, 2),
                     )],
                     "Bullish".into(),
-                    "Moderate risk".into(),
+                    "Moderate portfolio risk with concentrated technology sector exposure".into(),
                 ),
                 Duration::from_secs(300),
             ))])),
@@ -486,6 +515,8 @@ mod tests {
                 Decimal::new(10, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
+                50,
+                50,
             ),
         );
 
@@ -541,11 +572,11 @@ mod tests {
                             },
                             Decimal::new(1, 0),
                         ),
-                        "Small position".into(),
+                        "Initiating a small position to gain exposure to favorable trends".into(),
                         Decimal::new(70, 2),
                     )],
                     "Cautious".into(),
-                    "Low risk".into(),
+                    "Portfolio risk remains low with balanced exposure across all sectors".into(),
                 ),
                 Duration::from_secs(300),
             ))])),
@@ -557,6 +588,8 @@ mod tests {
                 Decimal::new(10, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
+                50,
+                50,
             ),
         );
 
@@ -579,7 +612,11 @@ mod tests {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
-                TradeDecision::new(vec![], "Hold".into(), "Low risk".into()),
+                TradeDecision::new(
+                    vec![],
+                    "Hold".into(),
+                    "Portfolio risk remains low with balanced exposure across all sectors".into(),
+                ),
                 Duration::from_secs(300),
             ))])),
             Arc::new(StubBrokerClient::new(
@@ -611,6 +648,8 @@ mod tests {
                 Decimal::new(50, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
+                50,
+                50,
             ),
         );
 
@@ -741,5 +780,48 @@ mod tests {
                 Error::MissingMarketData("AAPL".into()),
             );
         }
+    }
+
+    #[tokio::test]
+    async fn reject_cycle_with_short_risk_assessment() {
+        let (agent, _, _) = create_agent(vec![Ok(Decision::new(
+            TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
+            Duration::from_secs(300),
+        ))]);
+
+        assert_eq!(
+            agent.run_cycle().await.unwrap_err(),
+            Error::RiskAssessmentTooShort {
+                length: "Low risk".len(),
+                min_length: default_config().min_risk_assessment_length(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_action_with_short_rationale() {
+        let (agent, broker, _) = create_agent(vec![Ok(Decision::new(
+            TradeDecision::new(
+                vec![TradeAction::new(
+                    Order::new(
+                        "MSFT".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(40000, 2),
+                        },
+                        Decimal::new(5, 0),
+                    ),
+                    "Buy now".into(),
+                    Decimal::new(80, 2),
+                )],
+                "Bullish tech outlook".into(),
+                "Moderate portfolio risk with concentrated technology sector exposure".into(),
+            ),
+            Duration::from_secs(300),
+        ))]);
+
+        agent.run_cycle().await.unwrap();
+
+        assert!(broker.submitted_orders().await.is_empty());
     }
 }

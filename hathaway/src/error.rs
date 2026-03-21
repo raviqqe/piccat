@@ -25,6 +25,20 @@ pub enum Error {
     },
     /// Missing market data for a symbol.
     MissingMarketData(String),
+    /// A rationale that is too short.
+    RationaleTooShort {
+        /// An actual length.
+        length: usize,
+        /// A minimum length.
+        min_length: usize,
+    },
+    /// A risk assessment that is too short.
+    RiskAssessmentTooShort {
+        /// An actual length.
+        length: usize,
+        /// A minimum length.
+        min_length: usize,
+    },
     /// A position size exceeding the maximum.
     PositionSizeExceeded {
         /// A predicted ratio.
@@ -54,6 +68,18 @@ impl Display for Error {
             }
             Self::MissingMarketData(symbol) => {
                 write!(formatter, "missing market data for {symbol}")
+            }
+            Self::RationaleTooShort { length, min_length } => {
+                write!(
+                    formatter,
+                    "rationale too short: {length} characters, minimum {min_length}"
+                )
+            }
+            Self::RiskAssessmentTooShort { length, min_length } => {
+                write!(
+                    formatter,
+                    "risk assessment too short: {length} characters, minimum {min_length}"
+                )
             }
             Self::PositionSizeExceeded { ratio, max_ratio } => {
                 write!(
@@ -119,6 +145,30 @@ mod tests {
         assert_eq!(
             Error::MissingMarketData("AAPL".into()).to_string(),
             "missing market data for AAPL",
+        );
+    }
+
+    #[test]
+    fn display_rationale_too_short() {
+        assert_eq!(
+            Error::RationaleTooShort {
+                length: 10,
+                min_length: 50,
+            }
+            .to_string(),
+            "rationale too short: 10 characters, minimum 50",
+        );
+    }
+
+    #[test]
+    fn display_risk_assessment_too_short() {
+        assert_eq!(
+            Error::RiskAssessmentTooShort {
+                length: 10,
+                min_length: 50,
+            }
+            .to_string(),
+            "risk assessment too short: 10 characters, minimum 50",
         );
     }
 
