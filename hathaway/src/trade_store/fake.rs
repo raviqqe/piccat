@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub struct FakeTradeStore {
     orders: Mutex<Vec<Order>>,
     order_submissions: Mutex<Vec<OrderSubmission>>,
+    order_fulfillments: Mutex<Vec<Uuid>>,
+    order_failures: Mutex<Vec<(Uuid, String)>>,
     decisions: Mutex<Vec<TradeDecision>>,
 }
 
@@ -19,6 +21,8 @@ impl FakeTradeStore {
         Self {
             orders: Mutex::new(vec![]),
             order_submissions: Mutex::new(vec![]),
+            order_fulfillments: Mutex::new(vec![]),
+            order_failures: Mutex::new(vec![]),
             decisions: Mutex::new(vec![]),
         }
     }
@@ -41,12 +45,15 @@ impl TradeStore for FakeTradeStore {
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        fulfilled: bool,
+        result: &Result<(), String>,
     ) -> Result<(), StoreError> {
-        let mut submissions = self.order_submissions.lock().await;
-
-        if let Some(submission) = submissions.iter_mut().find(|s| s.order_id() == order_id) {
-            *submission = submission.clone().with_fulfilled(fulfilled);
+        match result {
+            Ok(()) => self.order_fulfillments.lock().await.push(order_id),
+            Err(message) => self
+                .order_failures
+                .lock()
+                .await
+                .push((order_id, message.clone())),
         }
 
         Ok(())
@@ -84,6 +91,8 @@ impl TradeStore for FakeTradeStore {
         to: DateTime<Utc>,
     ) -> Result<Vec<OrderSubmission>, StoreError> {
         let orders = self.orders.lock().await;
+        let fulfillments = self.order_fulfillments.lock().await;
+        let failures = self.order_failures.lock().await;
 
         Ok(self
             .order_submissions
@@ -97,7 +106,15 @@ impl TradeStore for FakeTradeStore {
                         && order.created_at() <= to
                 })
             })
-            .cloned()
+            .map(|submission| {
+                if fulfillments.contains(&submission.order_id()) {
+                    submission.clone().with_fulfilled(true)
+                } else if failures.iter().any(|(id, _)| *id == submission.order_id()) {
+                    submission.clone().with_fulfilled(false)
+                } else {
+                    submission.clone()
+                }
+            })
             .collect())
     }
 }

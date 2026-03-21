@@ -170,10 +170,13 @@ impl TradingAgent {
         let store = self.store.clone();
 
         spawn(async move {
-            // TODO Store an error into an order submission.
-            let fulfilled = broker.submit_order(&order).await.is_ok();
+            let result = broker
+                .submit_order(&order)
+                .await
+                .map_err(|error| error.to_string());
+            let fulfilled = result.is_ok();
 
-            if let Err(error) = store.update_order_submission(order.id(), fulfilled).await {
+            if let Err(error) = store.update_order_submission(order.id(), &result).await {
                 error!(
                     "failed to update order submission for {}: {error}",
                     order.symbol()
