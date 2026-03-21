@@ -20,11 +20,11 @@ pub trait TradeStore {
     async fn create_order_submission(&self, submission: &OrderSubmission)
     -> Result<(), StoreError>;
 
-    /// Updates the fulfilled status of an order submission.
+    /// Records the result of an order submission.
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        fulfilled: bool,
+        result: &Result<(), String>,
     ) -> Result<(), StoreError>;
 
     /// Records a trade decision.

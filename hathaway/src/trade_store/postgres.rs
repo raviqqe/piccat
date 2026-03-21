@@ -30,20 +30,13 @@ impl TradeStore for PostgresTradeStore {
         &self,
         submission: &OrderSubmission,
     ) -> Result<(), StoreError> {
-        debug!(
-            "recording order submission for {} fulfilled={:?}",
-            submission.order_id(),
-            submission.fulfilled()
-        );
+        debug!("recording order submission for {}", submission.order_id(),);
 
-        sqlx::query(
-            "insert into order_submissions (order_id, fulfilled, created_at) values ($1, $2, $3)",
-        )
-        .bind(submission.order_id())
-        .bind(submission.fulfilled())
-        .bind(submission.created_at())
-        .execute(&self.pool)
-        .await?;
+        sqlx::query("insert into order_submissions (order_id, created_at) values ($1, $2)")
+            .bind(submission.order_id())
+            .bind(submission.created_at())
+            .execute(&self.pool)
+            .await?;
 
         Ok(())
     }
@@ -51,15 +44,31 @@ impl TradeStore for PostgresTradeStore {
     async fn update_order_submission(
         &self,
         order_id: Uuid,
-        fulfilled: bool,
+        result: &Result<(), String>,
     ) -> Result<(), StoreError> {
-        debug!("updating order submission for {order_id} fulfilled={fulfilled}");
+        match result {
+            Ok(()) => {
+                debug!("recording order fulfillment for {order_id}");
 
-        sqlx::query("update order_submissions set fulfilled = $1 where order_id = $2")
-            .bind(fulfilled)
-            .bind(order_id)
-            .execute(&self.pool)
-            .await?;
+                sqlx::query(
+                    "insert into order_fulfillments (order_id, created_at) values ($1, now())",
+                )
+                .bind(order_id)
+                .execute(&self.pool)
+                .await?;
+            }
+            Err(message) => {
+                debug!("recording order failure for {order_id}");
+
+                sqlx::query(
+                    "insert into order_failures (order_id, message, created_at) values ($1, $2, now())",
+                )
+                .bind(order_id)
+                .bind(message)
+                .execute(&self.pool)
+                .await?;
+            }
+        }
 
         Ok(())
     }
@@ -147,9 +156,17 @@ impl TradeStore for PostgresTradeStore {
         debug!("fetching order submissions from {from} to {to}");
 
         sqlx::query(
-            "select order_id, fulfilled, order_submissions.created_at
+            "select
+                 order_submissions.order_id,
+                 case
+                     when order_fulfillments.order_id is not null then true
+                     when order_failures.order_id is not null then false
+                 end as fulfilled,
+                 order_submissions.created_at
              from order_submissions
-             join orders on id = order_id
+             join orders on orders.id = order_submissions.order_id
+             left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id
+             left join order_failures on order_failures.order_id = order_submissions.order_id
              where orders.created_at >= $1 and orders.created_at <= $2
              order by orders.created_at",
         )
