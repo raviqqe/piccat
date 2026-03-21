@@ -44,19 +44,21 @@ impl TradeDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{OrderSide, OrderType};
+    use crate::{Order, OrderSide, OrderType};
     use rust_decimal::Decimal;
 
     #[test]
     fn create() {
         let decision = TradeDecision::new(
             vec![TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(15000, 2),
-                },
-                Decimal::new(10, 0),
+                Order::new(
+                    "AAPL".into(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(15000, 2),
+                    },
+                    Decimal::new(10, 0),
+                ),
                 "Strong earnings growth and expanding services revenue".into(),
                 Decimal::new(85, 2),
             )],
@@ -65,7 +67,7 @@ mod tests {
         );
 
         assert_eq!(decision.actions().len(), 1);
-        assert_eq!(decision.actions()[0].symbol(), "AAPL");
+        assert_eq!(decision.actions()[0].order().symbol(), "AAPL");
         assert_eq!(decision.actions()[0].confidence(), Decimal::new(85, 2));
     }
 

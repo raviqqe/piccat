@@ -1,58 +1,30 @@
 //! A trade action.
 
-use crate::{OrderSide, OrderType};
+use crate::Order;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A trade action.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct TradeAction {
-    symbol: String,
-    side: OrderSide,
-    r#type: OrderType,
-    quantity: Decimal,
+    order: Order,
     rationale: String,
     confidence: Decimal,
 }
 
 impl TradeAction {
     /// Creates a trade action.
-    pub const fn new(
-        symbol: String,
-        side: OrderSide,
-        r#type: OrderType,
-        quantity: Decimal,
-        rationale: String,
-        confidence: Decimal,
-    ) -> Self {
+    pub const fn new(order: Order, rationale: String, confidence: Decimal) -> Self {
         Self {
-            symbol,
-            side,
-            r#type,
-            quantity,
+            order,
             rationale,
             confidence,
         }
     }
 
-    /// Returns the ticker symbol.
-    pub fn symbol(&self) -> &str {
-        &self.symbol
-    }
-
-    /// Returns the order side.
-    pub const fn side(&self) -> OrderSide {
-        self.side
-    }
-
-    /// Returns the order type.
-    pub const fn r#type(&self) -> OrderType {
-        self.r#type
-    }
-
-    /// Returns the quantity.
-    pub const fn quantity(&self) -> Decimal {
-        self.quantity
+    /// Returns the order.
+    pub const fn order(&self) -> &Order {
+        &self.order
     }
 
     /// Returns the rationale for this action.

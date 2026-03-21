@@ -17,9 +17,6 @@ use uuid::Uuid;
 /// A persistent store for trade history and agent state.
 #[async_trait]
 pub trait TradeStore: Any {
-    /// Records an order.
-    async fn create_order(&self, order: &Order) -> Result<(), StoreError>;
-
     /// Records an order submission.
     async fn create_order_submission(&self, submission: &OrderSubmission)
     -> Result<(), StoreError>;

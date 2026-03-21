@@ -160,10 +160,12 @@ mod tests {
         let json = r#"{
             "actions": [
                 {
-                    "symbol": "AAPL",
-                    "side": "buy",
-                    "type": {"limit": {"price": "150.00"}},
-                    "quantity": "10",
+                    "order": {
+                        "symbol": "AAPL",
+                        "side": "buy",
+                        "type": {"limit": {"price": "150.00"}},
+                        "quantity": "10"
+                    },
                     "rationale": "Strong growth",
                     "confidence": "0.85"
                 }
@@ -176,7 +178,7 @@ mod tests {
         let decision: Decision = serde_json::from_str(json).unwrap();
 
         assert_eq!(decision.trade().actions().len(), 1);
-        assert_eq!(decision.trade().actions()[0].symbol(), "AAPL");
+        assert_eq!(decision.trade().actions()[0].order().symbol(), "AAPL");
         assert_eq!(decision.trade().market_outlook(), "Bullish");
         assert_eq!(decision.cycle_interval(), Duration::from_secs(300));
     }

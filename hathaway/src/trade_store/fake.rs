@@ -30,11 +30,6 @@ impl FakeTradeStore {
 
 #[async_trait]
 impl TradeStore for FakeTradeStore {
-    async fn create_order(&self, order: &Order) -> Result<(), StoreError> {
-        self.orders.lock().await.push(order.clone());
-        Ok(())
-    }
-
     async fn create_order_submission(
         &self,
         submission: &OrderSubmission,
@@ -58,6 +53,12 @@ impl TradeStore for FakeTradeStore {
     }
 
     async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError> {
+        self.orders.lock().await.extend(
+            decision
+                .actions()
+                .iter()
+                .map(|action| action.order().clone()),
+        );
         self.decisions.lock().await.push(decision.clone());
         Ok(())
     }

@@ -90,10 +90,12 @@ You must respond with valid JSON matching this exact schema:
 {{
   "actions": [
     {{
-      "symbol": "AAPL",
-      "side": "buy",
-      "type": {{"limit": {{"price": "150.00"}}}},
-      "quantity": "10",
+      "order": {{
+        "symbol": "AAPL",
+        "side": "buy",
+        "type": {{"limit": {{"price": "150.00"}}}},
+        "quantity": "10"
+      }},
       "rationale": "Your detailed reasoning here",
       "confidence": "0.85"
     }}
@@ -105,10 +107,10 @@ You must respond with valid JSON matching this exact schema:
 ```
 
 Rules for the JSON output:
-- `symbol`: US ticker symbol in uppercase.
-- `side`: Either "buy" or "sell".
-- `type`: Either `"market"` for market orders, or `{{"limit": {{"price": "150.00"}}}}` for limit orders. Prefer limit orders.
-- `quantity`: Number of whole shares as a string.
+- `order.symbol`: US ticker symbol in uppercase.
+- `order.side`: Either "buy" or "sell".
+- `order.type`: Either `"market"` for market orders, or `{{"limit": {{"price": "150.00"}}}}` for limit orders. Prefer limit orders.
+- `order.quantity`: Number of whole shares as a string.
 - `rationale`: 2-4 sentences explaining the thesis, catalysts, and risk/reward.
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
 - `market_outlook`: 2-3 sentences on the current market environment.

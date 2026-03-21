@@ -140,7 +140,7 @@ impl TradingAgent {
         {
             if let Err(error) = result {
                 // TODO Report an error.
-                warn!("skipping order for {}: {error}", action.symbol());
+                warn!("skipping order for {}: {error}", action.order().symbol());
             }
         }
 
@@ -156,9 +156,10 @@ impl TradingAgent {
         market_data: &HashMap<&str, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
-        if action.side() == OrderSide::Buy {
-            let ratio =
-                Self::calculate_position_size(action, portfolio, market_data)? / total_value;
+        let order = action.order();
+
+        if order.side() == OrderSide::Buy {
+            let ratio = Self::calculate_position_size(order, portfolio, market_data)? / total_value;
 
             if ratio > self.config.max_position_ratio() {
                 return Err(Error::PositionSizeExceeded {
@@ -168,18 +169,10 @@ impl TradingAgent {
             }
         }
 
-        let order = Order::new(
-            action.symbol().into(),
-            action.side(),
-            action.r#type(),
-            action.quantity(),
-        );
-
-        self.store.create_order(&order).await?;
         self.store
             .create_order_submission(&OrderSubmission::new(order.id()))
             .await?;
-        let result = self.broker.submit_order(&order).await;
+        let result = self.broker.submit_order(order).await;
         self.store
             .update_order_submission(order.id(), result.is_ok())
             .await?;
@@ -187,22 +180,22 @@ impl TradingAgent {
 
         info!(
             "submitted {} {} {} shares of {}",
-            action.side(),
-            action.r#type(),
-            action.quantity(),
-            action.symbol(),
+            order.side(),
+            order.r#type(),
+            order.quantity(),
+            order.symbol(),
         );
 
         Ok(())
     }
 
     fn calculate_position_size(
-        action: &TradeAction,
+        order: &Order,
         portfolio: &Portfolio,
         market_data: &HashMap<&str, Decimal>,
     ) -> Result<Decimal, Error> {
         Ok(portfolio
-            .position(action.symbol())
+            .position(order.symbol())
             .map(|position| {
                 market_data
                     .get(position.symbol())
@@ -210,12 +203,12 @@ impl TradingAgent {
                     .unwrap_or_else(|| position.cost_basis())
             })
             .unwrap_or_default()
-            + action.quantity()
-                * match action.r#type() {
+            + order.quantity()
+                * match order.r#type() {
                     OrderType::Limit { price } => price,
                     OrderType::Market => *market_data
-                        .get(action.symbol())
-                        .ok_or_else(|| Error::MissingMarketData(action.symbol().into()))?,
+                        .get(order.symbol())
+                        .ok_or_else(|| Error::MissingMarketData(order.symbol().into()))?,
                 })
     }
 }
@@ -353,12 +346,14 @@ mod tests {
         let agent = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
-                    "MSFT".into(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(40000, 2),
-                    },
-                    Decimal::new(5, 0),
+                    Order::new(
+                        "MSFT".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(40000, 2),
+                        },
+                        Decimal::new(5, 0),
+                    ),
                     "Strong cloud growth".into(),
                     Decimal::new(80, 2),
                 )],
@@ -393,10 +388,12 @@ mod tests {
         let agent = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
-                    "AAPL".into(),
-                    OrderSide::Sell,
-                    OrderType::Market,
-                    Decimal::new(5, 0),
+                    Order::new(
+                        "AAPL".into(),
+                        OrderSide::Sell,
+                        OrderType::Market,
+                        Decimal::new(5, 0),
+                    ),
                     "Taking profits".into(),
                     Decimal::new(70, 2),
                 )],
@@ -432,12 +429,14 @@ mod tests {
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
-                        "AAPL".into(),
-                        OrderSide::Buy,
-                        OrderType::Limit {
-                            price: Decimal::new(100_00, 2),
-                        },
-                        Decimal::new(2, 0),
+                        Order::new(
+                            "AAPL".into(),
+                            OrderSide::Buy,
+                            OrderType::Limit {
+                                price: Decimal::new(100_00, 2),
+                            },
+                            Decimal::new(2, 0),
+                        ),
                         "Doubling down".into(),
                         Decimal::new(80, 2),
                     )],
@@ -481,7 +480,7 @@ mod tests {
         agent.run_cycle().await.unwrap();
 
         assert!(broker(&agent).submitted_orders().await.is_empty());
-        assert!(orders(&agent).await.is_empty());
+        assert_eq!(orders(&agent).await.len(), 1);
     }
 
     #[tokio::test]
@@ -492,12 +491,14 @@ mod tests {
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
-                        "MSFT".into(),
-                        OrderSide::Buy,
-                        OrderType::Limit {
-                            price: Decimal::new(100_00, 2),
-                        },
-                        Decimal::new(1, 0),
+                        Order::new(
+                            "MSFT".into(),
+                            OrderSide::Buy,
+                            OrderType::Limit {
+                                price: Decimal::new(100_00, 2),
+                            },
+                            Decimal::new(1, 0),
+                        ),
                         "Small position".into(),
                         Decimal::new(70, 2),
                     )],
@@ -602,20 +603,16 @@ mod tests {
 
         #[test]
         fn calculate_for_limit_order_without_existing_position() {
-            let action = TradeAction::new(
-                "MSFT".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(400_00, 2),
-                },
-                Decimal::new(5, 0),
-                "Strong growth".into(),
-                Decimal::new(80, 2),
-            );
-
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &action,
+                    &Order::new(
+                        "MSFT".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(400_00, 2),
+                        },
+                        Decimal::new(5, 0),
+                    ),
                     &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
                     &market_data(&[]),
                 )
@@ -626,18 +623,14 @@ mod tests {
 
         #[test]
         fn calculate_for_market_order_without_existing_position() {
-            let action = TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Buy,
-                OrderType::Market,
-                Decimal::new(3, 0),
-                "Momentum".into(),
-                Decimal::new(75, 2),
-            );
-
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &action,
+                    &Order::new(
+                        "AAPL".into(),
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(3, 0),
+                    ),
                     &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
                     &market_data(&[("AAPL", Decimal::new(150_00, 2))]),
                 )
@@ -648,20 +641,16 @@ mod tests {
 
         #[test]
         fn include_existing_position_with_market_data() {
-            let action = TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(150_00, 2),
-                },
-                Decimal::new(2, 0),
-                "Adding to position".into(),
-                Decimal::new(80, 2),
-            );
-
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &action,
+                    &Order::new(
+                        "AAPL".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150_00, 2),
+                        },
+                        Decimal::new(2, 0),
+                    ),
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
@@ -680,20 +669,16 @@ mod tests {
 
         #[test]
         fn fall_back_to_cost_basis_without_market_data() {
-            let action = TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(150_00, 2),
-                },
-                Decimal::new(2, 0),
-                "Adding to position".into(),
-                Decimal::new(80, 2),
-            );
-
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &action,
+                    &Order::new(
+                        "AAPL".into(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150_00, 2),
+                        },
+                        Decimal::new(2, 0),
+                    ),
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
@@ -712,18 +697,14 @@ mod tests {
 
         #[test]
         fn fail_for_market_order_without_market_data() {
-            let action = TradeAction::new(
-                "AAPL".into(),
-                OrderSide::Buy,
-                OrderType::Market,
-                Decimal::new(1, 0),
-                "Buy".into(),
-                Decimal::new(70, 2),
-            );
-
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &action,
+                    &Order::new(
+                        "AAPL".into(),
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(1, 0),
+                    ),
                     &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
                     &market_data(&[]),
                 )
