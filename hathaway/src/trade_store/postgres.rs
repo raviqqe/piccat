@@ -70,6 +70,22 @@ impl TradeStore for PostgresTradeStore {
         Ok(())
     }
 
+    async fn update_order_submission(
+        &self,
+        order_id: Uuid,
+        fulfilled: bool,
+    ) -> Result<(), StoreError> {
+        debug!("updating order submission for {order_id} fulfilled={fulfilled}");
+
+        sqlx::query("update order_submissions set fulfilled = $1 where order_id = $2")
+            .bind(fulfilled)
+            .bind(order_id)
+            .execute(&self.pool)
+            .await?;
+
+        Ok(())
+    }
+
     async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError> {
         debug!(
             "recording decision with {} actions",

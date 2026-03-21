@@ -5,6 +5,7 @@ use crate::{Order, OrderSubmission, TradeDecision, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct FakeTradeStore {
@@ -42,6 +43,20 @@ impl TradeStore for FakeTradeStore {
         Ok(())
     }
 
+    async fn update_order_submission(
+        &self,
+        order_id: Uuid,
+        fulfilled: bool,
+    ) -> Result<(), StoreError> {
+        let mut submissions = self.order_submissions.lock().await;
+
+        if let Some(submission) = submissions.iter_mut().find(|s| s.order_id() == order_id) {
+            *submission = submission.clone().with_fulfilled(fulfilled);
+        }
+
+        Ok(())
+    }
+
     async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError> {
         self.decisions.lock().await.push(decision.clone());
         Ok(())
@@ -74,9 +89,9 @@ impl TradeStore for FakeTradeStore {
             .lock()
             .await
             .iter()
-            .filter(|result| {
+            .filter(|submission| {
                 orders.iter().any(|order| {
-                    order.id() == result.order_id()
+                    order.id() == submission.order_id()
                         && order.created_at() >= from
                         && order.created_at() <= to
                 })

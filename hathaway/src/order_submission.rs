@@ -14,10 +14,10 @@ pub struct OrderSubmission {
 
 impl OrderSubmission {
     /// Creates an order submission.
-    pub fn new(order_id: Uuid, fulfilled: Option<bool>) -> Self {
+    pub fn new(order_id: Uuid) -> Self {
         Self {
             order_id,
-            fulfilled,
+            fulfilled: None,
             created_at: Utc::now(),
         }
     }
@@ -49,6 +49,12 @@ impl OrderSubmission {
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
+
+    /// Sets the fulfilled status.
+    pub const fn with_fulfilled(mut self, fulfilled: bool) -> Self {
+        self.fulfilled = Some(fulfilled);
+        self
+    }
 }
 
 #[cfg(test)]
@@ -58,23 +64,30 @@ mod tests {
     #[test]
     fn create() {
         let id = Uuid::now_v7();
-        let submission = OrderSubmission::new(id, Some(true));
+        let submission = OrderSubmission::new(id);
 
         assert_eq!(submission.order_id(), id);
-        assert_eq!(submission.fulfilled(), Some(true));
+        assert_eq!(submission.fulfilled(), None);
+    }
+
+    #[test]
+    fn create_fulfilled() {
+        assert_eq!(
+            OrderSubmission::new(Uuid::now_v7())
+                .with_fulfilled(true)
+                .fulfilled(),
+            Some(true),
+        );
     }
 
     #[test]
     fn create_unfulfilled() {
         assert_eq!(
-            OrderSubmission::new(Uuid::now_v7(), Some(false)).fulfilled(),
+            OrderSubmission::new(Uuid::now_v7())
+                .with_fulfilled(false)
+                .fulfilled(),
             Some(false),
         );
-    }
-
-    #[test]
-    fn create_pending() {
-        assert_eq!(OrderSubmission::new(Uuid::now_v7(), None).fulfilled(), None);
     }
 
     #[test]
@@ -90,7 +103,7 @@ mod tests {
 
     #[test]
     fn round_trip_json() {
-        let submission = OrderSubmission::new(Uuid::now_v7(), Some(false));
+        let submission = OrderSubmission::new(Uuid::now_v7()).with_fulfilled(false);
         let json = serde_json::to_string(&submission).unwrap();
         let deserialized: OrderSubmission = serde_json::from_str(&json).unwrap();
 

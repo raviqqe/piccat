@@ -176,9 +176,12 @@ impl TradingAgent {
         );
 
         self.store.create_order(&order).await?;
+        self.store
+            .create_order_submission(&OrderSubmission::new(order.id()))
+            .await?;
         let result = self.broker.submit_order(&order).await;
         self.store
-            .create_order_submission(&OrderSubmission::new(order.id(), Some(result.is_ok())))
+            .update_order_submission(order.id(), result.is_ok())
             .await?;
         result?;
 
@@ -378,10 +381,10 @@ mod tests {
 
         assert_eq!(stored.len(), 1);
 
-        let results = order_submissions(&agent).await;
+        let submissions = order_submissions(&agent).await;
 
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].fulfilled(), Some(true));
+        assert_eq!(submissions.len(), 1);
+        assert_eq!(submissions[0].fulfilled(), Some(true));
         assert_eq!(store(&agent).recorded_decisions().await.len(), 1);
     }
 
@@ -415,10 +418,10 @@ mod tests {
 
         assert_eq!(stored.len(), 1);
 
-        let results = order_submissions(&agent).await;
+        let submissions = order_submissions(&agent).await;
 
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].fulfilled(), Some(true));
+        assert_eq!(submissions.len(), 1);
+        assert_eq!(submissions[0].fulfilled(), Some(true));
     }
 
     #[tokio::test]
