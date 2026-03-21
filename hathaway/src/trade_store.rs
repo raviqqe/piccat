@@ -11,12 +11,11 @@ pub use self::{error::StoreError, postgres::PostgresTradeStore};
 use crate::{Order, OrderSubmission, TradeDecision};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use core::any::Any;
 use uuid::Uuid;
 
 /// A persistent store for trade history and agent state.
 #[async_trait]
-pub trait TradeStore: Any {
+pub trait TradeStore {
     /// Records an order submission.
     async fn create_order_submission(&self, submission: &OrderSubmission)
     -> Result<(), StoreError>;

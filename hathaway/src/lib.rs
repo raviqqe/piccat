@@ -1,5 +1,7 @@
 //! Hathaway, the AI-powered stock and ETF trading agent.
 
+extern crate alloc;
+
 mod agent;
 mod ai_client;
 mod asset;

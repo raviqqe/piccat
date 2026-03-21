@@ -1,5 +1,8 @@
 //! Hathaway, the AI-powered stock and ETF trading agent.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use cfg_elif::expr::feature;
 use clap::Parser;
 use core::{error::Error, str::FromStr};
@@ -11,7 +14,7 @@ use hathaway::{
 use log::info;
 use rust_decimal::Decimal;
 
-const DEFAULT_OPENAI_MODEL: &str = "gpt-4o";
+const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
@@ -132,14 +135,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
             ),
             arguments.openai_temperature,
         )),
-        Box::new(
+        Arc::new(
             InteractiveBrokersBrokerClient::new(
                 &arguments.ib_gateway_address,
                 arguments.ib_client_id,
             )
             .await?,
         ),
-        Box::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
+        Arc::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
         symbols,
         AgentConfig::new(
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,

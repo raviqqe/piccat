@@ -10,11 +10,10 @@ pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerError, interactive_brokers::InteractiveBrokersBrokerClient};
 use crate::{MarketData, Order, Portfolio};
 use async_trait::async_trait;
-use core::any::Any;
 
 /// A broker that executes trades and provides market data.
 #[async_trait]
-pub trait BrokerClient: Any {
+pub trait BrokerClient {
     /// Returns the current portfolio state including cash and positions.
     async fn portfolio(&self) -> Result<Portfolio, BrokerError>;
 
