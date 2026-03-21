@@ -15,6 +15,7 @@
     "hathaway",
     "ibapi",
     "ibgateway",
+    "intraday",
     "macd",
     "mafty",
     "marketdata",
@@ -29,6 +30,7 @@
     "timestamptz",
     "uninlined",
     "uuidv7",
-    "valkey"
+    "valkey",
+    "vwap"
   ]
 }

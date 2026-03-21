@@ -48,8 +48,8 @@ Additional risk rules (sector concentration, stop-loss, profit-taking) are embed
 
 The prompt in `prompt.rs` establishes:
 
-- Persona: A senior equity research analyst with 30+ years of experience at a major asset management firm.
-- Investment philosophy: Quality bias, margin of safety, long-term compounding with tactical overlays.
+- Persona: A senior equity trader and research analyst with 30+ years of experience spanning institutional asset management and active day trading.
+- Investment philosophy: Multi-horizon alpha combining long-term core positions with tactical swing trades and opportunistic intraday trades, quality bias, margin of safety, and capital preservation.
 - Analytical framework: Fundamental (valuation, earnings quality, moat), technical (moving averages, RSI, volume), and macroeconomic (Fed policy, yield curve, PMI).
 - Output format: Structured JSON matching the `TradeDecision` type, ensuring reliable parsing.
 
