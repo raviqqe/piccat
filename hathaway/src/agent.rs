@@ -5,7 +5,7 @@ mod config;
 pub use self::config::AgentConfig;
 use crate::{
     Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
-    ai_client::AiClient, broker::BrokerClient, trade_store::TradeStore,
+    ai_client::AiClient, broker::BrokerClient, timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -13,13 +13,14 @@ use futures::future::join_all;
 use log::{error, info, warn};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
-use tokio::{spawn, time::sleep, try_join};
+use tokio::{spawn, try_join};
 
 /// A trading agent.
 pub struct TradingAgent {
     ai_client: Box<dyn AiClient>,
     broker: Arc<dyn BrokerClient + Send + Sync>,
     store: Arc<dyn TradeStore + Send + Sync>,
+    timer: Arc<dyn Timer + Send + Sync>,
     watch_symbols: Vec<String>,
     config: AgentConfig,
 }
@@ -30,6 +31,7 @@ impl TradingAgent {
         ai_client: Box<dyn AiClient>,
         broker: Arc<dyn BrokerClient + Send + Sync>,
         store: Arc<dyn TradeStore + Send + Sync>,
+        timer: Arc<dyn Timer + Send + Sync>,
         watch_symbols: Vec<String>,
         config: AgentConfig,
     ) -> Self {
@@ -37,6 +39,7 @@ impl TradingAgent {
             ai_client,
             broker,
             store,
+            timer,
             watch_symbols,
             config,
         }
@@ -49,10 +52,10 @@ impl TradingAgent {
             self.watch_symbols.len()
         );
 
-        let mut previous_time = Utc::now();
+        let mut previous_time = self.timer.now().await;
 
         loop {
-            let current_time = Utc::now();
+            let current_time = self.timer.now().await;
 
             if let Err(error) = self.run_cycle(previous_time, current_time).await {
                 // TODO Report an error.
@@ -62,7 +65,7 @@ impl TradingAgent {
                     "backing off for {}s",
                     self.config.error_backoff().as_secs_f64()
                 );
-                sleep(self.config.error_backoff()).await;
+                self.timer.sleep(self.config.error_backoff()).await;
                 continue;
             }
 
@@ -160,7 +163,7 @@ impl TradingAgent {
 
         info!("cycle completed, sleeping for {}s", interval.as_secs_f64());
 
-        sleep(interval).await;
+        self.timer.sleep(interval).await;
 
         Ok(())
     }
@@ -259,7 +262,7 @@ mod tests {
     use super::*;
     use crate::{
         Decision, Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction,
-        TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient,
+        TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient, timer::StubTimer,
         trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
@@ -305,36 +308,49 @@ mod tests {
 
     fn create_agent(
         decisions: Vec<Result<Decision, crate::AiError>>,
-    ) -> (TradingAgent, Arc<StubBrokerClient>, Arc<FakeTradeStore>) {
+    ) -> (
+        TradingAgent,
+        Arc<StubBrokerClient>,
+        Arc<FakeTradeStore>,
+        Arc<StubTimer>,
+    ) {
         create_agent_with_config(decisions, default_config())
     }
 
     fn create_agent_with_config(
         decisions: Vec<Result<Decision, crate::AiError>>,
         config: AgentConfig,
-    ) -> (TradingAgent, Arc<StubBrokerClient>, Arc<FakeTradeStore>) {
+    ) -> (
+        TradingAgent,
+        Arc<StubBrokerClient>,
+        Arc<FakeTradeStore>,
+        Arc<StubTimer>,
+    ) {
         let broker = Arc::new(StubBrokerClient::new(
             sample_portfolio(),
             sample_market_data(),
         ));
         let store = Arc::new(FakeTradeStore::new());
+        let timer = Arc::new(StubTimer::new(vec![]));
 
         (
             TradingAgent::new(
                 Box::new(StubAiClient::new(decisions)),
                 broker.clone(),
                 store.clone(),
+                timer.clone(),
                 vec!["AAPL".into()],
                 config,
             ),
             broker,
             store,
+            timer,
         )
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn execute_hold_decision() {
-        let (agent, broker, store) = create_agent(vec![Ok(Decision::new(
+        let (agent, broker, store, timer) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![],
                 "Markets stable".into(),
@@ -357,12 +373,12 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(store.recorded_decisions().await.len(), 1);
+        assert_eq!(timer.sleep_durations().await, [Duration::from_secs(300)]);
     }
 
-    // TODO Fix this test.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn clamp_cycle_interval_to_minimum() {
-        let (agent, _, _) = create_agent_with_config(
+        let (agent, _, _, timer) = create_agent_with_config(
             vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![],
@@ -385,11 +401,13 @@ mod tests {
             .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
+
+        assert_eq!(timer.sleep_durations().await, [Duration::from_secs(120)]);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn execute_buy_decision() {
-        let (agent, broker, store) = create_agent(vec![Ok(Decision::new(
+        let (agent, broker, store, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
@@ -440,9 +458,9 @@ mod tests {
         assert_eq!(store.recorded_decisions().await.len(), 1);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn execute_sell_decision() {
-        let (agent, broker, store) = create_agent(vec![Ok(Decision::new(
+        let (agent, broker, store, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
@@ -488,7 +506,7 @@ mod tests {
         assert!(submissions[0].1.result().unwrap().is_ok());
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn reject_buy_order_exceeding_position_ratio() {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: (5 × $100 + 2 × $100) / $1,000 = 0.70 > 0.10 maximum.
@@ -537,6 +555,7 @@ mod tests {
             ))])),
             broker.clone(),
             store.clone(),
+            Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],
             AgentConfig::new(
                 Decimal::new(5, 2),
@@ -564,7 +583,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn submit_buy_order_at_position_ratio_limit() {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
@@ -613,6 +632,7 @@ mod tests {
             ))])),
             broker.clone(),
             store.clone(),
+            Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],
             AgentConfig::new(
                 Decimal::new(5, 2),
@@ -641,7 +661,7 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn reject_cycle_with_low_cash_reserve_ratio() {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
         let agent = TradingAgent::new(
@@ -676,6 +696,7 @@ mod tests {
                 )],
             )),
             Arc::new(FakeTradeStore::new()),
+            Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],
             AgentConfig::new(
                 Decimal::new(50, 2),
@@ -819,9 +840,9 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn reject_cycle_with_short_risk_assessment() {
-        let (agent, _, _) = create_agent(vec![Ok(Decision::new(
+        let (agent, _, _, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(vec![], "Markets stable".into(), "Low risk".into()),
             Duration::from_secs(300),
         ))]);
@@ -838,9 +859,9 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn skip_action_with_short_rationale() {
-        let (agent, broker, _) = create_agent(vec![Ok(Decision::new(
+        let (agent, broker, _, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
