@@ -116,10 +116,10 @@ Rules for the JSON output:
 - `order.side`: Either "buy" or "sell".
 - `order.type`: Either `"market"` for market orders, or `{ "limit": { "price": "150.00" } }` for limit orders. Prefer limit orders.
 - `order.quantity`: Number of whole shares as a string.
-- `rationale`: 2-4 sentences explaining the thesis, catalysts, and risk/reward.
+- `rationale`: 2-4 sentences explaining the thesis, catalysts, and risk/reward. Must be at least _MIN_RATIONALE_LENGTH_ characters.
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
 - `market_outlook`: 2-3 sentences on the current market environment.
-- `risk_assessment`: 2-3 sentences on portfolio-level risks and how your recommendations address them.
+- `risk_assessment`: 2-3 sentences on portfolio-level risks and how your recommendations address them. Must be at least _MIN_RISK_ASSESSMENT_LENGTH_ characters.
 - `cycle_interval`: Number of seconds until the next analysis cycle (minimum: _MIN_CYCLE_INTERVAL_; values below this are clamped). Use shorter intervals (60-300) during high volatility, earnings seasons, or when pending catalysts are imminent. Use longer intervals (300-3600) during stable or low-activity periods.
 - If no trades are warranted, set `actions` to an empty array `[]`.
 - Always respond with valid JSON only. No markdown, no commentary outside the JSON object.
