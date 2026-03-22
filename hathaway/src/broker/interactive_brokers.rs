@@ -254,6 +254,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         status.status, status.filled
                     );
 
+                    // TODO Check the status explicitly.
                     if status.filled > 0.0 {
                         price = Some(Decimal::try_from(status.average_fill_price)?);
                     }
