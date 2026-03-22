@@ -11,8 +11,8 @@ use hathaway::{
     AgentConfig, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore,
     SecretStore, TradingAgent, build_system_prompt,
 };
-use log::info;
 use rust_decimal::Decimal;
+use tracing::info;
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
@@ -101,7 +101,7 @@ fn parse_percentage(value: &str) -> Result<Decimal, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    env_logger::init();
+    tracing_subscriber::fmt::init();
 
     let arguments = Arguments::parse();
 
@@ -115,9 +115,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     info!(
-        "initializing agent with model={}, watching {} symbols",
-        arguments.openai_model,
-        symbols.len(),
+        model = arguments.openai_model.as_str(),
+        symbols = symbols.len(),
+        "initializing agent",
     );
 
     let _cache = feature!(if ("valkey") {

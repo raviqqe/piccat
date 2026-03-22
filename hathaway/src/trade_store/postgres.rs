@@ -7,9 +7,9 @@ use crate::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use log::debug;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row, postgres::PgRow};
+use tracing::debug;
 use uuid::Uuid;
 
 /// A trade store backed by a PostgreSQL-compatible database.
@@ -33,7 +33,7 @@ impl TradeStore for PostgresTradeStore {
         &self,
         submission: &OrderSubmission,
     ) -> Result<(), StoreError> {
-        debug!("recording order submission for {}", submission.order_id(),);
+        debug!(order_id = %submission.order_id(), "recording order submission");
 
         sqlx::query("insert into order_submissions (order_id, created_at) values ($1, $2)")
             .bind(submission.order_id())
@@ -51,7 +51,7 @@ impl TradeStore for PostgresTradeStore {
     ) -> Result<(), StoreError> {
         match result {
             Ok(fulfillment) => {
-                debug!("recording order fulfillment for {order_id}");
+                debug!(%order_id, "recording order fulfillment");
 
                 sqlx::query(
                     "insert into order_fulfillments (order_id, price, created_at)
@@ -63,7 +63,7 @@ impl TradeStore for PostgresTradeStore {
                 .await?;
             }
             Err(message) => {
-                debug!("recording order failure for {order_id}");
+                debug!(%order_id, "recording order failure");
 
                 sqlx::query(
                     "insert into order_failures (order_id, message, created_at)
@@ -80,10 +80,7 @@ impl TradeStore for PostgresTradeStore {
     }
 
     async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError> {
-        debug!(
-            "recording decision with {} actions",
-            decision.actions().len()
-        );
+        debug!(actions = decision.actions().len(), "recording decision",);
 
         let mut transaction = self.pool.begin().await?;
 
@@ -137,7 +134,7 @@ impl TradeStore for PostgresTradeStore {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<Order>, StoreError> {
-        debug!("fetching orders from {from} to {to}");
+        debug!(%from, %to, "fetching orders");
 
         sqlx::query(
             "select id, symbol, side, order_type, limit_price, quantity, created_at
@@ -159,7 +156,7 @@ impl TradeStore for PostgresTradeStore {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
-        debug!("fetching concluded order submissions from {from} to {to}");
+        debug!(%from, %to, "fetching concluded order submissions");
 
         sqlx::query(
             "select
