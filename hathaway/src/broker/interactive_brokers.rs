@@ -1,6 +1,8 @@
 //! A client for the Interactive Brokers TWS API.
 
 // spell-checker: ignore forex nhig nlow
+// spell-checker: ignore apenorm mktcap ttmepsxclx ttmroe ttmroic revchngyr
+// spell-checker: ignore qtotd qcurratio ttmnpmgn ttmgrosmgn ttmfcfshr
 
 use super::BrokerError;
 use crate::{
@@ -25,6 +27,7 @@ use tracing::{debug, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
 const FUNDAMENTAL_RATIOS_TICK: &str = "47";
+const MISC_STATS_TICK: &str = "165";
 
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersBrokerClient {
@@ -93,7 +96,7 @@ impl InteractiveBrokersBrokerClient {
             .client
             .market_data(&Contract::stock(symbol).build())
             .snapshot()
-            .generic_ticks(&[FUNDAMENTAL_RATIOS_TICK])
+            .generic_ticks(&[FUNDAMENTAL_RATIOS_TICK, MISC_STATS_TICK])
             .subscribe()
             .await?;
 
@@ -102,6 +105,11 @@ impl InteractiveBrokersBrokerClient {
         let mut low = Decimal::ZERO;
         let mut close = Decimal::ZERO;
         let mut volume = 0;
+        let mut bid = None;
+        let mut ask = None;
+        let mut bid_size = None;
+        let mut ask_size = None;
+        let mut average_volume = None;
         let mut fundamentals = Fundamentals::new();
 
         while let Some(result) = subscription.next().await {
@@ -114,14 +122,18 @@ impl InteractiveBrokersBrokerClient {
                         TickType::High => high = price,
                         TickType::Low => low = price,
                         TickType::Close | TickType::Last => close = price,
+                        TickType::Bid => bid = Some(price),
+                        TickType::Ask => ask = Some(price),
                         _ => {}
                     }
                 }
-                TickTypes::Size(tick) => {
-                    if tick.tick_type == TickType::Volume {
-                        volume = tick.size as u64;
-                    }
-                }
+                TickTypes::Size(tick) => match tick.tick_type {
+                    TickType::Volume => volume = tick.size as u64,
+                    TickType::BidSize => bid_size = Some(tick.size as u64),
+                    TickType::AskSize => ask_size = Some(tick.size as u64),
+                    TickType::AvgVolume => average_volume = Some(tick.size as u64),
+                    _ => {}
+                },
                 TickTypes::PriceSize(tick) => {
                     let price = Decimal::try_from(tick.price)?;
 
@@ -130,6 +142,14 @@ impl InteractiveBrokersBrokerClient {
                         TickType::High => high = price,
                         TickType::Low => low = price,
                         TickType::Close | TickType::Last => close = price,
+                        TickType::Bid => bid = Some(price),
+                        TickType::Ask => ask = Some(price),
+                        _ => {}
+                    }
+
+                    match tick.size_tick_type {
+                        TickType::BidSize => bid_size = Some(tick.size as u64),
+                        TickType::AskSize => ask_size = Some(tick.size as u64),
                         _ => {}
                     }
                 }
@@ -156,7 +176,12 @@ impl InteractiveBrokersBrokerClient {
             volume,
             Utc::now(),
             Some(fundamentals),
-        ))
+        )
+        .with_bid(bid)
+        .with_ask(ask)
+        .with_bid_size(bid_size)
+        .with_ask_size(ask_size)
+        .with_average_volume(average_volume))
     }
 
     fn parse_fundamental_ratios(ratios: &str) -> Fundamentals {
@@ -167,20 +192,29 @@ impl InteractiveBrokersBrokerClient {
                 continue;
             };
             let setter = match key {
-                "APENORM" => Fundamentals::set_pe_ratio,
-                "TTMEPSXCLX" => Fundamentals::set_eps,
-                "MKTCAP" => Fundamentals::set_market_cap,
-                "YIELD" => Fundamentals::set_dividend_yield,
-                "BETA" => Fundamentals::set_beta,
-                "NHIG" => Fundamentals::set_fifty_two_week_high,
-                "NLOW" => Fundamentals::set_fifty_two_week_low,
+                "APENORM" => Fundamentals::with_pe_ratio,
+                "TTMEPSXCLX" => Fundamentals::with_eps,
+                "MKTCAP" => Fundamentals::with_market_cap,
+                "YIELD" => Fundamentals::with_dividend_yield,
+                "BETA" => Fundamentals::with_beta,
+                "NHIG" => Fundamentals::with_fifty_two_week_high,
+                "NLOW" => Fundamentals::with_fifty_two_week_low,
+                "REVCHNGYR" => Fundamentals::with_revenue_growth,
+                "TTMROE" => Fundamentals::with_roe,
+                "TTMROIC" => Fundamentals::with_roic,
+                "PRICE2BK" => Fundamentals::with_price_to_book,
+                "QTOTD2EQ" => Fundamentals::with_debt_to_equity,
+                "QCURRATIO" => Fundamentals::with_current_ratio,
+                "TTMNPMGN" => Fundamentals::with_net_profit_margin,
+                "TTMGROSMGN" => Fundamentals::with_gross_margin,
+                "TTMFCFSHR" => Fundamentals::with_free_cash_flow_per_share,
                 _ => continue,
             };
             let Ok(decimal) = value.parse::<Decimal>() else {
                 continue;
             };
 
-            fundamentals = setter(fundamentals, decimal);
+            fundamentals = setter(fundamentals, Some(decimal));
         }
 
         fundamentals
@@ -322,8 +356,6 @@ impl From<ibapi::Error> for BrokerError {
 mod tests {
     use super::*;
 
-    // spell-checker: ignore apenorm mktcap ttmepsxclx
-
     #[test]
     fn convert_buy_side() {
         assert!(matches!(Into::<Action>::into(OrderSide::Buy), Action::Buy));
@@ -357,7 +389,9 @@ mod tests {
     #[test]
     fn parse_all_ratios() {
         let fundamentals = InteractiveBrokersBrokerClient::parse_fundamental_ratios(
-            "APENORM=28.50;TTMEPSXCLX=6.30;MKTCAP=3000000;YIELD=0.55;BETA=1.20;NHIG=199.62;NLOW=164.08",
+            "APENORM=28.50;TTMEPSXCLX=6.30;MKTCAP=3000000;YIELD=0.55;BETA=1.20;NHIG=199.62;NLOW=164.08;\
+             REVCHNGYR=12.50;TTMROE=35.20;TTMROIC=28.10;PRICE2BK=45.30;QTOTD2EQ=1.80;\
+             QCURRATIO=1.05;TTMNPMGN=25.40;TTMGROSMGN=43.60;TTMFCFSHR=6.50",
         );
 
         assert_eq!(fundamentals.pe_ratio(), Some(Decimal::new(2850, 2)));
@@ -372,6 +406,21 @@ mod tests {
         assert_eq!(
             fundamentals.fifty_two_week_low(),
             Some(Decimal::new(16408, 2))
+        );
+        assert_eq!(fundamentals.revenue_growth(), Some(Decimal::new(1250, 2)));
+        assert_eq!(fundamentals.roe(), Some(Decimal::new(3520, 2)));
+        assert_eq!(fundamentals.roic(), Some(Decimal::new(2810, 2)));
+        assert_eq!(fundamentals.price_to_book(), Some(Decimal::new(4530, 2)));
+        assert_eq!(fundamentals.debt_to_equity(), Some(Decimal::new(180, 2)));
+        assert_eq!(fundamentals.current_ratio(), Some(Decimal::new(105, 2)));
+        assert_eq!(
+            fundamentals.net_profit_margin(),
+            Some(Decimal::new(2540, 2))
+        );
+        assert_eq!(fundamentals.gross_margin(), Some(Decimal::new(4360, 2)));
+        assert_eq!(
+            fundamentals.free_cash_flow_per_share(),
+            Some(Decimal::new(650, 2))
         );
     }
 

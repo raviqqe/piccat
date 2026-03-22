@@ -23,6 +23,7 @@
     "octocov",
     "ohlcv",
     "raviqqe",
+    "roic",
     "rustls",
     "serde",
     "sqlx",
