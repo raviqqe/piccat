@@ -32,10 +32,10 @@ cfg-elif = "0.6.5"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
-env_logger = "0.11.9"
 futures = "0.3.32"
 ibapi = "2.10.0"
-log = "0.4.29"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 moka = { version = "0.12.14", features = ["future"] }
 redis = { version = "1.0.5", default-features = false, features = [
   "aio",

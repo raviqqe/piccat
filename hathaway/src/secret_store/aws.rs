@@ -12,7 +12,7 @@ use aws_smithy_http_client::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use core::fmt::Debug;
-use log::debug;
+use tracing::debug;
 use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 
 /// A secret store backed by AWS Secrets Manager.
@@ -63,7 +63,7 @@ fn root_certificates_pem() -> Vec<u8> {
 #[async_trait]
 impl SecretStore for AwsSecretStore {
     async fn get(&self, name: &str) -> Result<String, SecretError> {
-        debug!("fetching secret: {name}");
+        debug!(name, "fetching secret");
 
         self.client
             .get_secret_value()

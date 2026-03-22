@@ -10,10 +10,12 @@ use crate::{
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
-use log::{error, info, warn};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{spawn, try_join};
+use tracing::{error, info, warn};
+
+const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 
 /// A trading agent.
 pub struct TradingAgent {
@@ -47,10 +49,7 @@ impl TradingAgent {
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
-        info!(
-            "starting trading agent, watching {} symbols",
-            self.watch_symbols.len()
-        );
+        info!(symbols = self.watch_symbols.len(), "starting trading agent");
 
         let mut previous_time = self.timer.now().await;
 
@@ -58,12 +57,11 @@ impl TradingAgent {
             let current_time = self.timer.now().await;
 
             if let Err(error) = self.run_cycle(previous_time, current_time).await {
-                // TODO Report an error.
-                error!("cycle failed: {error}");
+                error!(%error, "cycle failed");
 
                 info!(
-                    "backing off for {}s",
-                    self.config.error_backoff().as_secs_f64()
+                    backoff_seconds = self.config.error_backoff().as_secs_f64(),
+                    "backing off",
                 );
                 self.timer.sleep(self.config.error_backoff()).await;
                 continue;
@@ -89,10 +87,10 @@ impl TradingAgent {
             .await?;
 
         info!(
-            "portfolio: cash={}, positions={}, concluded submissions={}",
-            portfolio.cash(),
-            portfolio.positions().len(),
-            concluded_submissions.len(),
+            cash = %portfolio.cash(),
+            positions = portfolio.positions().len(),
+            concluded_submissions = concluded_submissions.len(),
+            "portfolio",
         );
 
         let decision = self
@@ -102,9 +100,13 @@ impl TradingAgent {
         self.store.create_decision(decision.trade()).await?;
 
         info!(
-            "AI decision: {} actions, outlook: {}",
-            decision.trade().actions().len(),
-            &decision.trade().market_outlook()[..decision.trade().market_outlook().len().min(80)],
+            actions = decision.trade().actions().len(),
+            outlook = &decision.trade().market_outlook()[..decision
+                .trade()
+                .market_outlook()
+                .len()
+                .min(MAX_MARKET_OUTLOOK_LENGTH)],
+            "trade decision",
         );
 
         if decision.trade().risk_assessment().chars().count()
@@ -152,8 +154,7 @@ impl TradingAgent {
             )
         {
             if let Err(error) = result {
-                // TODO Report an error.
-                warn!("skipping order for {}: {error}", action.order().symbol());
+                warn!(symbol = action.order().symbol(), %error, "skipping order");
             }
         }
 
@@ -161,7 +162,7 @@ impl TradingAgent {
             .cycle_interval()
             .max(self.config.min_cycle_interval());
 
-        info!("cycle completed, sleeping for {}s", interval.as_secs_f64());
+        info!(sleep_seconds = interval.as_secs_f64(), "cycle completed",);
 
         self.timer.sleep(interval).await;
 
@@ -212,21 +213,22 @@ impl TradingAgent {
 
             if let Err(error) = store.update_order_submission(order.id(), &result).await {
                 error!(
-                    "failed to update order submission for {}: {error}",
-                    order.symbol()
+                    symbol = order.symbol(),
+                    %error,
+                    "failed to update order submission",
                 );
             }
 
             if fulfilled {
                 info!(
-                    "submitted {} {} {} shares of {}",
-                    order.side(),
-                    order.r#type(),
-                    order.quantity(),
-                    order.symbol(),
+                    side = %order.side(),
+                    order_type = %order.r#type(),
+                    quantity = %order.quantity(),
+                    symbol = order.symbol(),
+                    "submitted order",
                 );
             } else {
-                warn!("order submission failed for {}", order.symbol());
+                warn!(symbol = order.symbol(), "order submission failed");
             }
         });
 

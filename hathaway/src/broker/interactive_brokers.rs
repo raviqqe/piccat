@@ -20,8 +20,8 @@ use ibapi::{
         order_builder::{limit_order, market_order},
     },
 };
-use log::{debug, warn};
 use rust_decimal::Decimal;
+use tracing::{debug, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
 const FUNDAMENTAL_RATIOS_TICK: &str = "47";
@@ -69,10 +69,10 @@ impl InteractiveBrokersBrokerClient {
             let quantity = Decimal::try_from(position.position)?;
 
             if quantity.is_zero() || position.contract.security_type != SecurityType::Stock {
-                // TODO Report an error.
                 warn!(
-                    "skipping unsupported security type {:?} for {}",
-                    position.contract.security_type, position.contract.symbol,
+                    symbol = position.contract.symbol.as_str(),
+                    security_type = ?position.contract.security_type,
+                    "skipping unsupported security type",
                 );
                 continue;
             }
@@ -200,13 +200,12 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn market_data(&self, symbols: &[String]) -> Result<Vec<MarketData>, BrokerError> {
         Ok(join_all(symbols.iter().map(|symbol| async move {
-            debug!("fetching market data for {symbol}");
+            debug!(symbol, "fetching market data");
 
             match self.fetch_snapshot(symbol).await {
                 Ok(data) => Some(data),
                 Err(error) => {
-                    // TODO Report an error.
-                    warn!("skipping market data for {symbol}: {error}");
+                    warn!(symbol, %error, "skipping market data");
                     None
                 }
             }
@@ -218,7 +217,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     }
 
     async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
-        debug!("submitting order for {} {}", order.side(), order.symbol());
+        debug!(side = %order.side(), symbol = order.symbol(), "submitting order");
 
         let quantity = order
             .quantity()
@@ -250,8 +249,10 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             match update? {
                 PlaceOrder::OrderStatus(status) => {
                     debug!(
-                        "order {order_id} status: {}, filled: {}",
-                        status.status, status.filled
+                        order_id,
+                        status = status.status.as_str(),
+                        filled = status.filled,
+                        "order status",
                     );
 
                     // TODO Check the status explicitly.
@@ -261,8 +262,11 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                 }
                 PlaceOrder::Message(notice) => {
                     if notice.code >= 2100 {
-                        // TODO Report an error.
-                        warn!("order notice: {} - {}", notice.code, notice.message);
+                        warn!(
+                            code = notice.code,
+                            message = notice.message.as_str(),
+                            "order notice"
+                        );
                     }
                 }
                 PlaceOrder::CommissionReport(_)

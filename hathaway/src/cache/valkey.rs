@@ -4,8 +4,8 @@ use super::CacheError;
 use crate::cache::Cache;
 use async_trait::async_trait;
 use core::time::Duration;
-use log::debug;
 use redis::{AsyncCommands, Client, RedisError, aio::ConnectionManager};
+use tracing::debug;
 
 /// A cache backed by a Valkey or Redis-compatible server.
 pub struct ValkeyCache {
@@ -24,13 +24,13 @@ impl ValkeyCache {
 #[async_trait]
 impl Cache for ValkeyCache {
     async fn get(&self, key: &str) -> Result<Option<String>, CacheError> {
-        debug!("cache get: {key}");
+        debug!(key, "cache get");
 
         Ok(self.connection.clone().get(key).await?)
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Option<Duration>) -> Result<(), CacheError> {
-        debug!("cache set: {key}");
+        debug!(key, "cache set");
 
         let mut connection = self.connection.clone();
 
@@ -44,7 +44,7 @@ impl Cache for ValkeyCache {
     }
 
     async fn remove(&self, key: &str) -> Result<(), CacheError> {
-        debug!("cache remove: {key}");
+        debug!(key, "cache remove");
 
         Ok(self.connection.clone().del(key).await?)
     }

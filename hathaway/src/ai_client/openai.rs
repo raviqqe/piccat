@@ -9,8 +9,8 @@ use async_openai::{
     types::responses::{CreateResponse, InputParam, OutputItem, OutputMessageContent, Response},
 };
 use async_trait::async_trait;
-use log::debug;
 use tokio::sync::Mutex;
+use tracing::debug;
 
 /// An AI client backed by the OpenAI Responses API.
 pub struct OpenAiClient {
@@ -104,7 +104,7 @@ impl AiClient for OpenAiClient {
             ..Default::default()
         };
 
-        debug!("sending analysis request to OpenAI");
+        debug!("sending analysis request");
 
         let response = self.client.responses().create(request).await?;
 
@@ -113,7 +113,7 @@ impl AiClient for OpenAiClient {
         let content = Self::extract_text(&response)
             .ok_or_else(|| AiError::Other("no text in response".into()))?;
 
-        debug!("received AI response: {content}");
+        debug!(content, "received AI response");
 
         Ok(serde_json::from_str(content)?)
     }
