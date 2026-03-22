@@ -293,7 +293,7 @@ mod tests {
             DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
                 .unwrap()
                 .into(),
-            Some(Fundamentals::new().set_pe_ratio(Decimal::new(2850, 2))),
+            Some(Fundamentals::new().with_pe_ratio(Some(Decimal::new(2850, 2)))),
         )]
     }
 
