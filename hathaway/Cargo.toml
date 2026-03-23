@@ -6,6 +6,7 @@ publish.workspace = true
 
 [features]
 default = []
+integration = []
 aws = [
   "dep:aws-config",
   "dep:aws-sdk-secretsmanager",

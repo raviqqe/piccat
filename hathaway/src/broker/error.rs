@@ -5,6 +5,7 @@ use core::{
     fmt::{self, Display, Formatter},
 };
 use rust_decimal::Error as DecimalError;
+use tokio::time::error::Elapsed;
 
 /// A broker error.
 #[derive(Debug, PartialEq)]
@@ -17,6 +18,8 @@ pub enum BrokerError {
     OrderRejected(String),
     /// An other error.
     Other(String),
+    /// A timeout.
+    Timeout(String),
 }
 
 impl Error for BrokerError {}
@@ -28,6 +31,7 @@ impl Display for BrokerError {
             Self::DecimalParse(error) => write!(formatter, "decimal parse: {error}"),
             Self::OrderRejected(reason) => write!(formatter, "order rejected: {reason}"),
             Self::Other(message) => write!(formatter, "{message}"),
+            Self::Timeout(message) => write!(formatter, "timeout: {message}"),
         }
     }
 }
@@ -35,6 +39,12 @@ impl Display for BrokerError {
 impl From<DecimalError> for BrokerError {
     fn from(error: DecimalError) -> Self {
         Self::DecimalParse(error)
+    }
+}
+
+impl From<Elapsed> for BrokerError {
+    fn from(error: Elapsed) -> Self {
+        Self::Timeout(error.to_string())
     }
 }
 
