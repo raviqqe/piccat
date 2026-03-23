@@ -4,10 +4,9 @@
 // spell-checker: ignore ttmroe ttmroic qtotd qcurratio ttmnpmgn ttmgrosmgn
 // spell-checker: ignore ttmfcfshr
 
-use super::BrokerError;
+use super::{BrokerClient, BrokerError};
 use crate::{
     Fundamentals, MarketData, Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position,
-    broker::BrokerClient,
 };
 use async_trait::async_trait;
 use chrono::Utc;

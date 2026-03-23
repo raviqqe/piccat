@@ -5,7 +5,7 @@ extern crate alloc;
 mod agent;
 mod ai_client;
 mod asset;
-mod broker;
+mod broker_client;
 mod cache;
 mod decision;
 mod error;
@@ -29,7 +29,7 @@ pub use self::{
     agent::{AgentConfig, TradingAgent},
     ai_client::{AiClient, AiError, OpenAiClient},
     asset::Asset,
-    broker::{BrokerClient, BrokerError, InteractiveBrokersBrokerClient},
+    broker_client::{BrokerClient, BrokerError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
     decision::Decision,
     error::Error,
