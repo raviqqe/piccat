@@ -13,7 +13,7 @@ use futures::future::join_all;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{spawn, try_join};
-use tracing::{error, info, warn};
+use tracing::{error, info, instrument, warn};
 
 const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 
@@ -72,6 +72,7 @@ impl TradingAgent {
     }
 
     /// Runs a cycle.
+    #[instrument(skip_all)]
     async fn run_cycle(
         &self,
         previous_time: DateTime<Utc>,
@@ -169,6 +170,7 @@ impl TradingAgent {
         Ok(())
     }
 
+    #[instrument(skip_all, fields(symbol = action.order().symbol()))]
     async fn run_action(
         &self,
         action: &TradeAction,
