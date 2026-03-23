@@ -11,8 +11,13 @@ use hathaway::{
     AgentConfig, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore,
     SecretStore, TradingAgent, build_system_prompt,
 };
+use opentelemetry::trace::TracerProvider as _;
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
+use opentelemetry_otlp::{LogExporter, SpanExporter};
+use opentelemetry_sdk::{logs::SdkLoggerProvider, trace::SdkTracerProvider};
 use rust_decimal::Decimal;
 use tracing::info;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
@@ -101,8 +106,36 @@ fn parse_percentage(value: &str) -> Result<Decimal, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    tracing_subscriber::fmt::init();
+    let (tracer_provider, logger_provider) = init_telemetry()?;
 
+    let result = run().await;
+
+    tracer_provider.shutdown()?;
+    logger_provider.shutdown()?;
+
+    result
+}
+
+fn init_telemetry() -> Result<(SdkTracerProvider, SdkLoggerProvider), Box<dyn Error>> {
+    let tracer_provider = SdkTracerProvider::builder()
+        .with_batch_exporter(SpanExporter::builder().with_tonic().build()?)
+        .build();
+
+    let logger_provider = SdkLoggerProvider::builder()
+        .with_batch_exporter(LogExporter::builder().with_tonic().build()?)
+        .build();
+
+    tracing_subscriber::registry()
+        .with(EnvFilter::from_default_env())
+        .with(tracing_subscriber::fmt::layer())
+        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer("hathaway")))
+        .with(OpenTelemetryTracingBridge::new(&logger_provider))
+        .init();
+
+    Ok((tracer_provider, logger_provider))
+}
+
+async fn run() -> Result<(), Box<dyn Error>> {
     let arguments = Arguments::parse();
 
     let symbols = if arguments.symbol.is_empty() {
