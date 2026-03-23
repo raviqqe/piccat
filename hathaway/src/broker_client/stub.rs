@@ -1,7 +1,7 @@
 //! A stub broker.
 
-use super::BrokerError;
-use crate::{MarketData, Order, OrderFulfillment, OrderType, Portfolio, broker::BrokerClient};
+use super::{BrokerClient, BrokerError};
+use crate::{MarketData, Order, OrderFulfillment, OrderType, Portfolio};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 

@@ -5,7 +5,7 @@ mod config;
 pub use self::config::AgentConfig;
 use crate::{
     Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
-    ai_client::AiClient, broker::BrokerClient, timer::Timer, trade_store::TradeStore,
+    ai_client::AiClient, broker_client::BrokerClient, timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -266,7 +266,7 @@ mod tests {
     use super::*;
     use crate::{
         Decision, Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction,
-        TradeDecision, ai_client::StubAiClient, broker::StubBrokerClient, timer::StubTimer,
+        TradeDecision, ai_client::StubAiClient, broker_client::StubBrokerClient, timer::StubTimer,
         trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
