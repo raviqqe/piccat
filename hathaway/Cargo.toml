@@ -35,7 +35,7 @@ clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
 futures = "0.3.32"
 ibapi = "2.10.0"
-moka = { version = "0.12.14", features = ["future"] }
+moka = { version = "0.12.15", features = ["future"] }
 opentelemetry = "0.31.0"
 opentelemetry-appender-tracing = "0.31.1"
 opentelemetry-otlp = { version = "0.31.1", features = ["grpc-tonic", "logs"] }
