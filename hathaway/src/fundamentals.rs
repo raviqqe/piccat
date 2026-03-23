@@ -16,8 +16,10 @@ pub struct Fundamentals {
     dividend_yield: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     beta: Option<Decimal>,
+    // TODO Move this to market data?
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fifty_two_week_high: Option<Decimal>,
+    // TODO Move this to market data?
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fifty_two_week_low: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
