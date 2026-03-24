@@ -121,7 +121,7 @@ impl TradingAgent {
 
         let market_data = market_data
             .iter()
-            .map(|data| (data.symbol(), data.close()))
+            .filter_map(|data| Some((data.symbol(), data.last().or(data.close())?)))
             .collect::<HashMap<_, _>>();
         let total_value = portfolio.cash()
             + portfolio
@@ -285,18 +285,22 @@ mod tests {
     }
 
     fn sample_market_data() -> Vec<MarketData> {
-        vec![MarketData::new(
-            "AAPL".into(),
-            Decimal::new(14900, 2),
-            Decimal::new(15200, 2),
-            Decimal::new(14850, 2),
-            Decimal::new(15100, 2),
-            1_000_000,
-            DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                .unwrap()
-                .into(),
-            Some(Fundamentals::new().with_pe_ratio(Some(Decimal::new(2850, 2)))),
-        )]
+        vec![
+            MarketData::new(
+                "AAPL".into(),
+                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                    .unwrap()
+                    .into(),
+            )
+            .with_open(Some(Decimal::new(14900, 2)))
+            .with_high(Some(Decimal::new(15200, 2)))
+            .with_low(Some(Decimal::new(14850, 2)))
+            .with_close(Some(Decimal::new(15100, 2)))
+            .with_volume(Some(1_000_000))
+            .with_fundamentals(Some(
+                Fundamentals::new().with_pe_ratio(Some(Decimal::new(2850, 2))),
+            )),
+        ]
     }
 
     fn default_config() -> AgentConfig {
@@ -523,18 +527,15 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![MarketData::new(
-                "AAPL".into(),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                1_000_000,
-                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                    .unwrap()
-                    .into(),
-                None,
-            )],
+            vec![
+                MarketData::new(
+                    "AAPL".into(),
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                )
+                .with_close(Some(Decimal::new(100_00, 2))),
+            ],
         ));
         let store = Arc::new(FakeTradeStore::new());
         let agent = TradingAgent::new(
@@ -600,18 +601,15 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![MarketData::new(
-                "AAPL".into(),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                Decimal::new(100_00, 2),
-                1_000_000,
-                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                    .unwrap()
-                    .into(),
-                None,
-            )],
+            vec![
+                MarketData::new(
+                    "AAPL".into(),
+                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                        .unwrap()
+                        .into(),
+                )
+                .with_close(Some(Decimal::new(100_00, 2))),
+            ],
         ));
         let store = Arc::new(FakeTradeStore::new());
         let agent = TradingAgent::new(
@@ -686,18 +684,15 @@ mod tests {
                         Decimal::new(100_00, 2),
                     )],
                 ),
-                vec![MarketData::new(
-                    "AAPL".into(),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    Decimal::new(100_00, 2),
-                    1_000_000,
-                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                        .unwrap()
-                        .into(),
-                    None,
-                )],
+                vec![
+                    MarketData::new(
+                        "AAPL".into(),
+                        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                            .unwrap()
+                            .into(),
+                    )
+                    .with_close(Some(Decimal::new(100_00, 2))),
+                ],
             )),
             Arc::new(FakeTradeStore::new()),
             Arc::new(StubTimer::new(vec![])),

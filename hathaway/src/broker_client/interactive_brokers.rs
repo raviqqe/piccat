@@ -42,7 +42,6 @@ impl InteractiveBrokersBrokerClient {
     pub async fn new(address: &str, client_id: i32) -> Result<Self, BrokerError> {
         let client = Client::connect(address, client_id).await?;
 
-        // TODO Use live data.
         client
             .switch_market_data_type(MarketDataType::DelayedFrozen)
             .await?;
@@ -113,16 +112,23 @@ impl InteractiveBrokersBrokerClient {
             .subscribe()
             .await?;
 
-        let mut open = Decimal::ZERO;
-        let mut high = Decimal::ZERO;
-        let mut low = Decimal::ZERO;
-        let mut close = Decimal::ZERO;
-        let mut volume = 0;
+        let mut open = None;
+        let mut high = None;
+        let mut low = None;
+        let mut close = None;
+        let mut last = None;
+        let mut volume = None;
         let mut bid = None;
         let mut ask = None;
         let mut bid_size = None;
         let mut ask_size = None;
         let mut average_volume = None;
+        let mut thirteen_week_high = None;
+        let mut thirteen_week_low = None;
+        let mut twenty_six_week_high = None;
+        let mut twenty_six_week_low = None;
+        let mut fifty_two_week_high = None;
+        let mut fifty_two_week_low = None;
         let mut fundamentals = Fundamentals::new();
         let mut tick_timeout = INITIAL_TICK_TIMEOUT;
 
@@ -141,26 +147,24 @@ impl InteractiveBrokersBrokerClient {
                     let price = Decimal::try_from(tick.price)?;
 
                     match tick.tick_type {
-                        TickType::Open | TickType::DelayedOpen => open = price,
-                        TickType::High | TickType::DelayedHigh => high = price,
-                        TickType::Low | TickType::DelayedLow => low = price,
-                        TickType::Close
-                        | TickType::Last
-                        | TickType::DelayedClose
-                        | TickType::DelayedLast => close = price,
+                        TickType::Open | TickType::DelayedOpen => open = Some(price),
+                        TickType::High | TickType::DelayedHigh => high = Some(price),
+                        TickType::Low | TickType::DelayedLow => low = Some(price),
+                        TickType::Close | TickType::DelayedClose => close = Some(price),
+                        TickType::Last | TickType::DelayedLast => last = Some(price),
                         TickType::Bid | TickType::DelayedBid => bid = Some(price),
                         TickType::Ask | TickType::DelayedAsk => ask = Some(price),
-                        TickType::High52Week => {
-                            fundamentals = fundamentals.with_fifty_two_week_high(Some(price))
-                        }
-                        TickType::Low52Week => {
-                            fundamentals = fundamentals.with_fifty_two_week_low(Some(price))
-                        }
+                        TickType::High13Week => thirteen_week_high = Some(price),
+                        TickType::Low13Week => thirteen_week_low = Some(price),
+                        TickType::High26Week => twenty_six_week_high = Some(price),
+                        TickType::Low26Week => twenty_six_week_low = Some(price),
+                        TickType::High52Week => fifty_two_week_high = Some(price),
+                        TickType::Low52Week => fifty_two_week_low = Some(price),
                         _ => {}
                     }
                 }
                 TickTypes::Size(tick) => match tick.tick_type {
-                    TickType::Volume | TickType::DelayedVolume => volume = tick.size as u64,
+                    TickType::Volume | TickType::DelayedVolume => volume = Some(tick.size as u64),
                     TickType::BidSize | TickType::DelayedBidSize => {
                         bid_size = Some(tick.size as u64)
                     }
@@ -174,21 +178,19 @@ impl InteractiveBrokersBrokerClient {
                     let price = Decimal::try_from(tick.price)?;
 
                     match tick.price_tick_type {
-                        TickType::Open | TickType::DelayedOpen => open = price,
-                        TickType::High | TickType::DelayedHigh => high = price,
-                        TickType::Low | TickType::DelayedLow => low = price,
-                        TickType::Close
-                        | TickType::Last
-                        | TickType::DelayedClose
-                        | TickType::DelayedLast => close = price,
+                        TickType::Open | TickType::DelayedOpen => open = Some(price),
+                        TickType::High | TickType::DelayedHigh => high = Some(price),
+                        TickType::Low | TickType::DelayedLow => low = Some(price),
+                        TickType::Close | TickType::DelayedClose => close = Some(price),
+                        TickType::Last | TickType::DelayedLast => last = Some(price),
                         TickType::Bid | TickType::DelayedBid => bid = Some(price),
                         TickType::Ask | TickType::DelayedAsk => ask = Some(price),
-                        TickType::High52Week => {
-                            fundamentals = fundamentals.with_fifty_two_week_high(Some(price))
-                        }
-                        TickType::Low52Week => {
-                            fundamentals = fundamentals.with_fifty_two_week_low(Some(price))
-                        }
+                        TickType::High13Week => thirteen_week_high = Some(price),
+                        TickType::Low13Week => thirteen_week_low = Some(price),
+                        TickType::High26Week => twenty_six_week_high = Some(price),
+                        TickType::Low26Week => twenty_six_week_low = Some(price),
+                        TickType::High52Week => fifty_two_week_high = Some(price),
+                        TickType::Low52Week => fifty_two_week_low = Some(price),
                         _ => {}
                     }
 
@@ -250,21 +252,25 @@ impl InteractiveBrokersBrokerClient {
 
         subscription.cancel().await;
 
-        Ok(MarketData::new(
-            symbol.to_owned(),
-            open,
-            high,
-            low,
-            close,
-            volume,
-            Utc::now(),
-            Some(fundamentals),
-        )
-        .with_bid(bid)
-        .with_ask(ask)
-        .with_bid_size(bid_size)
-        .with_ask_size(ask_size)
-        .with_average_volume(average_volume))
+        Ok(MarketData::new(symbol.to_owned(), Utc::now())
+            .with_open(open)
+            .with_high(high)
+            .with_low(low)
+            .with_close(close)
+            .with_last(last)
+            .with_volume(volume)
+            .with_fundamentals(Some(fundamentals))
+            .with_bid(bid)
+            .with_ask(ask)
+            .with_bid_size(bid_size)
+            .with_ask_size(ask_size)
+            .with_average_volume(average_volume)
+            .with_thirteen_week_high(thirteen_week_high)
+            .with_thirteen_week_low(thirteen_week_low)
+            .with_twenty_six_week_high(twenty_six_week_high)
+            .with_twenty_six_week_low(twenty_six_week_low)
+            .with_fifty_two_week_high(fifty_two_week_high)
+            .with_fifty_two_week_low(fifty_two_week_low))
     }
 }
 
@@ -454,7 +460,7 @@ mod tests {
         let mut fields = "0.96,1.00,20250220,0.25".split(',');
 
         let fundamentals = Fundamentals::new()
-            .with_fifty_two_week_high(Some(Decimal::new(300, 0)))
+            .with_beta(Some(Decimal::new(120, 2)))
             .with_trailing_dividend(fields.next().and_then(|value| value.parse().ok()))
             .with_forward_dividend(fields.next().and_then(|value| value.parse().ok()))
             .with_next_dividend_date(
@@ -465,10 +471,7 @@ mod tests {
             .with_next_dividend(fields.next().and_then(|value| value.parse().ok()));
 
         assert_eq!(fundamentals.trailing_dividend(), Some(Decimal::new(96, 2)));
-        assert_eq!(
-            fundamentals.fifty_two_week_high(),
-            Some(Decimal::new(300, 0))
-        );
+        assert_eq!(fundamentals.beta(), Some(Decimal::new(120, 2)));
     }
 
     #[cfg(feature = "integration")]
@@ -503,7 +506,7 @@ mod tests {
 
             assert_eq!(data.len(), 1);
             assert_eq!(data[0].symbol(), "AAPL");
-            assert!(data[0].close() > Decimal::ZERO);
+            assert!(data[0].last().or(data[0].close()).is_some());
         }
 
         #[tokio::test]
@@ -517,25 +520,26 @@ mod tests {
             assert!(data.len() >= 2);
 
             for datum in &data {
-                assert!(datum.close() > Decimal::ZERO);
+                assert!(datum.last().or(datum.close()).is_some());
             }
         }
 
         #[tokio::test]
-        async fn fetch_market_data_with_52_week_range() {
+        async fn fetch_market_data_with_week_ranges() {
             let client = create_client(104).await;
             let data = client.market_data(&["AAPL".into()]).await.unwrap();
 
             assert_eq!(data.len(), 1);
 
-            let fundamentals = data[0].fundamentals().unwrap();
+            let datum = &data[0];
 
-            assert!(fundamentals.fifty_two_week_high().is_some());
-            assert!(fundamentals.fifty_two_week_low().is_some());
-            assert!(
-                fundamentals.fifty_two_week_high().unwrap()
-                    >= fundamentals.fifty_two_week_low().unwrap()
-            );
+            assert!(datum.thirteen_week_high().is_some());
+            assert!(datum.thirteen_week_low().is_some());
+            assert!(datum.twenty_six_week_high().is_some());
+            assert!(datum.twenty_six_week_low().is_some());
+            assert!(datum.fifty_two_week_high().is_some());
+            assert!(datum.fifty_two_week_low().is_some());
+            assert!(datum.fifty_two_week_high().unwrap() >= datum.fifty_two_week_low().unwrap());
         }
 
         #[tokio::test]

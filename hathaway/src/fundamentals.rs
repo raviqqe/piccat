@@ -23,12 +23,6 @@ pub struct Fundamentals {
     next_dividend: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     beta: Option<Decimal>,
-    // TODO Move this to market data?
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fifty_two_week_high: Option<Decimal>,
-    // TODO Move this to market data?
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fifty_two_week_low: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     revenue_growth: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,16 +89,6 @@ impl Fundamentals {
         self.beta
     }
 
-    /// Returns the 52-week high.
-    pub const fn fifty_two_week_high(&self) -> Option<Decimal> {
-        self.fifty_two_week_high
-    }
-
-    /// Returns the 52-week low.
-    pub const fn fifty_two_week_low(&self) -> Option<Decimal> {
-        self.fifty_two_week_low
-    }
-
     /// Sets the price-to-earnings ratio.
     pub const fn with_pe_ratio(mut self, value: Option<Decimal>) -> Self {
         self.pe_ratio = value;
@@ -150,18 +134,6 @@ impl Fundamentals {
     /// Sets the beta.
     pub const fn with_beta(mut self, value: Option<Decimal>) -> Self {
         self.beta = value;
-        self
-    }
-
-    /// Sets the 52-week high.
-    pub const fn with_fifty_two_week_high(mut self, value: Option<Decimal>) -> Self {
-        self.fifty_two_week_high = value;
-        self
-    }
-
-    /// Sets the 52-week low.
-    pub const fn with_fifty_two_week_low(mut self, value: Option<Decimal>) -> Self {
-        self.fifty_two_week_low = value;
         self
     }
 
