@@ -1,5 +1,6 @@
 //! Fundamental data for an asset.
 
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +14,13 @@ pub struct Fundamentals {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     market_cap: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    dividend_yield: Option<Decimal>,
+    trailing_dividend: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    forward_dividend: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_dividend_date: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_dividend: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     beta: Option<Decimal>,
     // TODO Move this to market data?
@@ -63,9 +70,24 @@ impl Fundamentals {
         self.market_cap
     }
 
-    /// Returns the dividend yield.
-    pub const fn dividend_yield(&self) -> Option<Decimal> {
-        self.dividend_yield
+    /// Returns the trailing 12-month dividend.
+    pub const fn trailing_dividend(&self) -> Option<Decimal> {
+        self.trailing_dividend
+    }
+
+    /// Returns the forward 12-month dividend.
+    pub const fn forward_dividend(&self) -> Option<Decimal> {
+        self.forward_dividend
+    }
+
+    /// Returns the next dividend date.
+    pub const fn next_dividend_date(&self) -> Option<NaiveDate> {
+        self.next_dividend_date
+    }
+
+    /// Returns the next dividend amount.
+    pub const fn next_dividend(&self) -> Option<Decimal> {
+        self.next_dividend
     }
 
     /// Returns the beta.
@@ -101,9 +123,27 @@ impl Fundamentals {
         self
     }
 
-    /// Sets the dividend yield.
-    pub const fn with_dividend_yield(mut self, value: Option<Decimal>) -> Self {
-        self.dividend_yield = value;
+    /// Sets the trailing 12-month dividend.
+    pub const fn with_trailing_dividend(mut self, value: Option<Decimal>) -> Self {
+        self.trailing_dividend = value;
+        self
+    }
+
+    /// Sets the forward 12-month dividend.
+    pub const fn with_forward_dividend(mut self, value: Option<Decimal>) -> Self {
+        self.forward_dividend = value;
+        self
+    }
+
+    /// Sets the next dividend date.
+    pub const fn with_next_dividend_date(mut self, value: Option<NaiveDate>) -> Self {
+        self.next_dividend_date = value;
+        self
+    }
+
+    /// Sets the next dividend amount.
+    pub const fn with_next_dividend(mut self, value: Option<Decimal>) -> Self {
+        self.next_dividend = value;
         self
     }
 
