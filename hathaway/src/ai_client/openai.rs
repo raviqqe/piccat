@@ -6,7 +6,11 @@ use async_openai::{
     Client,
     config::OpenAIConfig,
     error::OpenAIError,
-    types::responses::{CreateResponse, InputParam, OutputItem, OutputMessageContent, Response},
+    types::responses::{
+        CodeInterpreterContainerAuto, CodeInterpreterTool, CodeInterpreterToolContainer,
+        CreateResponse, InputParam, OutputItem, OutputMessageContent, Response, Tool,
+        WebSearchTool,
+    },
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex;
@@ -99,8 +103,20 @@ impl AiClient for OpenAiClient {
                 market_data,
                 concluded_submissions,
             )),
-            temperature: Some(self.temperature),
+            parallel_tool_calls: Some(true),
             previous_response_id: previous_response_id.clone(),
+            temperature: Some(self.temperature),
+            tools: Some(vec![
+                Tool::CodeInterpreter(CodeInterpreterTool {
+                    container: CodeInterpreterToolContainer::Auto(
+                        CodeInterpreterContainerAuto::default(),
+                    ),
+                }),
+                Tool::WebSearch(WebSearchTool::default()),
+            ]),
+            // TODO Consider the background mode.
+            // TODO Consider explicit reasoning.
+            // TODO Use `TextResponseFormatConfiguration::JsonSchema`.
             ..Default::default()
         };
 
