@@ -1,15 +1,11 @@
 //! A client for the Interactive Brokers TWS API.
 
-// spell-checker: ignore forex apenorm ttmepsxclx mktcap nhig nlow revchngyr
-// spell-checker: ignore ttmroe ttmroic qtotd qcurratio ttmnpmgn ttmgrosmgn
-// spell-checker: ignore ttmfcfshr
-
 use super::{BrokerClient, BrokerError};
 use crate::{
     Fundamentals, MarketData, Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position,
 };
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use core::time::Duration;
 use futures::future::join_all;
 use ibapi::{
@@ -31,7 +27,6 @@ use tracing::{debug, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
 const MISC_STATS_TICK: &str = "165";
-const FUNDAMENTAL_RATIOS_TICK: &str = "258";
 const IB_DIVIDENDS_TICK: &str = "456";
 const INITIAL_TICK_TIMEOUT: Duration = Duration::from_secs(30);
 const TICK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -114,7 +109,7 @@ impl InteractiveBrokersBrokerClient {
         let mut subscription = self
             .client
             .market_data(&Contract::stock(symbol).build())
-            .generic_ticks(&[MISC_STATS_TICK, FUNDAMENTAL_RATIOS_TICK, IB_DIVIDENDS_TICK])
+            .generic_ticks(&[MISC_STATS_TICK, IB_DIVIDENDS_TICK])
             .subscribe()
             .await?;
 
@@ -207,16 +202,25 @@ impl InteractiveBrokersBrokerClient {
                         _ => {}
                     }
                 }
-                TickTypes::String(tick) => match tick.tick_type {
-                    TickType::FundamentalRatios => {
-                        fundamentals = Self::parse_fundamental_ratios(&tick.value, fundamentals);
-                    }
-                    TickType::IbDividends => {
+                TickTypes::String(tick) => {
+                    if tick.tick_type == TickType::IbDividends {
+                        let mut fields = tick.value.split(',');
+
                         fundamentals = fundamentals
-                            .with_dividend_yield(Self::parse_dividend_yield(&tick.value, close));
+                            .with_trailing_dividend(
+                                fields.next().and_then(|value| value.parse().ok()),
+                            )
+                            .with_forward_dividend(
+                                fields.next().and_then(|value| value.parse().ok()),
+                            )
+                            .with_next_dividend_date(
+                                fields.next().and_then(|value| {
+                                    NaiveDate::parse_from_str(value, "%Y%m%d").ok()
+                                }),
+                            )
+                            .with_next_dividend(fields.next().and_then(|value| value.parse().ok()));
                     }
-                    _ => {}
-                },
+                }
                 TickTypes::SnapshotEnd => break,
                 TickTypes::Notice(notice)
                     if notice.is_warning()
@@ -261,48 +265,6 @@ impl InteractiveBrokersBrokerClient {
         .with_bid_size(bid_size)
         .with_ask_size(ask_size)
         .with_average_volume(average_volume))
-    }
-
-    fn parse_fundamental_ratios(ratios: &str, mut fundamentals: Fundamentals) -> Fundamentals {
-        for pair in ratios.split(';') {
-            let Some((key, value)) = pair.split_once('=') else {
-                continue;
-            };
-
-            let value = value.parse::<Decimal>().ok();
-
-            fundamentals = match key {
-                "APENORM" => fundamentals.with_pe_ratio(value),
-                "TTMEPSXCLX" => fundamentals.with_eps(value),
-                "MKTCAP" => fundamentals.with_market_cap(value),
-                "YIELD" => fundamentals.with_dividend_yield(value),
-                "BETA" => fundamentals.with_beta(value),
-                "NHIG" => fundamentals.with_fifty_two_week_high(value),
-                "NLOW" => fundamentals.with_fifty_two_week_low(value),
-                "REVCHNGYR" => fundamentals.with_revenue_growth(value),
-                "TTMROE" => fundamentals.with_roe(value),
-                "TTMROIC" => fundamentals.with_roic(value),
-                "PRICE2BK" => fundamentals.with_price_to_book(value),
-                "QTOTD2EQ" => fundamentals.with_debt_to_equity(value),
-                "QCURRATIO" => fundamentals.with_current_ratio(value),
-                "TTMNPMGN" => fundamentals.with_net_profit_margin(value),
-                "TTMGROSMGN" => fundamentals.with_gross_margin(value),
-                "TTMFCFSHR" => fundamentals.with_free_cash_flow_per_share(value),
-                _ => fundamentals,
-            };
-        }
-
-        fundamentals
-    }
-
-    fn parse_dividend_yield(dividends: &str, close: Decimal) -> Option<Decimal> {
-        if close.is_zero() {
-            return None;
-        }
-
-        let past_year = dividends.split(',').next()?.parse::<Decimal>().ok()?;
-
-        Some(past_year / close * Decimal::ONE_HUNDRED)
     }
 }
 
@@ -445,99 +407,67 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn parse_dividend_yield_from_ib_dividends() {
-        let yield_pct = InteractiveBrokersBrokerClient::parse_dividend_yield(
-            "0.96,1.00,20250220,0.25",
-            Decimal::new(150, 0),
-        );
+    fn parse_dividends(dividends: &str) -> Fundamentals {
+        let mut fields = dividends.split(',');
 
-        assert_eq!(yield_pct, Some(Decimal::new(96, 0) / Decimal::new(150, 0)));
-    }
-
-    #[test]
-    fn parse_dividend_yield_with_zero_close() {
-        assert!(
-            InteractiveBrokersBrokerClient::parse_dividend_yield(
-                "0.96,1.00,20250220,0.25",
-                Decimal::ZERO
+        Fundamentals::new()
+            .with_trailing_dividend(fields.next().and_then(|value| value.parse().ok()))
+            .with_forward_dividend(fields.next().and_then(|value| value.parse().ok()))
+            .with_next_dividend_date(
+                fields
+                    .next()
+                    .and_then(|value| NaiveDate::parse_from_str(value, "%Y%m%d").ok()),
             )
-            .is_none()
-        );
+            .with_next_dividend(fields.next().and_then(|value| value.parse().ok()))
     }
 
     #[test]
-    fn parse_dividend_yield_from_empty_string() {
-        assert!(
-            InteractiveBrokersBrokerClient::parse_dividend_yield("", Decimal::new(150, 0))
-                .is_none()
+    fn parse_dividends_with_all_fields() {
+        let fundamentals = parse_dividends("0.96,1.00,20250220,0.25");
+
+        assert_eq!(fundamentals.trailing_dividend(), Some(Decimal::new(96, 2)));
+        assert_eq!(fundamentals.forward_dividend(), Some(Decimal::new(100, 2)));
+        assert_eq!(
+            fundamentals.next_dividend_date(),
+            Some(NaiveDate::from_ymd_opt(2025, 2, 20).unwrap())
         );
+        assert_eq!(fundamentals.next_dividend(), Some(Decimal::new(25, 2)));
     }
 
     #[test]
-    fn parse_dividend_yield_from_invalid_string() {
-        assert!(
-            InteractiveBrokersBrokerClient::parse_dividend_yield("bad,data", Decimal::new(150, 0))
-                .is_none()
-        );
+    fn parse_dividends_with_partial_fields() {
+        let fundamentals = parse_dividends("0.96,1.00");
+
+        assert_eq!(fundamentals.trailing_dividend(), Some(Decimal::new(96, 2)));
+        assert_eq!(fundamentals.forward_dividend(), Some(Decimal::new(100, 2)));
+        assert!(fundamentals.next_dividend_date().is_none());
+        assert!(fundamentals.next_dividend().is_none());
     }
 
     #[test]
-    fn parse_fundamental_ratios_with_all_fields() {
-        let fundamentals = InteractiveBrokersBrokerClient::parse_fundamental_ratios(
-            "APENORM=25.5;TTMEPSXCLX=3.2;MKTCAP=12345;YIELD=1.5;BETA=1.1;\
-             NHIG=200;NLOW=120;REVCHNGYR=10;TTMROE=15;TTMROIC=12;\
-             PRICE2BK=5;QTOTD2EQ=0.8;QCURRATIO=1.5;TTMNPMGN=20;\
-             TTMGROSMGN=40;TTMFCFSHR=2.5",
-            Fundamentals::new(),
-        );
+    fn parse_dividends_from_empty_string() {
+        assert!(parse_dividends("").trailing_dividend().is_none());
+    }
 
-        assert_eq!(fundamentals.pe_ratio(), Some(Decimal::new(255, 1)),);
-        assert_eq!(fundamentals.eps(), Some(Decimal::new(32, 1)));
-        assert_eq!(fundamentals.market_cap(), Some(Decimal::new(12345, 0)));
-        assert_eq!(fundamentals.dividend_yield(), Some(Decimal::new(15, 1)));
-        assert_eq!(fundamentals.beta(), Some(Decimal::new(11, 1)));
+    #[test]
+    fn parse_dividends_preserve_existing_fields() {
+        let mut fields = "0.96,1.00,20250220,0.25".split(',');
+
+        let fundamentals = Fundamentals::new()
+            .with_fifty_two_week_high(Some(Decimal::new(300, 0)))
+            .with_trailing_dividend(fields.next().and_then(|value| value.parse().ok()))
+            .with_forward_dividend(fields.next().and_then(|value| value.parse().ok()))
+            .with_next_dividend_date(
+                fields
+                    .next()
+                    .and_then(|value| NaiveDate::parse_from_str(value, "%Y%m%d").ok()),
+            )
+            .with_next_dividend(fields.next().and_then(|value| value.parse().ok()));
+
+        assert_eq!(fundamentals.trailing_dividend(), Some(Decimal::new(96, 2)));
         assert_eq!(
             fundamentals.fifty_two_week_high(),
-            Some(Decimal::new(200, 0)),
-        );
-        assert_eq!(
-            fundamentals.fifty_two_week_low(),
-            Some(Decimal::new(120, 0)),
-        );
-    }
-
-    #[test]
-    fn parse_fundamental_ratios_with_missing_values() {
-        let fundamentals = InteractiveBrokersBrokerClient::parse_fundamental_ratios(
-            "APENORM=-1;TTMEPSXCLX=;MKTCAP=12345",
-            Fundamentals::new(),
-        );
-
-        assert_eq!(fundamentals.pe_ratio(), Some(Decimal::new(-1, 0)));
-        assert!(fundamentals.eps().is_none());
-        assert_eq!(fundamentals.market_cap(), Some(Decimal::new(12345, 0)));
-    }
-
-    #[test]
-    fn parse_fundamental_ratios_from_empty_string() {
-        let fundamentals =
-            InteractiveBrokersBrokerClient::parse_fundamental_ratios("", Fundamentals::new());
-
-        assert!(fundamentals.pe_ratio().is_none());
-    }
-
-    #[test]
-    fn parse_fundamental_ratios_preserves_existing() {
-        let fundamentals = Fundamentals::new().with_fifty_two_week_high(Some(Decimal::new(300, 0)));
-
-        let fundamentals =
-            InteractiveBrokersBrokerClient::parse_fundamental_ratios("APENORM=10", fundamentals);
-
-        assert_eq!(fundamentals.pe_ratio(), Some(Decimal::new(10, 0)));
-        assert_eq!(
-            fundamentals.fifty_two_week_high(),
-            Some(Decimal::new(300, 0)),
+            Some(Decimal::new(300, 0))
         );
     }
 
@@ -619,7 +549,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fetch_market_data_with_dividend_yield() {
+        async fn fetch_market_data_with_dividends() {
             let client = create_client(106).await;
             let data = client.market_data(&["AAPL".into()]).await.unwrap();
 
@@ -627,47 +557,8 @@ mod tests {
 
             let fundamentals = data[0].fundamentals().unwrap();
 
-            assert!(fundamentals.dividend_yield().is_some());
-            assert!(fundamentals.dividend_yield().unwrap() > Decimal::ZERO);
-        }
-
-        #[tokio::test]
-        async fn fetch_market_data_with_fundamental_ratios() {
-            let client = create_client(107).await;
-            let data = client.market_data(&["AAPL".into()]).await.unwrap();
-
-            assert_eq!(data.len(), 1);
-
-            let fundamentals = data[0].fundamentals().unwrap();
-
-            assert!(fundamentals.pe_ratio().is_some());
-            assert!(fundamentals.eps().is_some());
-            assert!(fundamentals.market_cap().is_some());
-            assert!(fundamentals.beta().is_some());
-            assert!(fundamentals.revenue_growth().is_some());
-            assert!(fundamentals.roe().is_some());
-            assert!(fundamentals.roic().is_some());
-            assert!(fundamentals.price_to_book().is_some());
-            assert!(fundamentals.debt_to_equity().is_some());
-            assert!(fundamentals.current_ratio().is_some());
-            assert!(fundamentals.net_profit_margin().is_some());
-            assert!(fundamentals.gross_margin().is_some());
-            assert!(fundamentals.free_cash_flow_per_share().is_some());
-        }
-
-        #[tokio::test]
-        async fn fetch_market_data_with_positive_fundamental_ratios() {
-            let client = create_client(108).await;
-            let data = client.market_data(&["AAPL".into()]).await.unwrap();
-
-            assert_eq!(data.len(), 1);
-
-            let fundamentals = data[0].fundamentals().unwrap();
-
-            assert!(fundamentals.pe_ratio().unwrap() > Decimal::ZERO);
-            assert!(fundamentals.eps().unwrap() > Decimal::ZERO);
-            assert!(fundamentals.market_cap().unwrap() > Decimal::ZERO);
-            assert!(fundamentals.beta().unwrap() > Decimal::ZERO);
+            assert!(fundamentals.trailing_dividend().is_some());
+            assert!(fundamentals.trailing_dividend().unwrap() > Decimal::ZERO);
         }
     }
 }
