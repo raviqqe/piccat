@@ -4,7 +4,6 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
-use std::env::VarError;
 
 /// A secret store error.
 #[derive(Debug, Eq, PartialEq)]
@@ -23,12 +22,6 @@ impl Display for SecretError {
             Self::NotFound(message) => write!(formatter, "secret not found: {message}"),
             Self::Other(message) => write!(formatter, "connection: {message}"),
         }
-    }
-}
-
-impl From<VarError> for SecretError {
-    fn from(error: VarError) -> Self {
-        Self::NotFound(error.to_string())
     }
 }
 
