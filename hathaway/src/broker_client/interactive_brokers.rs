@@ -12,10 +12,7 @@ use ibapi::{
     Client,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
-    market_data::{
-        MarketDataType,
-        realtime::{TickType, TickTypes},
-    },
+    market_data::realtime::{TickType, TickTypes},
     orders::{
         Action, PlaceOrder,
         order_builder::{limit_order, market_order},
@@ -40,13 +37,9 @@ pub struct InteractiveBrokersBrokerClient {
 impl InteractiveBrokersBrokerClient {
     /// Creates a broker client.
     pub async fn new(address: &str, client_id: i32) -> Result<Self, BrokerError> {
-        let client = Client::connect(address, client_id).await?;
-
-        client
-            .switch_market_data_type(MarketDataType::DelayedFrozen)
-            .await?;
-
-        Ok(Self { client })
+        Ok(Self {
+            client: Client::connect(address, client_id).await?,
+        })
     }
 
     // TODO Consider specifying the cash account ID directly.
