@@ -1467,6 +1467,7 @@ dependencies = [
  "futures",
  "ibapi",
  "insta",
+ "itertools",
  "moka",
  "opentelemetry",
  "opentelemetry-appender-tracing",

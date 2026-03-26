@@ -12,7 +12,7 @@ use sqlx::{PgPool, Row, postgres::PgRow};
 use tracing::debug;
 use uuid::Uuid;
 
-/// A trade store backed by a PostgreSQL-compatible database.
+/// A trade store backed by PostgreSQL.
 #[derive(Debug)]
 pub struct PostgresTradeStore {
     pool: PgPool,
@@ -189,7 +189,7 @@ impl TradeStore for PostgresTradeStore {
             let failure_message: Option<String> = row.try_get("failure_message")?;
 
             Ok((
-                Order::try_from(row)?,
+                row.try_into()?,
                 OrderSubmission::restore(
                     row.try_get("order_id")?,
                     match (fulfillment_price, failure_message) {

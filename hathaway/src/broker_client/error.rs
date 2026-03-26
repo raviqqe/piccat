@@ -1,4 +1,4 @@
-//! A broker error.
+//! A broker client error.
 
 use core::{
     error::Error,
@@ -7,9 +7,9 @@ use core::{
 use rust_decimal::Error as DecimalError;
 use tokio::time::error::Elapsed;
 
-/// A broker error.
+/// A broker client error.
 #[derive(Debug, PartialEq)]
-pub enum BrokerError {
+pub enum BrokerClientError {
     /// A connection failure.
     Connection(String),
     /// A decimal parse failure.
@@ -22,9 +22,9 @@ pub enum BrokerError {
     Timeout(String),
 }
 
-impl Error for BrokerError {}
+impl Error for BrokerClientError {}
 
-impl Display for BrokerError {
+impl Display for BrokerClientError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Connection(message) => write!(formatter, "{message}"),
@@ -36,13 +36,13 @@ impl Display for BrokerError {
     }
 }
 
-impl From<DecimalError> for BrokerError {
+impl From<DecimalError> for BrokerClientError {
     fn from(error: DecimalError) -> Self {
         Self::DecimalParse(error)
     }
 }
 
-impl From<Elapsed> for BrokerError {
+impl From<Elapsed> for BrokerClientError {
     fn from(error: Elapsed) -> Self {
         Self::Timeout(error.to_string())
     }
@@ -51,13 +51,11 @@ impl From<Elapsed> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::Decimal;
 
     #[test]
     fn display_decimal_parse() {
-        let error: BrokerError = "not_a_number"
-            .parse::<rust_decimal::Decimal>()
-            .unwrap_err()
-            .into();
+        let error: BrokerClientError = "not_a_number".parse::<Decimal>().unwrap_err().into();
 
         assert!(error.to_string().starts_with("decimal parse:"));
     }
@@ -65,7 +63,7 @@ mod tests {
     #[test]
     fn display_rejection() {
         assert_eq!(
-            BrokerError::OrderRejected("insufficient margin".into()).to_string(),
+            BrokerClientError::OrderRejected("insufficient margin".into()).to_string(),
             "order rejected: insufficient margin",
         );
     }

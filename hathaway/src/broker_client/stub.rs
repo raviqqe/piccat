@@ -1,22 +1,25 @@
-//! A stub broker.
+//! A stub broker client.
 
-use super::{BrokerClient, BrokerError};
-use crate::{MarketData, Order, OrderFulfillment, OrderType, Portfolio};
+use super::{BrokerClient, BrokerClientError};
+use crate::{Order, OrderFulfillment, OrderType, Portfolio, Tick};
 use async_trait::async_trait;
+use core::pin::Pin;
+use futures::{Stream, stream};
+use rust_decimal::Decimal;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
 pub struct StubBrokerClient {
     portfolio: Portfolio,
-    market_data: Vec<MarketData>,
+    ticks: Vec<Tick>,
     submitted_orders: Mutex<Vec<Order>>,
 }
 
 impl StubBrokerClient {
-    pub fn new(portfolio: Portfolio, market_data: Vec<MarketData>) -> Self {
+    pub fn new(portfolio: Portfolio, ticks: Vec<Tick>) -> Self {
         Self {
             portfolio,
-            market_data,
+            ticks,
             submitted_orders: Mutex::new(vec![]),
         }
     }
@@ -28,20 +31,28 @@ impl StubBrokerClient {
 
 #[async_trait]
 impl BrokerClient for StubBrokerClient {
-    async fn portfolio(&self) -> Result<Portfolio, BrokerError> {
+    async fn portfolio(&self) -> Result<Portfolio, BrokerClientError> {
         Ok(self.portfolio.clone())
     }
 
-    async fn market_data(&self, _symbols: &[String]) -> Result<Vec<MarketData>, BrokerError> {
-        Ok(self.market_data.clone())
+    async fn subscribe_market_data(
+        &self,
+        _symbol: &str,
+    ) -> Result<
+        Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
+        BrokerClientError,
+    > {
+        Ok(Box::pin(stream::iter(
+            self.ticks.clone().into_iter().map(Ok),
+        )))
     }
 
-    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
+    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerClientError> {
         self.submitted_orders.lock().await.push(order.clone());
 
         Ok(OrderFulfillment::new(match order.r#type() {
             OrderType::Limit { price } => price,
-            OrderType::Market => rust_decimal::Decimal::ZERO,
+            OrderType::Market => Decimal::ZERO,
         }))
     }
 }
