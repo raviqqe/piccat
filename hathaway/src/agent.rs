@@ -5,7 +5,7 @@ mod config;
 pub use self::config::AgentConfig;
 use crate::{
     Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
-    ai_client::AiClient, broker_client::BrokerClient, timer::Timer, trade_store::TradeStore,
+    ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -20,10 +20,10 @@ const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 /// A trading agent.
 pub struct TradingAgent {
     ai_client: Box<dyn AiClient>,
-    broker: Arc<dyn BrokerClient + Send + Sync>,
+    broker: Broker,
     store: Arc<dyn TradeStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
-    watch_symbols: Vec<String>,
+    symbols: Vec<String>,
     config: AgentConfig,
 }
 
@@ -31,7 +31,7 @@ impl TradingAgent {
     /// Creates an agent.
     pub fn new(
         ai_client: Box<dyn AiClient>,
-        broker: Arc<dyn BrokerClient + Send + Sync>,
+        broker: Broker,
         store: Arc<dyn TradeStore + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
         watch_symbols: Vec<String>,
@@ -42,14 +42,14 @@ impl TradingAgent {
             broker,
             store,
             timer,
-            watch_symbols,
+            symbols: watch_symbols,
             config,
         }
     }
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
-        info!(symbols = self.watch_symbols.len(), "starting trading agent");
+        info!(symbols = self.symbols.len(), "starting trading agent");
 
         let mut previous_time = self.timer.now().await;
 
@@ -80,7 +80,7 @@ impl TradingAgent {
     ) -> Result<(), Error> {
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(),
-            self.broker.market_data(&self.watch_symbols),
+            self.broker.market_data(&self.symbols),
         )?;
         let concluded_submissions = self
             .store
@@ -265,13 +265,20 @@ impl TradingAgent {
 mod tests {
     use super::*;
     use crate::{
-        Decision, Fundamentals, MarketData, OrderType, Portfolio, Position, TradeAction,
-        TradeDecision, ai_client::StubAiClient, broker_client::StubBrokerClient, timer::StubTimer,
+        Decision, OrderType, Portfolio, Position, Tick, TickType, TickValue, TradeAction,
+        TradeDecision, ai_client::StubAiClient, broker_client::StubBrokerClient,
+        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore, timer::StubTimer,
         trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
+
+    fn sample_time() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+            .unwrap()
+            .into()
+    }
 
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
@@ -284,23 +291,56 @@ mod tests {
         )
     }
 
-    fn sample_market_data() -> Vec<MarketData> {
+    fn sample_price_ticks() -> Vec<(String, Tick)> {
+        let time = sample_time();
+
         vec![
-            MarketData::new(
+            (
                 "AAPL".into(),
-                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                    .unwrap()
-                    .into(),
-            )
-            .with_open(Some(Decimal::new(14900, 2)))
-            .with_high(Some(Decimal::new(15200, 2)))
-            .with_low(Some(Decimal::new(14850, 2)))
-            .with_close(Some(Decimal::new(15100, 2)))
-            .with_volume(Some(1_000_000))
-            .with_fundamentals(Some(
-                Fundamentals::new().with_pe_ratio(Some(Decimal::new(2850, 2))),
-            )),
+                Tick::new(
+                    TickType::Open,
+                    TickValue::Price(Decimal::new(14900, 2)),
+                    time,
+                ),
+            ),
+            (
+                "AAPL".into(),
+                Tick::new(
+                    TickType::High,
+                    TickValue::Price(Decimal::new(15200, 2)),
+                    time,
+                ),
+            ),
+            (
+                "AAPL".into(),
+                Tick::new(
+                    TickType::Low,
+                    TickValue::Price(Decimal::new(14850, 2)),
+                    time,
+                ),
+            ),
+            (
+                "AAPL".into(),
+                Tick::new(
+                    TickType::Close,
+                    TickValue::Price(Decimal::new(15100, 2)),
+                    time,
+                ),
+            ),
         ]
+    }
+
+    fn sample_size_ticks() -> Vec<(String, Tick)> {
+        let time = sample_time();
+
+        vec![(
+            "AAPL".into(),
+            Tick::new(
+                TickType::Volume,
+                TickValue::Size(Decimal::new(1_000_000, 0)),
+                time,
+            ),
+        )]
     }
 
     fn default_config() -> AgentConfig {
@@ -334,23 +374,24 @@ mod tests {
         Arc<FakeTradeStore>,
         Arc<StubTimer>,
     ) {
-        let broker = Arc::new(StubBrokerClient::new(
-            sample_portfolio(),
-            sample_market_data(),
-        ));
+        let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
         let store = Arc::new(FakeTradeStore::new());
         let timer = Arc::new(StubTimer::new(vec![]));
 
         (
             TradingAgent::new(
                 Box::new(StubAiClient::new(decisions)),
-                broker.clone(),
+                Broker::new(
+                    client.clone(),
+                    Arc::new(FakePriceTickStore::new(sample_price_ticks())),
+                    Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
+                ),
                 store.clone(),
                 timer.clone(),
                 vec!["AAPL".into()],
                 config,
             ),
-            broker,
+            client,
             store,
             timer,
         )
@@ -514,11 +555,35 @@ mod tests {
         assert!(submissions[0].1.result().unwrap().is_ok());
     }
 
+    fn create_broker_with(
+        portfolio: Portfolio,
+        price_ticks: Vec<(String, Tick)>,
+        size_ticks: Vec<(String, Tick)>,
+    ) -> (Broker, Arc<StubBrokerClient>) {
+        let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
+
+        (
+            Broker::new(
+                client.clone(),
+                Arc::new(FakePriceTickStore::new(price_ticks)),
+                Arc::new(FakeSizeTickStore::new(size_ticks)),
+            ),
+            client,
+        )
+    }
+
+    fn close_price_tick(symbol: &str, price: Decimal) -> (String, Tick) {
+        (
+            symbol.into(),
+            Tick::new(TickType::Close, TickValue::Price(price), sample_time()),
+        )
+    }
+
     #[tokio::test]
     async fn reject_buy_order_exceeding_position_ratio() {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: (5 × $100 + 2 × $100) / $1,000 = 0.70 > 0.10 maximum.
-        let broker = Arc::new(StubBrokerClient::new(
+        let (broker, client) = create_broker_with(
             Portfolio::new(
                 Decimal::new(500_00, 2),
                 vec![Position::new(
@@ -527,16 +592,9 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![
-                MarketData::new(
-                    "AAPL".into(),
-                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                        .unwrap()
-                        .into(),
-                )
-                .with_close(Some(Decimal::new(100_00, 2))),
-            ],
-        ));
+            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![],
+        );
         let store = Arc::new(FakeTradeStore::new());
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
@@ -558,7 +616,7 @@ mod tests {
                 ),
                 Duration::from_secs(300),
             ))])),
-            broker.clone(),
+            broker,
             store.clone(),
             Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],
@@ -577,7 +635,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(broker.submitted_orders().await.is_empty());
+        assert!(client.submitted_orders().await.is_empty());
         assert_eq!(
             store
                 .orders(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
@@ -592,7 +650,7 @@ mod tests {
     async fn submit_buy_order_at_position_ratio_limit() {
         // Total value: $500 + 5 × $100 = $1,000.
         // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
-        let broker = Arc::new(StubBrokerClient::new(
+        let (broker, client) = create_broker_with(
             Portfolio::new(
                 Decimal::new(500_00, 2),
                 vec![Position::new(
@@ -601,16 +659,9 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![
-                MarketData::new(
-                    "AAPL".into(),
-                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                        .unwrap()
-                        .into(),
-                )
-                .with_close(Some(Decimal::new(100_00, 2))),
-            ],
-        ));
+            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![],
+        );
         let store = Arc::new(FakeTradeStore::new());
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
@@ -632,7 +683,7 @@ mod tests {
                 ),
                 Duration::from_secs(300),
             ))])),
-            broker.clone(),
+            broker,
             store.clone(),
             Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],
@@ -652,7 +703,7 @@ mod tests {
             .unwrap();
         yield_now().await;
 
-        assert_eq!(broker.submitted_orders().await.len(), 1);
+        assert_eq!(client.submitted_orders().await.len(), 1);
         assert_eq!(
             store
                 .orders(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
@@ -666,6 +717,18 @@ mod tests {
     #[tokio::test]
     async fn reject_cycle_with_low_cash_reserve_ratio() {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
+        let (broker, _) = create_broker_with(
+            Portfolio::new(
+                Decimal::new(100_00, 2),
+                vec![Position::new(
+                    "AAPL".into(),
+                    Decimal::new(3, 0),
+                    Decimal::new(100_00, 2),
+                )],
+            ),
+            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![],
+        );
         let agent = TradingAgent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
@@ -675,25 +738,7 @@ mod tests {
                 ),
                 Duration::from_secs(300),
             ))])),
-            Arc::new(StubBrokerClient::new(
-                Portfolio::new(
-                    Decimal::new(100_00, 2),
-                    vec![Position::new(
-                        "AAPL".into(),
-                        Decimal::new(3, 0),
-                        Decimal::new(100_00, 2),
-                    )],
-                ),
-                vec![
-                    MarketData::new(
-                        "AAPL".into(),
-                        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                            .unwrap()
-                            .into(),
-                    )
-                    .with_close(Some(Decimal::new(100_00, 2))),
-                ],
-            )),
+            broker,
             Arc::new(FakeTradeStore::new()),
             Arc::new(StubTimer::new(vec![])),
             vec!["AAPL".into()],

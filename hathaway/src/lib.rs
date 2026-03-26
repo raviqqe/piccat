@@ -5,6 +5,7 @@ extern crate alloc;
 mod agent;
 mod ai_client;
 mod asset;
+mod broker;
 mod broker_client;
 mod cache;
 mod decision;
@@ -18,8 +19,13 @@ mod order_submission;
 mod order_type;
 mod portfolio;
 mod position;
+mod price_tick_store;
 mod prompt;
 mod secret_store;
+mod size_tick_store;
+mod tick;
+mod tick_type;
+mod tick_value;
 mod timer;
 mod trade_action;
 mod trade_decision;
@@ -29,7 +35,8 @@ pub use self::{
     agent::{AgentConfig, TradingAgent},
     ai_client::{AiClient, AiError, OpenAiClient},
     asset::Asset,
-    broker_client::{BrokerClient, BrokerError, InteractiveBrokersBrokerClient},
+    broker::{Broker, BrokerError},
+    broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
     decision::Decision,
     error::Error,
@@ -42,8 +49,13 @@ pub use self::{
     order_type::OrderType,
     portfolio::Portfolio,
     position::Position,
+    price_tick_store::{PostgresPriceTickStore, PriceTickStore},
     prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
+    size_tick_store::{PostgresSizeTickStore, SizeTickStore},
+    tick::Tick,
+    tick_type::TickType,
+    tick_value::TickValue,
     timer::{ClockTimer, Timer},
     trade_action::TradeAction,
     trade_decision::TradeDecision,

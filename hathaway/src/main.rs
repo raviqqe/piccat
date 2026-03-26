@@ -8,8 +8,9 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    AgentConfig, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient, PostgresTradeStore,
-    SecretStore, TradingAgent, build_system_prompt,
+    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient,
+    PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore, SecretStore, TradingAgent,
+    build_system_prompt,
 };
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
@@ -165,6 +166,20 @@ async fn run() -> Result<(), Box<dyn Error>> {
         hathaway::EnvironmentSecretStore::new()
     });
 
+    let broker = Broker::new(
+        Arc::new(
+            InteractiveBrokersBrokerClient::new(
+                &arguments.ib_gateway_address,
+                arguments.ib_client_id,
+            )
+            .await?,
+        ),
+        Arc::new(PostgresPriceTickStore::new(&arguments.postgres_url).await?),
+        Arc::new(PostgresSizeTickStore::new(&arguments.postgres_url).await?),
+    );
+
+    broker.subscribe(&symbols).await?;
+
     TradingAgent::new(
         Box::new(OpenAiClient::new(
             secret_store.get("openai_api_key").await?,
@@ -178,13 +193,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
             ),
             arguments.openai_temperature,
         )),
-        Arc::new(
-            InteractiveBrokersBrokerClient::new(
-                &arguments.ib_gateway_address,
-                arguments.ib_client_id,
-            )
-            .await?,
-        ),
+        broker,
         Arc::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
         Arc::new(ClockTimer::new()),
         symbols,
