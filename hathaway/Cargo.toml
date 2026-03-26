@@ -50,11 +50,9 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sqlx = { version = "0.8.6", default-features = false, features = [
   "chrono",
-  "json",
   "postgres",
-  "runtime-tokio",
+  "runtime-tokio-rustls",
   "rust_decimal",
-  "tls-rustls",
   "uuid",
 ] }
 tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "signal", "time"] }

@@ -35,8 +35,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      # spell-checker: disable-next-line
+      # spell-checker: ignore bnjbvr
       - uses: bnjbvr/cargo-machete@7959c845782fed02ee69303126d4a12d64f1db18 # v0.9.1
+  audit:
+    permissions:
+      checks: write
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
+      # spell-checker: ignore rustsec
+      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
   spell_check:
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      # spell-checker: disable-next-line
+      # spell-checker: ignore lycheeverse
       - uses: lycheeverse/lychee-action@8646ba30535128ac92d33dfc9133794bfdd9b411 # v2.8.0
   lint:
     needs:
@@ -58,6 +70,7 @@ jobs:
       - spell_check
       - readme
       - unused_dependencies
+      - audit
     if: always()
     runs-on: ubuntu-latest
     steps:
