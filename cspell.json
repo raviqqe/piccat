@@ -16,6 +16,7 @@
     "hathaway",
     "ibapi",
     "ibgateway",
+    "insta",
     "intraday",
     "macd",
     "mafty",
@@ -26,6 +27,7 @@
     "raviqqe",
     "roic",
     "rustls",
+    "rustsec",
     "serde",
     "sqlx",
     "sqruff",
@@ -33,6 +35,7 @@
     "uninlined",
     "uuidv7",
     "valkey",
-    "vwap"
+    "vwap",
+    "webpki"
   ]
 }
