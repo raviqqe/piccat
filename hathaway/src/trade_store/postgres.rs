@@ -19,11 +19,9 @@ pub struct PostgresTradeStore {
 }
 
 impl PostgresTradeStore {
-    /// Connects to a database.
-    pub async fn new(url: &str) -> Result<Self, StoreError> {
-        Ok(Self {
-            pool: PgPool::connect(url).await?,
-        })
+    /// Creates a store.
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 

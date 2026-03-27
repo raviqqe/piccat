@@ -12,11 +12,12 @@ use hathaway::{
     PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore, SecretStore, TradingAgent,
     build_system_prompt,
 };
-use opentelemetry::trace::TracerProvider as _;
+use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{LogExporter, SpanExporter};
 use opentelemetry_sdk::{logs::SdkLoggerProvider, trace::SdkTracerProvider};
 use rust_decimal::Decimal;
+use sqlx::PgPool;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -31,8 +32,16 @@ const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
+const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum OtelExporter {
+    Otlp,
+    Console,
+    None,
+}
 
 const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
     "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
@@ -43,29 +52,29 @@ const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
 #[derive(clap::Parser)]
 #[command(about = "AI-powered stock and ETF trading agent", version)]
 struct Arguments {
-    /// An OpenAI model to use.
+    /// The OpenAI model to use.
     #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
     openai_model: String,
-    /// An OpenAI model temperature.
+    /// The OpenAI model temperature.
     #[arg(long, env, default_value_t = DEFAULT_OPENAI_TEMPERATURE)]
     openai_temperature: f32,
-    /// A TWS or IB Gateway address (host:port).
+    /// The TWS or IB Gateway address (host:port).
     #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
     ib_gateway_address: String,
-    /// A TWS API client identifier.
+    /// The TWS API client identifier.
     #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
     ib_client_id: i32,
-    /// A PostgreSQL database URL.
+    /// The PostgreSQL database URL.
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
     postgres_url: String,
-    /// A Valkey or Redis URL.
+    /// The Valkey or Redis URL.
     #[cfg(feature = "valkey")]
     #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
     valkey_url: String,
-    /// Ticker symbols to watch.
+    /// Symbols to watch.
     #[arg(long, env, value_delimiter = ',')]
     symbol: Vec<String>,
-    /// Minimum cash reserve as a percentage of cash balance.
+    /// A minimum cash reserve as a percentage of cash balance.
     #[arg(
         long,
         env,
@@ -73,7 +82,7 @@ struct Arguments {
         value_parser = parse_percentage,
     )]
     min_cash_reserve: Decimal,
-    /// Maximum position size as a percentage of total portfolio value.
+    /// A maximum position size as a percentage of total portfolio value.
     #[arg(
         long,
         env,
@@ -81,18 +90,24 @@ struct Arguments {
         value_parser = parse_percentage,
     )]
     max_position_size: Decimal,
-    /// Backoff duration after errors.
+    /// A backoff duration after errors.
     #[arg(long, env, default_value = DEFAULT_ERROR_BACKOFF)]
     error_backoff: DurationString,
-    /// Minimum cycle interval.
+    /// A minimum cycle interval.
     #[arg(long, env, default_value = DEFAULT_MIN_CYCLE_INTERVAL)]
     min_cycle_interval: DurationString,
-    /// Minimum rationale length in characters.
+    /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
-    /// Minimum risk assessment length in characters.
+    /// A minimum risk assessment length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RISK_ASSESSMENT_LENGTH)]
     min_risk_assessment_length: usize,
+    /// The OpenTelemetry logs exporter.
+    #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
+    otel_logs_exporter: OtelExporter,
+    /// The OpenTelemetry traces exporter.
+    #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
+    otel_traces_exporter: OtelExporter,
 }
 
 fn parse_percentage(value: &str) -> Result<Decimal, String> {
@@ -107,37 +122,67 @@ fn parse_percentage(value: &str) -> Result<Decimal, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let (tracer_provider, logger_provider) = init_telemetry()?;
+    let arguments = Arguments::parse();
 
-    let result = run().await;
+    let (logger_provider, tracer_provider) = initialize_telemetry(
+        &arguments.otel_logs_exporter,
+        &arguments.otel_traces_exporter,
+    )?;
 
-    tracer_provider.shutdown()?;
+    let result = run(arguments).await;
+
     logger_provider.shutdown()?;
+    tracer_provider.shutdown()?;
 
     result
 }
 
-fn init_telemetry() -> Result<(SdkTracerProvider, SdkLoggerProvider), Box<dyn Error>> {
-    let tracer_provider = SdkTracerProvider::builder()
-        .with_batch_exporter(SpanExporter::builder().with_tonic().build()?)
-        .build();
+fn initialize_telemetry(
+    logs_exporter: &OtelExporter,
+    traces_exporter: &OtelExporter,
+) -> Result<(SdkLoggerProvider, SdkTracerProvider), Box<dyn Error>> {
+    let mut logger_builder = SdkLoggerProvider::builder();
 
-    let logger_provider = SdkLoggerProvider::builder()
-        .with_batch_exporter(LogExporter::builder().with_tonic().build()?)
-        .build();
+    logger_builder = match logs_exporter {
+        OtelExporter::Otlp => {
+            logger_builder.with_batch_exporter(LogExporter::builder().with_tonic().build()?)
+        }
+        OtelExporter::Console => {
+            logger_builder.with_simple_exporter(opentelemetry_stdout::LogExporter::default())
+        }
+        OtelExporter::None => logger_builder,
+    };
+
+    let logger_provider = logger_builder.build();
+
+    let mut tracer_builder = SdkTracerProvider::builder();
+
+    tracer_builder = match traces_exporter {
+        OtelExporter::Otlp => {
+            tracer_builder.with_batch_exporter(SpanExporter::builder().with_tonic().build()?)
+        }
+        OtelExporter::Console => {
+            tracer_builder.with_simple_exporter(opentelemetry_stdout::SpanExporter::default())
+        }
+        OtelExporter::None => tracer_builder,
+    };
+
+    let tracer_provider = tracer_builder.build();
 
     tracing_subscriber::registry()
         .with(EnvFilter::from_default_env())
+        .with(OpenTelemetryTracingBridge::new(&logger_provider))
         .with(tracing_subscriber::fmt::layer())
         .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer("hathaway")))
-        .with(OpenTelemetryTracingBridge::new(&logger_provider))
         .init();
 
-    Ok((tracer_provider, logger_provider))
+    Ok((logger_provider, tracer_provider))
 }
 
-async fn run() -> Result<(), Box<dyn Error>> {
-    let arguments = Arguments::parse();
+async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
+    let pool = PgPool::connect(&arguments.postgres_url).await?;
+
+    sqlx::migrate!("migrations/postgres").run(&pool).await?;
 
     let symbols = if arguments.symbol.is_empty() {
         DEFAULT_WATCH_SYMBOLS
@@ -174,8 +219,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
             )
             .await?,
         ),
-        Arc::new(PostgresPriceTickStore::new(&arguments.postgres_url).await?),
-        Arc::new(PostgresSizeTickStore::new(&arguments.postgres_url).await?),
+        Arc::new(PostgresPriceTickStore::new(pool.clone())),
+        Arc::new(PostgresSizeTickStore::new(pool.clone())),
     );
 
     broker.subscribe(&symbols).await?;
@@ -194,7 +239,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
             arguments.openai_temperature,
         )),
         broker,
-        Arc::new(PostgresTradeStore::new(&arguments.postgres_url).await?),
+        Arc::new(PostgresTradeStore::new(pool)),
         Arc::new(ClockTimer::new()),
         symbols,
         AgentConfig::new(

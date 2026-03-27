@@ -17,11 +17,9 @@ pub struct PostgresPriceTickStore {
 }
 
 impl PostgresPriceTickStore {
-    /// Connects to a database.
-    pub async fn new(url: &str) -> Result<Self, sqlx::Error> {
-        Ok(Self {
-            pool: PgPool::connect(url).await?,
-        })
+    /// Creates a store.
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 

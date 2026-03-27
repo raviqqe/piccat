@@ -4,18 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-default = []
-integration = []
-aws = [
-  "dep:aws-config",
-  "dep:aws-sdk-secretsmanager",
-  "dep:aws-smithy-http-client",
-  "dep:base64",
-  "dep:webpki-root-certs",
-]
-valkey = ["dep:redis"]
-
 [dependencies]
 async-openai = { version = "0.33.1", default-features = false, features = [
   "responses",
@@ -40,7 +28,11 @@ moka = { version = "0.12.15", features = ["future"] }
 opentelemetry = "0.31.0"
 opentelemetry-appender-tracing = "0.31.1"
 opentelemetry-otlp = { version = "0.31.1", features = ["grpc-tonic", "logs"] }
-opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio", "logs"] }
+opentelemetry-stdout = { version = "0.31.0", default-features = false, features = [
+  "logs",
+  "trace",
+] }
+opentelemetry_sdk = { version = "0.31.0", features = ["logs", "rt-tokio"] }
 redis = { version = "1.1.0", default-features = false, features = [
   "aio",
   "connection-manager",
@@ -51,12 +43,19 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sqlx = { version = "0.8.6", default-features = false, features = [
   "chrono",
+  "macros",
+  "migrate",
   "postgres",
   "runtime-tokio-rustls",
   "rust_decimal",
   "uuid",
 ] }
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1.50.0", features = [
+  "macros",
+  "rt-multi-thread",
+  "signal",
+  "time"
+] }
 tracing = "0.1.44"
 tracing-opentelemetry = "0.32.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
@@ -67,6 +66,18 @@ webpki-root-certs = { version = "1.0.6", optional = true }
 insta = "1.42.2"
 pretty_assertions = "1.4.1"
 regex = "1.11.1"
+
+[features]
+default = []
+aws = [
+  "dep:aws-config",
+  "dep:aws-sdk-secretsmanager",
+  "dep:aws-smithy-http-client",
+  "dep:base64",
+  "dep:webpki-root-certs",
+]
+integration = []
+valkey = ["dep:redis"]
 
 [lints]
 workspace = true
