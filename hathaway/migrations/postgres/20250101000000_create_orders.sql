@@ -2,8 +2,6 @@ create table orders (
     id uuid primary key,
     symbol text not null,
     side text not null,
-    order_type text not null,
-    limit_price numeric,
     quantity numeric not null,
     created_at timestamptz not null
 );
