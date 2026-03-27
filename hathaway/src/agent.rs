@@ -34,7 +34,7 @@ impl TradingAgent {
         broker: Broker,
         store: Arc<dyn TradeStore + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
-        watch_symbols: Vec<String>,
+        symbols: Vec<String>,
         config: AgentConfig,
     ) -> Self {
         Self {
@@ -42,7 +42,7 @@ impl TradingAgent {
             broker,
             store,
             timer,
-            symbols: watch_symbols,
+            symbols,
             config,
         }
     }
