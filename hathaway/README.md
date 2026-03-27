@@ -31,28 +31,3 @@ graph TD
   broker --> ib
   store --> pg
 ```
-
-## Risk management
-
-The agent enforces these constraints in code, independent of the AI model:
-
-| Rule                  | Value |
-| --------------------- | ----- |
-| Minimum cash reserve  | 5%    |
-| Maximum position size | 5%    |
-| Cash account only     | -     |
-
-Additional risk rules (sector concentration, stop-loss, profit-taking) are embedded in the AI system prompt and enforced by the model's recommendations.
-
-## AI system prompt
-
-The prompt in `prompt.rs` establishes:
-
-- Persona: A senior equity trader and research analyst with 30+ years of experience spanning institutional asset management and active day trading.
-- Investment philosophy: Multi-horizon alpha combining long-term core positions with tactical swing trades and opportunistic intraday trades, quality bias, margin of safety, and capital preservation.
-- Analytical framework: Fundamental (valuation, earnings quality, moat), technical (moving averages, RSI, volume), and macroeconomic (Fed policy, yield curve, PMI).
-- Output format: Structured JSON matching the `TradeDecision` type, ensuring reliable parsing.
-
-## Monetary precision
-
-All monetary values use `rust_decimal::Decimal` to avoid floating-point rounding errors. Prices, quantities, costs, and ratios are all represented as exact decimals throughout the domain layer and serialization boundary.

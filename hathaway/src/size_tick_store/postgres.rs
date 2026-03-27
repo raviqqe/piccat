@@ -16,12 +16,9 @@ pub struct PostgresSizeTickStore {
 }
 
 impl PostgresSizeTickStore {
-    /// Connects to a database.
-    pub async fn new(url: &str) -> Result<Self, sqlx::Error> {
-        Ok(Self {
-            // TODO Pass in a pool itself to the constructor.
-            pool: PgPool::connect(url).await?,
-        })
+    /// Creates a store.
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -34,7 +31,7 @@ impl SizeTickStore for PostgresSizeTickStore {
         .bind(symbol)
         .bind(tick.r#type().to_string())
         .bind(
-            i32::try_from(tick.value().decimal())
+            i64::try_from(tick.value().decimal())
                 .map_err(|error| BrokerError::Database(error.to_string()))?,
         )
         .bind(tick.time())
@@ -64,7 +61,7 @@ impl SizeTickStore for PostgresSizeTickStore {
                     TickType::from_str(row.get::<&str, _>("type")).map_err(|value| {
                         BrokerError::Database(format!("invalid tick type: {value}"))
                     })?,
-                    TickValue::Size(row.get::<i32, _>("value").into()),
+                    TickValue::Size(row.get::<i64, _>("value").into()),
                     row.get::<DateTime<Utc>, _>("created_at"),
                 ),
             ))
