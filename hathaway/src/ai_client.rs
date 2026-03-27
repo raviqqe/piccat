@@ -7,7 +7,7 @@ mod stub;
 
 #[cfg(test)]
 pub use self::stub::StubAiClient;
-pub use self::{error::AiError, openai::OpenAiClient};
+pub use self::{error::AiError, openai::OpenaiClient};
 use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio};
 use async_trait::async_trait;
 

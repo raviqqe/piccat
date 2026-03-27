@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 use tracing::debug;
 
 /// An AI client backed by the OpenAI Responses API.
-pub struct OpenAiClient {
+pub struct OpenaiClient {
     client: Client<OpenAIConfig>,
     model: String,
     system_prompt: String,
@@ -25,7 +25,7 @@ pub struct OpenAiClient {
     previous_response_id: Mutex<Option<String>>,
 }
 
-impl OpenAiClient {
+impl OpenaiClient {
     /// Creates a client.
     pub fn new(api_key: String, model: String, system_prompt: String, temperature: f32) -> Self {
         Self {
@@ -81,13 +81,15 @@ impl OpenAiClient {
             | OutputItem::Reasoning(_)
             | OutputItem::ShellCall(_)
             | OutputItem::ShellCallOutput(_)
+            | OutputItem::ToolSearchCall(_)
+            | OutputItem::ToolSearchOutput(_)
             | OutputItem::WebSearchCall(_) => None,
         })
     }
 }
 
 #[async_trait]
-impl AiClient for OpenAiClient {
+impl AiClient for OpenaiClient {
     async fn run(
         &self,
         portfolio: &Portfolio,
@@ -159,7 +161,7 @@ mod tests {
 
     #[test]
     fn build_user_message() {
-        let message = OpenAiClient::build_user_prompt(
+        let message = OpenaiClient::build_user_prompt(
             &Portfolio::new(
                 Decimal::new(10_000_00, 2),
                 vec![Position::new(
@@ -203,7 +205,7 @@ mod tests {
         let submission = OrderSubmission::new(order.id())
             .with_result(Ok(OrderFulfillment::new(Decimal::new(15000, 2))));
 
-        let message = OpenAiClient::build_user_prompt(
+        let message = OpenaiClient::build_user_prompt(
             &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
             &[],
             &[(order, submission)],
