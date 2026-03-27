@@ -20,12 +20,41 @@ use ibapi::{
     },
 };
 use rust_decimal::Decimal;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
 const MISC_STATS_TICK: &str = "165";
 const IB_DIVIDENDS_TICK: &str = "456";
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
+
+macro_rules! handle_notice {
+    ($notice:expr, $context:literal) => {{
+        let notice = $notice;
+
+        if notice.is_error() {
+            return Err(BrokerClientError::Other(format!(
+                concat!($context, " error {}: {}"),
+                notice.code, notice.message,
+            )));
+        } else if notice.is_cancellation()
+            || notice.is_system_message()
+            || notice.is_warning()
+            || DELAYED_DATA_NOTICE_CODES.contains(&notice.code)
+        {
+            warn!(
+                code = notice.code,
+                message = notice.message.as_str(),
+                concat!($context, " warning"),
+            );
+        } else {
+            info!(
+                code = notice.code,
+                message = notice.message.as_str(),
+                concat!($context, " notice"),
+            );
+        }
+    }};
+}
 
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersBrokerClient {
@@ -35,9 +64,11 @@ pub struct InteractiveBrokersBrokerClient {
 impl InteractiveBrokersBrokerClient {
     /// Creates a broker client.
     pub async fn new(address: &str, client_id: i32) -> Result<Self, BrokerClientError> {
-        Ok(Self {
-            client: Client::connect(address, client_id).await?,
-        })
+        let client = Client::connect(address, client_id).await?;
+
+        client.next_valid_order_id().await?;
+
+        Ok(Self { client })
     }
 
     async fn fetch_cash_balance(&self) -> Result<Decimal, BrokerClientError> {
@@ -138,31 +169,7 @@ impl InteractiveBrokersBrokerClient {
                     now,
                 ));
             }
-            TickTypes::Notice(notice)
-                if notice.is_cancellation()
-                    || notice.is_system_message()
-                    || notice.is_warning()
-                    || DELAYED_DATA_NOTICE_CODES.contains(&notice.code) =>
-            {
-                warn!(
-                    code = notice.code,
-                    message = notice.message.as_str(),
-                    "market data warning",
-                );
-            }
-            TickTypes::Notice(notice) if notice.is_error() => {
-                return Err(BrokerClientError::Other(format!(
-                    "market data error {}: {}",
-                    notice.code, notice.message,
-                )));
-            }
-            TickTypes::Notice(notice) => {
-                warn!(
-                    code = notice.code,
-                    message = notice.message.as_str(),
-                    "market data notice",
-                );
-            }
+            TickTypes::Notice(notice) => handle_notice!(notice, "market data"),
             TickTypes::Price(_)
             | TickTypes::PriceSize(_)
             | TickTypes::String(_)
@@ -330,15 +337,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         return Ok(OrderFulfillment::new(status.average_fill_price.try_into()?));
                     }
                 }
-                PlaceOrder::Message(notice) => {
-                    if notice.code >= 2100 {
-                        warn!(
-                            code = notice.code,
-                            message = notice.message.as_str(),
-                            "order notice"
-                        );
-                    }
-                }
+                PlaceOrder::Message(notice) => handle_notice!(notice, "order"),
                 PlaceOrder::CommissionReport(_)
                 | PlaceOrder::ExecutionData(_)
                 | PlaceOrder::OpenOrder(_) => {}
