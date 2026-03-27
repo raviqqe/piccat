@@ -8,7 +8,7 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, OpenAiClient,
+    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, OpenaiClient,
     PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore, SecretStore, TradingAgent,
     build_system_prompt,
 };
@@ -226,7 +226,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     broker.subscribe(&symbols).await?;
 
     TradingAgent::new(
-        Box::new(OpenAiClient::new(
+        Box::new(OpenaiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
             build_system_prompt(
