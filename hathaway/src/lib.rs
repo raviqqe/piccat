@@ -10,7 +10,6 @@ mod broker_client;
 mod cache;
 mod decision;
 mod error;
-mod fundamentals;
 mod market_data;
 mod order;
 mod order_fulfillment;
@@ -40,7 +39,6 @@ pub use self::{
     cache::{Cache, CacheError, MemoryCache},
     decision::Decision,
     error::Error,
-    fundamentals::Fundamentals,
     market_data::MarketData,
     order::Order,
     order_fulfillment::OrderFulfillment,
