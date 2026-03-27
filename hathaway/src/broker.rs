@@ -123,6 +123,7 @@ impl Broker {
 
     /// Submits an order.
     pub async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
+        // TODO Wait for the order's fulfillment or cancellation.
         Ok(self.client.submit_order(order).await?)
     }
 }

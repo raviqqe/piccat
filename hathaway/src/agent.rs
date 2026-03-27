@@ -211,7 +211,6 @@ impl TradingAgent {
                 .submit_order(&order)
                 .await
                 .map_err(|error| error.to_string());
-            let fulfilled = result.is_ok();
 
             if let Err(error) = store.update_order_submission(order.id(), &result).await {
                 error!(
@@ -221,16 +220,16 @@ impl TradingAgent {
                 );
             }
 
-            if fulfilled {
-                info!(
+            match result {
+                Ok(fulfillment) => info!(
                     side = %order.side(),
                     order_type = %order.r#type(),
                     quantity = %order.quantity(),
                     symbol = order.symbol(),
-                    "submitted order",
-                );
-            } else {
-                warn!(symbol = order.symbol(), "order submission failed");
+                    price = %fulfillment.price(),
+                    "fulfilled order",
+                ),
+                Err(error) => warn!(symbol = order.symbol(), %error, "order submission failed"),
             }
         });
 
