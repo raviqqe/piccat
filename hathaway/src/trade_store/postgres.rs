@@ -90,31 +90,34 @@ impl TradeStore for PostgresTradeStore {
         .fetch_one(&mut *transaction)
         .await?;
 
-        let decision_id: Uuid = row.try_get("id")?;
-
         for action in decision.actions() {
             let order = action.order();
-            let (order_type, limit_price) = serialize_order_type(order.r#type());
 
             sqlx::query(
-                "insert into orders (id, symbol, side, order_type, limit_price, quantity, created_at)
-                 values ($1, $2, $3, $4, $5, $6, $7)",
+                "insert into orders (id, symbol, side, quantity, created_at)
+                 values ($1, $2, $3, $4, $5)",
             )
             .bind(order.id())
             .bind(order.symbol())
             .bind(serialize_order_side(order.side()))
-            .bind(order_type)
-            .bind(limit_price)
             .bind(order.quantity())
             .bind(order.created_at())
             .execute(&mut *transaction)
             .await?;
 
+            if let OrderType::Limit { price } = order.r#type() {
+                sqlx::query("insert into limit_orders (order_id, price) values ($1, $2)")
+                    .bind(order.id())
+                    .bind(price)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+
             sqlx::query(
                 "insert into trade_actions (decision_id, order_id, rationale, confidence)
                  values ($1, $2, $3, $4)",
             )
-            .bind(decision_id)
+            .bind(row.try_get::<Uuid, _>("id")?)
             .bind(order.id())
             .bind(action.rationale())
             .bind(action.confidence())
@@ -135,8 +138,9 @@ impl TradeStore for PostgresTradeStore {
         debug!(%from, %to, "fetching orders");
 
         sqlx::query(
-            "select id, symbol, side, order_type, limit_price, quantity, created_at
+            "select orders.id, symbol, side, limit_orders.price as limit_price, quantity, created_at
              from orders
+             left join limit_orders on limit_orders.order_id = orders.id
              where created_at between $1 and $2
              order by created_at",
         )
@@ -161,8 +165,7 @@ impl TradeStore for PostgresTradeStore {
                  orders.id,
                  orders.symbol,
                  orders.side,
-                 orders.order_type,
-                 orders.limit_price,
+                 limit_orders.price as limit_price,
                  orders.quantity,
                  orders.created_at,
                  order_submissions.order_id,
@@ -171,6 +174,7 @@ impl TradeStore for PostgresTradeStore {
                  order_submissions.created_at as submission_created_at
              from order_submissions
              join orders on orders.id = order_submissions.order_id
+             left join limit_orders on limit_orders.order_id = orders.id
              left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id
              left join order_failures on order_failures.order_id = order_submissions.order_id
              where order_fulfillments.created_at between $1 and $2
@@ -212,16 +216,9 @@ impl TryFrom<&PgRow> for Order {
             row.try_get("id")?,
             row.try_get::<String, _>("symbol")?,
             deserialize_order_side(&row.try_get::<String, _>("side")?)?,
-            match row.try_get::<String, _>("order_type")?.as_str() {
-                "market" => OrderType::Market,
-                "limit" => OrderType::Limit {
-                    price: row
-                        .try_get::<Option<Decimal>, _>("limit_price")?
-                        .ok_or_else(|| {
-                            StoreError::Query("missing limit price for limit order".into())
-                        })?,
-                },
-                other => return Err(StoreError::Query(format!("unknown order type: {other}"))),
+            match row.try_get::<Option<Decimal>, _>("limit_price")? {
+                Some(price) => OrderType::Limit { price },
+                None => OrderType::Market,
             },
             row.try_get("quantity")?,
             row.try_get("created_at")?,
@@ -253,13 +250,6 @@ fn deserialize_order_side(value: &str) -> Result<OrderSide, StoreError> {
         "buy" => Ok(OrderSide::Buy),
         "sell" => Ok(OrderSide::Sell),
         other => Err(StoreError::Query(format!("unknown order side: {other}"))),
-    }
-}
-
-const fn serialize_order_type(order_type: OrderType) -> (&'static str, Option<Decimal>) {
-    match order_type {
-        OrderType::Market => ("market", None),
-        OrderType::Limit { price } => ("limit", Some(price)),
     }
 }
 
