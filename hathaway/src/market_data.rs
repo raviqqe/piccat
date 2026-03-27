@@ -1,6 +1,5 @@
 //! Market data for a single asset.
 
-use crate::Fundamentals;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -46,7 +45,6 @@ pub struct MarketData {
     fifty_two_week_high: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fifty_two_week_low: Option<Decimal>,
-    fundamentals: Option<Fundamentals>,
 }
 
 impl MarketData {
@@ -73,7 +71,6 @@ impl MarketData {
             twenty_six_week_low: None,
             fifty_two_week_high: None,
             fifty_two_week_low: None,
-            fundamentals: None,
         }
     }
 
@@ -162,17 +159,6 @@ impl MarketData {
     /// Returns the data timestamp.
     pub const fn timestamp(&self) -> DateTime<Utc> {
         self.timestamp
-    }
-
-    /// Returns fundamental data if available.
-    pub const fn fundamentals(&self) -> Option<&Fundamentals> {
-        self.fundamentals.as_ref()
-    }
-
-    /// Sets fundamental data.
-    pub const fn with_fundamentals(mut self, value: Option<Fundamentals>) -> Self {
-        self.fundamentals = value;
-        self
     }
 
     /// Returns the bid price.
@@ -313,11 +299,6 @@ mod tests {
         .with_low(Some(Decimal::new(14850, 2)))
         .with_close(Some(Decimal::new(15100, 2)))
         .with_volume(Some(1_000_000))
-        .with_fundamentals(Some(
-            Fundamentals::new()
-                .with_pe_ratio(Some(Decimal::new(2850, 2)))
-                .with_eps(Some(Decimal::new(630, 2))),
-        ))
     }
 
     #[test]
@@ -369,16 +350,6 @@ mod tests {
         assert_eq!(data.twenty_six_week_low(), Some(Decimal::new(12000, 2)));
         assert_eq!(data.fifty_two_week_high(), Some(Decimal::new(18000, 2)));
         assert_eq!(data.fifty_two_week_low(), Some(Decimal::new(11000, 2)));
-    }
-
-    #[test]
-    fn access_fundamentals() {
-        let data = create_market_data();
-        let fundamentals = data.fundamentals().unwrap();
-
-        assert_eq!(fundamentals.pe_ratio(), Some(Decimal::new(2850, 2)));
-        assert_eq!(fundamentals.eps(), Some(Decimal::new(630, 2)));
-        assert!(fundamentals.market_cap().is_none());
     }
 
     #[test]

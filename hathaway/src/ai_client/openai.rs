@@ -152,7 +152,7 @@ impl From<OpenAIError> for AiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fundamentals, OrderFulfillment, OrderSide, OrderType, Position};
+    use crate::{OrderFulfillment, OrderSide, OrderType, Position};
     use chrono::DateTime;
     use core::time::Duration;
     use rust_decimal::Decimal;
@@ -179,10 +179,7 @@ mod tests {
                 .with_high(Some(Decimal::new(15200, 2)))
                 .with_low(Some(Decimal::new(14850, 2)))
                 .with_close(Some(Decimal::new(15100, 2)))
-                .with_volume(Some(1_000_000))
-                .with_fundamentals(Some(
-                    Fundamentals::new().with_pe_ratio(Some(Decimal::new(2850, 2))),
-                )),
+                .with_volume(Some(1_000_000)),
             ],
             &[],
         );
