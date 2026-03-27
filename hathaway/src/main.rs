@@ -43,10 +43,10 @@ enum OtelExporter {
     None,
 }
 
-const DEFAULT_WATCH_SYMBOLS: &[&str] = &[
-    "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "BRK.B", "JPM", "V", "UNH", "JNJ",
-    "XOM", "PG", "MA", "HD", "AVGO", "MRK", "COST", "PEP", "SPY", "QQQ", "IWM", "DIA", "VTI",
-    "VOO", "VEA", "VWO", "BND", "GLD",
+const DEFAULT_SYMBOLS: &[&str] = &[
+    "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "JPM", "V", "UNH", "JNJ", "XOM", "PG",
+    "MA", "HD", "AVGO", "MRK", "COST", "PEP", "SPY", "QQQ", "IWM", "DIA", "VTI", "VOO", "VEA",
+    "VWO", "BND", "GLD",
 ];
 
 #[derive(clap::Parser)]
@@ -185,7 +185,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     sqlx::migrate!("migrations/postgres").run(&pool).await?;
 
     let symbols = if arguments.symbol.is_empty() {
-        DEFAULT_WATCH_SYMBOLS
+        DEFAULT_SYMBOLS
             .iter()
             .map(|symbol| symbol.to_string())
             .collect()
