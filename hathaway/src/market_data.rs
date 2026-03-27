@@ -20,6 +20,8 @@ pub struct MarketData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     volume: Option<u64>,
     timestamp: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +59,7 @@ impl MarketData {
             low: None,
             close: None,
             last: None,
+            last_size: None,
             volume: None,
             timestamp,
             bid: None,
@@ -131,6 +134,17 @@ impl MarketData {
     /// Sets the last traded price.
     pub const fn with_last(mut self, value: Option<Decimal>) -> Self {
         self.last = value;
+        self
+    }
+
+    /// Returns the last traded size.
+    pub const fn last_size(&self) -> Option<u64> {
+        self.last_size
+    }
+
+    /// Sets the last traded size.
+    pub const fn with_last_size(mut self, value: Option<u64>) -> Self {
+        self.last_size = value;
         self
     }
 
@@ -313,6 +327,7 @@ mod tests {
         assert_eq!(data.symbol(), "AAPL");
         assert_eq!(data.close(), Some(Decimal::new(15100, 2)));
         assert_eq!(data.volume(), Some(1_000_000));
+        assert!(data.last_size().is_none());
         assert!(data.bid().is_none());
         assert!(data.ask().is_none());
         assert!(data.bid_size().is_none());
@@ -329,6 +344,7 @@ mod tests {
     #[test]
     fn set_quote_fields() {
         let data = create_market_data()
+            .with_last_size(Some(100))
             .with_bid(Some(Decimal::new(15090, 2)))
             .with_ask(Some(Decimal::new(15110, 2)))
             .with_bid_size(Some(500))
@@ -341,6 +357,7 @@ mod tests {
             .with_fifty_two_week_high(Some(Decimal::new(18000, 2)))
             .with_fifty_two_week_low(Some(Decimal::new(11000, 2)));
 
+        assert_eq!(data.last_size(), Some(100));
         assert_eq!(data.bid(), Some(Decimal::new(15090, 2)));
         assert_eq!(data.ask(), Some(Decimal::new(15110, 2)));
         assert_eq!(data.bid_size(), Some(500));
@@ -376,6 +393,7 @@ mod tests {
     #[test]
     fn round_trip_json_with_quote_fields() {
         let data = create_market_data()
+            .with_last_size(Some(100))
             .with_bid(Some(Decimal::new(15090, 2)))
             .with_ask(Some(Decimal::new(15110, 2)))
             .with_bid_size(Some(500))
@@ -398,6 +416,7 @@ mod tests {
         let data = create_market_data();
         let json = serde_json::to_string(&data).unwrap();
 
+        assert!(!json.contains("last_size"));
         assert!(!json.contains("bid"));
         assert!(!json.contains("ask"));
         assert!(!json.contains("average_volume"));

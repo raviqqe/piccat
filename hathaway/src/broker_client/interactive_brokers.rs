@@ -163,7 +163,14 @@ impl InteractiveBrokersBrokerClient {
                     "market data notice",
                 );
             }
-            _ => {}
+            TickTypes::Price(_)
+            | TickTypes::PriceSize(_)
+            | TickTypes::String(_)
+            | TickTypes::EFP(_)
+            | TickTypes::Generic(_)
+            | TickTypes::OptionComputation(_)
+            | TickTypes::SnapshotEnd
+            | TickTypes::RequestParameters(_) => {}
         }
 
         Ok(ticks)
@@ -210,6 +217,7 @@ impl TryFrom<TickType> for DomainTickType {
             TickType::Volume => Ok(Self::Volume),
             TickType::BidSize => Ok(Self::Bid),
             TickType::AskSize => Ok(Self::Ask),
+            TickType::LastSize => Ok(Self::Last),
             TickType::AvgVolume => Ok(Self::AverageVolume),
             TickType::DelayedOpen
             | TickType::DelayedHigh
@@ -409,6 +417,7 @@ mod tests {
             TickType::AvgVolume.try_into(),
             Ok(DomainTickType::AverageVolume),
         );
+        assert_eq!(TickType::LastSize.try_into(), Ok(DomainTickType::Last),);
     }
 
     #[test]

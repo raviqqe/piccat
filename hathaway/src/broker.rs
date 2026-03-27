@@ -163,6 +163,7 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
         TickType::Ask => data.with_ask_size(value),
         TickType::AverageVolume => data.with_average_volume(value),
         TickType::Bid => data.with_bid_size(value),
+        TickType::Last => data.with_last_size(value),
         TickType::Volume => data.with_volume(value),
         _ => {
             warn!(r#type = %tick.r#type(), "skipped size tick");
@@ -228,14 +229,20 @@ mod tests {
     fn sample_size_ticks() -> Vec<(String, Tick)> {
         let time = sample_time();
 
-        vec![(
-            "AAPL".into(),
-            Tick::new(
-                TickType::Volume,
-                TickValue::Size(Decimal::new(1_000_000, 0)),
-                time,
+        vec![
+            (
+                "AAPL".into(),
+                Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(1_000_000, 0)),
+                    time,
+                ),
             ),
-        )]
+            (
+                "AAPL".into(),
+                Tick::new(TickType::Last, TickValue::Size(Decimal::new(100, 0)), time),
+            ),
+        ]
     }
 
     fn sample_portfolio() -> Portfolio {
@@ -283,6 +290,7 @@ mod tests {
         assert_eq!(data[0].low(), Some(Decimal::new(14850, 2)));
         assert_eq!(data[0].close(), Some(Decimal::new(15100, 2)));
         assert_eq!(data[0].volume(), Some(1_000_000));
+        assert_eq!(data[0].last_size(), Some(100));
     }
 
     #[tokio::test]
