@@ -1,4 +1,4 @@
-FROM rust:1.94.0-alpine AS build
+FROM rust:1.94.1-alpine AS build
 COPY . /src
 WORKDIR /src
 RUN apk add build-base
