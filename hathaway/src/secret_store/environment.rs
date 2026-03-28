@@ -23,7 +23,7 @@ impl SecretStore for EnvironmentSecretStore {
     async fn get(&self, name: &str) -> Result<String, SecretError> {
         let name = name.to_uppercase();
 
-        Ok(env::var(&name).map_err(|_| SecretError::NotFound(name))?)
+        Ok(env::var(&name).map_err(|_| SecretError::new(format!("secret not found: {name}")))?)
     }
 }
 

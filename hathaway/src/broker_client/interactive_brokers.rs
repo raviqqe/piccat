@@ -7,7 +7,11 @@ use crate::{
 };
 use async_trait::async_trait;
 use chrono::Utc;
-use core::pin::Pin;
+use core::{
+    error::Error,
+    fmt::{self, Display, Formatter},
+    pin::Pin,
+};
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client,
@@ -32,7 +36,7 @@ macro_rules! handle_notice {
         let notice = $notice;
 
         if notice.is_error() {
-            return Err(BrokerClientError::Other(format!(
+            return Err(BrokerClientError::new(format!(
                 concat!($context, " error {}: {}"),
                 notice.code, notice.message,
             )));
@@ -190,16 +194,22 @@ pub enum TickTypeError {
     Unsupported(TickType),
 }
 
-impl From<TickTypeError> for BrokerClientError {
-    fn from(error: TickTypeError) -> Self {
-        match error {
-            TickTypeError::Delayed(tick_type) => {
-                Self::Other(format!("delayed tick type: {tick_type:?}"))
-            }
-            TickTypeError::Unsupported(tick_type) => {
-                Self::Other(format!("unsupported tick type: {tick_type:?}"))
+impl Display for TickTypeError {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        match self {
+            Self::Delayed(tick_type) => write!(formatter, "delayed tick type: {tick_type:?}"),
+            Self::Unsupported(tick_type) => {
+                write!(formatter, "unsupported tick type: {tick_type:?}")
             }
         }
+    }
+}
+
+impl Error for TickTypeError {}
+
+impl From<TickTypeError> for BrokerClientError {
+    fn from(error: TickTypeError) -> Self {
+        Self::new(error)
     }
 }
 
@@ -298,9 +308,10 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerClientError> {
         debug!(side = %order.side(), symbol = order.symbol(), "submitting order");
 
-        let quantity = order.quantity().try_into().map_err(|error| {
-            BrokerClientError::OrderRejected(format!("invalid quantity: {error}"))
-        })?;
+        let quantity = order
+            .quantity()
+            .try_into()
+            .map_err(|error| BrokerClientError::new(format!("invalid quantity: {error}")))?;
 
         let order_id = self.client.next_order_id();
         let mut subscription = self
@@ -313,9 +324,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         order.side().into(),
                         quantity,
                         price.try_into().map_err(|error| {
-                            BrokerClientError::OrderRejected(format!(
-                                "invalid limit price: {error}"
-                            ))
+                            BrokerClientError::new(format!("invalid limit price: {error}"))
                         })?,
                     ),
                     OrderType::Market => market_order(order.side().into(), quantity),
@@ -344,8 +353,8 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             }
         }
 
-        Err(BrokerClientError::Other(
-            "order completed without a fill price".into(),
+        Err(BrokerClientError::new(
+            "order completed without a fill price",
         ))
     }
 }
@@ -361,29 +370,7 @@ impl From<OrderSide> for Action {
 
 impl From<ibapi::Error> for BrokerClientError {
     fn from(error: ibapi::Error) -> Self {
-        match &error {
-            ibapi::Error::ConnectionFailed | ibapi::Error::ConnectionReset => {
-                Self::Connection(error.to_string())
-            }
-            ibapi::Error::AlreadySubscribed
-            | ibapi::Error::Cancelled
-            | ibapi::Error::EndOfStream
-            | ibapi::Error::FromUtf8(_)
-            | ibapi::Error::InvalidArgument(_)
-            | ibapi::Error::Io(_)
-            | ibapi::Error::Message(_, _)
-            | ibapi::Error::NotImplemented
-            | ibapi::Error::Parse(_, _, _)
-            | ibapi::Error::ParseInt(_)
-            | ibapi::Error::ParseTime(_)
-            | ibapi::Error::Poison(_)
-            | ibapi::Error::ServerVersion(_, _, _)
-            | ibapi::Error::Shutdown
-            | ibapi::Error::Simple(_)
-            | ibapi::Error::UnexpectedEndOfStream
-            | ibapi::Error::UnexpectedResponse(_)
-            | _ => Self::Other(error.to_string()),
-        }
+        Self::new(error)
     }
 }
 

@@ -1,17 +1,17 @@
 //! A stub AI client for testing.
 
-use super::AiError;
+use super::AiClientError;
 use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
 pub struct StubAiClient {
-    decisions: Mutex<Vec<Result<Decision, AiError>>>,
+    decisions: Mutex<Vec<Result<Decision, AiClientError>>>,
 }
 
 impl StubAiClient {
-    pub fn new(decisions: Vec<Result<Decision, AiError>>) -> Self {
+    pub fn new(decisions: Vec<Result<Decision, AiClientError>>) -> Self {
         Self {
             decisions: Mutex::new(decisions.into_iter().rev().collect()),
         }
@@ -25,11 +25,11 @@ impl AiClient for StubAiClient {
         _portfolio: &Portfolio,
         _market_data: &[MarketData],
         _concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiError> {
+    ) -> Result<Decision, AiClientError> {
         self.decisions
             .lock()
             .await
             .pop()
-            .unwrap_or(Err(AiError::Other("no more stub decisions".into())))
+            .unwrap_or(Err(AiClientError::new("no more stub decisions")))
     }
 }

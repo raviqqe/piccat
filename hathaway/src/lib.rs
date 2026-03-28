@@ -32,7 +32,7 @@ mod trade_store;
 
 pub use self::{
     agent::{AgentConfig, TradingAgent},
-    ai_client::{AiClient, AiError, OpenaiClient},
+    ai_client::{AiClient, AiClientError, OpenaiClient},
     asset::Asset,
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},

@@ -1,6 +1,6 @@
 //! The OpenAI API client.
 
-use super::AiError;
+use super::AiClientError;
 use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
 use async_openai::{
     Client,
@@ -95,7 +95,7 @@ impl AiClient for OpenaiClient {
         portfolio: &Portfolio,
         market_data: &[MarketData],
         concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiError> {
+    ) -> Result<Decision, AiClientError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
         let request = CreateResponse {
             model: Some(self.model.clone()),
@@ -129,7 +129,7 @@ impl AiClient for OpenaiClient {
         *previous_response_id = Some(response.id.clone());
 
         let content = Self::extract_text(&response)
-            .ok_or_else(|| AiError::Other("no text in response".into()))?;
+            .ok_or_else(|| AiClientError::new("no text in response"))?;
 
         debug!(content, "received AI response");
 
@@ -137,17 +137,9 @@ impl AiClient for OpenaiClient {
     }
 }
 
-impl From<OpenAIError> for AiError {
+impl From<OpenAIError> for AiClientError {
     fn from(error: OpenAIError) -> Self {
-        match error {
-            OpenAIError::JSONDeserialize(_, _) => Self::Other(error.to_string()),
-            OpenAIError::ApiError(_)
-            | OpenAIError::FileSaveError(_)
-            | OpenAIError::FileReadError(_)
-            | OpenAIError::InvalidArgument(_)
-            | OpenAIError::Reqwest(_)
-            | OpenAIError::StreamError(_) => Self::Other(error.to_string()),
-        }
+        Self::new(error)
     }
 }
 
