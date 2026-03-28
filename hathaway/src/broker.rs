@@ -138,6 +138,8 @@ fn apply_price_tick(data: MarketData, tick: &Tick) -> MarketData {
         TickType::FiftyTwoWeekHigh => data.with_fifty_two_week_high(value),
         TickType::FiftyTwoWeekLow => data.with_fifty_two_week_low(value),
         TickType::High => data.with_high(value),
+        TickType::HistoricalVolatility => data.with_historical_volatility(value),
+        TickType::ImpliedVolatility => data.with_implied_volatility(value),
         TickType::Last => data.with_last(value),
         TickType::Low => data.with_low(value),
         TickType::Open => data.with_open(value),
@@ -164,7 +166,10 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
         TickType::Ask => data.with_ask_size(value),
         TickType::AverageVolume => data.with_average_volume(value),
         TickType::Bid => data.with_bid_size(value),
+        TickType::FiveMinuteVolume => data.with_five_minute_volume(value),
         TickType::Last => data.with_last_size(value),
+        TickType::TenMinuteVolume => data.with_ten_minute_volume(value),
+        TickType::ThreeMinuteVolume => data.with_three_minute_volume(value),
         TickType::Volume => data.with_volume(value),
         _ => {
             warn!(r#type = %tick.r#type(), "skipped size tick");

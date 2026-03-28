@@ -34,6 +34,16 @@ pub struct MarketData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     average_volume: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    historical_volatility: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    implied_volatility: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    three_minute_volume: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    five_minute_volume: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ten_minute_volume: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     thirteen_week_high: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thirteen_week_low: Option<Decimal>,
@@ -65,6 +75,11 @@ impl MarketData {
             bid_size: None,
             ask_size: None,
             average_volume: None,
+            historical_volatility: None,
+            implied_volatility: None,
+            three_minute_volume: None,
+            five_minute_volume: None,
+            ten_minute_volume: None,
             thirteen_week_high: None,
             thirteen_week_low: None,
             twenty_six_week_high: None,
@@ -216,6 +231,61 @@ impl MarketData {
         self
     }
 
+    /// Returns the 30-day historical volatility.
+    pub const fn historical_volatility(&self) -> Option<Decimal> {
+        self.historical_volatility
+    }
+
+    /// Sets the 30-day historical volatility.
+    pub const fn with_historical_volatility(mut self, value: Option<Decimal>) -> Self {
+        self.historical_volatility = value;
+        self
+    }
+
+    /// Returns the 30-day implied volatility.
+    pub const fn implied_volatility(&self) -> Option<Decimal> {
+        self.implied_volatility
+    }
+
+    /// Sets the 30-day implied volatility.
+    pub const fn with_implied_volatility(mut self, value: Option<Decimal>) -> Self {
+        self.implied_volatility = value;
+        self
+    }
+
+    /// Returns the 3-minute volume.
+    pub const fn three_minute_volume(&self) -> Option<u64> {
+        self.three_minute_volume
+    }
+
+    /// Sets the 3-minute volume.
+    pub const fn with_three_minute_volume(mut self, value: Option<u64>) -> Self {
+        self.three_minute_volume = value;
+        self
+    }
+
+    /// Returns the 5-minute volume.
+    pub const fn five_minute_volume(&self) -> Option<u64> {
+        self.five_minute_volume
+    }
+
+    /// Sets the 5-minute volume.
+    pub const fn with_five_minute_volume(mut self, value: Option<u64>) -> Self {
+        self.five_minute_volume = value;
+        self
+    }
+
+    /// Returns the 10-minute volume.
+    pub const fn ten_minute_volume(&self) -> Option<u64> {
+        self.ten_minute_volume
+    }
+
+    /// Sets the 10-minute volume.
+    pub const fn with_ten_minute_volume(mut self, value: Option<u64>) -> Self {
+        self.ten_minute_volume = value;
+        self
+    }
+
     /// Returns the 13-week high.
     pub const fn thirteen_week_high(&self) -> Option<Decimal> {
         self.thirteen_week_high
@@ -314,6 +384,11 @@ mod tests {
         assert!(data.bid_size().is_none());
         assert!(data.ask_size().is_none());
         assert!(data.average_volume().is_none());
+        assert!(data.historical_volatility().is_none());
+        assert!(data.implied_volatility().is_none());
+        assert!(data.three_minute_volume().is_none());
+        assert!(data.five_minute_volume().is_none());
+        assert!(data.ten_minute_volume().is_none());
         assert!(data.thirteen_week_high().is_none());
         assert!(data.thirteen_week_low().is_none());
         assert!(data.twenty_six_week_high().is_none());
@@ -331,6 +406,11 @@ mod tests {
             .with_bid_size(Some(500))
             .with_ask_size(Some(300))
             .with_average_volume(Some(2_500_000))
+            .with_historical_volatility(Some(Decimal::new(2500, 4)))
+            .with_implied_volatility(Some(Decimal::new(3000, 4)))
+            .with_three_minute_volume(Some(50_000))
+            .with_five_minute_volume(Some(80_000))
+            .with_ten_minute_volume(Some(150_000))
             .with_thirteen_week_high(Some(Decimal::new(16000, 2)))
             .with_thirteen_week_low(Some(Decimal::new(13000, 2)))
             .with_twenty_six_week_high(Some(Decimal::new(17000, 2)))
@@ -344,6 +424,11 @@ mod tests {
         assert_eq!(data.bid_size(), Some(500));
         assert_eq!(data.ask_size(), Some(300));
         assert_eq!(data.average_volume(), Some(2_500_000));
+        assert_eq!(data.historical_volatility(), Some(Decimal::new(2500, 4)));
+        assert_eq!(data.implied_volatility(), Some(Decimal::new(3000, 4)));
+        assert_eq!(data.three_minute_volume(), Some(50_000));
+        assert_eq!(data.five_minute_volume(), Some(80_000));
+        assert_eq!(data.ten_minute_volume(), Some(150_000));
         assert_eq!(data.thirteen_week_high(), Some(Decimal::new(16000, 2)));
         assert_eq!(data.thirteen_week_low(), Some(Decimal::new(13000, 2)));
         assert_eq!(data.twenty_six_week_high(), Some(Decimal::new(17000, 2)));
@@ -370,6 +455,11 @@ mod tests {
             .with_bid_size(Some(500))
             .with_ask_size(Some(300))
             .with_average_volume(Some(2_500_000))
+            .with_historical_volatility(Some(Decimal::new(2500, 4)))
+            .with_implied_volatility(Some(Decimal::new(3000, 4)))
+            .with_three_minute_volume(Some(50_000))
+            .with_five_minute_volume(Some(80_000))
+            .with_ten_minute_volume(Some(150_000))
             .with_thirteen_week_high(Some(Decimal::new(16000, 2)))
             .with_thirteen_week_low(Some(Decimal::new(13000, 2)))
             .with_twenty_six_week_high(Some(Decimal::new(17000, 2)))
@@ -391,6 +481,11 @@ mod tests {
         assert!(!json.contains("bid"));
         assert!(!json.contains("ask"));
         assert!(!json.contains("average_volume"));
+        assert!(!json.contains("historical_volatility"));
+        assert!(!json.contains("implied_volatility"));
+        assert!(!json.contains("three_minute"));
+        assert!(!json.contains("five_minute"));
+        assert!(!json.contains("ten_minute"));
         assert!(!json.contains("thirteen_week"));
         assert!(!json.contains("twenty_six_week"));
         assert!(!json.contains("fifty_two_week"));

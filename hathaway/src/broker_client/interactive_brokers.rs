@@ -1,10 +1,7 @@
 //! A broker client for the Interactive Brokers TWS API.
 
 use super::{BrokerClient, BrokerClientError};
-use crate::{
-    Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick,
-    TickType as DomainTickType, TickValue,
-};
+use crate::{Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick, TickValue};
 use async_trait::async_trait;
 use chrono::Utc;
 use core::{
@@ -27,8 +24,11 @@ use rust_decimal::Decimal;
 use tracing::{debug, info, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
+const HISTORICAL_VOLATILITY_TICK: &str = "104";
+const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
 const IB_DIVIDENDS_TICK: &str = "456";
+const SHORT_TERM_VOLUME_TICK: &str = "595";
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 
 macro_rules! handle_notice {
@@ -174,11 +174,17 @@ impl InteractiveBrokersBrokerClient {
                 ));
             }
             TickTypes::Notice(notice) => handle_notice!(notice, "market data"),
+            TickTypes::Generic(tick) => {
+                ticks.push(Tick::new(
+                    try_tick_type!(tick.tick_type),
+                    TickValue::Price(tick.value.try_into()?),
+                    now,
+                ));
+            }
             TickTypes::Price(_)
             | TickTypes::PriceSize(_)
             | TickTypes::String(_)
             | TickTypes::EFP(_)
-            | TickTypes::Generic(_)
             | TickTypes::OptionComputation(_)
             | TickTypes::SnapshotEnd
             | TickTypes::RequestParameters(_) => {}
@@ -213,7 +219,7 @@ impl From<TickTypeError> for BrokerClientError {
     }
 }
 
-impl TryFrom<TickType> for DomainTickType {
+impl TryFrom<TickType> for crate::TickType {
     type Error = TickTypeError;
 
     fn try_from(tick_type: TickType) -> Result<Self, Self::Error> {
@@ -236,6 +242,11 @@ impl TryFrom<TickType> for DomainTickType {
             TickType::AskSize => Ok(Self::Ask),
             TickType::LastSize => Ok(Self::Last),
             TickType::AvgVolume => Ok(Self::AverageVolume),
+            TickType::OptionHistoricalVol => Ok(Self::HistoricalVolatility),
+            TickType::OptionImpliedVol => Ok(Self::ImpliedVolatility),
+            TickType::ShortTermVolume3Min => Ok(Self::ThreeMinuteVolume),
+            TickType::ShortTermVolume5Min => Ok(Self::FiveMinuteVolume),
+            TickType::ShortTermVolume10Min => Ok(Self::TenMinuteVolume),
             TickType::DelayedOpen
             | TickType::DelayedHigh
             | TickType::DelayedLow
@@ -284,7 +295,13 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             stream::unfold(
                 self.client
                     .market_data(&Contract::stock(symbol).build())
-                    .generic_ticks(&[MISC_STATS_TICK, IB_DIVIDENDS_TICK])
+                    .generic_ticks(&[
+                        MISC_STATS_TICK,
+                        HISTORICAL_VOLATILITY_TICK,
+                        IMPLIED_VOLATILITY_TICK,
+                        SHORT_TERM_VOLUME_TICK,
+                        IB_DIVIDENDS_TICK,
+                    ])
                     .subscribe()
                     .await?,
                 |mut subscription| async move {
@@ -393,27 +410,51 @@ mod tests {
 
     #[test]
     fn convert_price_tick() {
-        assert_eq!(TickType::Open.try_into(), Ok(DomainTickType::Open),);
+        assert_eq!(TickType::Open.try_into(), Ok(crate::TickType::Open),);
     }
 
     #[test]
     fn convert_size_tick() {
-        assert_eq!(TickType::Volume.try_into(), Ok(DomainTickType::Volume),);
+        assert_eq!(TickType::Volume.try_into(), Ok(crate::TickType::Volume),);
         assert_eq!(
             TickType::AvgVolume.try_into(),
-            Ok(DomainTickType::AverageVolume),
+            Ok(crate::TickType::AverageVolume),
         );
-        assert_eq!(TickType::LastSize.try_into(), Ok(DomainTickType::Last),);
+        assert_eq!(TickType::LastSize.try_into(), Ok(crate::TickType::Last),);
+        assert_eq!(
+            TickType::ShortTermVolume3Min.try_into(),
+            Ok(crate::TickType::ThreeMinuteVolume),
+        );
+        assert_eq!(
+            TickType::ShortTermVolume5Min.try_into(),
+            Ok(crate::TickType::FiveMinuteVolume),
+        );
+        assert_eq!(
+            TickType::ShortTermVolume10Min.try_into(),
+            Ok(crate::TickType::TenMinuteVolume),
+        );
+    }
+
+    #[test]
+    fn convert_generic_tick() {
+        assert_eq!(
+            TickType::OptionHistoricalVol.try_into(),
+            Ok(crate::TickType::HistoricalVolatility),
+        );
+        assert_eq!(
+            TickType::OptionImpliedVol.try_into(),
+            Ok(crate::TickType::ImpliedVolatility),
+        );
     }
 
     #[test]
     fn reject_delayed_tick() {
-        assert!(DomainTickType::try_from(TickType::DelayedOpen).is_err());
+        assert!(crate::TickType::try_from(TickType::DelayedOpen).is_err());
     }
 
     #[test]
     fn reject_unknown_tick() {
-        assert!(DomainTickType::try_from(TickType::Halted).is_err());
+        assert!(crate::TickType::try_from(TickType::Halted).is_err());
     }
 
     #[cfg(feature = "integration")]
