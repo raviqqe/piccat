@@ -7,20 +7,32 @@ use core::{
 
 /// A cache error.
 #[derive(Debug, Eq, PartialEq)]
-pub enum CacheError {
-    /// A connection failure.
-    Connection(String),
-    /// A serialization failure.
-    Serialization(String),
+pub struct CacheError(String);
+
+impl CacheError {
+    /// Creates an error.
+    pub fn new(error: impl Display) -> Self {
+        Self(error.to_string())
+    }
+}
+
+impl Display for CacheError {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        write!(formatter, "{}", self.0)
+    }
 }
 
 impl Error for CacheError {}
 
-impl Display for CacheError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Connection(message) => write!(formatter, "connection: {message}"),
-            Self::Serialization(message) => write!(formatter, "serialization: {message}"),
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display() {
+        assert_eq!(
+            CacheError::new("connection refused").to_string(),
+            "connection refused",
+        );
     }
 }

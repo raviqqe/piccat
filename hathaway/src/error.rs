@@ -1,6 +1,6 @@
 //! Error types.
 
-use crate::{AiError, BrokerError, CacheError, SecretError, StoreError};
+use crate::{AiClientError, BrokerError, CacheError, SecretError, StoreError};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
@@ -8,10 +8,10 @@ use core::{
 use rust_decimal::Decimal;
 
 /// An error.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Error {
     /// An AI client error.
-    Ai(AiError),
+    Ai(AiClientError),
     /// A broker error.
     Broker(BrokerError),
     /// A cache error.
@@ -93,8 +93,8 @@ impl Display for Error {
     }
 }
 
-impl From<AiError> for Error {
-    fn from(error: AiError) -> Self {
+impl From<AiClientError> for Error {
+    fn from(error: AiClientError) -> Self {
         Self::Ai(error)
     }
 }
@@ -185,8 +185,8 @@ mod tests {
     }
 
     #[test]
-    fn convert_ai_error() {
-        let error: Error = AiError::Other("timeout".into()).into();
+    fn convert_ai_client_error() {
+        let error: Error = AiClientError::new("timeout").into();
 
         assert_eq!(error.to_string(), "AI: timeout");
     }

@@ -354,7 +354,7 @@ mod tests {
     }
 
     fn create_agent(
-        decisions: Vec<Result<Decision, crate::AiError>>,
+        decisions: Vec<Result<Decision, crate::AiClientError>>,
     ) -> (
         TradingAgent,
         Arc<StubBrokerClient>,
@@ -365,7 +365,7 @@ mod tests {
     }
 
     fn create_agent_with_config(
-        decisions: Vec<Result<Decision, crate::AiError>>,
+        decisions: Vec<Result<Decision, crate::AiClientError>>,
         config: AgentConfig,
     ) -> (
         TradingAgent,

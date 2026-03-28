@@ -7,33 +7,32 @@ use core::{
 
 /// A secret store error.
 #[derive(Debug, Eq, PartialEq)]
-pub enum SecretError {
-    /// A secret not found.
-    NotFound(String),
-    /// An other failure.
-    Other(String),
-}
+pub struct SecretError(String);
 
-impl Error for SecretError {}
+impl SecretError {
+    /// Creates an error.
+    pub fn new(error: impl Display) -> Self {
+        Self(error.to_string())
+    }
+}
 
 impl Display for SecretError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::NotFound(message) => write!(formatter, "secret not found: {message}"),
-            Self::Other(message) => write!(formatter, "connection: {message}"),
-        }
+        write!(formatter, "{}", self.0)
     }
 }
+
+impl Error for SecretError {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn display_not_found() {
+    fn display() {
         assert_eq!(
-            SecretError::NotFound("api_key".into()).to_string(),
-            "secret not found: api_key",
+            SecretError::new("secret not found").to_string(),
+            "secret not found",
         );
     }
 }

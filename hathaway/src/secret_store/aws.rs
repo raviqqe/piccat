@@ -71,25 +71,20 @@ impl SecretStore for AwsSecretStore {
             .send()
             .await?
             .secret_string()
-            .ok_or_else(|| SecretError::NotFound(name.into()))
+            .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
             .map(String::from)
     }
 }
 
 impl From<HttpClientError> for SecretError {
     fn from(error: HttpClientError) -> Self {
-        Self::Other(error.to_string())
+        Self::new(error)
     }
 }
 
 impl<R: Debug + Send + Sync + 'static> From<SdkError<GetSecretValueError, R>> for SecretError {
     fn from(error: SdkError<GetSecretValueError, R>) -> Self {
-        match error.as_service_error() {
-            Some(error) if error.is_resource_not_found_exception() => {
-                Self::NotFound(error.to_string())
-            }
-            Some(_) | None => Self::Other(error.to_string()),
-        }
+        Self::new(error)
     }
 }
 

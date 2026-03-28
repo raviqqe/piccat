@@ -7,7 +7,7 @@ use core::{
 };
 
 /// A broker error.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
@@ -39,7 +39,7 @@ mod tests {
     #[test]
     fn display_client() {
         assert_eq!(
-            BrokerError::Client(BrokerClientError::Connection("refused".into())).to_string(),
+            BrokerError::Client(BrokerClientError::new("refused")).to_string(),
             "refused",
         );
     }

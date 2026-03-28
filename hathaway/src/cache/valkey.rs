@@ -52,6 +52,6 @@ impl Cache for ValkeyCache {
 
 impl From<RedisError> for CacheError {
     fn from(error: RedisError) -> Self {
-        Self::Connection(error.to_string())
+        Self::new(error)
     }
 }

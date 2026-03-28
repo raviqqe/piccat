@@ -228,13 +228,7 @@ impl TryFrom<&PgRow> for Order {
 
 impl From<sqlx::Error> for StoreError {
     fn from(error: sqlx::Error) -> Self {
-        match error {
-            sqlx::Error::Configuration(_)
-            | sqlx::Error::Database(_)
-            | sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_) => Self::Connection(error.to_string()),
-            _ => Self::Query(error.to_string()),
-        }
+        Self::new(error)
     }
 }
 
@@ -249,7 +243,7 @@ fn deserialize_order_side(value: &str) -> Result<OrderSide, StoreError> {
     match value {
         "buy" => Ok(OrderSide::Buy),
         "sell" => Ok(OrderSide::Sell),
-        other => Err(StoreError::Query(format!("unknown order side: {other}"))),
+        other => Err(StoreError::new(format!("unknown order side: {other}"))),
     }
 }
 

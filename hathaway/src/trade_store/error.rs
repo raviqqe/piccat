@@ -7,20 +7,29 @@ use core::{
 
 /// A trade store error.
 #[derive(Debug, Eq, PartialEq)]
-pub enum StoreError {
-    /// A database query failure.
-    Query(String),
-    /// A connection failure.
-    Connection(String),
+pub struct StoreError(String);
+
+impl StoreError {
+    /// Creates an error.
+    pub fn new(error: impl Display) -> Self {
+        Self(error.to_string())
+    }
+}
+
+impl Display for StoreError {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        write!(formatter, "{}", self.0)
+    }
 }
 
 impl Error for StoreError {}
 
-impl Display for StoreError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Query(message) => write!(formatter, "{message}"),
-            Self::Connection(message) => write!(formatter, "connection: {message}"),
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display() {
+        assert_eq!(StoreError::new("query failed").to_string(), "query failed",);
     }
 }

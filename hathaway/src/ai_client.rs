@@ -7,7 +7,7 @@ mod stub;
 
 #[cfg(test)]
 pub use self::stub::StubAiClient;
-pub use self::{error::AiError, openai::OpenaiClient};
+pub use self::{error::AiClientError, openai::OpenaiClient};
 use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio};
 use async_trait::async_trait;
 
@@ -21,5 +21,5 @@ pub trait AiClient {
         portfolio: &Portfolio,
         market_data: &[MarketData],
         concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiError>;
+    ) -> Result<Decision, AiClientError>;
 }
