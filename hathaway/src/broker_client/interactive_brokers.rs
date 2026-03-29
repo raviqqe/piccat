@@ -531,7 +531,7 @@ mod tests {
         assert!(crate::TickType::try_from(TickType::Halted).is_err());
     }
 
-    #[cfg(feature = "integration")]
+    #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
         use core::time::Duration;

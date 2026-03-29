@@ -25,6 +25,15 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - uses: ./.github/actions/setup
       - run: cargo test
+  integration_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
+      - run: docker compose up -d --wait postgres
+      - run: cargo test --features postgres-test
+        env:
+          POSTGRES_URL: postgres://postgres@localhost/hathaway
   coverage:
     permissions:
       actions: write
@@ -40,6 +49,7 @@ jobs:
     needs:
       - build
       - unit_test
+      - integration_test
       - coverage
     if: always()
     runs-on: ubuntu-latest

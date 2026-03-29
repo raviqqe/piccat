@@ -80,3 +80,184 @@ impl SizeTickStore for PostgresSizeTickStore {
         .into_group_map())
     }
 }
+
+#[cfg(all(test, feature = "postgres-test"))]
+mod tests {
+    use super::*;
+    use crate::{Contract, ContractStore, PostgresContractStore};
+    use rust_decimal::Decimal;
+    use uuid::Uuid;
+
+    async fn create_pool() -> PgPool {
+        let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::migrate!("migrations/postgres")
+            .run(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    async fn create_contract(pool: &PgPool) -> ContractId {
+        let symbol = Uuid::now_v7().simple().to_string().to_uppercase();
+        PostgresContractStore::new(pool.clone())
+            .create(&Contract::new(symbol, "USD".into(), "SMART".into()))
+            .await
+            .unwrap()
+            .id()
+    }
+
+    fn time(seconds: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(seconds, 0).unwrap()
+    }
+
+    #[tokio::test]
+    async fn create_and_get_latest() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresSizeTickStore::new(pool);
+
+        store
+            .create(
+                contract_id,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(1000, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let result = store.latest(&[contract_id].into()).await.unwrap();
+
+        assert_eq!(result[&contract_id].len(), 1);
+        assert_eq!(result[&contract_id][0].r#type(), TickType::Volume);
+        assert_eq!(
+            result[&contract_id][0].value().decimal(),
+            Decimal::new(1000, 0),
+        );
+    }
+
+    #[tokio::test]
+    async fn return_latest_tick_per_type() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresSizeTickStore::new(pool);
+
+        store
+            .create(
+                contract_id,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(500, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+        store
+            .create(
+                contract_id,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(1000, 0)),
+                    time(2),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let result = store.latest(&[contract_id].into()).await.unwrap();
+
+        assert_eq!(result[&contract_id].len(), 1);
+        assert_eq!(
+            result[&contract_id][0].value().decimal(),
+            Decimal::new(1000, 0),
+        );
+    }
+
+    #[tokio::test]
+    async fn filter_by_contract() {
+        let pool = create_pool().await;
+        let first = create_contract(&pool).await;
+        let second = create_contract(&pool).await;
+        let store = PostgresSizeTickStore::new(pool);
+
+        store
+            .create(
+                first,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(500, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+        store
+            .create(
+                second,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(1000, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let result = store.latest(&[first].into()).await.unwrap();
+
+        assert_eq!(result[&first].len(), 1);
+        assert_eq!(result[&first][0].value().decimal(), Decimal::new(500, 0),);
+    }
+
+    #[tokio::test]
+    async fn return_empty_for_unknown_contract() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresSizeTickStore::new(pool);
+
+        let result = store.latest(&[contract_id].into()).await.unwrap();
+
+        assert!(!result.contains_key(&contract_id));
+    }
+
+    #[tokio::test]
+    async fn return_multiple_contracts() {
+        let pool = create_pool().await;
+        let first = create_contract(&pool).await;
+        let second = create_contract(&pool).await;
+        let store = PostgresSizeTickStore::new(pool);
+
+        store
+            .create(
+                first,
+                &Tick::new(
+                    TickType::Volume,
+                    TickValue::Size(Decimal::new(500, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+        store
+            .create(
+                second,
+                &Tick::new(
+                    TickType::Ask,
+                    TickValue::Size(Decimal::new(100, 0)),
+                    time(1),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let result = store.latest(&[first, second].into()).await.unwrap();
+
+        assert_eq!(result[&first].len(), 1);
+        assert_eq!(result[&second].len(), 1);
+    }
+}

@@ -76,7 +76,8 @@ aws = [
   "dep:base64",
   "dep:webpki-root-certs",
 ]
-integration = []
+interactive-brokers-test = []
+postgres-test = []
 valkey = ["dep:redis"]
 
 [lints]
