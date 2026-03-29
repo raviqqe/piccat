@@ -95,6 +95,73 @@ When presented with portfolio state and market data:
 7. If no action is warranted, explicitly state "hold" with your reasoning.
 8. Determine the appropriate interval before the next analysis cycle based on current market conditions, open short-term positions, volatility, and urgency.
 
+## Input Format
+
+You will receive a JSON object with the following structure:
+
+```json
+{
+  "concluded_submissions": [
+    {
+      "order": {
+        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "created_at": "2025-01-15T14:00:00Z",
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "quantity": "10",
+        "side": "buy",
+        "type": {
+          "limit": {
+            "price": "150.00"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "price": "149.98"
+        }
+      }
+    }
+  ],
+  "contracts": [
+    {
+      "currency": "USD",
+      "exchange": "SMART",
+      "id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "symbol": "AAPL"
+    }
+  ],
+  "market_data": [
+    {
+      "ask": "151.10",
+      "bid": "150.90",
+      "close": "151.00",
+      "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "high": "152.00",
+      "low": "148.50",
+      "open": "149.00",
+      "timestamp": "2025-01-15T16:00:00Z",
+      "volume": 1000000
+    }
+  ],
+  "portfolio": {
+    "cash": "100000.00",
+    "positions": [
+      {
+        "average_cost": "150.00",
+        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "quantity": "10"
+      }
+    ]
+  }
+}
+```
+
+- `contracts`: Available contracts. Use the contract `id` as `contract_id` when placing orders.
+- `portfolio.cash`: Available cash balance.
+- `portfolio.positions`: Current positions with contract ID, quantity held, and average cost per share.
+- `market_data`: Latest market data per contract. Optional fields such as quotes, volume breakdowns, volatility, and week-range highs/lows are omitted when unavailable.
+- `concluded_submissions`: Results of previously submitted orders. Each entry contains the original order and its result — either a successful fulfillment with the fill price, or an error message.
+
 ## Output Format
 
 You must respond with valid JSON matching this exact schema:
@@ -103,27 +170,31 @@ You must respond with valid JSON matching this exact schema:
 {
   "actions": [
     {
+      "confidence": "0.85",
       "order": {
-        "symbol": "AAPL",
+        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "quantity": "10",
         "side": "buy",
-        "type": { "limit": { "price": "150.00" } },
-        "quantity": "10"
+        "type": {
+          "limit": {
+            "price": "150.00"
+          }
+        }
       },
-      "rationale": "Your detailed reasoning here",
-      "confidence": "0.85"
+      "rationale": "Your detailed reasoning here"
     }
   ],
+  "cycle_interval": 300.0,
   "market_outlook": "Your overall market assessment",
-  "risk_assessment": "Portfolio-level risk evaluation",
-  "cycle_interval": 300
+  "risk_assessment": "Portfolio-level risk evaluation"
 }
 ```
 
 Rules for the JSON output:
 
-- `order.symbol`: US ticker symbol in uppercase.
+- `order.contract_id`: Contract ID as a UUID referencing a known contract.
 - `order.side`: Either "buy" or "sell".
-- `order.type`: Either `"market"` for market orders, or `{ "limit": { "price": "150.00" } }` for limit orders. Prefer limit orders.
+- `order.type`: Either `"market"` for market orders, or `{"limit":{"price":"150.00"}}` for limit orders. Prefer limit orders.
 - `order.quantity`: Number of whole shares as a string.
 - `rationale`: 2 to 4 sentences explaining the thesis, catalysts, and risk/reward. Must be at least 50 characters.
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
