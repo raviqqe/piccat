@@ -4,7 +4,7 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
+    Contract, Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
     ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
@@ -21,8 +21,9 @@ const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 pub struct TradingAgent {
     ai_client: Box<dyn AiClient>,
     broker: Broker,
-    store: Arc<dyn TradeStore + Send + Sync>,
+    trade_store: Arc<dyn TradeStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
+    // TODO Move to the config.
     symbols: Vec<String>,
     config: AgentConfig,
 }
@@ -32,7 +33,7 @@ impl TradingAgent {
     pub fn new(
         ai_client: Box<dyn AiClient>,
         broker: Broker,
-        store: Arc<dyn TradeStore + Send + Sync>,
+        trade_store: Arc<dyn TradeStore + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
         symbols: Vec<String>,
         config: AgentConfig,
@@ -40,7 +41,7 @@ impl TradingAgent {
         Self {
             ai_client,
             broker,
-            store,
+            trade_store,
             timer,
             symbols,
             config,
@@ -49,14 +50,31 @@ impl TradingAgent {
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
-        info!(symbols = self.symbols.len(), "starting trading agent");
+        info!("starting trading agent");
+
+        let contracts = join_all(self.symbols.iter().map(|symbol| {
+            self.broker
+                .find_contract(symbol, self.config.currency(), self.config.exchange())
+        }))
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+
+        let contract_ids: Vec<_> = contracts.iter().map(Contract::id).collect();
+
+        self.broker.subscribe_contracts(&contract_ids).await?;
+
+        info!(contracts = contracts.len(), "starting trading agent loop");
 
         let mut previous_time = self.timer.now().await;
 
         loop {
             let current_time = self.timer.now().await;
 
-            if let Err(error) = self.run_cycle(previous_time, current_time).await {
+            if let Err(error) = self
+                .run_cycle(&contracts, previous_time, current_time)
+                .await
+            {
                 error!(%error, "cycle failed");
 
                 info!(
@@ -75,15 +93,14 @@ impl TradingAgent {
     #[instrument(skip_all)]
     async fn run_cycle(
         &self,
+        contracts: &[Contract],
         previous_time: DateTime<Utc>,
         current_time: DateTime<Utc>,
     ) -> Result<(), Error> {
-        let (portfolio, market_data) = try_join!(
-            self.broker.portfolio(),
-            self.broker.market_data(&self.symbols),
-        )?;
+        let (portfolio, market_data) =
+            try_join!(self.broker.portfolio(), self.broker.market_data(contracts),)?;
         let concluded_submissions = self
-            .store
+            .trade_store
             .order_submissions(previous_time, current_time)
             .await?;
 
@@ -98,7 +115,7 @@ impl TradingAgent {
             .ai_client
             .run(&portfolio, &market_data, &concluded_submissions)
             .await?;
-        self.store.create_decision(decision.trade()).await?;
+        self.trade_store.create_decision(decision.trade()).await?;
 
         info!(
             actions = decision.trade().actions().len(),
@@ -198,13 +215,13 @@ impl TradingAgent {
             }
         }
 
-        self.store
+        self.trade_store
             .create_order_submission(&OrderSubmission::new(order.id()))
             .await?;
 
         let order = order.clone();
         let broker = self.broker.clone();
-        let store = self.store.clone();
+        let store = self.trade_store.clone();
 
         spawn(async move {
             let result = broker
@@ -266,17 +283,27 @@ mod tests {
     use crate::{
         Decision, OrderType, Portfolio, Position, Tick, TickType, TickValue, TradeAction,
         TradeDecision, ai_client::StubAiClient, broker_client::StubBrokerClient,
-        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore, timer::StubTimer,
-        trade_store::FakeTradeStore,
+        contract_store::FakeContractStore, price_tick_store::FakePriceTickStore,
+        size_tick_store::FakeSizeTickStore, timer::StubTimer, trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
+    use uuid::Uuid;
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
             .unwrap()
             .into()
+    }
+
+    fn sample_contract() -> Contract {
+        Contract::restore(
+            Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap(),
+            "AAPL".into(),
+            "USD".into(),
+            "SMART".into(),
+        )
     }
 
     fn sample_portfolio() -> Portfolio {
@@ -290,12 +317,13 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks() -> Vec<(String, Tick)> {
+    fn sample_price_ticks() -> Vec<(Uuid, Tick)> {
         let time = sample_time();
+        let id = sample_contract().id();
 
         vec![
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Open,
                     TickValue::Price(Decimal::new(14900, 2)),
@@ -303,7 +331,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::High,
                     TickValue::Price(Decimal::new(15200, 2)),
@@ -311,7 +339,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Low,
                     TickValue::Price(Decimal::new(14850, 2)),
@@ -319,7 +347,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Close,
                     TickValue::Price(Decimal::new(15100, 2)),
@@ -329,11 +357,11 @@ mod tests {
         ]
     }
 
-    fn sample_size_ticks() -> Vec<(String, Tick)> {
+    fn sample_size_ticks() -> Vec<(Uuid, Tick)> {
         let time = sample_time();
 
         vec![(
-            "AAPL".into(),
+            sample_contract().id(),
             Tick::new(
                 TickType::Volume,
                 TickValue::Size(Decimal::new(1_000_000, 0)),
@@ -350,6 +378,8 @@ mod tests {
             Duration::from_secs(300),
             50,
             50,
+            "USD".into(),
+            "SMART".into(),
         )
     }
 
@@ -382,6 +412,7 @@ mod tests {
                 Box::new(StubAiClient::new(decisions)),
                 Broker::new(
                     client.clone(),
+                    Arc::new(FakeContractStore::new(vec![])),
                     Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                     Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
                 ),
@@ -408,7 +439,7 @@ mod tests {
         ))]);
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
 
@@ -442,11 +473,13 @@ mod tests {
                 Duration::from_secs(300),
                 50,
                 50,
+                "USD".into(),
+                "SMART".into(),
             ),
         );
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
 
@@ -477,7 +510,7 @@ mod tests {
         ))]);
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
         yield_now().await;
@@ -527,7 +560,7 @@ mod tests {
         ))]);
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
         yield_now().await;
@@ -556,14 +589,15 @@ mod tests {
 
     fn create_broker_with(
         portfolio: Portfolio,
-        price_ticks: Vec<(String, Tick)>,
-        size_ticks: Vec<(String, Tick)>,
+        price_ticks: Vec<(Uuid, Tick)>,
+        size_ticks: Vec<(Uuid, Tick)>,
     ) -> (Broker, Arc<StubBrokerClient>) {
         let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
 
         (
             Broker::new(
                 client.clone(),
+                Arc::new(FakeContractStore::new(vec![])),
                 Arc::new(FakePriceTickStore::new(price_ticks)),
                 Arc::new(FakeSizeTickStore::new(size_ticks)),
             ),
@@ -571,9 +605,9 @@ mod tests {
         )
     }
 
-    fn close_price_tick(symbol: &str, price: Decimal) -> (String, Tick) {
+    fn close_price_tick(price: Decimal) -> (Uuid, Tick) {
         (
-            symbol.into(),
+            sample_contract().id(),
             Tick::new(TickType::Close, TickValue::Price(price), sample_time()),
         )
     }
@@ -591,7 +625,7 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
         );
         let store = Arc::new(FakeTradeStore::new());
@@ -626,11 +660,13 @@ mod tests {
                 Duration::from_secs(300),
                 50,
                 50,
+                "USD".into(),
+                "SMART".into(),
             ),
         );
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
 
@@ -658,7 +694,7 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
         );
         let store = Arc::new(FakeTradeStore::new());
@@ -693,11 +729,13 @@ mod tests {
                 Duration::from_secs(300),
                 50,
                 50,
+                "USD".into(),
+                "SMART".into(),
             ),
         );
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
         yield_now().await;
@@ -725,7 +763,7 @@ mod tests {
                     Decimal::new(100_00, 2),
                 )],
             ),
-            vec![close_price_tick("AAPL", Decimal::new(100_00, 2))],
+            vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
         );
         let agent = TradingAgent::new(
@@ -748,12 +786,14 @@ mod tests {
                 Duration::from_secs(300),
                 50,
                 50,
+                "USD".into(),
+                "SMART".into(),
             ),
         );
 
         assert_eq!(
             agent
-                .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+                .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
                 .await
                 .unwrap_err(),
             Error::InsufficientCashReserve {
@@ -892,7 +932,7 @@ mod tests {
 
         assert_eq!(
             agent
-                .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+                .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
                 .await
                 .unwrap_err(),
             Error::RiskAssessmentTooShort {
@@ -925,7 +965,7 @@ mod tests {
         ))]);
 
         agent
-            .run_cycle(DateTime::<Utc>::MIN_UTC, Utc::now())
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
             .await
             .unwrap();
 

@@ -4,10 +4,11 @@ extern crate alloc;
 
 mod agent;
 mod ai_client;
-mod asset;
 mod broker;
 mod broker_client;
 mod cache;
+mod contract;
+mod contract_store;
 mod decision;
 mod error;
 mod market_data;
@@ -33,10 +34,11 @@ mod trade_store;
 pub use self::{
     agent::{AgentConfig, TradingAgent},
     ai_client::{AiClient, AiClientError, OpenaiClient},
-    asset::Asset,
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
+    contract::Contract,
+    contract_store::{ContractStore, PostgresContractStore},
     decision::Decision,
     error::Error,
     market_data::MarketData,

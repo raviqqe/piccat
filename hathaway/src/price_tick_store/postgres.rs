@@ -9,6 +9,7 @@ use itertools::Itertools;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
+use uuid::Uuid;
 
 /// A price tick store backed by PostgreSQL.
 #[derive(Debug)]
@@ -25,11 +26,12 @@ impl PostgresPriceTickStore {
 
 #[async_trait]
 impl PriceTickStore for PostgresPriceTickStore {
-    async fn create(&self, symbol: &str, tick: &Tick) -> Result<(), BrokerError> {
+    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), BrokerError> {
         sqlx::query(
-            "insert into price_ticks (symbol, type, value, created_at) values ($1, $2, $3, $4)",
+            "insert into price_ticks (contract_id, type, value, created_at) \
+             values ($1, $2, $3, $4)",
         )
-        .bind(symbol)
+        .bind(contract_id)
         .bind(tick.r#type().to_string())
         .bind(tick.value().decimal())
         .bind(tick.time())
@@ -40,21 +42,21 @@ impl PriceTickStore for PostgresPriceTickStore {
         Ok(())
     }
 
-    async fn latest(&self, symbols: &[String]) -> Result<HashMap<String, Vec<Tick>>, BrokerError> {
+    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, BrokerError> {
         Ok(sqlx::query(
-            "select distinct on (symbol, type) symbol, type, value, created_at \
+            "select distinct on (contract_id, type) contract_id, type, value, created_at \
              from price_ticks \
-             where symbol = any($1) \
-             order by symbol, type, created_at desc",
+             where contract_id = any($1) \
+             order by contract_id, type, created_at desc",
         )
-        .bind(symbols)
+        .bind(contract_ids)
         .fetch_all(&self.pool)
         .await
         .map_err(|error| BrokerError::Database(error.to_string()))?
         .into_iter()
         .map(|row| {
             Ok((
-                row.get::<String, _>("symbol"),
+                row.get::<Uuid, _>("contract_id"),
                 Tick::new(
                     TickType::from_str(row.get::<&str, _>("type")).map_err(|value| {
                         BrokerError::Database(format!("invalid tick type: {value}"))

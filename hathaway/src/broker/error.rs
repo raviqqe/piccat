@@ -1,6 +1,6 @@
 //! A broker error.
 
-use crate::broker_client::BrokerClientError;
+use crate::{StoreError, broker_client::BrokerClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -12,6 +12,7 @@ pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
     /// A database failure.
+    // TODO Rename this `Store`.
     Database(String),
 }
 
@@ -29,6 +30,12 @@ impl Display for BrokerError {
 impl From<BrokerClientError> for BrokerError {
     fn from(error: BrokerClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+impl From<StoreError> for BrokerError {
+    fn from(error: StoreError) -> Self {
+        Self::Database(error.to_string())
     }
 }
 

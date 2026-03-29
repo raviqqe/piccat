@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Market data.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketData {
+    // TODO Use a contract ID.
     symbol: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     open: Option<Decimal>,

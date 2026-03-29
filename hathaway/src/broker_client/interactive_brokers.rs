@@ -19,6 +19,7 @@ use ibapi::{
         Action, PlaceOrder,
         order_builder::{limit_order, market_order},
     },
+    prelude::Exchange,
 };
 use rust_decimal::Decimal;
 use tracing::{debug, info, warn};
@@ -273,6 +274,37 @@ impl TryFrom<TickType> for crate::TickType {
 
 #[async_trait]
 impl BrokerClient for InteractiveBrokersBrokerClient {
+    async fn get_contract(
+        &self,
+        symbol: &str,
+        currency: &str,
+    ) -> Result<crate::Contract, BrokerClientError> {
+        debug!(symbol, currency, "resolving contract");
+
+        let contracts = self
+            .client
+            .contract_details(&Contract::stock(symbol).in_currency(currency).build())
+            .await?;
+
+        if contracts.is_empty() {
+            return Err(BrokerClientError::new(format!(
+                "no contract found for symbol: {symbol}"
+            )));
+        }
+
+        let contract = &contracts
+            .iter()
+            .find(|contract| contract.contract.exchange == Exchange::default())
+            .unwrap_or(&contracts[0])
+            .contract;
+
+        Ok(crate::Contract::new(
+            contract.symbol.to_string(),
+            contract.currency.to_string(),
+            contract.exchange.to_string(),
+        ))
+    }
+
     async fn portfolio(&self) -> Result<Portfolio, BrokerClientError> {
         debug!("fetching portfolio");
 
@@ -497,6 +529,15 @@ mod tests {
                 .unwrap();
 
             assert!(tick.value().decimal() > Decimal::ZERO);
+        }
+
+        #[tokio::test]
+        async fn resolve_contract() {
+            let client = create_client(103).await;
+            let contract = client.get_contract("AAPL", "USD").await.unwrap();
+
+            assert_eq!(contract.symbol(), "AAPL");
+            assert_eq!(contract.currency(), "USD");
         }
     }
 }

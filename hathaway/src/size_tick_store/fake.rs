@@ -5,14 +5,15 @@ use crate::{BrokerError, Tick};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct FakeSizeTickStore {
-    ticks: Mutex<Vec<(String, Tick)>>,
+    ticks: Mutex<Vec<(Uuid, Tick)>>,
 }
 
 impl FakeSizeTickStore {
-    pub fn new(ticks: Vec<(String, Tick)>) -> Self {
+    pub fn new(ticks: Vec<(Uuid, Tick)>) -> Self {
         Self {
             ticks: Mutex::new(ticks),
         }
@@ -21,33 +22,33 @@ impl FakeSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for FakeSizeTickStore {
-    async fn create(&self, symbol: &str, tick: &Tick) -> Result<(), BrokerError> {
-        self.ticks.lock().await.push((symbol.to_owned(), *tick));
+    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), BrokerError> {
+        self.ticks.lock().await.push((contract_id, *tick));
 
         Ok(())
     }
 
-    async fn latest(&self, symbols: &[String]) -> Result<HashMap<String, Vec<Tick>>, BrokerError> {
+    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, BrokerError> {
         let ticks = self.ticks.lock().await;
         let mut result = HashMap::new();
 
-        for symbol in symbols {
+        for &contract_id in contract_ids {
             let mut latest = HashMap::new();
 
-            for (stored_symbol, tick) in ticks.iter() {
-                if stored_symbol == symbol {
+            for &(stored_id, tick) in ticks.iter() {
+                if stored_id == contract_id {
                     latest
                         .entry(tick.r#type())
                         .and_modify(|existing: &mut Tick| {
                             if tick.time() > existing.time() {
-                                *existing = *tick;
+                                *existing = tick;
                             }
                         })
-                        .or_insert(*tick);
+                        .or_insert(tick);
                 }
             }
 
-            result.insert(symbol.clone(), latest.into_values().collect());
+            result.insert(contract_id, latest.into_values().collect());
         }
 
         Ok(result)
@@ -65,13 +66,21 @@ mod tests {
         DateTime::from_timestamp(seconds, 0).unwrap()
     }
 
+    fn contract_id() -> Uuid {
+        Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap()
+    }
+
+    fn other_contract_id() -> Uuid {
+        Uuid::parse_str("fedcba98-7654-3210-fedc-ba9876543210").unwrap()
+    }
+
     #[tokio::test]
     async fn create_and_get_latest() {
         let store = FakeSizeTickStore::new(vec![]);
 
         store
             .create(
-                "AAPL",
+                contract_id(),
                 &Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(1000, 0)),
@@ -81,17 +90,18 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&["AAPL".into()]).await.unwrap();
+        let result = store.latest(&[contract_id()]).await.unwrap();
 
-        assert_eq!(result["AAPL"].len(), 1);
-        assert_eq!(result["AAPL"][0].r#type(), TickType::Volume);
+        assert_eq!(result[&contract_id()].len(), 1);
+        assert_eq!(result[&contract_id()][0].r#type(), TickType::Volume);
     }
 
     #[tokio::test]
     async fn return_latest_tick_per_type() {
+        let id = contract_id();
         let store = FakeSizeTickStore::new(vec![
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(500, 0)),
@@ -99,7 +109,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(1000, 0)),
@@ -108,17 +118,17 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&["AAPL".into()]).await.unwrap();
+        let result = store.latest(&[id]).await.unwrap();
 
-        assert_eq!(result["AAPL"].len(), 1);
-        assert_eq!(result["AAPL"][0].value().decimal(), Decimal::new(1000, 0));
+        assert_eq!(result[&id].len(), 1);
+        assert_eq!(result[&id][0].value().decimal(), Decimal::new(1000, 0));
     }
 
     #[tokio::test]
-    async fn filter_by_symbol() {
+    async fn filter_by_contract() {
         let store = FakeSizeTickStore::new(vec![
             (
-                "AAPL".into(),
+                contract_id(),
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(500, 0)),
@@ -126,7 +136,7 @@ mod tests {
                 ),
             ),
             (
-                "GOOG".into(),
+                other_contract_id(),
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(1000, 0)),
@@ -135,25 +145,28 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&["AAPL".into()]).await.unwrap();
+        let result = store.latest(&[contract_id()]).await.unwrap();
 
-        assert_eq!(result["AAPL"].len(), 1);
-        assert_eq!(result["AAPL"][0].value().decimal(), Decimal::new(500, 0));
+        assert_eq!(result[&contract_id()].len(), 1);
+        assert_eq!(
+            result[&contract_id()][0].value().decimal(),
+            Decimal::new(500, 0),
+        );
     }
 
     #[tokio::test]
-    async fn return_empty_for_unknown_symbol() {
+    async fn return_empty_for_unknown_contract() {
         let store = FakeSizeTickStore::new(vec![]);
-        let result = store.latest(&["AAPL".into()]).await.unwrap();
+        let result = store.latest(&[contract_id()]).await.unwrap();
 
-        assert!(result["AAPL"].is_empty());
+        assert!(result[&contract_id()].is_empty());
     }
 
     #[tokio::test]
-    async fn return_multiple_symbols() {
+    async fn return_multiple_contracts() {
         let store = FakeSizeTickStore::new(vec![
             (
-                "AAPL".into(),
+                contract_id(),
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(500, 0)),
@@ -161,7 +174,7 @@ mod tests {
                 ),
             ),
             (
-                "GOOG".into(),
+                other_contract_id(),
                 Tick::new(
                     TickType::Ask,
                     TickValue::Size(Decimal::new(100, 0)),
@@ -170,9 +183,12 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&["AAPL".into(), "GOOG".into()]).await.unwrap();
+        let result = store
+            .latest(&[contract_id(), other_contract_id()])
+            .await
+            .unwrap();
 
-        assert_eq!(result["AAPL"].len(), 1);
-        assert_eq!(result["GOOG"].len(), 1);
+        assert_eq!(result[&contract_id()].len(), 1);
+        assert_eq!(result[&other_contract_id()].len(), 1);
     }
 }
