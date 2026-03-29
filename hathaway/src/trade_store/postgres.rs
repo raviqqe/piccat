@@ -236,3 +236,293 @@ impl From<sqlx::Error> for StoreError {
         Self::new(error)
     }
 }
+
+#[cfg(all(test, feature = "postgres-test"))]
+mod tests {
+    use super::*;
+    use crate::{
+        Contract, ContractStore, OrderFulfillment, PostgresContractStore, TradeAction,
+        TradeDecision,
+    };
+
+    async fn create_pool() -> PgPool {
+        let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::migrate!("migrations/postgres")
+            .run(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    async fn create_contract(pool: &PgPool) -> ContractId {
+        let symbol = Uuid::now_v7().simple().to_string().to_uppercase();
+        PostgresContractStore::new(pool.clone())
+            .create(&Contract::new(symbol, "USD".into(), "SMART".into()))
+            .await
+            .unwrap()
+            .id()
+    }
+
+    #[tokio::test]
+    async fn create_decision_with_actions() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let decision = TradeDecision::new(
+            vec![
+                TradeAction::new(
+                    Order::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "bullish momentum".into(),
+                    Decimal::new(80, 2),
+                ),
+                TradeAction::new(
+                    Order::new(
+                        contract_id,
+                        OrderSide::Sell,
+                        OrderType::Limit {
+                            price: Decimal::new(200, 0),
+                        },
+                        Decimal::new(5, 0),
+                    ),
+                    "take profit".into(),
+                    Decimal::new(70, 2),
+                ),
+            ],
+            "cautiously optimistic".into(),
+            "moderate risk".into(),
+        );
+
+        store.create_decision(&decision).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn create_hold_decision() {
+        let store = PostgresTradeStore::new(create_pool().await);
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![],
+                "range-bound".into(),
+                "low risk".into(),
+            ))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn query_orders_by_time_range() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let before = Utc::now();
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let orders = store.orders(before, Utc::now()).await.unwrap();
+
+        assert!(orders.iter().any(|order| order.id() == order_id));
+    }
+
+    #[tokio::test]
+    async fn query_orders_outside_time_range() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let far_past = DateTime::from_timestamp(0, 0).unwrap();
+        let orders = store
+            .orders(far_past, far_past + chrono::Duration::seconds(1))
+            .await
+            .unwrap();
+
+        assert!(!orders.iter().any(|order| order.id() == order_id));
+    }
+
+    #[tokio::test]
+    async fn create_and_fulfill_order_submission() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let submission = OrderSubmission::new(order_id);
+        store.create_order_submission(&submission).await.unwrap();
+
+        let fulfillment = OrderFulfillment::new(Decimal::new(15050, 2));
+        store
+            .update_order_submission(order_id, &Ok(fulfillment))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn create_and_fail_order_submission() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let submission = OrderSubmission::new(order_id);
+        store.create_order_submission(&submission).await.unwrap();
+
+        store
+            .update_order_submission(order_id, &Err("broker error".into()))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn query_order_submissions_with_fulfillment() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(150, 0),
+            },
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let before = Utc::now();
+
+        let submission = OrderSubmission::new(order_id);
+        store.create_order_submission(&submission).await.unwrap();
+
+        store
+            .update_order_submission(order_id, &Ok(OrderFulfillment::new(Decimal::new(15050, 2))))
+            .await
+            .unwrap();
+
+        let submissions = store.order_submissions(before, Utc::now()).await.unwrap();
+
+        assert!(submissions.iter().any(|(order, submission)| {
+            order.id() == order_id
+                && submission.result() == Some(&Ok(OrderFulfillment::new(Decimal::new(15050, 2))))
+        }));
+    }
+
+    #[tokio::test]
+    async fn query_order_submissions_with_failure() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = Order::new(
+            contract_id,
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(10, 0),
+        );
+        let order_id = order.id();
+
+        store
+            .create_decision(&TradeDecision::new(
+                vec![TradeAction::new(order, "test".into(), Decimal::new(90, 2))],
+                "outlook".into(),
+                "assessment".into(),
+            ))
+            .await
+            .unwrap();
+
+        let before = Utc::now();
+
+        let submission = OrderSubmission::new(order_id);
+        store.create_order_submission(&submission).await.unwrap();
+
+        store
+            .update_order_submission(order_id, &Err("insufficient funds".into()))
+            .await
+            .unwrap();
+
+        let submissions = store.order_submissions(before, Utc::now()).await.unwrap();
+
+        assert!(submissions.iter().any(|(order, submission)| {
+            order.id() == order_id && submission.result() == Some(&Err("insufficient funds".into()))
+        }));
+    }
+}

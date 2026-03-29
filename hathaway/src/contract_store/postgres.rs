@@ -82,3 +82,115 @@ impl ContractStore for PostgresContractStore {
         .transpose()
     }
 }
+
+#[cfg(all(test, feature = "postgres-test"))]
+mod tests {
+    use super::*;
+    use crate::Contract;
+    use uuid::Uuid;
+
+    async fn create_pool() -> PgPool {
+        let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::migrate!("migrations/postgres")
+            .run(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    fn unique_symbol() -> String {
+        Uuid::now_v7().simple().to_string().to_uppercase()
+    }
+
+    #[tokio::test]
+    async fn create() {
+        let store = PostgresContractStore::new(create_pool().await);
+        let symbol = unique_symbol();
+
+        let contract = store
+            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .await
+            .unwrap();
+
+        assert!(contract.id().value() > 0);
+        assert_eq!(contract.symbol(), symbol);
+        assert_eq!(contract.currency(), "USD");
+        assert_eq!(contract.exchange(), "SMART");
+    }
+
+    #[tokio::test]
+    async fn get() {
+        let store = PostgresContractStore::new(create_pool().await);
+        let created = store
+            .create(&Contract::new(
+                unique_symbol(),
+                "USD".into(),
+                "SMART".into(),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(store.get(created.id()).await.unwrap(), created);
+    }
+
+    #[tokio::test]
+    async fn get_nonexistent() {
+        let store = PostgresContractStore::new(create_pool().await);
+
+        assert!(store.get(ContractId::new(u32::MAX)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn find() {
+        let store = PostgresContractStore::new(create_pool().await);
+        let symbol = unique_symbol();
+        let created = store
+            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store.find(&symbol, "USD", "SMART").await.unwrap().unwrap(),
+            created,
+        );
+    }
+
+    #[tokio::test]
+    async fn find_nonexistent() {
+        let store = PostgresContractStore::new(create_pool().await);
+
+        assert!(
+            store
+                .find(&unique_symbol(), "USD", "SMART")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn distinguish_by_currency() {
+        let store = PostgresContractStore::new(create_pool().await);
+        let symbol = unique_symbol();
+
+        let usd = store
+            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .await
+            .unwrap();
+        let eur = store
+            .create(&Contract::new(symbol.clone(), "EUR".into(), "SMART".into()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store.find(&symbol, "USD", "SMART").await.unwrap().unwrap(),
+            usd,
+        );
+        assert_eq!(
+            store.find(&symbol, "EUR", "SMART").await.unwrap().unwrap(),
+            eur,
+        );
+    }
+}
