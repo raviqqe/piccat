@@ -28,7 +28,7 @@ impl SizeTickStore for PostgresSizeTickStore {
     async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
         sqlx::query(
             "insert into size_ticks (contract_id, type, value, created_at) \
-             values ($1, $2, $3, $4)",
+             values ($1, $2::tick_type, $3, $4)",
         )
         .bind(contract_id)
         .bind(tick.r#type().to_string())
@@ -46,7 +46,7 @@ impl SizeTickStore for PostgresSizeTickStore {
 
     async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
         Ok(sqlx::query(
-            "select distinct on (contract_id, type) contract_id, type, value, created_at \
+            "select distinct on (contract_id, type) contract_id, type::text, value, created_at \
              from size_ticks \
              where contract_id = any($1) \
              order by contract_id, type, created_at desc",
