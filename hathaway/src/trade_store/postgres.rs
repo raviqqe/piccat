@@ -94,12 +94,12 @@ impl TradeStore for PostgresTradeStore {
             let order = action.order();
 
             sqlx::query(
-                "insert into orders (id, contract_id, side, quantity, created_at) \
+                "insert into orders (id, contract_id, buy, quantity, created_at) \
                  values ($1, (select id from contracts where symbol = $2 limit 1), $3, $4, $5)",
             )
             .bind(order.id())
             .bind(order.symbol())
-            .bind(serialize_order_side(order.side()))
+            .bind(order.side() == OrderSide::Buy)
             .bind(order.quantity())
             .bind(order.created_at())
             .execute(&mut *transaction)
@@ -138,7 +138,7 @@ impl TradeStore for PostgresTradeStore {
         debug!(%from, %to, "fetching orders");
 
         sqlx::query(
-            "select orders.id, contracts.symbol, orders.side, \
+            "select orders.id, contracts.symbol, orders.buy, \
              limit_orders.price as limit_price, orders.quantity, orders.created_at \
              from orders \
              join contracts on contracts.id = orders.contract_id \
@@ -166,7 +166,7 @@ impl TradeStore for PostgresTradeStore {
             "select \
                  orders.id, \
                  contracts.symbol, \
-                 orders.side, \
+                 orders.buy, \
                  limit_orders.price as limit_price, \
                  orders.quantity, \
                  orders.created_at, \
@@ -218,7 +218,11 @@ impl TryFrom<&PgRow> for Order {
         Ok(Self::restore(
             row.try_get("id")?,
             row.try_get::<String, _>("symbol")?,
-            deserialize_order_side(&row.try_get::<String, _>("side")?)?,
+            if row.try_get::<bool, _>("buy")? {
+                OrderSide::Buy
+            } else {
+                OrderSide::Sell
+            },
             match row.try_get::<Option<Decimal>, _>("limit_price")? {
                 Some(price) => OrderType::Limit { price },
                 None => OrderType::Market,
@@ -232,50 +236,5 @@ impl TryFrom<&PgRow> for Order {
 impl From<sqlx::Error> for StoreError {
     fn from(error: sqlx::Error) -> Self {
         Self::new(error)
-    }
-}
-
-const fn serialize_order_side(side: OrderSide) -> &'static str {
-    match side {
-        OrderSide::Buy => "buy",
-        OrderSide::Sell => "sell",
-    }
-}
-
-fn deserialize_order_side(value: &str) -> Result<OrderSide, StoreError> {
-    match value {
-        "buy" => Ok(OrderSide::Buy),
-        "sell" => Ok(OrderSide::Sell),
-        other => Err(StoreError::new(format!("unknown order side: {other}"))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn serialize_buy_side() {
-        assert_eq!(serialize_order_side(OrderSide::Buy), "buy");
-    }
-
-    #[test]
-    fn serialize_sell_side() {
-        assert_eq!(serialize_order_side(OrderSide::Sell), "sell");
-    }
-
-    #[test]
-    fn deserialize_buy_side() {
-        assert_eq!(deserialize_order_side("buy").unwrap(), OrderSide::Buy);
-    }
-
-    #[test]
-    fn deserialize_sell_side() {
-        assert_eq!(deserialize_order_side("sell").unwrap(), OrderSide::Sell);
-    }
-
-    #[test]
-    fn reject_unknown_order_side() {
-        assert!(deserialize_order_side("short").is_err());
     }
 }
