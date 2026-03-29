@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 /// A held position in a single asset.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Position {
+    // TODO Use a contract ID.
     symbol: String,
     quantity: Decimal,
     average_cost: Decimal,

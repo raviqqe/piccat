@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub struct Order {
     #[serde(default = "Uuid::now_v7")]
     id: Uuid,
+    // TODO Use a contract ID.
     symbol: String,
     side: OrderSide,
     r#type: OrderType,

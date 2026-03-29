@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerClientError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{Order, OrderFulfillment, Portfolio, Tick};
+use crate::{Contract, Order, OrderFulfillment, Portfolio, Tick};
 use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
@@ -16,10 +16,17 @@ use futures::Stream;
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
+    /// Returns a contract.
+    async fn get_contract(
+        &self,
+        symbol: &str,
+        currency: &str,
+    ) -> Result<Contract, BrokerClientError>;
+
     /// Returns a portfolio.
     async fn portfolio(&self) -> Result<Portfolio, BrokerClientError>;
 
-    /// Subscribes to market data for a symbol.
+    /// Subscribes to market data.
     async fn subscribe_market_data(
         &self,
         symbol: &str,

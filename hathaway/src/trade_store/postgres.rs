@@ -94,8 +94,8 @@ impl TradeStore for PostgresTradeStore {
             let order = action.order();
 
             sqlx::query(
-                "insert into orders (id, symbol, side, quantity, created_at)
-                 values ($1, $2, $3, $4, $5)",
+                "insert into orders (id, contract_id, side, quantity, created_at) \
+                 values ($1, (select id from contracts where symbol = $2 limit 1), $3, $4, $5)",
             )
             .bind(order.id())
             .bind(order.symbol())
@@ -138,11 +138,13 @@ impl TradeStore for PostgresTradeStore {
         debug!(%from, %to, "fetching orders");
 
         sqlx::query(
-            "select orders.id, symbol, side, limit_orders.price as limit_price, quantity, created_at
-             from orders
-             left join limit_orders on limit_orders.order_id = orders.id
-             where created_at between $1 and $2
-             order by created_at",
+            "select orders.id, contracts.symbol, orders.side, \
+             limit_orders.price as limit_price, orders.quantity, orders.created_at \
+             from orders \
+             join contracts on contracts.id = orders.contract_id \
+             left join limit_orders on limit_orders.order_id = orders.id \
+             where orders.created_at between $1 and $2 \
+             order by orders.created_at",
         )
         .bind(from)
         .bind(to)
@@ -161,24 +163,25 @@ impl TradeStore for PostgresTradeStore {
         debug!(%from, %to, "fetching concluded order submissions");
 
         sqlx::query(
-            "select
-                 orders.id,
-                 orders.symbol,
-                 orders.side,
-                 limit_orders.price as limit_price,
-                 orders.quantity,
-                 orders.created_at,
-                 order_submissions.order_id,
-                 order_fulfillments.price as fulfillment_price,
-                 order_failures.message as failure_message,
-                 order_submissions.created_at as submission_created_at
-             from order_submissions
-             join orders on orders.id = order_submissions.order_id
-             left join limit_orders on limit_orders.order_id = orders.id
-             left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id
-             left join order_failures on order_failures.order_id = order_submissions.order_id
-             where order_fulfillments.created_at between $1 and $2
-                or order_failures.created_at between $1 and $2
+            "select \
+                 orders.id, \
+                 contracts.symbol, \
+                 orders.side, \
+                 limit_orders.price as limit_price, \
+                 orders.quantity, \
+                 orders.created_at, \
+                 order_submissions.order_id, \
+                 order_fulfillments.price as fulfillment_price, \
+                 order_failures.message as failure_message, \
+                 order_submissions.created_at as submission_created_at \
+             from order_submissions \
+             join orders on orders.id = order_submissions.order_id \
+             join contracts on contracts.id = orders.contract_id \
+             left join limit_orders on limit_orders.order_id = orders.id \
+             left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id \
+             left join order_failures on order_failures.order_id = order_submissions.order_id \
+             where order_fulfillments.created_at between $1 and $2 \
+                or order_failures.created_at between $1 and $2 \
              order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
         )
         .bind(from)

@@ -9,8 +9,8 @@ use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, OpenaiClient,
-    PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore, SecretStore, TradingAgent,
-    build_system_prompt,
+    PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
+    SecretStore, TradingAgent, build_system_prompt,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
@@ -35,6 +35,8 @@ const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
+const DEFAULT_CURRENCY: &str = "USD";
+const DEFAULT_EXCHANGE: &str = "SMART";
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum OtelExporter {
@@ -219,11 +221,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             )
             .await?,
         ),
+        Arc::new(PostgresContractStore::new(pool.clone())),
         Arc::new(PostgresPriceTickStore::new(pool.clone())),
         Arc::new(PostgresSizeTickStore::new(pool.clone())),
     );
-
-    broker.subscribe(&symbols).await?;
 
     TradingAgent::new(
         Box::new(OpenaiClient::new(
@@ -249,6 +250,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.error_backoff.into(),
             arguments.min_rationale_length,
             arguments.min_risk_assessment_length,
+            // TODO Make this configurable.
+            DEFAULT_CURRENCY.into(),
+            // TODO Make this configurable.
+            DEFAULT_EXCHANGE.into(),
         ),
     )
     .run()

@@ -4,19 +4,22 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType, TickValue,
-    broker_client::BrokerClient, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
+    Contract, MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType, TickValue,
+    broker_client::BrokerClient, contract_store::ContractStore, price_tick_store::PriceTickStore,
+    size_tick_store::SizeTickStore,
 };
 use alloc::sync::Arc;
 use chrono::Utc;
 use futures::StreamExt;
 use tokio::{spawn, try_join};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 /// A broker.
 #[derive(Clone)]
 pub struct Broker {
     client: Arc<dyn BrokerClient + Send + Sync>,
+    contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
 }
@@ -25,23 +28,45 @@ impl Broker {
     /// Creates a broker.
     pub fn new(
         client: Arc<dyn BrokerClient + Send + Sync>,
+        contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     ) -> Self {
         Self {
             client,
+            contract_store,
             price_tick_store,
             size_tick_store,
         }
     }
 
-    /// Subscribes to market data for given symbols.
-    pub async fn subscribe(&self, symbols: &[String]) -> Result<(), BrokerError> {
-        for symbol in symbols {
-            let mut stream = self.client.subscribe_market_data(symbol).await?;
+    /// Finds a contract.
+    pub async fn find_contract(
+        &self,
+        symbol: &str,
+        currency: &str,
+        exchange: &str,
+    ) -> Result<Contract, BrokerError> {
+        Ok(
+            if let Some(contract) = self.contract_store.find(symbol, currency, exchange).await? {
+                contract
+            } else {
+                let contract = self.client.get_contract(symbol, currency).await?;
+                self.contract_store.create(&contract).await?;
+                contract
+            },
+        )
+    }
+
+    /// Subscribes to market data for given contracts.
+    // TODO Prevent duplicate subscriptions.
+    pub async fn subscribe_contracts(&self, contract_ids: &[Uuid]) -> Result<(), BrokerError> {
+        for &contract_id in contract_ids {
+            let contract = self.contract_store.get(contract_id).await?;
+            let mut stream = self.client.subscribe_market_data(contract.symbol()).await?;
             let price_tick_store = self.price_tick_store.clone();
             let size_tick_store = self.size_tick_store.clone();
-            let symbol = symbol.clone();
+            let symbol = contract.symbol().to_owned();
 
             // TODO Use a job processor.
             spawn(async move {
@@ -59,8 +84,8 @@ impl Broker {
                     };
 
                     let result = match tick.value() {
-                        TickValue::Price(_) => price_tick_store.create(&symbol, &tick).await,
-                        TickValue::Size(_) => size_tick_store.create(&symbol, &tick).await,
+                        TickValue::Price(_) => price_tick_store.create(contract_id, &tick).await,
+                        TickValue::Size(_) => size_tick_store.create(contract_id, &tick).await,
                     };
 
                     if let Err(error) = result {
@@ -85,20 +110,26 @@ impl Broker {
     }
 
     /// Returns market data.
-    pub async fn market_data(&self, symbols: &[String]) -> Result<Vec<MarketData>, BrokerError> {
+    pub async fn market_data(
+        &self,
+        // TODO Specify contract IDs.
+        contracts: &[Contract],
+    ) -> Result<Vec<MarketData>, BrokerError> {
+        let contract_ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
+
         let (price_ticks_map, size_ticks_map) = try_join!(
-            self.price_tick_store.latest(symbols),
-            self.size_tick_store.latest(symbols),
+            self.price_tick_store.latest(&contract_ids),
+            self.size_tick_store.latest(&contract_ids),
         )?;
 
-        Ok(symbols
+        Ok(contracts
             .iter()
-            .map(|symbol| {
-                let price_ticks = price_ticks_map.get(symbol);
-                let size_ticks = size_ticks_map.get(symbol);
+            .map(|contract| {
+                let price_ticks = price_ticks_map.get(&contract.id());
+                let size_ticks = size_ticks_map.get(&contract.id());
 
                 let mut data = MarketData::new(
-                    symbol.clone(),
+                    contract.symbol().to_owned(),
                     price_ticks
                         .into_iter()
                         .flatten()
@@ -183,7 +214,8 @@ mod tests {
     use super::*;
     use crate::{
         OrderSide, OrderType, Position, broker_client::StubBrokerClient,
-        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore,
+        contract_store::FakeContractStore, price_tick_store::FakePriceTickStore,
+        size_tick_store::FakeSizeTickStore,
     };
     use rust_decimal::Decimal;
 
@@ -193,12 +225,22 @@ mod tests {
             .into()
     }
 
-    fn sample_price_ticks() -> Vec<(String, Tick)> {
+    fn sample_contract() -> Contract {
+        Contract::restore(
+            Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap(),
+            "AAPL".into(),
+            "USD".into(),
+            "SMART".into(),
+        )
+    }
+
+    fn sample_price_ticks() -> Vec<(Uuid, Tick)> {
         let time = sample_time();
+        let id = sample_contract().id();
 
         vec![
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Open,
                     TickValue::Price(Decimal::new(14900, 2)),
@@ -206,7 +248,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::High,
                     TickValue::Price(Decimal::new(15200, 2)),
@@ -214,7 +256,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Low,
                     TickValue::Price(Decimal::new(14850, 2)),
@@ -222,7 +264,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Close,
                     TickValue::Price(Decimal::new(15100, 2)),
@@ -232,12 +274,13 @@ mod tests {
         ]
     }
 
-    fn sample_size_ticks() -> Vec<(String, Tick)> {
+    fn sample_size_ticks() -> Vec<(Uuid, Tick)> {
         let time = sample_time();
+        let id = sample_contract().id();
 
         vec![
             (
-                "AAPL".into(),
+                id,
                 Tick::new(
                     TickType::Volume,
                     TickValue::Size(Decimal::new(1_000_000, 0)),
@@ -245,7 +288,7 @@ mod tests {
                 ),
             ),
             (
-                "AAPL".into(),
+                id,
                 Tick::new(TickType::Last, TickValue::Size(Decimal::new(100, 0)), time),
             ),
         ]
@@ -268,6 +311,7 @@ mod tests {
         (
             Broker::new(
                 client.clone(),
+                Arc::new(FakeContractStore::new(vec![])),
                 Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                 Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
             ),
@@ -287,7 +331,7 @@ mod tests {
     #[tokio::test]
     async fn read_market_data_from_ticks() {
         let (broker, _) = create_broker();
-        let data = broker.market_data(&["AAPL".into()]).await.unwrap();
+        let data = broker.market_data(&[sample_contract()]).await.unwrap();
 
         assert_eq!(data.len(), 1);
         assert_eq!(data[0].symbol(), "AAPL");
@@ -300,9 +344,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn return_empty_market_data_for_unknown_symbol() {
+    async fn return_empty_market_data_for_unknown_contract() {
         let (broker, _) = create_broker();
-        let data = broker.market_data(&["UNKNOWN".into()]).await.unwrap();
+        let unknown = Contract::restore(
+            Uuid::parse_str("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee").unwrap(),
+            "UNKNOWN".into(),
+            "USD".into(),
+            "SMART".into(),
+        );
+        let data = broker.market_data(&[unknown]).await.unwrap();
 
         assert_eq!(data.len(), 1);
         assert_eq!(data[0].symbol(), "UNKNOWN");
@@ -346,25 +396,73 @@ mod tests {
 
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(sample_portfolio(), ticks)),
+            Arc::new(FakeContractStore::new(vec![sample_contract()])),
             price_store.clone(),
             size_store.clone(),
         );
 
-        broker.subscribe(&["AAPL".into()]).await.unwrap();
+        broker
+            .subscribe_contracts(&[sample_contract().id()])
+            .await
+            .unwrap();
         tokio::task::yield_now().await;
 
-        let symbols = vec!["AAPL".into()];
+        let ids = vec![sample_contract().id()];
 
-        let price_ticks = price_store.latest(&symbols).await.unwrap();
-        let price_ticks = &price_ticks["AAPL"];
+        let price_ticks = price_store.latest(&ids).await.unwrap();
+        let price_ticks = &price_ticks[&ids[0]];
 
         assert_eq!(price_ticks.len(), 1);
         assert_eq!(price_ticks[0].r#type(), TickType::Close);
 
-        let size_ticks = size_store.latest(&symbols).await.unwrap();
-        let size_ticks = &size_ticks["AAPL"];
+        let size_ticks = size_store.latest(&ids).await.unwrap();
+        let size_ticks = &size_ticks[&ids[0]];
 
         assert_eq!(size_ticks.len(), 1);
         assert_eq!(size_ticks[0].r#type(), TickType::Volume);
+    }
+
+    mod contract_resolution {
+        use super::*;
+
+        #[tokio::test]
+        async fn find_from_store() {
+            let contract = sample_contract();
+            let broker = Broker::new(
+                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+                Arc::new(FakeContractStore::new(vec![contract.clone()])),
+                Arc::new(FakePriceTickStore::new(vec![])),
+                Arc::new(FakeSizeTickStore::new(vec![])),
+            );
+
+            assert_eq!(
+                broker.find_contract("AAPL", "USD", "SMART").await.unwrap(),
+                contract,
+            );
+        }
+
+        #[tokio::test]
+        async fn find_from_client() {
+            let contract_store = Arc::new(FakeContractStore::new(vec![]));
+            let broker = Broker::new(
+                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+                contract_store.clone(),
+                Arc::new(FakePriceTickStore::new(vec![])),
+                Arc::new(FakeSizeTickStore::new(vec![])),
+            );
+
+            let contract = broker.find_contract("AAPL", "USD", "SMART").await.unwrap();
+
+            assert_eq!(contract.symbol(), "AAPL");
+            assert_eq!(contract.currency(), "USD");
+            assert_eq!(contract.exchange(), "SMART");
+            assert!(
+                contract_store
+                    .find("AAPL", "USD", "SMART")
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
     }
 }

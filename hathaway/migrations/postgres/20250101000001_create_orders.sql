@@ -1,6 +1,7 @@
 create table orders (
     id uuid primary key,
-    symbol text not null,
+    contract_id uuid not null references contracts (id),
+    -- TODO Use a boolean?
     side text not null,
     quantity numeric not null,
     created_at timestamptz not null
