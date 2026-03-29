@@ -1,0 +1,71 @@
+services:
+  hathaway:
+    build:
+      context: .
+      args:
+        FEATURES: valkey
+    depends_on:
+      ib-gateway:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      IB_GATEWAY_ADDRESS: ib-gateway:4004
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      POSTGRES_URL: postgres://postgres@postgres/hathaway
+      RUST_LOG: hathaway=info
+      VALKEY_URL: redis://valkey:6379
+  valkey:
+    image: valkey/valkey:9.0.3
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - valkey-cli ping | grep PONG
+      interval: 1s
+      timeout: 5s
+      retries: 30
+  ib-gateway:
+    image: gnzsnz/ib-gateway:10.37.1q
+    environment:
+      EXISTING_SESSION_DETECTED_ACTION: primary
+      READ_ONLY_API: no
+      TRADING_MODE: paper
+      TWS_PASSWORD: ${TWS_PASSWORD}
+      TWS_USERID: ${TWS_USERID}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - echo > /dev/tcp/localhost/4004
+      interval: 1s
+      start_period: 5s
+      timeout: 5s
+      retries: 30
+    ports:
+      - host_ip: 127.0.0.1
+        published: 4002
+        target: 4004
+    restart: always
+  postgres:
+    image: postgres:18.3
+    environment:
+      POSTGRES_DB: hathaway
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U postgres
+      interval: 1s
+      timeout: 5s
+      retries: 30
+    ports:
+      - host_ip: 127.0.0.1
+        published: 5432
+        target: 5432
+    volumes:
+      - postgres-data:/var/lib/postgresql
+volumes:
+  postgres-data:
