@@ -8,7 +8,7 @@ use crate::{
     TickValue, broker_client::BrokerClient, contract_store::ContractStore,
     price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
-use alloc::sync::Arc;
+use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::Utc;
 use futures::{StreamExt, future::try_join_all};
 use tokio::{spawn, try_join};
@@ -61,7 +61,7 @@ impl Broker {
     // TODO Prevent duplicate subscriptions.
     pub async fn subscribe_contracts(
         &self,
-        contract_ids: &[ContractId],
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
             let contract = self.contract_store.get(contract_id).await?;
@@ -107,7 +107,10 @@ impl Broker {
     }
 
     /// Returns a portfolio.
-    pub async fn portfolio(&self, contract_ids: &[ContractId]) -> Result<Portfolio, BrokerError> {
+    pub async fn portfolio(
+        &self,
+        contract_ids: &BTreeSet<ContractId>,
+    ) -> Result<Portfolio, BrokerError> {
         Ok(self
             .client
             .portfolio(
@@ -119,7 +122,7 @@ impl Broker {
     /// Returns market data.
     pub async fn market_data(
         &self,
-        contract_ids: &[ContractId],
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<Vec<MarketData>, BrokerError> {
         let (price_ticks_map, size_ticks_map) = try_join!(
             self.price_tick_store.latest(contract_ids),
@@ -328,7 +331,10 @@ mod tests {
     #[tokio::test]
     async fn delegate_portfolio() {
         let (broker, _) = create_broker();
-        let portfolio = broker.portfolio(&[sample_contract().id()]).await.unwrap();
+        let portfolio = broker
+            .portfolio(&[sample_contract().id()].into())
+            .await
+            .unwrap();
 
         assert_eq!(portfolio.cash(), Decimal::new(100_000_00, 2));
         assert_eq!(portfolio.positions().len(), 1);
@@ -337,7 +343,10 @@ mod tests {
     #[tokio::test]
     async fn read_market_data_from_ticks() {
         let (broker, _) = create_broker();
-        let data = broker.market_data(&[sample_contract().id()]).await.unwrap();
+        let data = broker
+            .market_data(&[sample_contract().id()].into())
+            .await
+            .unwrap();
 
         assert_eq!(data.len(), 1);
         assert_eq!(data[0].contract_id(), sample_contract().id());
@@ -353,7 +362,7 @@ mod tests {
     async fn return_empty_market_data_for_unknown_contract() {
         let (broker, _) = create_broker();
         let unknown_id = ContractId::new(999);
-        let data = broker.market_data(&[unknown_id]).await.unwrap();
+        let data = broker.market_data(&[unknown_id].into()).await.unwrap();
 
         assert_eq!(data.len(), 1);
         assert_eq!(data[0].contract_id(), unknown_id);
@@ -403,21 +412,22 @@ mod tests {
         );
 
         broker
-            .subscribe_contracts(&[sample_contract().id()])
+            .subscribe_contracts(&[sample_contract().id()].into())
             .await
             .unwrap();
         tokio::task::yield_now().await;
 
-        let ids = vec![sample_contract().id()];
+        let ids = [sample_contract().id()].into();
+        let id = sample_contract().id();
 
         let price_ticks = price_store.latest(&ids).await.unwrap();
-        let price_ticks = &price_ticks[&ids[0]];
+        let price_ticks = &price_ticks[&id];
 
         assert_eq!(price_ticks.len(), 1);
         assert_eq!(price_ticks[0].r#type(), TickType::Close);
 
         let size_ticks = size_store.latest(&ids).await.unwrap();
-        let size_ticks = &size_ticks[&ids[0]];
+        let size_ticks = &size_ticks[&id];
 
         assert_eq!(size_ticks.len(), 1);
         assert_eq!(size_ticks[0].r#type(), TickType::Volume);

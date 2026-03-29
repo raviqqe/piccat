@@ -2,6 +2,7 @@
 
 use super::PriceTickStore;
 use crate::{ContractId, Tick, trade_store::StoreError};
+use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
@@ -29,7 +30,7 @@ impl PriceTickStore for FakePriceTickStore {
 
     async fn latest(
         &self,
-        contract_ids: &[ContractId],
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
         let ticks = self.ticks.lock().await;
         let mut result = HashMap::new();
@@ -92,7 +93,7 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&[contract_id()]).await.unwrap();
+        let result = store.latest(&[contract_id()].into()).await.unwrap();
 
         assert_eq!(result[&contract_id()].len(), 1);
         assert_eq!(result[&contract_id()][0].r#type(), TickType::Close);
@@ -120,7 +121,7 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&[id]).await.unwrap();
+        let result = store.latest(&[id].into()).await.unwrap();
 
         assert_eq!(result[&id].len(), 1);
         assert_eq!(result[&id][0].value().decimal(), Decimal::new(200, 0));
@@ -147,7 +148,7 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&[contract_id()]).await.unwrap();
+        let result = store.latest(&[contract_id()].into()).await.unwrap();
 
         assert_eq!(result[&contract_id()].len(), 1);
         assert_eq!(
@@ -159,7 +160,7 @@ mod tests {
     #[tokio::test]
     async fn return_empty_for_unknown_contract() {
         let store = FakePriceTickStore::new(vec![]);
-        let result = store.latest(&[contract_id()]).await.unwrap();
+        let result = store.latest(&[contract_id()].into()).await.unwrap();
 
         assert!(result[&contract_id()].is_empty());
     }
@@ -186,7 +187,7 @@ mod tests {
         ]);
 
         let result = store
-            .latest(&[contract_id(), other_contract_id()])
+            .latest(&[contract_id(), other_contract_id()].into())
             .await
             .unwrap();
 

@@ -2,6 +2,7 @@
 
 use super::SizeTickStore;
 use crate::{ContractId, Tick, TickType, TickValue, trade_store::StoreError};
+use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -45,7 +46,7 @@ impl SizeTickStore for PostgresSizeTickStore {
 
     async fn latest(
         &self,
-        contract_ids: &[ContractId],
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
         Ok(sqlx::query(
             "select distinct on (contract_id, type) contract_id, type::text, value, created_at \

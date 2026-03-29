@@ -8,6 +8,7 @@ mod postgres;
 pub use self::fake::FakeSizeTickStore;
 pub use self::postgres::PostgresSizeTickStore;
 use crate::{ContractId, Tick, trade_store::StoreError};
+use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use std::collections::HashMap;
 
@@ -20,6 +21,6 @@ pub trait SizeTickStore {
     /// Returns latest size tick of each type for given contracts.
     async fn latest(
         &self,
-        contract_ids: &[ContractId],
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError>;
 }
