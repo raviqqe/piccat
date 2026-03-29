@@ -43,13 +43,13 @@ impl BrokerClient for StubBrokerClient {
         ))
     }
 
-    async fn portfolio(&self) -> Result<Portfolio, BrokerClientError> {
+    async fn portfolio(&self, _contracts: &[Contract]) -> Result<Portfolio, BrokerClientError> {
         Ok(self.portfolio.clone())
     }
 
     async fn subscribe_market_data(
         &self,
-        _symbol: &str,
+        _contract: &Contract,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
         BrokerClientError,
@@ -59,7 +59,11 @@ impl BrokerClient for StubBrokerClient {
         )))
     }
 
-    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerClientError> {
+    async fn submit_order(
+        &self,
+        order: &Order,
+        _contract: &Contract,
+    ) -> Result<OrderFulfillment, BrokerClientError> {
         self.submitted_orders.lock().await.push(order.clone());
 
         Ok(OrderFulfillment::new(match order.r#type() {

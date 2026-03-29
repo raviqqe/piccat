@@ -95,10 +95,10 @@ impl TradeStore for PostgresTradeStore {
 
             sqlx::query(
                 "insert into orders (id, contract_id, buy, quantity, created_at) \
-                 values ($1, (select id from contracts where symbol = $2 limit 1), $3, $4, $5)",
+                 values ($1, $2, $3, $4, $5)",
             )
             .bind(order.id())
-            .bind(order.symbol())
+            .bind(order.contract_id())
             .bind(order.side() == OrderSide::Buy)
             .bind(order.quantity())
             .bind(order.created_at())
@@ -138,10 +138,9 @@ impl TradeStore for PostgresTradeStore {
         debug!(%from, %to, "fetching orders");
 
         sqlx::query(
-            "select orders.id, contracts.symbol, orders.buy, \
+            "select orders.id, orders.contract_id, orders.buy, \
              limit_orders.price as limit_price, orders.quantity, orders.created_at \
              from orders \
-             join contracts on contracts.id = orders.contract_id \
              left join limit_orders on limit_orders.order_id = orders.id \
              where orders.created_at between $1 and $2 \
              order by orders.created_at",
@@ -165,7 +164,7 @@ impl TradeStore for PostgresTradeStore {
         sqlx::query(
             "select \
                  orders.id, \
-                 contracts.symbol, \
+                 orders.contract_id, \
                  orders.buy, \
                  limit_orders.price as limit_price, \
                  orders.quantity, \
@@ -176,7 +175,6 @@ impl TradeStore for PostgresTradeStore {
                  order_submissions.created_at as submission_created_at \
              from order_submissions \
              join orders on orders.id = order_submissions.order_id \
-             join contracts on contracts.id = orders.contract_id \
              left join limit_orders on limit_orders.order_id = orders.id \
              left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id \
              left join order_failures on order_failures.order_id = order_submissions.order_id \
@@ -217,7 +215,7 @@ impl TryFrom<&PgRow> for Order {
     fn try_from(row: &PgRow) -> Result<Self, Self::Error> {
         Ok(Self::restore(
             row.try_get("id")?,
-            row.try_get::<String, _>("symbol")?,
+            row.try_get("contract_id")?,
             if row.try_get::<bool, _>("buy")? {
                 OrderSide::Buy
             } else {

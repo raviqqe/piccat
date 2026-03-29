@@ -6,13 +6,12 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A trade order for a single asset.
+/// A trade order.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Order {
     #[serde(default = "Uuid::now_v7")]
     id: Uuid,
-    // TODO Use a contract ID.
-    symbol: String,
+    contract_id: Uuid,
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
@@ -22,10 +21,10 @@ pub struct Order {
 
 impl Order {
     /// Creates an order.
-    pub fn new(symbol: String, side: OrderSide, r#type: OrderType, quantity: Decimal) -> Self {
+    pub fn new(contract_id: Uuid, side: OrderSide, r#type: OrderType, quantity: Decimal) -> Self {
         Self {
             id: Uuid::now_v7(),
-            symbol,
+            contract_id,
             side,
             r#type,
             quantity,
@@ -36,7 +35,7 @@ impl Order {
     /// Restores an order from persistent storage.
     pub const fn restore(
         id: Uuid,
-        symbol: String,
+        contract_id: Uuid,
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
@@ -44,7 +43,7 @@ impl Order {
     ) -> Self {
         Self {
             id,
-            symbol,
+            contract_id,
             side,
             r#type,
             quantity,
@@ -52,32 +51,32 @@ impl Order {
         }
     }
 
-    /// Returns the order identifier.
+    /// Returns an ID.
     pub const fn id(&self) -> Uuid {
         self.id
     }
 
-    /// Returns the ticker symbol.
-    pub fn symbol(&self) -> &str {
-        &self.symbol
+    /// Returns a contract ID.
+    pub const fn contract_id(&self) -> Uuid {
+        self.contract_id
     }
 
-    /// Returns the order side.
+    /// Returns an order side.
     pub const fn side(&self) -> OrderSide {
         self.side
     }
 
-    /// Returns the order type.
+    /// Returns a type.
     pub const fn r#type(&self) -> OrderType {
         self.r#type
     }
 
-    /// Returns the order quantity.
+    /// Returns a quantity.
     pub const fn quantity(&self) -> Decimal {
         self.quantity
     }
 
-    /// Returns the creation timestamp.
+    /// Returns a timestamp.
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -89,7 +88,7 @@ mod tests {
 
     fn create_order() -> Order {
         Order::new(
-            "AAPL".into(),
+            Uuid::nil(),
             OrderSide::Buy,
             OrderType::Limit {
                 price: Decimal::new(15000, 2),
@@ -102,7 +101,6 @@ mod tests {
     fn create() {
         let order = create_order();
 
-        assert_eq!(order.symbol(), "AAPL");
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
     }
@@ -122,7 +120,7 @@ mod tests {
         let created_at = Utc::now();
         let order = Order::restore(
             id,
-            "AAPL".into(),
+            Uuid::nil(),
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),

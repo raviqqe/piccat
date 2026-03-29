@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubAiClient;
 pub use self::{error::AiClientError, openai::OpenaiClient};
-use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio};
+use crate::{Contract, Decision, MarketData, Order, OrderSubmission, Portfolio};
 use async_trait::async_trait;
 
 /// A client for an AI model that produces trade decisions.
@@ -18,6 +18,7 @@ pub trait AiClient {
     /// decision.
     async fn run(
         &self,
+        contracts: &[Contract],
         portfolio: &Portfolio,
         market_data: &[MarketData],
         concluded_submissions: &[(Order, OrderSubmission)],

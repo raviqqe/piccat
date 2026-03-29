@@ -22,6 +22,7 @@ use ibapi::{
     prelude::Exchange,
 };
 use rust_decimal::Decimal;
+use std::collections::HashMap;
 use tracing::{debug, info, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
@@ -98,7 +99,20 @@ impl InteractiveBrokersBrokerClient {
         Ok(cash)
     }
 
-    async fn fetch_positions(&self) -> Result<Vec<Position>, BrokerClientError> {
+    async fn fetch_positions(
+        &self,
+        contracts: &[crate::Contract],
+    ) -> Result<Vec<Position>, BrokerClientError> {
+        let contract_ids = contracts
+            .iter()
+            .map(|contract| {
+                (
+                    (contract.symbol(), contract.currency(), contract.exchange()),
+                    contract.id(),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+
         let mut subscription = self.client.positions().await?;
         let mut positions = vec![];
 
@@ -107,21 +121,30 @@ impl InteractiveBrokersBrokerClient {
                 PositionUpdate::PositionEnd => break,
                 PositionUpdate::Position(position) => {
                     let quantity = position.position.try_into()?;
+                    let contract = &position.contract;
 
-                    if position.contract.security_type != SecurityType::Stock {
+                    if contract.security_type != SecurityType::Stock {
                         warn!(
-                            symbol = position.contract.symbol.as_str(),
-                            security_type = ?position.contract.security_type,
+                            symbol = contract.symbol.as_str(),
+                            security_type = ?contract.security_type,
                             "skipping unsupported security type",
                         );
                         continue;
                     }
 
-                    positions.push(Position::new(
-                        position.contract.symbol.to_string(),
-                        quantity,
-                        position.average_cost.try_into()?,
-                    ));
+                    if let Some(&contract_id) = contract_ids.get(&(
+                        contract.symbol.as_str(),
+                        contract.currency.as_str(),
+                        contract.exchange.as_str(),
+                    )) {
+                        positions.push(Position::new(
+                            contract_id,
+                            quantity,
+                            position.average_cost.try_into()?,
+                        ));
+                    } else {
+                        warn!(?contract, "skipping position for unknown contract",);
+                    }
                 }
             }
         }
@@ -220,6 +243,15 @@ impl From<TickTypeError> for BrokerClientError {
     }
 }
 
+impl From<&crate::Contract> for Contract {
+    fn from(contract: &crate::Contract) -> Self {
+        Self::stock(contract.symbol())
+            .in_currency(contract.currency())
+            .on_exchange(contract.exchange())
+            .build()
+    }
+}
+
 impl TryFrom<TickType> for crate::TickType {
     type Error = TickTypeError;
 
@@ -305,28 +337,31 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
-    async fn portfolio(&self) -> Result<Portfolio, BrokerClientError> {
+    async fn portfolio(
+        &self,
+        contracts: &[crate::Contract],
+    ) -> Result<Portfolio, BrokerClientError> {
         debug!("fetching portfolio");
 
         Ok(Portfolio::new(
             self.fetch_cash_balance().await?,
-            self.fetch_positions().await?,
+            self.fetch_positions(contracts).await?,
         ))
     }
 
     async fn subscribe_market_data(
         &self,
-        symbol: &str,
+        contract: &crate::Contract,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
         BrokerClientError,
     > {
-        debug!(symbol, "subscribing to market data");
+        debug!(?contract, "subscribing to market data");
 
         Ok(Box::pin(
             stream::unfold(
                 self.client
-                    .market_data(&Contract::stock(symbol).build())
+                    .market_data(&contract.into())
                     .generic_ticks(&[
                         MISC_STATS_TICK,
                         HISTORICAL_VOLATILITY_TICK,
@@ -354,8 +389,12 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
-    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerClientError> {
-        debug!(side = %order.side(), symbol = order.symbol(), "submitting order");
+    async fn submit_order(
+        &self,
+        order: &Order,
+        contract: &crate::Contract,
+    ) -> Result<OrderFulfillment, BrokerClientError> {
+        debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
         let quantity = order
             .quantity()
@@ -367,7 +406,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .client
             .place_order(
                 order_id,
-                &Contract::stock(order.symbol()).build(),
+                &contract.into(),
                 &match order.r#type() {
                     OrderType::Limit { price } => limit_order(
                         order.side().into(),
@@ -381,6 +420,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
+        // TODO Wait for the order's fulfillment or cancellation.
         while let Some(update) = subscription.next().await.transpose()? {
             match update {
                 PlaceOrder::OrderStatus(status) => {
@@ -512,7 +552,7 @@ mod tests {
         #[tokio::test]
         async fn fetch_portfolio() {
             let client = create_client(101).await;
-            let portfolio = client.portfolio().await.unwrap();
+            let portfolio = client.portfolio(&[]).await.unwrap();
 
             assert!(portfolio.cash() >= Decimal::ZERO);
         }
@@ -520,7 +560,14 @@ mod tests {
         #[tokio::test]
         async fn subscribe_market_data_stream() {
             let client = create_client(102).await;
-            let mut stream = client.subscribe_market_data("AAPL").await.unwrap();
+            let mut stream = client
+                .subscribe_market_data(&crate::Contract::new(
+                    "AAPL".into(),
+                    "USD".into(),
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
 
             let tick = timeout(Duration::from_secs(30), stream.next())
                 .await

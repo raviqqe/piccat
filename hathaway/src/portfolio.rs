@@ -3,11 +3,13 @@
 use crate::Position;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// A portfolio consisting of cash and held positions.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Portfolio {
     cash: Decimal,
+    // TODO Use `HashMap`.
     positions: Vec<Position>,
 }
 
@@ -27,11 +29,11 @@ impl Portfolio {
         &self.positions
     }
 
-    /// Finds a position by its ticker symbol.
-    pub fn position(&self, symbol: &str) -> Option<&Position> {
+    /// Finds a position by its contract ID.
+    pub fn position(&self, contract_id: Uuid) -> Option<&Position> {
         self.positions
             .iter()
-            .find(|position| position.symbol() == symbol)
+            .find(|position| position.contract_id() == contract_id)
     }
 }
 
@@ -39,12 +41,19 @@ impl Portfolio {
 mod tests {
     use super::*;
 
+    const AAPL_CONTRACT_ID: Uuid = Uuid::from_u128(1);
+    const SPY_CONTRACT_ID: Uuid = Uuid::from_u128(2);
+
     fn create_portfolio() -> Portfolio {
         Portfolio::new(
             Decimal::new(50_000_00, 2),
             vec![
-                Position::new("AAPL".into(), Decimal::new(10, 0), Decimal::new(15000, 2)),
-                Position::new("SPY".into(), Decimal::new(20, 0), Decimal::new(45000, 2)),
+                Position::new(
+                    AAPL_CONTRACT_ID,
+                    Decimal::new(10, 0),
+                    Decimal::new(15000, 2),
+                ),
+                Position::new(SPY_CONTRACT_ID, Decimal::new(20, 0), Decimal::new(45000, 2)),
             ],
         )
     }
@@ -61,12 +70,15 @@ mod tests {
     fn find_position() {
         let portfolio = create_portfolio();
 
-        assert_eq!(portfolio.position("AAPL").unwrap().symbol(), "AAPL",);
+        assert_eq!(
+            portfolio.position(AAPL_CONTRACT_ID).unwrap().contract_id(),
+            AAPL_CONTRACT_ID,
+        );
     }
 
     #[test]
     fn find_missing_position() {
-        assert!(create_portfolio().position("TSLA").is_none());
+        assert!(create_portfolio().position(Uuid::nil()).is_none());
     }
 
     #[test]

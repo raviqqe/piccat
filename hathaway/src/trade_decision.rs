@@ -46,13 +46,14 @@ mod tests {
     use super::*;
     use crate::{Order, OrderSide, OrderType};
     use rust_decimal::Decimal;
+    use uuid::Uuid;
 
     #[test]
     fn create() {
         let decision = TradeDecision::new(
             vec![TradeAction::new(
                 Order::new(
-                    "AAPL".into(),
+                    Uuid::nil(),
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(15000, 2),
@@ -67,7 +68,7 @@ mod tests {
         );
 
         assert_eq!(decision.actions().len(), 1);
-        assert_eq!(decision.actions()[0].order().symbol(), "AAPL");
+        assert_eq!(decision.actions()[0].order().contract_id(), Uuid::nil());
         assert_eq!(decision.actions()[0].confidence(), Decimal::new(85, 2));
     }
 

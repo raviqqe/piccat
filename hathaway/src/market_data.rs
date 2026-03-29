@@ -1,14 +1,14 @@
-//! Market data for a single asset.
+//! Market data.
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Market data.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketData {
-    // TODO Use a contract ID.
-    symbol: String,
+    contract_id: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     open: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,9 +60,9 @@ pub struct MarketData {
 
 impl MarketData {
     /// Creates market data.
-    pub const fn new(symbol: String, timestamp: DateTime<Utc>) -> Self {
+    pub const fn new(contract_id: Uuid, timestamp: DateTime<Utc>) -> Self {
         Self {
-            symbol,
+            contract_id,
             open: None,
             high: None,
             low: None,
@@ -90,50 +90,50 @@ impl MarketData {
         }
     }
 
-    /// Returns the ticker symbol.
-    pub fn symbol(&self) -> &str {
-        &self.symbol
+    /// Returns a contract ID.
+    pub const fn contract_id(&self) -> Uuid {
+        self.contract_id
     }
 
-    /// Returns the open price.
+    /// Returns an open price.
     pub const fn open(&self) -> Option<Decimal> {
         self.open
     }
 
-    /// Sets the open price.
+    /// Sets an open price.
     pub const fn with_open(mut self, value: Option<Decimal>) -> Self {
         self.open = value;
         self
     }
 
-    /// Returns the high price.
+    /// Returns a high price.
     pub const fn high(&self) -> Option<Decimal> {
         self.high
     }
 
-    /// Sets the high price.
+    /// Sets a high price.
     pub const fn with_high(mut self, value: Option<Decimal>) -> Self {
         self.high = value;
         self
     }
 
-    /// Returns the low price.
+    /// Returns a low price.
     pub const fn low(&self) -> Option<Decimal> {
         self.low
     }
 
-    /// Sets the low price.
+    /// Sets a low price.
     pub const fn with_low(mut self, value: Option<Decimal>) -> Self {
         self.low = value;
         self
     }
 
-    /// Returns the close price.
+    /// Returns a close price.
     pub const fn close(&self) -> Option<Decimal> {
         self.close
     }
 
-    /// Sets the close price.
+    /// Sets a close price.
     pub const fn with_close(mut self, value: Option<Decimal>) -> Self {
         self.close = value;
         self
@@ -172,182 +172,182 @@ impl MarketData {
         self
     }
 
-    /// Returns the data timestamp.
+    /// Returns a timestamp.
     pub const fn timestamp(&self) -> DateTime<Utc> {
         self.timestamp
     }
 
-    /// Returns the bid price.
+    /// Returns a bid price.
     pub const fn bid(&self) -> Option<Decimal> {
         self.bid
     }
 
-    /// Sets the bid price.
+    /// Sets a bid price.
     pub const fn with_bid(mut self, value: Option<Decimal>) -> Self {
         self.bid = value;
         self
     }
 
-    /// Returns the ask price.
+    /// Returns an ask price.
     pub const fn ask(&self) -> Option<Decimal> {
         self.ask
     }
 
-    /// Sets the ask price.
+    /// Sets an ask price.
     pub const fn with_ask(mut self, value: Option<Decimal>) -> Self {
         self.ask = value;
         self
     }
 
-    /// Returns the bid size.
+    /// Returns a bid size.
     pub const fn bid_size(&self) -> Option<u64> {
         self.bid_size
     }
 
-    /// Sets the bid size.
+    /// Sets a bid size.
     pub const fn with_bid_size(mut self, value: Option<u64>) -> Self {
         self.bid_size = value;
         self
     }
 
-    /// Returns the ask size.
+    /// Returns an ask size.
     pub const fn ask_size(&self) -> Option<u64> {
         self.ask_size
     }
 
-    /// Sets the ask size.
+    /// Sets an ask size.
     pub const fn with_ask_size(mut self, value: Option<u64>) -> Self {
         self.ask_size = value;
         self
     }
 
-    /// Returns the average daily volume.
+    /// Returns an average daily volume.
     pub const fn average_volume(&self) -> Option<u64> {
         self.average_volume
     }
 
-    /// Sets the average daily volume.
+    /// Sets an average daily volume.
     pub const fn with_average_volume(mut self, value: Option<u64>) -> Self {
         self.average_volume = value;
         self
     }
 
-    /// Returns the 30-day historical volatility.
+    /// Returns a 30-day historical volatility.
     pub const fn historical_volatility(&self) -> Option<Decimal> {
         self.historical_volatility
     }
 
-    /// Sets the 30-day historical volatility.
+    /// Sets a 30-day historical volatility.
     pub const fn with_historical_volatility(mut self, value: Option<Decimal>) -> Self {
         self.historical_volatility = value;
         self
     }
 
-    /// Returns the 30-day implied volatility.
+    /// Returns a 30-day implied volatility.
     pub const fn implied_volatility(&self) -> Option<Decimal> {
         self.implied_volatility
     }
 
-    /// Sets the 30-day implied volatility.
+    /// Sets a 30-day implied volatility.
     pub const fn with_implied_volatility(mut self, value: Option<Decimal>) -> Self {
         self.implied_volatility = value;
         self
     }
 
-    /// Returns the 3-minute volume.
+    /// Returns a 3-minute volume.
     pub const fn three_minute_volume(&self) -> Option<u64> {
         self.three_minute_volume
     }
 
-    /// Sets the 3-minute volume.
+    /// Sets a 3-minute volume.
     pub const fn with_three_minute_volume(mut self, value: Option<u64>) -> Self {
         self.three_minute_volume = value;
         self
     }
 
-    /// Returns the 5-minute volume.
+    /// Returns a 5-minute volume.
     pub const fn five_minute_volume(&self) -> Option<u64> {
         self.five_minute_volume
     }
 
-    /// Sets the 5-minute volume.
+    /// Sets a 5-minute volume.
     pub const fn with_five_minute_volume(mut self, value: Option<u64>) -> Self {
         self.five_minute_volume = value;
         self
     }
 
-    /// Returns the 10-minute volume.
+    /// Returns a 10-minute volume.
     pub const fn ten_minute_volume(&self) -> Option<u64> {
         self.ten_minute_volume
     }
 
-    /// Sets the 10-minute volume.
+    /// Sets a 10-minute volume.
     pub const fn with_ten_minute_volume(mut self, value: Option<u64>) -> Self {
         self.ten_minute_volume = value;
         self
     }
 
-    /// Returns the 13-week high.
+    /// Returns a 13-week high.
     pub const fn thirteen_week_high(&self) -> Option<Decimal> {
         self.thirteen_week_high
     }
 
-    /// Sets the 13-week high.
+    /// Sets a 13-week high.
     pub const fn with_thirteen_week_high(mut self, value: Option<Decimal>) -> Self {
         self.thirteen_week_high = value;
         self
     }
 
-    /// Returns the 13-week low.
+    /// Returns a 13-week low.
     pub const fn thirteen_week_low(&self) -> Option<Decimal> {
         self.thirteen_week_low
     }
 
-    /// Sets the 13-week low.
+    /// Sets a 13-week low.
     pub const fn with_thirteen_week_low(mut self, value: Option<Decimal>) -> Self {
         self.thirteen_week_low = value;
         self
     }
 
-    /// Returns the 26-week high.
+    /// Returns a 26-week high.
     pub const fn twenty_six_week_high(&self) -> Option<Decimal> {
         self.twenty_six_week_high
     }
 
-    /// Sets the 26-week high.
+    /// Sets a 26-week high.
     pub const fn with_twenty_six_week_high(mut self, value: Option<Decimal>) -> Self {
         self.twenty_six_week_high = value;
         self
     }
 
-    /// Returns the 26-week low.
+    /// Returns a 26-week low.
     pub const fn twenty_six_week_low(&self) -> Option<Decimal> {
         self.twenty_six_week_low
     }
 
-    /// Sets the 26-week low.
+    /// Sets a 26-week low.
     pub const fn with_twenty_six_week_low(mut self, value: Option<Decimal>) -> Self {
         self.twenty_six_week_low = value;
         self
     }
 
-    /// Returns the 52-week high.
+    /// Returns a 52-week high.
     pub const fn fifty_two_week_high(&self) -> Option<Decimal> {
         self.fifty_two_week_high
     }
 
-    /// Sets the 52-week high.
+    /// Sets a 52-week high.
     pub const fn with_fifty_two_week_high(mut self, value: Option<Decimal>) -> Self {
         self.fifty_two_week_high = value;
         self
     }
 
-    /// Returns the 52-week low.
+    /// Returns a 52-week low.
     pub const fn fifty_two_week_low(&self) -> Option<Decimal> {
         self.fifty_two_week_low
     }
 
-    /// Sets the 52-week low.
+    /// Sets a 52-week low.
     pub const fn with_fifty_two_week_low(mut self, value: Option<Decimal>) -> Self {
         self.fifty_two_week_low = value;
         self
@@ -360,7 +360,7 @@ mod tests {
 
     fn create_market_data() -> MarketData {
         MarketData::new(
-            "AAPL".into(),
+            Uuid::nil(),
             DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
                 .unwrap()
                 .into(),
@@ -376,7 +376,6 @@ mod tests {
     fn create() {
         let data = create_market_data();
 
-        assert_eq!(data.symbol(), "AAPL");
         assert_eq!(data.close(), Some(Decimal::new(15100, 2)));
         assert_eq!(data.volume(), Some(1_000_000));
         assert!(data.last_size().is_none());

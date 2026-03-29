@@ -66,8 +66,8 @@ impl Display for Error {
                     "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
-            Self::MissingMarketData(symbol) => {
-                write!(formatter, "missing market data for {symbol}")
+            Self::MissingMarketData(contract_id) => {
+                write!(formatter, "missing market data for {contract_id}")
             }
             Self::RationaleTooShort { length, min_length } => {
                 write!(
@@ -143,8 +143,8 @@ mod tests {
     #[test]
     fn display_missing_market_data() {
         assert_eq!(
-            Error::MissingMarketData("AAPL".into()).to_string(),
-            "missing market data for AAPL",
+            Error::MissingMarketData("00000000-0000-0000-0000-000000000000".into()).to_string(),
+            "missing market data for 00000000-0000-0000-0000-000000000000",
         );
     }
 

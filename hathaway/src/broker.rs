@@ -10,7 +10,7 @@ use crate::{
 };
 use alloc::sync::Arc;
 use chrono::Utc;
-use futures::StreamExt;
+use futures::{StreamExt, future::try_join_all};
 use tokio::{spawn, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -63,7 +63,7 @@ impl Broker {
     pub async fn subscribe_contracts(&self, contract_ids: &[Uuid]) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
             let contract = self.contract_store.get(contract_id).await?;
-            let mut stream = self.client.subscribe_market_data(contract.symbol()).await?;
+            let mut stream = self.client.subscribe_market_data(&contract).await?;
             let price_tick_store = self.price_tick_store.clone();
             let size_tick_store = self.size_tick_store.clone();
             let symbol = contract.symbol().to_owned();
@@ -105,31 +105,30 @@ impl Broker {
     }
 
     /// Returns a portfolio.
-    pub async fn portfolio(&self) -> Result<Portfolio, BrokerError> {
-        Ok(self.client.portfolio().await?)
+    pub async fn portfolio(&self, contract_ids: &[Uuid]) -> Result<Portfolio, BrokerError> {
+        Ok(self
+            .client
+            .portfolio(
+                &try_join_all(contract_ids.iter().map(|&id| self.contract_store.get(id))).await?,
+            )
+            .await?)
     }
 
     /// Returns market data.
-    pub async fn market_data(
-        &self,
-        // TODO Specify contract IDs.
-        contracts: &[Contract],
-    ) -> Result<Vec<MarketData>, BrokerError> {
-        let contract_ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
-
+    pub async fn market_data(&self, contract_ids: &[Uuid]) -> Result<Vec<MarketData>, BrokerError> {
         let (price_ticks_map, size_ticks_map) = try_join!(
-            self.price_tick_store.latest(&contract_ids),
-            self.size_tick_store.latest(&contract_ids),
+            self.price_tick_store.latest(contract_ids),
+            self.size_tick_store.latest(contract_ids),
         )?;
 
-        Ok(contracts
+        Ok(contract_ids
             .iter()
-            .map(|contract| {
-                let price_ticks = price_ticks_map.get(&contract.id());
-                let size_ticks = size_ticks_map.get(&contract.id());
+            .map(|&contract_id| {
+                let price_ticks = price_ticks_map.get(&contract_id);
+                let size_ticks = size_ticks_map.get(&contract_id);
 
                 let mut data = MarketData::new(
-                    contract.symbol().to_owned(),
+                    contract_id,
                     price_ticks
                         .into_iter()
                         .flatten()
@@ -154,8 +153,10 @@ impl Broker {
 
     /// Submits an order.
     pub async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
-        // TODO Wait for the order's fulfillment or cancellation.
-        Ok(self.client.submit_order(order).await?)
+        Ok(self
+            .client
+            .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
+            .await?)
     }
 }
 
@@ -298,7 +299,7 @@ mod tests {
         Portfolio::new(
             Decimal::new(100_000_00, 2),
             vec![Position::new(
-                "AAPL".into(),
+                Uuid::nil(),
                 Decimal::new(10, 0),
                 Decimal::new(15000, 2),
             )],
@@ -311,7 +312,7 @@ mod tests {
         (
             Broker::new(
                 client.clone(),
-                Arc::new(FakeContractStore::new(vec![])),
+                Arc::new(FakeContractStore::new(vec![sample_contract()])),
                 Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                 Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
             ),
@@ -322,7 +323,7 @@ mod tests {
     #[tokio::test]
     async fn delegate_portfolio() {
         let (broker, _) = create_broker();
-        let portfolio = broker.portfolio().await.unwrap();
+        let portfolio = broker.portfolio(&[sample_contract().id()]).await.unwrap();
 
         assert_eq!(portfolio.cash(), Decimal::new(100_000_00, 2));
         assert_eq!(portfolio.positions().len(), 1);
@@ -331,10 +332,10 @@ mod tests {
     #[tokio::test]
     async fn read_market_data_from_ticks() {
         let (broker, _) = create_broker();
-        let data = broker.market_data(&[sample_contract()]).await.unwrap();
+        let data = broker.market_data(&[sample_contract().id()]).await.unwrap();
 
         assert_eq!(data.len(), 1);
-        assert_eq!(data[0].symbol(), "AAPL");
+        assert_eq!(data[0].contract_id(), sample_contract().id());
         assert_eq!(data[0].open(), Some(Decimal::new(14900, 2)));
         assert_eq!(data[0].high(), Some(Decimal::new(15200, 2)));
         assert_eq!(data[0].low(), Some(Decimal::new(14850, 2)));
@@ -346,17 +347,12 @@ mod tests {
     #[tokio::test]
     async fn return_empty_market_data_for_unknown_contract() {
         let (broker, _) = create_broker();
-        let unknown = Contract::restore(
-            Uuid::parse_str("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee").unwrap(),
-            "UNKNOWN".into(),
-            "USD".into(),
-            "SMART".into(),
-        );
-        let data = broker.market_data(&[unknown]).await.unwrap();
+        let unknown_id = Uuid::parse_str("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee").unwrap();
+        let data = broker.market_data(&[unknown_id]).await.unwrap();
 
         assert_eq!(data.len(), 1);
-        assert_eq!(data[0].symbol(), "UNKNOWN");
-        assert!(data[0].close().is_none());
+        assert_eq!(data[0].contract_id(), unknown_id);
+        assert_eq!(data[0].open(), None);
     }
 
     #[tokio::test]
@@ -365,7 +361,7 @@ mod tests {
 
         broker
             .submit_order(&Order::new(
-                "AAPL".into(),
+                sample_contract().id(),
                 OrderSide::Buy,
                 OrderType::Market,
                 Decimal::new(5, 0),
