@@ -7,7 +7,7 @@ use crate::{
     Contract, ContractId, Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio,
     TradeAction, ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
 };
-use alloc::sync::Arc;
+use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use rust_decimal::Decimal;
@@ -61,7 +61,7 @@ impl TradingAgent {
         .collect::<Result<Vec<_>, _>>()?;
 
         self.broker
-            .subscribe_contracts(&contracts.iter().map(Contract::id).collect::<Vec<_>>())
+            .subscribe_contracts(&contracts.iter().map(Contract::id).collect())
             .await?;
 
         info!(contracts = contracts.len(), "starting trading agent loop");
@@ -97,7 +97,7 @@ impl TradingAgent {
         previous_time: DateTime<Utc>,
         current_time: DateTime<Utc>,
     ) -> Result<(), Error> {
-        let contract_ids = contracts.iter().map(Contract::id).collect::<Vec<_>>();
+        let contract_ids = contracts.iter().map(Contract::id).collect::<BTreeSet<_>>();
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(&contract_ids),
             self.broker.market_data(&contract_ids),
