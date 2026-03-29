@@ -1,6 +1,6 @@
 create table orders (
     id uuid primary key,
-    contract_id uuid not null references contracts (id),
+    contract_id integer not null references contracts (id),
     buy boolean not null,
     quantity numeric not null,
     created_at timestamptz not null

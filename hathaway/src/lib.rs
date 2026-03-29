@@ -8,6 +8,7 @@ mod broker;
 mod broker_client;
 mod cache;
 mod contract;
+mod contract_id;
 mod contract_store;
 mod decision;
 mod error;
@@ -38,6 +39,7 @@ pub use self::{
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
     contract::Contract,
+    contract_id::ContractId,
     contract_store::{ContractStore, PostgresContractStore},
     decision::Decision,
     error::Error,

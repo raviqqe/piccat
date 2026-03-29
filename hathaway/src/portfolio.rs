@@ -1,9 +1,8 @@
 //! A portfolio.
 
-use crate::Position;
+use crate::{ContractId, Position};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 /// A portfolio consisting of cash and held positions.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -30,7 +29,7 @@ impl Portfolio {
     }
 
     /// Finds a position by its contract ID.
-    pub fn position(&self, contract_id: Uuid) -> Option<&Position> {
+    pub fn position(&self, contract_id: ContractId) -> Option<&Position> {
         self.positions
             .iter()
             .find(|position| position.contract_id() == contract_id)
@@ -41,8 +40,8 @@ impl Portfolio {
 mod tests {
     use super::*;
 
-    const AAPL_CONTRACT_ID: Uuid = Uuid::from_u128(1);
-    const SPY_CONTRACT_ID: Uuid = Uuid::from_u128(2);
+    const AAPL_CONTRACT_ID: ContractId = ContractId::new(1);
+    const SPY_CONTRACT_ID: ContractId = ContractId::new(2);
 
     fn create_portfolio() -> Portfolio {
         Portfolio::new(
@@ -78,7 +77,7 @@ mod tests {
 
     #[test]
     fn find_missing_position() {
-        assert!(create_portfolio().position(Uuid::nil()).is_none());
+        assert!(create_portfolio().position(ContractId::new(0)).is_none());
     }
 
     #[test]

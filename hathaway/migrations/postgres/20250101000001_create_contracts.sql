@@ -1,6 +1,5 @@
 create table contracts (
-    -- TODO Use `serial`.
-    id uuid primary key default uuidv7(),
+    id integer generated always as identity primary key,
     symbol text not null check (symbol = upper(symbol)),
     currency currency not null,
     exchange text not null check (exchange = upper(exchange)),

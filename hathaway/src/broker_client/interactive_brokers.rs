@@ -89,6 +89,7 @@ impl InteractiveBrokersBrokerClient {
                 AccountSummaryResult::Summary(summary)
                     if summary.tag.as_str() == CASH_VALUE_TAG =>
                 {
+                    // TODO Filter by an account ID.
                     cash += summary.value.parse::<Decimal>()?;
                 }
                 AccountSummaryResult::Summary(_) => {}
@@ -120,6 +121,7 @@ impl InteractiveBrokersBrokerClient {
             match update {
                 PositionUpdate::PositionEnd => break,
                 PositionUpdate::Position(position) => {
+                    // TODO Filter by an account ID.
                     let quantity = position.position.try_into()?;
                     let contract = &position.contract;
 

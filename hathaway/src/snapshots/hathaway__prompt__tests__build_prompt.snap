@@ -104,7 +104,7 @@ You will receive a JSON object with the following structure:
   "concluded_submissions": [
     {
       "order": {
-        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "contract_id": 1,
         "created_at": "2025-01-15T14:00:00Z",
         "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "quantity": "10",
@@ -126,7 +126,7 @@ You will receive a JSON object with the following structure:
     {
       "currency": "USD",
       "exchange": "SMART",
-      "id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "id": 1,
       "symbol": "AAPL"
     }
   ],
@@ -135,7 +135,7 @@ You will receive a JSON object with the following structure:
       "ask": "151.10",
       "bid": "150.90",
       "close": "151.00",
-      "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "contract_id": 1,
       "high": "152.00",
       "low": "148.50",
       "open": "149.00",
@@ -148,7 +148,7 @@ You will receive a JSON object with the following structure:
     "positions": [
       {
         "average_cost": "150.00",
-        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "contract_id": 1,
         "quantity": "10"
       }
     ]
@@ -172,7 +172,7 @@ You must respond with valid JSON matching this exact schema:
     {
       "confidence": "0.85",
       "order": {
-        "contract_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "contract_id": 1,
         "quantity": "10",
         "side": "buy",
         "type": {

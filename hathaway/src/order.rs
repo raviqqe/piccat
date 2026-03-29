@@ -1,6 +1,6 @@
 //! A trade order.
 
-use crate::{OrderSide, OrderType};
+use crate::{ContractId, OrderSide, OrderType};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use uuid::Uuid;
 pub struct Order {
     #[serde(default = "Uuid::now_v7")]
     id: Uuid,
-    contract_id: Uuid,
+    contract_id: ContractId,
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
@@ -21,7 +21,12 @@ pub struct Order {
 
 impl Order {
     /// Creates an order.
-    pub fn new(contract_id: Uuid, side: OrderSide, r#type: OrderType, quantity: Decimal) -> Self {
+    pub fn new(
+        contract_id: ContractId,
+        side: OrderSide,
+        r#type: OrderType,
+        quantity: Decimal,
+    ) -> Self {
         Self {
             id: Uuid::now_v7(),
             contract_id,
@@ -35,7 +40,7 @@ impl Order {
     /// Restores an order from persistent storage.
     pub const fn restore(
         id: Uuid,
-        contract_id: Uuid,
+        contract_id: ContractId,
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
@@ -57,7 +62,7 @@ impl Order {
     }
 
     /// Returns a contract ID.
-    pub const fn contract_id(&self) -> Uuid {
+    pub const fn contract_id(&self) -> ContractId {
         self.contract_id
     }
 
@@ -88,7 +93,7 @@ mod tests {
 
     fn create_order() -> Order {
         Order::new(
-            Uuid::nil(),
+            ContractId::new(0),
             OrderSide::Buy,
             OrderType::Limit {
                 price: Decimal::new(15000, 2),
@@ -120,7 +125,7 @@ mod tests {
         let created_at = Utc::now();
         let order = Order::restore(
             id,
-            Uuid::nil(),
+            ContractId::new(0),
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),

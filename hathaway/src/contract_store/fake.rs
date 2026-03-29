@@ -1,10 +1,9 @@
 //! A fake contract store for testing.
 
 use super::ContractStore;
-use crate::{Contract, trade_store::StoreError};
+use crate::{Contract, ContractId, trade_store::StoreError};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
-use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct FakeContractStore {
@@ -21,12 +20,19 @@ impl FakeContractStore {
 
 #[async_trait]
 impl ContractStore for FakeContractStore {
-    async fn create(&self, contract: &Contract) -> Result<(), StoreError> {
-        self.contracts.lock().await.push(contract.clone());
-        Ok(())
+    async fn create(&self, contract: &Contract) -> Result<Contract, StoreError> {
+        let mut contracts = self.contracts.lock().await;
+        let created = Contract::restore(
+            ContractId::new(contracts.len() as u32 + 1),
+            contract.symbol().into(),
+            contract.currency().into(),
+            contract.exchange().into(),
+        );
+        contracts.push(created.clone());
+        Ok(created)
     }
 
-    async fn get(&self, id: Uuid) -> Result<Contract, StoreError> {
+    async fn get(&self, id: ContractId) -> Result<Contract, StoreError> {
         self.contracts
             .lock()
             .await
@@ -69,7 +75,12 @@ mod tests {
 
         assert_eq!(
             store.find("AAPL", "USD", "SMART").await.unwrap().unwrap(),
-            contract,
+            Contract::restore(
+                ContractId::new(1),
+                "AAPL".into(),
+                "USD".into(),
+                "SMART".into()
+            ),
         );
     }
 
@@ -91,11 +102,21 @@ mod tests {
 
         assert_eq!(
             store.find("AAPL", "USD", "SMART").await.unwrap().unwrap(),
-            usd,
+            Contract::restore(
+                ContractId::new(1),
+                "AAPL".into(),
+                "USD".into(),
+                "SMART".into()
+            ),
         );
         assert_eq!(
             store.find("AAPL", "EUR", "SMART").await.unwrap().unwrap(),
-            eur,
+            Contract::restore(
+                ContractId::new(2),
+                "AAPL".into(),
+                "EUR".into(),
+                "SMART".into()
+            ),
         );
     }
 }

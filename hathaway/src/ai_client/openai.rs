@@ -132,39 +132,35 @@ impl From<OpenAIError> for AiClientError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ContractId;
     use core::time::Duration;
-    use uuid::Uuid;
 
     #[test]
     fn deserialize_response() {
-        let contract_id = "01234567-89ab-cdef-0123-456789abcdef";
-
-        let json = format!(
-            r#"{{
+        let json = r#"{
             "actions": [
-                {{
-                    "order": {{
-                        "contract_id": "{contract_id}",
+                {
+                    "order": {
+                        "contract_id": 42,
                         "side": "buy",
-                        "type": {{"limit": {{"price": "150.00"}}}},
+                        "type": {"limit": {"price": "150.00"}},
                         "quantity": "10"
-                    }},
+                    },
                     "rationale": "Strong growth",
                     "confidence": "0.85"
-                }}
+                }
             ],
             "market_outlook": "Bullish",
             "risk_assessment": "Moderate risk",
             "cycle_interval": 300
-        }}"#
-        );
+        }"#;
 
-        let decision: Decision = serde_json::from_str(&json).unwrap();
+        let decision: Decision = serde_json::from_str(json).unwrap();
 
         assert_eq!(decision.trade().actions().len(), 1);
         assert_eq!(
             decision.trade().actions()[0].order().contract_id(),
-            Uuid::parse_str(contract_id).unwrap(),
+            ContractId::new(42),
         );
         assert_eq!(decision.trade().market_outlook(), "Bullish");
         assert_eq!(decision.cycle_interval(), Duration::from_secs(300));

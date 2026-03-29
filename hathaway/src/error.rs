@@ -143,8 +143,8 @@ mod tests {
     #[test]
     fn display_missing_market_data() {
         assert_eq!(
-            Error::MissingMarketData("00000000-0000-0000-0000-000000000000".into()).to_string(),
-            "missing market data for 00000000-0000-0000-0000-000000000000",
+            Error::MissingMarketData("0".into()).to_string(),
+            "missing market data for 0",
         );
     }
 

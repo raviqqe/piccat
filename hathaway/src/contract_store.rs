@@ -7,18 +7,17 @@ mod postgres;
 #[cfg(test)]
 pub use self::fake::FakeContractStore;
 pub use self::postgres::PostgresContractStore;
-use crate::{Contract, trade_store::StoreError};
+use crate::{Contract, ContractId, trade_store::StoreError};
 use async_trait::async_trait;
-use uuid::Uuid;
 
 /// A store for tradeable contracts.
 #[async_trait]
 pub trait ContractStore {
     /// Creates a contract.
-    async fn create(&self, contract: &Contract) -> Result<(), StoreError>;
+    async fn create(&self, contract: &Contract) -> Result<Contract, StoreError>;
 
     /// Returns a contract by identifier.
-    async fn get(&self, id: Uuid) -> Result<Contract, StoreError>;
+    async fn get(&self, id: ContractId) -> Result<Contract, StoreError>;
 
     /// Finds a contract by symbol, currency, and exchange.
     async fn find(
