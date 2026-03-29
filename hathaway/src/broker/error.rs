@@ -11,9 +11,8 @@ use core::{
 pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
-    /// A database failure.
-    // TODO Rename this `Store`.
-    Database(String),
+    /// A store error.
+    Store(String),
 }
 
 impl Error for BrokerError {}
@@ -22,7 +21,7 @@ impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Client(error) => write!(formatter, "{error}"),
-            Self::Database(message) => write!(formatter, "database: {message}"),
+            Self::Store(message) => write!(formatter, "store: {message}"),
         }
     }
 }
@@ -35,7 +34,7 @@ impl From<BrokerClientError> for BrokerError {
 
 impl From<StoreError> for BrokerError {
     fn from(error: StoreError) -> Self {
-        Self::Database(error.to_string())
+        Self::Store(error.to_string())
     }
 }
 
@@ -52,10 +51,10 @@ mod tests {
     }
 
     #[test]
-    fn display_database() {
+    fn display_store() {
         assert_eq!(
-            BrokerError::Database("connection lost".into()).to_string(),
-            "database: connection lost",
+            BrokerError::Store("connection lost".into()).to_string(),
+            "store: connection lost",
         );
     }
 }

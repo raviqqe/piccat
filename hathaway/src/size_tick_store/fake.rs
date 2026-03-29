@@ -1,7 +1,7 @@
 //! A fake size tick store for testing.
 
 use super::SizeTickStore;
-use crate::{BrokerError, Tick};
+use crate::{Tick, trade_store::StoreError};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
@@ -22,13 +22,13 @@ impl FakeSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for FakeSizeTickStore {
-    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), BrokerError> {
+    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
         self.ticks.lock().await.push((contract_id, *tick));
 
         Ok(())
     }
 
-    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, BrokerError> {
+    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
         let ticks = self.ticks.lock().await;
         let mut result = HashMap::new();
 
