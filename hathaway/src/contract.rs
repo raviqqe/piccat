@@ -1,12 +1,12 @@
 //! A contract.
 
+use crate::ContractId;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 /// A contract.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Contract {
-    id: Uuid,
+    id: ContractId,
     symbol: String,
     currency: String,
     exchange: String,
@@ -14,9 +14,10 @@ pub struct Contract {
 
 impl Contract {
     /// Creates a contract.
-    pub fn new(symbol: String, currency: String, exchange: String) -> Self {
+    pub const fn new(symbol: String, currency: String, exchange: String) -> Self {
         Self {
-            id: Uuid::now_v7(),
+            // TODO Fix.
+            id: ContractId::new(0),
             symbol,
             currency,
             exchange,
@@ -24,7 +25,12 @@ impl Contract {
     }
 
     /// Restores a contract.
-    pub const fn restore(id: Uuid, symbol: String, currency: String, exchange: String) -> Self {
+    pub const fn restore(
+        id: ContractId,
+        symbol: String,
+        currency: String,
+        exchange: String,
+    ) -> Self {
         Self {
             id,
             symbol,
@@ -33,8 +39,8 @@ impl Contract {
         }
     }
 
-    /// Returns an identifier.
-    pub const fn id(&self) -> Uuid {
+    /// Returns an ID.
+    pub const fn id(&self) -> ContractId {
         self.id
     }
 
@@ -69,7 +75,7 @@ mod tests {
 
     #[test]
     fn restore() {
-        let id = Uuid::now_v7();
+        let id = ContractId::new(42);
         let contract = Contract::restore(id, "AAPL".into(), "USD".into(), "SMART".into());
 
         assert_eq!(contract.id(), id);
@@ -78,7 +84,12 @@ mod tests {
 
     #[test]
     fn round_trip_json() {
-        let contract = Contract::new("MSFT".into(), "USD".into(), "SMART".into());
+        let contract = Contract::restore(
+            ContractId::new(1),
+            "MSFT".into(),
+            "USD".into(),
+            "SMART".into(),
+        );
         let json = serde_json::to_string(&contract).unwrap();
         let deserialized: Contract = serde_json::from_str(&json).unwrap();
 

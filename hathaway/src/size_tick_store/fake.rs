@@ -1,19 +1,18 @@
 //! A fake size tick store for testing.
 
 use super::SizeTickStore;
-use crate::{Tick, trade_store::StoreError};
+use crate::{ContractId, Tick, trade_store::StoreError};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use tokio::sync::Mutex;
-use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct FakeSizeTickStore {
-    ticks: Mutex<Vec<(Uuid, Tick)>>,
+    ticks: Mutex<Vec<(ContractId, Tick)>>,
 }
 
 impl FakeSizeTickStore {
-    pub fn new(ticks: Vec<(Uuid, Tick)>) -> Self {
+    pub fn new(ticks: Vec<(ContractId, Tick)>) -> Self {
         Self {
             ticks: Mutex::new(ticks),
         }
@@ -22,13 +21,16 @@ impl FakeSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for FakeSizeTickStore {
-    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
         self.ticks.lock().await.push((contract_id, *tick));
 
         Ok(())
     }
 
-    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
+    async fn latest(
+        &self,
+        contract_ids: &[ContractId],
+    ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
         let ticks = self.ticks.lock().await;
         let mut result = HashMap::new();
 
@@ -66,12 +68,12 @@ mod tests {
         DateTime::from_timestamp(seconds, 0).unwrap()
     }
 
-    fn contract_id() -> Uuid {
-        Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap()
+    fn contract_id() -> ContractId {
+        ContractId::new(1)
     }
 
-    fn other_contract_id() -> Uuid {
-        Uuid::parse_str("fedcba98-7654-3210-fedc-ba9876543210").unwrap()
+    fn other_contract_id() -> ContractId {
+        ContractId::new(2)
     }
 
     #[tokio::test]

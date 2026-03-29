@@ -2,7 +2,7 @@
 
 use super::StoreError;
 use crate::{
-    Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType, TradeDecision,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType, TradeDecision,
     trade_store::TradeStore,
 };
 use async_trait::async_trait;
@@ -98,7 +98,7 @@ impl TradeStore for PostgresTradeStore {
                  values ($1, $2, $3, $4, $5)",
             )
             .bind(order.id())
-            .bind(order.contract_id())
+            .bind(order.contract_id().value() as i32)
             .bind(order.side() == OrderSide::Buy)
             .bind(order.quantity())
             .bind(order.created_at())
@@ -215,7 +215,7 @@ impl TryFrom<&PgRow> for Order {
     fn try_from(row: &PgRow) -> Result<Self, Self::Error> {
         Ok(Self::restore(
             row.try_get("id")?,
-            row.try_get("contract_id")?,
+            ContractId::new(row.try_get::<i32, _>("contract_id")? as u32),
             if row.try_get::<bool, _>("buy")? {
                 OrderSide::Buy
             } else {

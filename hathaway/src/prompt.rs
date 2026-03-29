@@ -1,8 +1,8 @@
 //! Prompts for the AI trading model.
 
 use crate::{
-    Contract, Decision, MarketData, Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType,
-    Portfolio, Position, TradeAction, TradeDecision,
+    Contract, ContractId, Decision, MarketData, Order, OrderFulfillment, OrderSide,
+    OrderSubmission, OrderType, Portfolio, Position, TradeAction, TradeDecision,
 };
 use chrono::DateTime;
 use core::{slice, time::Duration};
@@ -75,7 +75,7 @@ fn build_order_type_example(order_type: OrderType) -> String {
 
 fn build_input_example() -> String {
     let contract = Contract::restore(
-        Uuid::parse_str("f47ac10b-58cc-4372-a567-0e02b2c3d479").unwrap(),
+        ContractId::new(1),
         "AAPL".into(),
         "USD".into(),
         "SMART".into(),
@@ -128,7 +128,7 @@ fn build_output_example() -> String {
             vec![TradeAction::new(
                 Order::restore(
                     Uuid::parse_str("a1b2c3d4-e5f6-4789-abcd-ef0123456789").unwrap(),
-                    Uuid::parse_str("f47ac10b-58cc-4372-a567-0e02b2c3d479").unwrap(),
+                    ContractId::new(1),
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(15000, 2),
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn build_user_prompt_with_concluded_submissions() {
         let order = Order::new(
-            Uuid::nil(),
+            ContractId::new(0),
             OrderSide::Buy,
             OrderType::Limit {
                 price: Decimal::new(15000, 2),
@@ -245,7 +245,7 @@ mod tests {
         );
 
         assert!(prompt.contains("concluded_submissions"));
-        assert!(prompt.contains("00000000-0000-0000-0000-000000000000"));
+        assert!(prompt.contains("\"contract_id\":0"));
         assert!(prompt.contains("result"));
     }
 

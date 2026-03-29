@@ -1,14 +1,14 @@
 //! Market data.
 
+use crate::ContractId;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 /// Market data.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketData {
-    contract_id: Uuid,
+    contract_id: ContractId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     open: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,7 +60,7 @@ pub struct MarketData {
 
 impl MarketData {
     /// Creates market data.
-    pub const fn new(contract_id: Uuid, timestamp: DateTime<Utc>) -> Self {
+    pub const fn new(contract_id: ContractId, timestamp: DateTime<Utc>) -> Self {
         Self {
             contract_id,
             open: None,
@@ -91,7 +91,7 @@ impl MarketData {
     }
 
     /// Returns a contract ID.
-    pub const fn contract_id(&self) -> Uuid {
+    pub const fn contract_id(&self) -> ContractId {
         self.contract_id
     }
 
@@ -360,7 +360,7 @@ mod tests {
 
     fn create_market_data() -> MarketData {
         MarketData::new(
-            Uuid::nil(),
+            ContractId::new(0),
             DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
                 .unwrap()
                 .into(),

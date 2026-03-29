@@ -1,7 +1,7 @@
 //! A PostgreSQL price tick store.
 
 use super::PriceTickStore;
-use crate::{Tick, TickType, TickValue, trade_store::StoreError};
+use crate::{ContractId, Tick, TickType, TickValue, trade_store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -9,7 +9,6 @@ use itertools::Itertools;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
-use uuid::Uuid;
 
 /// A price tick store backed by PostgreSQL.
 #[derive(Debug)]
@@ -26,12 +25,12 @@ impl PostgresPriceTickStore {
 
 #[async_trait]
 impl PriceTickStore for PostgresPriceTickStore {
-    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
         sqlx::query(
             "insert into price_ticks (contract_id, type, value, created_at) \
              values ($1, $2::tick_type, $3, $4)",
         )
-        .bind(contract_id)
+        .bind(contract_id.value() as i32)
         .bind(tick.r#type().to_string())
         .bind(tick.value().decimal())
         .bind(tick.time())
@@ -42,21 +41,29 @@ impl PriceTickStore for PostgresPriceTickStore {
         Ok(())
     }
 
-    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
+    async fn latest(
+        &self,
+        contract_ids: &[ContractId],
+    ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
         Ok(sqlx::query(
             "select distinct on (contract_id, type) contract_id, type::text, value, created_at \
              from price_ticks \
              where contract_id = any($1) \
              order by contract_id, type, created_at desc",
         )
-        .bind(contract_ids)
+        .bind(
+            contract_ids
+                .iter()
+                .map(|id| id.value() as i32)
+                .collect::<Vec<_>>(),
+        )
         .fetch_all(&self.pool)
         .await
         .map_err(|error| StoreError::new(error.to_string()))?
         .into_iter()
         .map(|row| {
             Ok((
-                row.get::<Uuid, _>("contract_id"),
+                ContractId::new(row.get::<i32, _>("contract_id") as u32),
                 Tick::new(
                     TickType::from_str(row.get::<&str, _>("type"))
                         .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,

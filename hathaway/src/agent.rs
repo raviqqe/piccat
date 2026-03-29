@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Contract, Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio, TradeAction,
-    ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
+    Contract, ContractId, Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio,
+    TradeAction, ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -14,7 +14,6 @@ use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{spawn, try_join};
 use tracing::{error, info, instrument, warn};
-use uuid::Uuid;
 
 const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 
@@ -196,7 +195,7 @@ impl TradingAgent {
         &self,
         action: &TradeAction,
         portfolio: &Portfolio,
-        market_data: &HashMap<Uuid, Decimal>,
+        market_data: &HashMap<ContractId, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
         let order = action.order();
@@ -262,7 +261,7 @@ impl TradingAgent {
     fn calculate_position_size(
         order: &Order,
         portfolio: &Portfolio,
-        market_data: &HashMap<Uuid, Decimal>,
+        market_data: &HashMap<ContractId, Decimal>,
     ) -> Result<Decimal, Error> {
         Ok(portfolio
             .position(order.contract_id())
@@ -295,7 +294,6 @@ mod tests {
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
-    use uuid::Uuid;
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -305,7 +303,7 @@ mod tests {
 
     fn sample_contract() -> Contract {
         Contract::restore(
-            Uuid::parse_str("01234567-89ab-cdef-0123-456789abcdef").unwrap(),
+            ContractId::new(1),
             "AAPL".into(),
             "USD".into(),
             "SMART".into(),
@@ -314,7 +312,7 @@ mod tests {
 
     fn other_contract() -> Contract {
         Contract::restore(
-            Uuid::parse_str("fedcba98-7654-3210-fedc-ba9876543210").unwrap(),
+            ContractId::new(2),
             "MSFT".into(),
             "USD".into(),
             "SMART".into(),
@@ -332,7 +330,7 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks() -> Vec<(Uuid, Tick)> {
+    fn sample_price_ticks() -> Vec<(ContractId, Tick)> {
         let time = sample_time();
         let id = sample_contract().id();
 
@@ -372,7 +370,7 @@ mod tests {
         ]
     }
 
-    fn sample_size_ticks() -> Vec<(Uuid, Tick)> {
+    fn sample_size_ticks() -> Vec<(ContractId, Tick)> {
         let time = sample_time();
 
         vec![(
@@ -604,8 +602,8 @@ mod tests {
 
     fn create_broker_with(
         portfolio: Portfolio,
-        price_ticks: Vec<(Uuid, Tick)>,
-        size_ticks: Vec<(Uuid, Tick)>,
+        price_ticks: Vec<(ContractId, Tick)>,
+        size_ticks: Vec<(ContractId, Tick)>,
     ) -> (Broker, Arc<StubBrokerClient>) {
         let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
 
@@ -620,7 +618,7 @@ mod tests {
         )
     }
 
-    fn close_price_tick(price: Decimal) -> (Uuid, Tick) {
+    fn close_price_tick(price: Decimal) -> (ContractId, Tick) {
         (
             sample_contract().id(),
             Tick::new(TickType::Close, TickValue::Price(price), sample_time()),
@@ -773,7 +771,7 @@ mod tests {
             Portfolio::new(
                 Decimal::new(100_00, 2),
                 vec![Position::new(
-                    Uuid::nil(),
+                    ContractId::new(0),
                     Decimal::new(3, 0),
                     Decimal::new(100_00, 2),
                 )],
@@ -821,7 +819,7 @@ mod tests {
     mod position_size {
         use super::*;
 
-        fn market_data(entries: &[(Uuid, Decimal)]) -> HashMap<Uuid, Decimal> {
+        fn market_data(entries: &[(ContractId, Decimal)]) -> HashMap<ContractId, Decimal> {
             entries.iter().copied().collect()
         }
 
@@ -830,7 +828,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(400_00, 2),
@@ -850,13 +848,13 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(3, 0),
                     ),
                     &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
-                    &market_data(&[(Uuid::nil(), Decimal::new(150_00, 2))]),
+                    &market_data(&[(ContractId::new(0), Decimal::new(150_00, 2))]),
                 )
                 .unwrap(),
                 Decimal::new(450_00, 2),
@@ -868,7 +866,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(150_00, 2),
@@ -878,12 +876,12 @@ mod tests {
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
-                            Uuid::nil(),
+                            ContractId::new(0),
                             Decimal::new(5, 0),
                             Decimal::new(140_00, 2),
                         )],
                     ),
-                    &market_data(&[(Uuid::nil(), Decimal::new(150_00, 2))]),
+                    &market_data(&[(ContractId::new(0), Decimal::new(150_00, 2))]),
                 )
                 .unwrap(),
                 // 5 × $150 (existing at market price) + 2 × $150 (order) = $1,050.
@@ -896,7 +894,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(150_00, 2),
@@ -906,7 +904,7 @@ mod tests {
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
-                            Uuid::nil(),
+                            ContractId::new(0),
                             Decimal::new(5, 0),
                             Decimal::new(140_00, 2),
                         )],
@@ -924,7 +922,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(1, 0),
@@ -933,7 +931,7 @@ mod tests {
                     &market_data(&[]),
                 )
                 .unwrap_err(),
-                Error::MissingMarketData(Uuid::nil().to_string()),
+                Error::MissingMarketData(ContractId::new(0).to_string()),
             );
         }
     }
@@ -963,7 +961,7 @@ mod tests {
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
-                        Uuid::nil(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(40000, 2),
