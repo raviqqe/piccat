@@ -1,7 +1,7 @@
 //! A PostgreSQL price tick store.
 
 use super::PriceTickStore;
-use crate::{BrokerError, Tick, TickType, TickValue};
+use crate::{Tick, TickType, TickValue, trade_store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -26,7 +26,7 @@ impl PostgresPriceTickStore {
 
 #[async_trait]
 impl PriceTickStore for PostgresPriceTickStore {
-    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), BrokerError> {
+    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
         sqlx::query(
             "insert into price_ticks (contract_id, type, value, created_at) \
              values ($1, $2, $3, $4)",
@@ -37,12 +37,12 @@ impl PriceTickStore for PostgresPriceTickStore {
         .bind(tick.time())
         .execute(&self.pool)
         .await
-        .map_err(|error| BrokerError::Database(error.to_string()))?;
+        .map_err(|error| StoreError::new(error.to_string()))?;
 
         Ok(())
     }
 
-    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, BrokerError> {
+    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
         Ok(sqlx::query(
             "select distinct on (contract_id, type) contract_id, type, value, created_at \
              from price_ticks \
@@ -52,21 +52,20 @@ impl PriceTickStore for PostgresPriceTickStore {
         .bind(contract_ids)
         .fetch_all(&self.pool)
         .await
-        .map_err(|error| BrokerError::Database(error.to_string()))?
+        .map_err(|error| StoreError::new(error.to_string()))?
         .into_iter()
         .map(|row| {
             Ok((
                 row.get::<Uuid, _>("contract_id"),
                 Tick::new(
-                    TickType::from_str(row.get::<&str, _>("type")).map_err(|value| {
-                        BrokerError::Database(format!("invalid tick type: {value}"))
-                    })?,
+                    TickType::from_str(row.get::<&str, _>("type"))
+                        .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
                     TickValue::Price(row.get::<Decimal, _>("value")),
                     row.get::<DateTime<Utc>, _>("created_at"),
                 ),
             ))
         })
-        .collect::<Result<Vec<_>, BrokerError>>()?
+        .collect::<Result<Vec<_>, StoreError>>()?
         .into_iter()
         .into_group_map())
     }

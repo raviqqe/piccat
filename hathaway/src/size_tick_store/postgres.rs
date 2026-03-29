@@ -1,7 +1,7 @@
 //! A PostgreSQL size tick store.
 
 use super::SizeTickStore;
-use crate::{BrokerError, Tick, TickType, TickValue};
+use crate::{Tick, TickType, TickValue, trade_store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -25,7 +25,7 @@ impl PostgresSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for PostgresSizeTickStore {
-    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), BrokerError> {
+    async fn create(&self, contract_id: Uuid, tick: &Tick) -> Result<(), StoreError> {
         sqlx::query(
             "insert into size_ticks (contract_id, type, value, created_at) \
              values ($1, $2, $3, $4)",
@@ -34,17 +34,17 @@ impl SizeTickStore for PostgresSizeTickStore {
         .bind(tick.r#type().to_string())
         .bind(
             i64::try_from(tick.value().decimal())
-                .map_err(|error| BrokerError::Database(error.to_string()))?,
+                .map_err(|error| StoreError::new(error.to_string()))?,
         )
         .bind(tick.time())
         .execute(&self.pool)
         .await
-        .map_err(|error| BrokerError::Database(error.to_string()))?;
+        .map_err(|error| StoreError::new(error.to_string()))?;
 
         Ok(())
     }
 
-    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, BrokerError> {
+    async fn latest(&self, contract_ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<Tick>>, StoreError> {
         Ok(sqlx::query(
             "select distinct on (contract_id, type) contract_id, type, value, created_at \
              from size_ticks \
@@ -54,21 +54,20 @@ impl SizeTickStore for PostgresSizeTickStore {
         .bind(contract_ids)
         .fetch_all(&self.pool)
         .await
-        .map_err(|error| BrokerError::Database(error.to_string()))?
+        .map_err(|error| StoreError::new(error.to_string()))?
         .into_iter()
         .map(|row| {
             Ok((
                 row.get::<Uuid, _>("contract_id"),
                 Tick::new(
-                    TickType::from_str(row.get::<&str, _>("type")).map_err(|value| {
-                        BrokerError::Database(format!("invalid tick type: {value}"))
-                    })?,
+                    TickType::from_str(row.get::<&str, _>("type"))
+                        .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
                     TickValue::Size(row.get::<i64, _>("value").into()),
                     row.get::<DateTime<Utc>, _>("created_at"),
                 ),
             ))
         })
-        .collect::<Result<Vec<_>, BrokerError>>()?
+        .collect::<Result<Vec<_>, StoreError>>()?
         .into_iter()
         .into_group_map())
     }
