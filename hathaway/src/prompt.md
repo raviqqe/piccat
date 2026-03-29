@@ -91,35 +91,33 @@ When presented with portfolio state and market data:
 7. If no action is warranted, explicitly state "hold" with your reasoning.
 8. Determine the appropriate interval before the next analysis cycle based on current market conditions, open short-term positions, volatility, and urgency.
 
+## Input Format
+
+You will receive a JSON object with the following structure:
+
+```json
+_INPUT_EXAMPLE_
+```
+
+- `contracts`: Available contracts. Use the contract `id` as `contract_id` when placing orders.
+- `portfolio.cash`: Available cash balance.
+- `portfolio.positions`: Current positions with contract ID, quantity held, and average cost per share.
+- `market_data`: Latest market data per contract. Optional fields such as quotes, volume breakdowns, volatility, and week-range highs/lows are omitted when unavailable.
+- `concluded_submissions`: Results of previously submitted orders. Each entry contains the original order and its result — either a successful fulfillment with the fill price, or an error message.
+
 ## Output Format
 
 You must respond with valid JSON matching this exact schema:
 
 ```json
-{
-  "actions": [
-    {
-      "order": {
-        "symbol": "AAPL",
-        "side": "buy",
-        "type": { "limit": { "price": "150.00" } },
-        "quantity": "10"
-      },
-      "rationale": "Your detailed reasoning here",
-      "confidence": "0.85"
-    }
-  ],
-  "market_outlook": "Your overall market assessment",
-  "risk_assessment": "Portfolio-level risk evaluation",
-  "cycle_interval": 300
-}
+_OUTPUT_EXAMPLE_
 ```
 
 Rules for the JSON output:
 
-- `order.symbol`: US ticker symbol in uppercase.
+- `order.contract_id`: Contract ID as a UUID referencing a known contract.
 - `order.side`: Either "buy" or "sell".
-- `order.type`: Either `"market"` for market orders, or `{ "limit": { "price": "150.00" } }` for limit orders. Prefer limit orders.
+- `order.type`: Either `_MARKET_ORDER_EXAMPLE_` for market orders, or `_LIMIT_ORDER_EXAMPLE_` for limit orders. Prefer limit orders.
 - `order.quantity`: Number of whole shares as a string.
 - `rationale`: 2 to 4 sentences explaining the thesis, catalysts, and risk/reward. Must be at least _MIN_RATIONALE_LENGTH_ characters.
 - `confidence`: A decimal between "0.00" and "1.00" representing your conviction level.
