@@ -104,6 +104,12 @@ struct Arguments {
     /// A minimum risk assessment length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RISK_ASSESSMENT_LENGTH)]
     min_risk_assessment_length: usize,
+    /// A currency.
+    #[arg(long, env, default_value = DEFAULT_CURRENCY)]
+    currency: String,
+    /// An exchange.
+    #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
+    exchange: String,
     /// The OpenTelemetry logs exporter.
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_logs_exporter: OtelExporter,
@@ -250,10 +256,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.error_backoff.into(),
             arguments.min_rationale_length,
             arguments.min_risk_assessment_length,
-            // TODO Make this configurable.
-            DEFAULT_CURRENCY.into(),
-            // TODO Make this configurable.
-            DEFAULT_EXCHANGE.into(),
+            arguments.currency,
+            arguments.exchange,
         ),
     )
     .run()
