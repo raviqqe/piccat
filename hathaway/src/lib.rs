@@ -50,7 +50,7 @@ pub use self::{
     portfolio::Portfolio,
     position::Position,
     price_tick_store::{PostgresPriceTickStore, PriceTickStore},
-    prompt::build_system_prompt,
+    prompt::{build_system_prompt, build_user_prompt},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{PostgresSizeTickStore, SizeTickStore},
     tick::Tick,

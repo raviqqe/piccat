@@ -1,11 +1,11 @@
-//! The system prompt for the AI trading model.
+//! Prompts for the AI trading model.
 
 use crate::{
-    Contract, Decision, MarketData, Order, OrderFulfillment, OrderSide, OrderType, Portfolio,
-    Position, TradeAction, TradeDecision,
+    Contract, Decision, MarketData, Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType,
+    Portfolio, Position, TradeAction, TradeDecision,
 };
 use chrono::DateTime;
-use core::time::Duration;
+use core::{slice, time::Duration};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -47,6 +47,28 @@ pub fn build_system_prompt(
         .into()
 }
 
+/// Builds a user prompt.
+pub fn build_user_prompt(
+    contracts: &[Contract],
+    portfolio: &Portfolio,
+    market_data: &[MarketData],
+    concluded_submissions: &[(Order, OrderSubmission)],
+) -> String {
+    serde_json::json!({
+        "contracts": contracts,
+        "portfolio": portfolio,
+        "market_data": market_data,
+        "concluded_submissions": concluded_submissions
+            .iter()
+            .map(|(order, submission)| serde_json::json!({
+                "order": order,
+                "result": submission.result(),
+            }))
+            .collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
 fn build_order_type_example(order_type: OrderType) -> String {
     serde_json::to_string(&order_type).unwrap()
 }
@@ -58,30 +80,7 @@ fn build_input_example() -> String {
         "USD".into(),
         "SMART".into(),
     );
-
-    serde_json::to_string_pretty(&serde_json::json!({
-        "contracts": [contract],
-        "portfolio": Portfolio::new(
-        Decimal::new(10_000_000, 2),
-        vec![Position::new(
-            contract.id(),
-            Decimal::new(10, 0),
-            Decimal::new(15000, 2),
-        )],
-    ),
-        "market_data": [MarketData::new(
-        contract.id(),
-        DateTime::from_timestamp(1_736_956_800, 0).unwrap(),
-    )
-    .with_open(Some(Decimal::new(14900, 2)))
-    .with_high(Some(Decimal::new(15200, 2)))
-    .with_low(Some(Decimal::new(14850, 2)))
-    .with_close(Some(Decimal::new(15100, 2)))
-    .with_volume(Some(1_000_000))
-    .with_bid(Some(Decimal::new(15090, 2)))
-    .with_ask(Some(Decimal::new(15110, 2)))],
-        "concluded_submissions": [serde_json::json!({
-            "order": Order::restore(
+    let order = Order::restore(
         Uuid::parse_str("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap(),
         contract.id(),
         OrderSide::Buy,
@@ -90,10 +89,36 @@ fn build_input_example() -> String {
         },
         Decimal::new(10, 0),
         DateTime::from_timestamp(1_736_949_600, 0).unwrap(),
-    ),
-            "result": Some(&Ok::<_, ()>(OrderFulfillment::new(Decimal::new(14998, 2)))),
-        })],
-    }))
+    );
+    let submission = OrderSubmission::new(order.id())
+        .with_result(Ok(OrderFulfillment::new(Decimal::new(14998, 2))));
+
+    serde_json::to_string_pretty(
+        &serde_json::from_str::<serde_json::Value>(&build_user_prompt(
+            slice::from_ref(&contract),
+            &Portfolio::new(
+                Decimal::new(10_000_000, 2),
+                vec![Position::new(
+                    contract.id(),
+                    Decimal::new(10, 0),
+                    Decimal::new(15000, 2),
+                )],
+            ),
+            &[MarketData::new(
+                contract.id(),
+                DateTime::from_timestamp(1_736_956_800, 0).unwrap(),
+            )
+            .with_open(Some(Decimal::new(14900, 2)))
+            .with_high(Some(Decimal::new(15200, 2)))
+            .with_low(Some(Decimal::new(14850, 2)))
+            .with_close(Some(Decimal::new(15100, 2)))
+            .with_volume(Some(1_000_000))
+            .with_bid(Some(Decimal::new(15090, 2)))
+            .with_ask(Some(Decimal::new(15110, 2)))],
+            &[(order, submission)],
+        ))
+        .unwrap(),
+    )
     .unwrap()
 }
 
@@ -134,6 +159,7 @@ fn build_output_example() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::slice;
     use insta::assert_snapshot;
     use regex::Regex;
 
@@ -161,5 +187,75 @@ mod tests {
             50,
             50,
         ));
+    }
+
+    #[test]
+    fn build_user_prompt_with_market_data() {
+        let contract = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
+
+        let prompt = build_user_prompt(
+            slice::from_ref(&contract),
+            &Portfolio::new(
+                Decimal::new(1_000_000, 2),
+                vec![Position::new(
+                    contract.id(),
+                    Decimal::new(10, 0),
+                    Decimal::new(15000, 2),
+                )],
+            ),
+            &[MarketData::new(
+                contract.id(),
+                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                    .unwrap()
+                    .into(),
+            )
+            .with_open(Some(Decimal::new(14900, 2)))
+            .with_high(Some(Decimal::new(15200, 2)))
+            .with_low(Some(Decimal::new(14850, 2)))
+            .with_close(Some(Decimal::new(15100, 2)))
+            .with_volume(Some(1_000_000))],
+            &[],
+        );
+
+        assert!(prompt.contains("AAPL"));
+        assert!(prompt.contains("contracts"));
+        assert!(prompt.contains("portfolio"));
+        assert!(prompt.contains("market_data"));
+        assert!(prompt.contains("concluded_submissions"));
+    }
+
+    #[test]
+    fn build_user_prompt_with_concluded_submissions() {
+        let order = Order::new(
+            Uuid::nil(),
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(15000, 2),
+            },
+            Decimal::new(10, 0),
+        );
+        let submission = OrderSubmission::new(order.id())
+            .with_result(Ok(OrderFulfillment::new(Decimal::new(15000, 2))));
+
+        let prompt = build_user_prompt(
+            &[],
+            &Portfolio::new(Decimal::new(1_000_000, 2), vec![]),
+            &[],
+            &[(order, submission)],
+        );
+
+        assert!(prompt.contains("concluded_submissions"));
+        assert!(prompt.contains("00000000-0000-0000-0000-000000000000"));
+        assert!(prompt.contains("result"));
+    }
+
+    #[test]
+    fn build_user_prompt_with_empty_inputs() {
+        let prompt = build_user_prompt(&[], &Portfolio::new(Decimal::ZERO, vec![]), &[], &[]);
+
+        assert!(prompt.contains("contracts"));
+        assert!(prompt.contains("portfolio"));
+        assert!(prompt.contains("market_data"));
+        assert!(prompt.contains("concluded_submissions"));
     }
 }
