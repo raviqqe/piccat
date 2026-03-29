@@ -1,7 +1,9 @@
 //! The OpenAI API client.
 
 use super::AiClientError;
-use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
+use crate::{
+    Contract, Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient,
+};
 use async_openai::{
     Client,
     config::OpenAIConfig,
@@ -38,11 +40,13 @@ impl OpenaiClient {
     }
 
     fn build_user_prompt(
+        contracts: &[Contract],
         portfolio: &Portfolio,
         market_data: &[MarketData],
         concluded_submissions: &[(Order, OrderSubmission)],
     ) -> String {
         serde_json::json!({
+            "contracts": contracts,
             "portfolio": portfolio,
             "market_data": market_data,
             "concluded_submissions": concluded_submissions
@@ -92,6 +96,7 @@ impl OpenaiClient {
 impl AiClient for OpenaiClient {
     async fn run(
         &self,
+        contracts: &[Contract],
         portfolio: &Portfolio,
         market_data: &[MarketData],
         concluded_submissions: &[(Order, OrderSubmission)],
@@ -101,6 +106,7 @@ impl AiClient for OpenaiClient {
             model: Some(self.model.clone()),
             instructions: Some(self.system_prompt.clone()),
             input: InputParam::Text(Self::build_user_prompt(
+                contracts,
                 portfolio,
                 market_data,
                 concluded_submissions,
@@ -148,37 +154,40 @@ mod tests {
     use super::*;
     use crate::{OrderFulfillment, OrderSide, OrderType, Position};
     use chrono::DateTime;
-    use core::time::Duration;
+    use core::{slice, time::Duration};
     use rust_decimal::Decimal;
+    use uuid::Uuid;
 
     #[test]
     fn build_user_message() {
+        let contract = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
+
         let message = OpenaiClient::build_user_prompt(
+            slice::from_ref(&contract),
             &Portfolio::new(
                 Decimal::new(10_000_00, 2),
                 vec![Position::new(
-                    "AAPL".into(),
+                    contract.id(),
                     Decimal::new(10, 0),
                     Decimal::new(15000, 2),
                 )],
             ),
-            &vec![
-                MarketData::new(
-                    "AAPL".into(),
-                    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                        .unwrap()
-                        .into(),
-                )
-                .with_open(Some(Decimal::new(14900, 2)))
-                .with_high(Some(Decimal::new(15200, 2)))
-                .with_low(Some(Decimal::new(14850, 2)))
-                .with_close(Some(Decimal::new(15100, 2)))
-                .with_volume(Some(1_000_000)),
-            ],
+            &[MarketData::new(
+                contract.id(),
+                DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+                    .unwrap()
+                    .into(),
+            )
+            .with_open(Some(Decimal::new(14900, 2)))
+            .with_high(Some(Decimal::new(15200, 2)))
+            .with_low(Some(Decimal::new(14850, 2)))
+            .with_close(Some(Decimal::new(15100, 2)))
+            .with_volume(Some(1_000_000))],
             &[],
         );
 
         assert!(message.contains("AAPL"));
+        assert!(message.contains("contracts"));
         assert!(message.contains("portfolio"));
         assert!(message.contains("market_data"));
         assert!(message.contains("concluded_submissions"));
@@ -187,7 +196,7 @@ mod tests {
     #[test]
     fn build_user_message_with_concluded_submissions() {
         let order = Order::new(
-            "AAPL".into(),
+            Uuid::nil(),
             OrderSide::Buy,
             OrderType::Limit {
                 price: Decimal::new(15000, 2),
@@ -198,40 +207,48 @@ mod tests {
             .with_result(Ok(OrderFulfillment::new(Decimal::new(15000, 2))));
 
         let message = OpenaiClient::build_user_prompt(
+            &[],
             &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
             &[],
             &[(order, submission)],
         );
 
         assert!(message.contains("concluded_submissions"));
-        assert!(message.contains("AAPL"));
+        assert!(message.contains("00000000-0000-0000-0000-000000000000"));
         assert!(message.contains("result"));
     }
 
     #[test]
     fn deserialize_response() {
-        let json = r#"{
+        let contract_id = "01234567-89ab-cdef-0123-456789abcdef";
+
+        let json = format!(
+            r#"{{
             "actions": [
-                {
-                    "order": {
-                        "symbol": "AAPL",
+                {{
+                    "order": {{
+                        "contract_id": "{contract_id}",
                         "side": "buy",
-                        "type": {"limit": {"price": "150.00"}},
+                        "type": {{"limit": {{"price": "150.00"}}}},
                         "quantity": "10"
-                    },
+                    }},
                     "rationale": "Strong growth",
                     "confidence": "0.85"
-                }
+                }}
             ],
             "market_outlook": "Bullish",
             "risk_assessment": "Moderate risk",
             "cycle_interval": 300
-        }"#;
+        }}"#
+        );
 
-        let decision: Decision = serde_json::from_str(json).unwrap();
+        let decision: Decision = serde_json::from_str(&json).unwrap();
 
         assert_eq!(decision.trade().actions().len(), 1);
-        assert_eq!(decision.trade().actions()[0].order().symbol(), "AAPL");
+        assert_eq!(
+            decision.trade().actions()[0].order().contract_id(),
+            Uuid::parse_str(contract_id).unwrap(),
+        );
         assert_eq!(decision.trade().market_outlook(), "Bullish");
         assert_eq!(decision.cycle_interval(), Duration::from_secs(300));
     }

@@ -1,7 +1,9 @@
 //! A stub AI client for testing.
 
 use super::AiClientError;
-use crate::{Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient};
+use crate::{
+    Contract, Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient,
+};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
@@ -22,6 +24,7 @@ impl StubAiClient {
 impl AiClient for StubAiClient {
     async fn run(
         &self,
+        _contracts: &[Contract],
         _portfolio: &Portfolio,
         _market_data: &[MarketData],
         _concluded_submissions: &[(Order, OrderSubmission)],

@@ -14,6 +14,7 @@ use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{spawn, try_join};
 use tracing::{error, info, instrument, warn};
+use uuid::Uuid;
 
 const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 
@@ -60,9 +61,9 @@ impl TradingAgent {
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
 
-        let contract_ids: Vec<_> = contracts.iter().map(Contract::id).collect();
-
-        self.broker.subscribe_contracts(&contract_ids).await?;
+        self.broker
+            .subscribe_contracts(&contracts.iter().map(Contract::id).collect::<Vec<_>>())
+            .await?;
 
         info!(contracts = contracts.len(), "starting trading agent loop");
 
@@ -97,8 +98,11 @@ impl TradingAgent {
         previous_time: DateTime<Utc>,
         current_time: DateTime<Utc>,
     ) -> Result<(), Error> {
-        let (portfolio, market_data) =
-            try_join!(self.broker.portfolio(), self.broker.market_data(contracts),)?;
+        let contract_ids = contracts.iter().map(Contract::id).collect::<Vec<_>>();
+        let (portfolio, market_data) = try_join!(
+            self.broker.portfolio(&contract_ids),
+            self.broker.market_data(&contract_ids),
+        )?;
         let concluded_submissions = self
             .trade_store
             .order_submissions(previous_time, current_time)
@@ -113,7 +117,7 @@ impl TradingAgent {
 
         let decision = self
             .ai_client
-            .run(&portfolio, &market_data, &concluded_submissions)
+            .run(contracts, &portfolio, &market_data, &concluded_submissions)
             .await?;
         self.trade_store.create_decision(decision.trade()).await?;
 
@@ -138,14 +142,14 @@ impl TradingAgent {
 
         let market_data = market_data
             .iter()
-            .filter_map(|data| Some((data.symbol(), data.last().or(data.close())?)))
+            .filter_map(|data| Some((data.contract_id(), data.last().or(data.close())?)))
             .collect::<HashMap<_, _>>();
         let total_value = portfolio.cash()
             + portfolio
                 .positions()
                 .iter()
                 .map(|position| {
-                    if let Some(&price) = market_data.get(position.symbol()) {
+                    if let Some(&price) = market_data.get(&position.contract_id()) {
                         position.market_value(price)
                     } else {
                         position.cost_basis()
@@ -172,7 +176,7 @@ impl TradingAgent {
             )
         {
             if let Err(error) = result {
-                warn!(symbol = action.order().symbol(), %error, "skipping order");
+                warn!(contract_id = %action.order().contract_id(), %error, "skipping order");
             }
         }
 
@@ -187,12 +191,12 @@ impl TradingAgent {
         Ok(())
     }
 
-    #[instrument(skip_all, fields(symbol = action.order().symbol()))]
+    #[instrument(skip_all, fields(contract_id = %action.order().contract_id()))]
     async fn run_action(
         &self,
         action: &TradeAction,
         portfolio: &Portfolio,
-        market_data: &HashMap<&str, Decimal>,
+        market_data: &HashMap<Uuid, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
         let order = action.order();
@@ -231,7 +235,7 @@ impl TradingAgent {
 
             if let Err(error) = store.update_order_submission(order.id(), &result).await {
                 error!(
-                    symbol = order.symbol(),
+                    contract_id = %order.contract_id(),
                     %error,
                     "failed to update order submission",
                 );
@@ -242,11 +246,13 @@ impl TradingAgent {
                     side = %order.side(),
                     order_type = %order.r#type(),
                     quantity = %order.quantity(),
-                    symbol = order.symbol(),
+                    contract_id = %order.contract_id(),
                     price = %fulfillment.price(),
                     "fulfilled order",
                 ),
-                Err(error) => warn!(symbol = order.symbol(), %error, "order submission failed"),
+                Err(error) => {
+                    warn!(contract_id = %order.contract_id(), %error, "order submission failed")
+                }
             }
         });
 
@@ -256,13 +262,13 @@ impl TradingAgent {
     fn calculate_position_size(
         order: &Order,
         portfolio: &Portfolio,
-        market_data: &HashMap<&str, Decimal>,
+        market_data: &HashMap<Uuid, Decimal>,
     ) -> Result<Decimal, Error> {
         Ok(portfolio
-            .position(order.symbol())
+            .position(order.contract_id())
             .map(|position| {
                 market_data
-                    .get(position.symbol())
+                    .get(&position.contract_id())
                     .map(|&price| position.market_value(price))
                     .unwrap_or_else(|| position.cost_basis())
             })
@@ -271,8 +277,8 @@ impl TradingAgent {
                 * match order.r#type() {
                     OrderType::Limit { price } => price,
                     OrderType::Market => *market_data
-                        .get(order.symbol())
-                        .ok_or_else(|| Error::MissingMarketData(order.symbol().into()))?,
+                        .get(&order.contract_id())
+                        .ok_or_else(|| Error::MissingMarketData(order.contract_id().to_string()))?,
                 })
     }
 }
@@ -306,11 +312,20 @@ mod tests {
         )
     }
 
+    fn other_contract() -> Contract {
+        Contract::restore(
+            Uuid::parse_str("fedcba98-7654-3210-fedc-ba9876543210").unwrap(),
+            "MSFT".into(),
+            "USD".into(),
+            "SMART".into(),
+        )
+    }
+
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
             Decimal::new(100_000_00, 2),
             vec![Position::new(
-                "AAPL".into(),
+                sample_contract().id(),
                 Decimal::new(10, 0),
                 Decimal::new(15000, 2),
             )],
@@ -412,7 +427,7 @@ mod tests {
                 Box::new(StubAiClient::new(decisions)),
                 Broker::new(
                     client.clone(),
-                    Arc::new(FakeContractStore::new(vec![])),
+                    Arc::new(FakeContractStore::new(vec![sample_contract()])),
                     Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                     Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
                 ),
@@ -492,7 +507,7 @@ mod tests {
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
-                        "MSFT".into(),
+                        sample_contract().id(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(40000, 2),
@@ -518,7 +533,7 @@ mod tests {
         let submitted = broker.submitted_orders().await;
 
         assert_eq!(submitted.len(), 1);
-        assert_eq!(submitted[0].symbol(), "MSFT");
+        assert_eq!(submitted[0].contract_id(), sample_contract().id());
         assert_eq!(submitted[0].side(), OrderSide::Buy);
         assert_eq!(submitted[0].quantity(), Decimal::new(5, 0));
 
@@ -545,7 +560,7 @@ mod tests {
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
-                        "AAPL".into(),
+                        sample_contract().id(),
                         OrderSide::Sell,
                         OrderType::Market,
                         Decimal::new(5, 0),
@@ -568,7 +583,7 @@ mod tests {
         let submitted = broker.submitted_orders().await;
 
         assert_eq!(submitted.len(), 1);
-        assert_eq!(submitted[0].symbol(), "AAPL");
+        assert_eq!(submitted[0].contract_id(), sample_contract().id());
         assert_eq!(submitted[0].side(), OrderSide::Sell);
 
         let stored = store
@@ -597,7 +612,7 @@ mod tests {
         (
             Broker::new(
                 client.clone(),
-                Arc::new(FakeContractStore::new(vec![])),
+                Arc::new(FakeContractStore::new(vec![sample_contract()])),
                 Arc::new(FakePriceTickStore::new(price_ticks)),
                 Arc::new(FakeSizeTickStore::new(size_ticks)),
             ),
@@ -620,7 +635,7 @@ mod tests {
             Portfolio::new(
                 Decimal::new(500_00, 2),
                 vec![Position::new(
-                    "AAPL".into(),
+                    sample_contract().id(),
                     Decimal::new(5, 0),
                     Decimal::new(100_00, 2),
                 )],
@@ -634,7 +649,7 @@ mod tests {
                 TradeDecision::new(
                     vec![TradeAction::new(
                         Order::new(
-                            "AAPL".into(),
+                            sample_contract().id(),
                             OrderSide::Buy,
                             OrderType::Limit {
                                 price: Decimal::new(100_00, 2),
@@ -689,7 +704,7 @@ mod tests {
             Portfolio::new(
                 Decimal::new(500_00, 2),
                 vec![Position::new(
-                    "AAPL".into(),
+                    other_contract().id(),
                     Decimal::new(5, 0),
                     Decimal::new(100_00, 2),
                 )],
@@ -703,7 +718,7 @@ mod tests {
                 TradeDecision::new(
                     vec![TradeAction::new(
                         Order::new(
-                            "MSFT".into(),
+                            sample_contract().id(),
                             OrderSide::Buy,
                             OrderType::Limit {
                                 price: Decimal::new(100_00, 2),
@@ -758,7 +773,7 @@ mod tests {
             Portfolio::new(
                 Decimal::new(100_00, 2),
                 vec![Position::new(
-                    "AAPL".into(),
+                    Uuid::nil(),
                     Decimal::new(3, 0),
                     Decimal::new(100_00, 2),
                 )],
@@ -806,7 +821,7 @@ mod tests {
     mod position_size {
         use super::*;
 
-        fn market_data<'a>(entries: &[(&'a str, Decimal)]) -> HashMap<&'a str, Decimal> {
+        fn market_data(entries: &[(Uuid, Decimal)]) -> HashMap<Uuid, Decimal> {
             entries.iter().copied().collect()
         }
 
@@ -815,7 +830,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        "MSFT".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(400_00, 2),
@@ -835,13 +850,13 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        "AAPL".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(3, 0),
                     ),
                     &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
-                    &market_data(&[("AAPL", Decimal::new(150_00, 2))]),
+                    &market_data(&[(Uuid::nil(), Decimal::new(150_00, 2))]),
                 )
                 .unwrap(),
                 Decimal::new(450_00, 2),
@@ -853,7 +868,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        "AAPL".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(150_00, 2),
@@ -863,12 +878,12 @@ mod tests {
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
-                            "AAPL".into(),
+                            Uuid::nil(),
                             Decimal::new(5, 0),
                             Decimal::new(140_00, 2),
                         )],
                     ),
-                    &market_data(&[("AAPL", Decimal::new(150_00, 2))]),
+                    &market_data(&[(Uuid::nil(), Decimal::new(150_00, 2))]),
                 )
                 .unwrap(),
                 // 5 × $150 (existing at market price) + 2 × $150 (order) = $1,050.
@@ -881,7 +896,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        "AAPL".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(150_00, 2),
@@ -891,7 +906,7 @@ mod tests {
                     &Portfolio::new(
                         Decimal::new(10_000_00, 2),
                         vec![Position::new(
-                            "AAPL".into(),
+                            Uuid::nil(),
                             Decimal::new(5, 0),
                             Decimal::new(140_00, 2),
                         )],
@@ -909,7 +924,7 @@ mod tests {
             assert_eq!(
                 TradingAgent::calculate_position_size(
                     &Order::new(
-                        "AAPL".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(1, 0),
@@ -918,7 +933,7 @@ mod tests {
                     &market_data(&[]),
                 )
                 .unwrap_err(),
-                Error::MissingMarketData("AAPL".into()),
+                Error::MissingMarketData(Uuid::nil().to_string()),
             );
         }
     }
@@ -948,7 +963,7 @@ mod tests {
             TradeDecision::new(
                 vec![TradeAction::new(
                     Order::new(
-                        "MSFT".into(),
+                        Uuid::nil(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(40000, 2),

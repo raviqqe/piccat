@@ -24,17 +24,21 @@ pub trait BrokerClient {
     ) -> Result<Contract, BrokerClientError>;
 
     /// Returns a portfolio.
-    async fn portfolio(&self) -> Result<Portfolio, BrokerClientError>;
+    async fn portfolio(&self, contracts: &[Contract]) -> Result<Portfolio, BrokerClientError>;
 
     /// Subscribes to market data.
     async fn subscribe_market_data(
         &self,
-        symbol: &str,
+        contract: &Contract,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
         BrokerClientError,
     >;
 
     /// Submits an order.
-    async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerClientError>;
+    async fn submit_order(
+        &self,
+        order: &Order,
+        contract: &Contract,
+    ) -> Result<OrderFulfillment, BrokerClientError>;
 }

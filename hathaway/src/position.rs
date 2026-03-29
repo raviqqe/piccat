@@ -1,53 +1,53 @@
-//! A portfolio position.
+//! A position.
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-/// A held position in a single asset.
+/// A position.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Position {
-    // TODO Use a contract ID.
-    symbol: String,
+    contract_id: Uuid,
     quantity: Decimal,
     average_cost: Decimal,
 }
 
 impl Position {
     /// Creates a position.
-    pub const fn new(symbol: String, quantity: Decimal, average_cost: Decimal) -> Self {
+    pub const fn new(contract_id: Uuid, quantity: Decimal, average_cost: Decimal) -> Self {
         Self {
-            symbol,
+            contract_id,
             quantity,
             average_cost,
         }
     }
 
-    /// Returns the ticker symbol.
-    pub fn symbol(&self) -> &str {
-        &self.symbol
+    /// Returns a contract ID.
+    pub const fn contract_id(&self) -> Uuid {
+        self.contract_id
     }
 
-    /// Returns the held quantity.
+    /// Returns a quantity.
     pub const fn quantity(&self) -> Decimal {
         self.quantity
     }
 
-    /// Returns the average cost per share.
+    /// Returns a average cost per share.
     pub const fn average_cost(&self) -> Decimal {
         self.average_cost
     }
 
-    /// Returns the total market value at a given price.
+    /// Returns a total market value at a given price.
     pub fn market_value(&self, current_price: Decimal) -> Decimal {
         self.quantity * current_price
     }
 
-    /// Returns the total cost basis.
+    /// Returns a total cost basis.
     pub fn cost_basis(&self) -> Decimal {
         self.quantity * self.average_cost
     }
 
-    /// Returns the unrealized profit or loss at a given price.
+    /// Returns an unrealized profit or loss at a given price.
     pub fn unrealized_profit_and_loss(&self, current_price: Decimal) -> Decimal {
         self.market_value(current_price) - self.cost_basis()
     }
@@ -58,14 +58,13 @@ mod tests {
     use super::*;
 
     fn create_position() -> Position {
-        Position::new("AAPL".into(), Decimal::new(100, 0), Decimal::new(15000, 2))
+        Position::new(Uuid::nil(), Decimal::new(100, 0), Decimal::new(15000, 2))
     }
 
     #[test]
     fn create() {
         let position = create_position();
 
-        assert_eq!(position.symbol(), "AAPL");
         assert_eq!(position.quantity(), Decimal::new(100, 0));
         assert_eq!(position.average_cost(), Decimal::new(15000, 2));
     }
