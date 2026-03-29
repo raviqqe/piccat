@@ -23,7 +23,7 @@ impl PostgresContractStore {
 impl ContractStore for PostgresContractStore {
     async fn create(&self, contract: &Contract) -> Result<(), StoreError> {
         sqlx::query(
-            "insert into contracts (id, symbol, currency, exchange) values ($1, $2, $3, $4)",
+            "insert into contracts (id, symbol, currency, exchange) values ($1, $2, $3::currency, $4)",
         )
         .bind(contract.id())
         .bind(contract.symbol())
@@ -36,11 +36,12 @@ impl ContractStore for PostgresContractStore {
     }
 
     async fn get(&self, id: Uuid) -> Result<Contract, StoreError> {
-        let row = sqlx::query("select id, symbol, currency, exchange from contracts where id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
+        let row =
+            sqlx::query("select id, symbol, currency::text, exchange from contracts where id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+                .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
 
         Ok(Contract::restore(
             row.try_get::<Uuid, _>("id")?,
@@ -57,8 +58,8 @@ impl ContractStore for PostgresContractStore {
         exchange: &str,
     ) -> Result<Option<Contract>, StoreError> {
         sqlx::query(
-            "select id, symbol, currency, exchange from contracts \
-             where symbol = $1 and currency = $2 and exchange = $3",
+            "select id, symbol, currency::text, exchange from contracts \
+             where symbol = $1 and currency = $2::currency and exchange = $3",
         )
         .bind(symbol)
         .bind(currency)
