@@ -35,6 +35,7 @@
     "sqlx",
     "sqruff",
     "timestamptz",
+    "tombi",
     "uninlined",
     "uuidv7",
     "valkey",
