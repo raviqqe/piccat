@@ -11,7 +11,8 @@ use crate::{
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::Utc;
 use futures::{StreamExt, future::try_join_all};
-use tokio::{spawn, try_join};
+use std::collections::HashSet;
+use tokio::{spawn, sync::Mutex, try_join};
 use tracing::{info, warn};
 
 /// A broker.
@@ -21,6 +22,7 @@ pub struct Broker {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+    subscribed_contracts: Arc<Mutex<HashSet<ContractId>>>,
 }
 
 impl Broker {
@@ -36,6 +38,7 @@ impl Broker {
             contract_store,
             price_tick_store,
             size_tick_store,
+            subscribed_contracts: Default::default(),
         }
     }
 
@@ -58,12 +61,15 @@ impl Broker {
     }
 
     /// Subscribes to market data for given contracts.
-    // TODO Prevent duplicate subscriptions.
     pub async fn subscribe_contracts(
         &self,
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
+            if !self.subscribed_contracts.lock().await.insert(contract_id) {
+                continue;
+            }
+
             let contract = self.contract_store.get(contract_id).await?;
             let mut stream = self.client.subscribe_market_data(&contract).await?;
             let price_tick_store = self.price_tick_store.clone();
@@ -434,6 +440,24 @@ mod tests {
 
         assert_eq!(size_ticks.len(), 1);
         assert_eq!(size_ticks[0].r#type(), TickType::Volume);
+    }
+
+    #[tokio::test]
+    async fn skip_duplicate_subscription() {
+        let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
+        let broker = Broker::new(
+            client.clone(),
+            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            Arc::new(FakePriceTickStore::new(vec![])),
+            Arc::new(FakeSizeTickStore::new(vec![])),
+        );
+
+        let ids = [sample_contract().id()].into();
+
+        broker.subscribe_contracts(&ids).await.unwrap();
+        broker.subscribe_contracts(&ids).await.unwrap();
+
+        assert_eq!(client.subscription_count(), 1);
     }
 
     mod contract_resolution {
