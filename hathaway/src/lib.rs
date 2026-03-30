@@ -10,6 +10,7 @@ mod cache;
 mod contract;
 mod contract_id;
 mod contract_store;
+mod contract_value;
 mod decision;
 mod error;
 mod market_data;
@@ -18,6 +19,7 @@ mod order_fulfillment;
 mod order_side;
 mod order_submission;
 mod order_type;
+mod order_value;
 mod portfolio;
 mod position;
 mod price_tick_store;
@@ -41,6 +43,7 @@ pub use self::{
     contract::Contract,
     contract_id::ContractId,
     contract_store::{ContractStore, PostgresContractStore},
+    contract_value::ContractValue,
     decision::Decision,
     error::Error,
     market_data::MarketData,
@@ -49,6 +52,7 @@ pub use self::{
     order_side::OrderSide,
     order_submission::OrderSubmission,
     order_type::OrderType,
+    order_value::OrderValue,
     portfolio::Portfolio,
     position::Position,
     price_tick_store::{PostgresPriceTickStore, PriceTickStore},

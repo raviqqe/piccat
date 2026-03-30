@@ -227,6 +227,7 @@ mod tests {
         size_tick_store::FakeSizeTickStore,
     };
     use rust_decimal::Decimal;
+    use uuid::Uuid;
 
     fn sample_time() -> chrono::DateTime<Utc> {
         chrono::DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -374,11 +375,13 @@ mod tests {
         let (broker, client) = create_broker();
 
         broker
-            .submit_order(&Order::new(
+            .submit_order(&Order::restore(
+                Uuid::now_v7(),
                 sample_contract().id(),
                 OrderSide::Buy,
                 OrderType::Market,
                 Decimal::new(5, 0),
+                Utc::now(),
             ))
             .await
             .unwrap();

@@ -1,7 +1,7 @@
 //! A stub broker client.
 
 use super::{BrokerClient, BrokerClientError};
-use crate::{Contract, Order, OrderFulfillment, OrderType, Portfolio, Tick};
+use crate::{Contract, ContractValue, Order, OrderFulfillment, OrderType, Portfolio, Tick};
 use async_trait::async_trait;
 use core::pin::Pin;
 use futures::{Stream, stream};
@@ -35,8 +35,8 @@ impl BrokerClient for StubBrokerClient {
         &self,
         symbol: &str,
         currency: &str,
-    ) -> Result<Contract, BrokerClientError> {
-        Ok(Contract::new(
+    ) -> Result<ContractValue, BrokerClientError> {
+        Ok(ContractValue::new(
             symbol.into(),
             currency.into(),
             "SMART".into(),

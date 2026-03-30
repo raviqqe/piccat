@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerClientError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{Contract, Order, OrderFulfillment, Portfolio, Tick};
+use crate::{Contract, ContractValue, Order, OrderFulfillment, Portfolio, Tick};
 use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
@@ -21,7 +21,7 @@ pub trait BrokerClient {
         &self,
         symbol: &str,
         currency: &str,
-    ) -> Result<Contract, BrokerClientError>;
+    ) -> Result<ContractValue, BrokerClientError>;
 
     /// Returns a portfolio.
     async fn portfolio(&self, contracts: &[Contract]) -> Result<Portfolio, BrokerClientError>;

@@ -65,16 +65,26 @@ impl TradeStore for FakeTradeStore {
         Ok(())
     }
 
-    async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError> {
-        self.orders.lock().await.extend(
-            decision
-                .actions()
-                .iter()
-                .map(|action| action.order().clone()),
-        );
+    async fn create_decision(&self, decision: &TradeDecision) -> Result<Vec<Order>, StoreError> {
+        let orders = decision
+            .actions()
+            .iter()
+            .map(|action| {
+                Order::restore(
+                    Uuid::now_v7(),
+                    action.order().contract_id(),
+                    action.order().side(),
+                    action.order().r#type(),
+                    action.order().quantity(),
+                    Utc::now(),
+                )
+            })
+            .collect::<Vec<_>>();
+
+        self.orders.lock().await.extend(orders.iter().cloned());
         self.decisions.lock().await.push(decision.clone());
 
-        Ok(())
+        Ok(orders)
     }
 
     async fn orders(

@@ -1,7 +1,7 @@
 //! A fake contract store for testing.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, trade_store::StoreError};
+use crate::{Contract, ContractId, ContractValue, trade_store::StoreError};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
@@ -20,13 +20,13 @@ impl FakeContractStore {
 
 #[async_trait]
 impl ContractStore for FakeContractStore {
-    async fn create(&self, contract: &Contract) -> Result<Contract, StoreError> {
+    async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError> {
         let mut contracts = self.contracts.lock().await;
         let created = Contract::restore(
             ContractId::new(contracts.len() as u32 + 1),
-            contract.symbol().into(),
-            contract.currency().into(),
-            contract.exchange().into(),
+            value.symbol().into(),
+            value.currency().into(),
+            value.exchange().into(),
         );
         contracts.push(created.clone());
         Ok(created)
@@ -69,9 +69,9 @@ mod tests {
     #[tokio::test]
     async fn create_and_find() {
         let store = FakeContractStore::new(vec![]);
-        let contract = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
+        let value = ContractValue::new("AAPL".into(), "USD".into(), "SMART".into());
 
-        store.create(&contract).await.unwrap();
+        store.create(&value).await.unwrap();
 
         assert_eq!(
             store.find("AAPL", "USD", "SMART").await.unwrap().unwrap(),
@@ -94,8 +94,8 @@ mod tests {
     #[tokio::test]
     async fn distinguish_by_currency() {
         let store = FakeContractStore::new(vec![]);
-        let usd = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
-        let eur = Contract::new("AAPL".into(), "EUR".into(), "SMART".into());
+        let usd = ContractValue::new("AAPL".into(), "USD".into(), "SMART".into());
+        let eur = ContractValue::new("AAPL".into(), "EUR".into(), "SMART".into());
 
         store.create(&usd).await.unwrap();
         store.create(&eur).await.unwrap();

@@ -4,8 +4,9 @@ mod config;
 
 pub use self::config::AgentConfig;
 use crate::{
-    Contract, ContractId, Error, Order, OrderSide, OrderSubmission, OrderType, Portfolio,
-    TradeAction, ai_client::AiClient, broker::Broker, timer::Timer, trade_store::TradeStore,
+    Contract, ContractId, Error, Order, OrderSide, OrderSubmission, OrderType, OrderValue,
+    Portfolio, TradeAction, ai_client::AiClient, broker::Broker, timer::Timer,
+    trade_store::TradeStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -118,7 +119,7 @@ impl TradingAgent {
             .ai_client
             .run(contracts, &portfolio, &market_data, &concluded_submissions)
             .await?;
-        self.trade_store.create_decision(decision.trade()).await?;
+        let orders = self.trade_store.create_decision(decision.trade()).await?;
 
         info!(
             actions = decision.trade().actions().len(),
@@ -164,16 +165,19 @@ impl TradingAgent {
             });
         }
 
-        for (action, result) in
-            decision.trade().actions().iter().zip(
-                join_all(
-                    decision.trade().actions().iter().map(|action| {
-                        self.run_action(action, &portfolio, &market_data, total_value)
+        for (action, result) in decision.trade().actions().iter().zip(
+            join_all(
+                decision
+                    .trade()
+                    .actions()
+                    .iter()
+                    .zip(&orders)
+                    .map(|(action, order)| {
+                        self.run_action(action, order, &portfolio, &market_data, total_value)
                     }),
-                )
-                .await,
             )
-        {
+            .await,
+        ) {
             if let Err(error) = result {
                 warn!(contract_id = %action.order().contract_id(), %error, "skipping order");
             }
@@ -194,21 +198,19 @@ impl TradingAgent {
     async fn run_action(
         &self,
         action: &TradeAction,
+        order: &Order,
         portfolio: &Portfolio,
         market_data: &HashMap<ContractId, Decimal>,
         total_value: Decimal,
     ) -> Result<(), Error> {
-        let order = action.order();
-
         if action.rationale().chars().count() < self.config.min_rationale_length() {
             return Err(Error::RationaleTooShort {
                 length: action.rationale().chars().count(),
                 min_length: self.config.min_rationale_length(),
             });
-        }
-
-        if order.side() == OrderSide::Buy {
-            let ratio = Self::calculate_position_size(order, portfolio, market_data)? / total_value;
+        } else if order.side() == OrderSide::Buy {
+            let ratio = Self::calculate_position_size(action.order(), portfolio, market_data)?
+                / total_value;
 
             if ratio > self.config.max_position_ratio() {
                 return Err(Error::PositionSizeExceeded {
@@ -259,7 +261,7 @@ impl TradingAgent {
     }
 
     fn calculate_position_size(
-        order: &Order,
+        order: &OrderValue,
         portfolio: &Portfolio,
         market_data: &HashMap<ContractId, Decimal>,
     ) -> Result<Decimal, Error> {
@@ -504,7 +506,7 @@ mod tests {
         let (agent, broker, store, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
-                    Order::new(
+                    OrderValue::new(
                         sample_contract().id(),
                         OrderSide::Buy,
                         OrderType::Limit {
@@ -557,7 +559,7 @@ mod tests {
         let (agent, broker, store, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
-                    Order::new(
+                    OrderValue::new(
                         sample_contract().id(),
                         OrderSide::Sell,
                         OrderType::Market,
@@ -646,7 +648,7 @@ mod tests {
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
-                        Order::new(
+                        OrderValue::new(
                             sample_contract().id(),
                             OrderSide::Buy,
                             OrderType::Limit {
@@ -715,7 +717,7 @@ mod tests {
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
-                        Order::new(
+                        OrderValue::new(
                             sample_contract().id(),
                             OrderSide::Buy,
                             OrderType::Limit {
@@ -827,7 +829,7 @@ mod tests {
         fn calculate_for_limit_order_without_existing_position() {
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &Order::new(
+                    &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
@@ -847,7 +849,7 @@ mod tests {
         fn calculate_for_market_order_without_existing_position() {
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &Order::new(
+                    &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
@@ -865,7 +867,7 @@ mod tests {
         fn include_existing_position_with_market_data() {
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &Order::new(
+                    &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
@@ -893,7 +895,7 @@ mod tests {
         fn fall_back_to_cost_basis_without_market_data() {
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &Order::new(
+                    &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
@@ -921,7 +923,7 @@ mod tests {
         fn fail_for_market_order_without_market_data() {
             assert_eq!(
                 TradingAgent::calculate_position_size(
-                    &Order::new(
+                    &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
@@ -960,7 +962,7 @@ mod tests {
         let (agent, broker, _, _) = create_agent(vec![Ok(Decision::new(
             TradeDecision::new(
                 vec![TradeAction::new(
-                    Order::new(
+                    OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Limit {
