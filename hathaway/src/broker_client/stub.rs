@@ -3,7 +3,10 @@
 use super::{BrokerClient, BrokerClientError};
 use crate::{Contract, ContractValue, Order, OrderFulfillment, OrderType, Portfolio, Tick};
 use async_trait::async_trait;
-use core::pin::Pin;
+use core::{
+    pin::Pin,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 use futures::{Stream, stream};
 use rust_decimal::Decimal;
 use tokio::sync::Mutex;
@@ -13,6 +16,7 @@ pub struct StubBrokerClient {
     portfolio: Portfolio,
     ticks: Vec<Tick>,
     submitted_orders: Mutex<Vec<Order>>,
+    subscription_count: AtomicUsize,
 }
 
 impl StubBrokerClient {
@@ -21,11 +25,16 @@ impl StubBrokerClient {
             portfolio,
             ticks,
             submitted_orders: Mutex::new(vec![]),
+            subscription_count: AtomicUsize::new(0),
         }
     }
 
     pub async fn submitted_orders(&self) -> Vec<Order> {
         self.submitted_orders.lock().await.clone()
+    }
+
+    pub fn subscription_count(&self) -> usize {
+        self.subscription_count.load(Ordering::Relaxed)
     }
 }
 
@@ -54,6 +63,8 @@ impl BrokerClient for StubBrokerClient {
         Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
         BrokerClientError,
     > {
+        self.subscription_count.fetch_add(1, Ordering::Relaxed);
+
         Ok(Box::pin(stream::iter(
             self.ticks.clone().into_iter().map(Ok),
         )))
