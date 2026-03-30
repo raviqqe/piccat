@@ -93,6 +93,7 @@ impl InteractiveBrokersBrokerClient {
                     if summary.tag.as_str() == CASH_VALUE_TAG =>
                 {
                     // TODO Filter by an account ID.
+                    // TODO Check a currency.
                     cash += summary.value.parse::<Decimal>()?;
                 }
                 AccountSummaryResult::Summary(_) => {}
