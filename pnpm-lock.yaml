@@ -26,6 +26,9 @@ importers:
       constructs:
         specifier: ^10.6.0
         version: 10.6.0
+      valibot:
+        specifier: ^1.3.1
+        version: 1.3.1(typescript@6.0.2)
     devDependencies:
       '@raviqqe/tsconfig':
         specifier: ^3.0.0
@@ -388,6 +391,14 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  valibot@1.3.1:
+    resolution: {integrity: sha512-sfdRir/QFM0JaF22hqTroPc5xy4DimuGQVKFrzF1YfGwaS1nJot3Y8VqMdLO2Lg27fMzat2yD3pY5PbAYO39Gg==}
+    peerDependencies:
+      typescript: '>=5'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
 snapshots:
 
   '@aws-cdk/asset-awscli-v1@2.2.263': {}
@@ -609,3 +620,7 @@ snapshots:
       fsevents: 2.3.3
 
   typescript@6.0.2: {}
+
+  valibot@1.3.1(typescript@6.0.2):
+    optionalDependencies:
+      typescript: 6.0.2
