@@ -2,7 +2,7 @@
 
 use crate::{
     Contract, ContractId, Decision, MarketData, Order, OrderFulfillment, OrderSide,
-    OrderSubmission, OrderType, Portfolio, Position, TradeAction, TradeDecision,
+    OrderSubmission, OrderType, OrderValue, Portfolio, Position, TradeAction, TradeDecision,
 };
 use chrono::DateTime;
 use core::{slice, time::Duration};
@@ -123,37 +123,29 @@ fn build_input_example() -> String {
 }
 
 fn build_output_example() -> String {
-    let mut value = serde_json::to_value(Decision::new(
-        TradeDecision::new(
-            vec![TradeAction::new(
-                Order::restore(
-                    Uuid::parse_str("a1b2c3d4-e5f6-4789-abcd-ef0123456789").unwrap(),
-                    ContractId::new(1),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(15000, 2),
-                    },
-                    Decimal::new(10, 0),
-                    DateTime::from_timestamp(1_736_949_600, 0).unwrap(),
-                ),
-                "Your detailed reasoning here".into(),
-                Decimal::new(85, 2),
-            )],
-            "Your overall market assessment".into(),
-            "Portfolio-level risk evaluation".into(),
-        ),
-        Duration::from_secs(300),
-    ))
-    .unwrap();
-
-    for action in value["actions"].as_array_mut().unwrap() {
-        let order = action.get_mut("order").unwrap().as_object_mut().unwrap();
-
-        order.remove("id");
-        order.remove("created_at");
-    }
-
-    serde_json::to_string_pretty(&value).unwrap()
+    serde_json::to_string_pretty(
+        &serde_json::to_value(Decision::new(
+            TradeDecision::new(
+                vec![TradeAction::new(
+                    OrderValue::new(
+                        ContractId::new(1),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(15000, 2),
+                        },
+                        Decimal::new(10, 0),
+                    ),
+                    "Your detailed reasoning here".into(),
+                    Decimal::new(85, 2),
+                )],
+                "Your overall market assessment".into(),
+                "Portfolio-level risk evaluation".into(),
+            ),
+            Duration::from_secs(300),
+        ))
+        .unwrap(),
+    )
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -191,7 +183,12 @@ mod tests {
 
     #[test]
     fn build_user_prompt_with_market_data() {
-        let contract = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
+        let contract = Contract::restore(
+            ContractId::new(1),
+            "AAPL".into(),
+            "USD".into(),
+            "SMART".into(),
+        );
 
         let prompt = build_user_prompt(
             slice::from_ref(&contract),
@@ -226,13 +223,15 @@ mod tests {
 
     #[test]
     fn build_user_prompt_with_concluded_submissions() {
-        let order = Order::new(
-            ContractId::new(0),
+        let order = Order::restore(
+            Uuid::parse_str("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap(),
+            ContractId::new(1),
             OrderSide::Buy,
             OrderType::Limit {
                 price: Decimal::new(15000, 2),
             },
             Decimal::new(10, 0),
+            DateTime::from_timestamp(1_736_949_600, 0).unwrap(),
         );
         let submission = OrderSubmission::new(order.id())
             .with_result(Ok(OrderFulfillment::new(Decimal::new(15000, 2))));
@@ -245,7 +244,7 @@ mod tests {
         );
 
         assert!(prompt.contains("concluded_submissions"));
-        assert!(prompt.contains("\"contract_id\":0"));
+        assert!(prompt.contains("\"contract_id\":1"));
         assert!(prompt.contains("result"));
     }
 

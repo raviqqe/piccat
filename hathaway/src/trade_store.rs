@@ -27,8 +27,8 @@ pub trait TradeStore {
         result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError>;
 
-    /// Records a trade decision.
-    async fn create_decision(&self, decision: &TradeDecision) -> Result<(), StoreError>;
+    /// Records a trade decision and returns created orders.
+    async fn create_decision(&self, decision: &TradeDecision) -> Result<Vec<Order>, StoreError>;
 
     /// Returns all orders within a time range.
     async fn orders(

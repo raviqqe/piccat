@@ -1,7 +1,7 @@
 //! A PostgreSQL contract store.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, trade_store::StoreError};
+use crate::{Contract, ContractId, ContractValue, trade_store::StoreError};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 
@@ -20,23 +20,23 @@ impl PostgresContractStore {
 
 #[async_trait]
 impl ContractStore for PostgresContractStore {
-    async fn create(&self, contract: &Contract) -> Result<Contract, StoreError> {
+    async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError> {
         let row = sqlx::query(
             "insert into contracts (symbol, currency, exchange) \
              values ($1, $2::currency, $3) \
              returning id",
         )
-        .bind(contract.symbol())
-        .bind(contract.currency())
-        .bind(contract.exchange())
+        .bind(value.symbol())
+        .bind(value.currency())
+        .bind(value.exchange())
         .fetch_one(&self.pool)
         .await?;
 
         Ok(Contract::restore(
             ContractId::new(row.try_get::<i32, _>("id")? as u32),
-            contract.symbol().into(),
-            contract.currency().into(),
-            contract.exchange().into(),
+            value.symbol().into(),
+            value.currency().into(),
+            value.exchange().into(),
         ))
     }
 
@@ -86,7 +86,7 @@ impl ContractStore for PostgresContractStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::*;
-    use crate::Contract;
+    use crate::ContractValue;
     use uuid::Uuid;
 
     async fn create_pool() -> PgPool {
@@ -110,7 +110,11 @@ mod tests {
         let symbol = unique_symbol();
 
         let contract = store
-            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .create(&ContractValue::new(
+                symbol.clone(),
+                "USD".into(),
+                "SMART".into(),
+            ))
             .await
             .unwrap();
 
@@ -124,7 +128,7 @@ mod tests {
     async fn get() {
         let store = PostgresContractStore::new(create_pool().await);
         let created = store
-            .create(&Contract::new(
+            .create(&ContractValue::new(
                 unique_symbol(),
                 "USD".into(),
                 "SMART".into(),
@@ -147,7 +151,11 @@ mod tests {
         let store = PostgresContractStore::new(create_pool().await);
         let symbol = unique_symbol();
         let created = store
-            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .create(&ContractValue::new(
+                symbol.clone(),
+                "USD".into(),
+                "SMART".into(),
+            ))
             .await
             .unwrap();
 
@@ -176,11 +184,19 @@ mod tests {
         let symbol = unique_symbol();
 
         let usd = store
-            .create(&Contract::new(symbol.clone(), "USD".into(), "SMART".into()))
+            .create(&ContractValue::new(
+                symbol.clone(),
+                "USD".into(),
+                "SMART".into(),
+            ))
             .await
             .unwrap();
         let eur = store
-            .create(&Contract::new(symbol.clone(), "EUR".into(), "SMART".into()))
+            .create(&ContractValue::new(
+                symbol.clone(),
+                "EUR".into(),
+                "SMART".into(),
+            ))
             .await
             .unwrap();
 

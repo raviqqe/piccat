@@ -13,17 +13,6 @@ pub struct Contract {
 }
 
 impl Contract {
-    /// Creates a contract.
-    pub const fn new(symbol: String, currency: String, exchange: String) -> Self {
-        Self {
-            // TODO Fix.
-            id: ContractId::new(0),
-            symbol,
-            currency,
-            exchange,
-        }
-    }
-
     /// Restores a contract.
     pub const fn restore(
         id: ContractId,
@@ -63,15 +52,6 @@ impl Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn create() {
-        let contract = Contract::new("AAPL".into(), "USD".into(), "SMART".into());
-
-        assert_eq!(contract.symbol(), "AAPL");
-        assert_eq!(contract.currency(), "USD");
-        assert_eq!(contract.exchange(), "SMART");
-    }
 
     #[test]
     fn restore() {

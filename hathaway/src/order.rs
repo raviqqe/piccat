@@ -9,34 +9,15 @@ use uuid::Uuid;
 /// A trade order.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Order {
-    #[serde(default = "Uuid::now_v7")]
     id: Uuid,
     contract_id: ContractId,
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
-    #[serde(default = "Utc::now")]
     created_at: DateTime<Utc>,
 }
 
 impl Order {
-    /// Creates an order.
-    pub fn new(
-        contract_id: ContractId,
-        side: OrderSide,
-        r#type: OrderType,
-        quantity: Decimal,
-    ) -> Self {
-        Self {
-            id: Uuid::now_v7(),
-            contract_id,
-            side,
-            r#type,
-            quantity,
-            created_at: Utc::now(),
-        }
-    }
-
     /// Restores an order from persistent storage.
     pub const fn restore(
         id: Uuid,
@@ -91,34 +72,6 @@ impl Order {
 mod tests {
     use super::*;
 
-    fn create_order() -> Order {
-        Order::new(
-            ContractId::new(0),
-            OrderSide::Buy,
-            OrderType::Limit {
-                price: Decimal::new(15000, 2),
-            },
-            Decimal::new(10, 0),
-        )
-    }
-
-    #[test]
-    fn create() {
-        let order = create_order();
-
-        assert_eq!(order.side(), OrderSide::Buy);
-        assert_eq!(order.quantity(), Decimal::new(10, 0));
-    }
-
-    #[test]
-    fn round_trip_json() {
-        let order = create_order();
-        let json = serde_json::to_string(&order).unwrap();
-        let deserialized: Order = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized, order);
-    }
-
     #[test]
     fn restore() {
         let id = Uuid::now_v7();
@@ -133,6 +86,26 @@ mod tests {
         );
 
         assert_eq!(order.id(), id);
+        assert_eq!(order.side(), OrderSide::Buy);
+        assert_eq!(order.quantity(), Decimal::new(10, 0));
         assert_eq!(order.created_at(), created_at);
+    }
+
+    #[test]
+    fn round_trip_json() {
+        let order = Order::restore(
+            Uuid::now_v7(),
+            ContractId::new(1),
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(15000, 2),
+            },
+            Decimal::new(10, 0),
+            Utc::now(),
+        );
+        let json = serde_json::to_string(&order).unwrap();
+        let deserialized: Order = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized, order);
     }
 }

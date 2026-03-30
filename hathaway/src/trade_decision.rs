@@ -44,14 +44,14 @@ impl TradeDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ContractId, Order, OrderSide, OrderType};
+    use crate::{ContractId, OrderSide, OrderType, OrderValue};
     use rust_decimal::Decimal;
 
     #[test]
     fn create() {
         let decision = TradeDecision::new(
             vec![TradeAction::new(
-                Order::new(
+                OrderValue::new(
                     ContractId::new(0),
                     OrderSide::Buy,
                     OrderType::Limit {

@@ -1,7 +1,10 @@
 //! A broker client for the Interactive Brokers TWS API.
 
 use super::{BrokerClient, BrokerClientError};
-use crate::{Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick, TickValue};
+use crate::{
+    ContractValue, Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick,
+    TickValue,
+};
 use async_trait::async_trait;
 use chrono::Utc;
 use core::{
@@ -145,7 +148,12 @@ impl InteractiveBrokersBrokerClient {
                             position.average_cost.try_into()?,
                         ));
                     } else {
-                        warn!(?contract, "skipping position for unknown contract",);
+                        warn!(
+                            symbol = contract.symbol.as_str(),
+                            security_type = contract.security_type.to_string(),
+                            exchange = contract.exchange.as_str(),
+                            "skipping position for unknown contract",
+                        );
                     }
                 }
             }
@@ -312,7 +320,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         symbol: &str,
         currency: &str,
-    ) -> Result<crate::Contract, BrokerClientError> {
+    ) -> Result<ContractValue, BrokerClientError> {
         debug!(symbol, currency, "resolving contract");
 
         let contracts = self
@@ -332,7 +340,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .unwrap_or(&contracts[0])
             .contract;
 
-        Ok(crate::Contract::new(
+        Ok(ContractValue::new(
             contract.symbol.to_string(),
             contract.currency.to_string(),
             contract.exchange.to_string(),
@@ -358,7 +366,12 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
         BrokerClientError,
     > {
-        debug!(?contract, "subscribing to market data");
+        debug!(
+            symbol = contract.symbol(),
+            currency = contract.currency(),
+            exchange = contract.exchange(),
+            "subscribing to market data"
+        );
 
         Ok(Box::pin(
             stream::unfold(
@@ -563,7 +576,8 @@ mod tests {
         async fn subscribe_market_data_stream() {
             let client = create_client(102).await;
             let mut stream = client
-                .subscribe_market_data(&crate::Contract::new(
+                .subscribe_market_data(&crate::Contract::restore(
+                    ContractId::new(0),
                     "AAPL".into(),
                     "USD".into(),
                     "SMART".into(),
