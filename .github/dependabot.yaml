@@ -12,3 +12,11 @@ updates:
     directory: /
     schedule:
       interval: daily
+  - package-ecosystem: npm
+    directory: /infrastructure
+    schedule:
+      interval: daily
+    groups:
+      aws_cdk:
+        patterns:
+          - "aws-cdk*"

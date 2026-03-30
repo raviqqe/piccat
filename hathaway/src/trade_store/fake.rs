@@ -39,6 +39,7 @@ impl TradeStore for FakeTradeStore {
         submission: &OrderSubmission,
     ) -> Result<(), StoreError> {
         self.order_submissions.lock().await.push(submission.clone());
+
         Ok(())
     }
 
@@ -72,6 +73,7 @@ impl TradeStore for FakeTradeStore {
                 .map(|action| action.order().clone()),
         );
         self.decisions.lock().await.push(decision.clone());
+
         Ok(())
     }
 
@@ -96,11 +98,13 @@ impl TradeStore for FakeTradeStore {
         to: DateTime<Utc>,
     ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
         let orders = self.orders.lock().await;
-        let submissions = self.order_submissions.lock().await;
         let fulfillments = self.order_fulfillments.lock().await;
         let failures = self.order_failures.lock().await;
 
-        Ok(submissions
+        Ok(self
+            .order_submissions
+            .lock()
+            .await
             .iter()
             .filter_map(|submission| {
                 let order = orders
