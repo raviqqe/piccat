@@ -24,8 +24,6 @@ pub struct TradingAgent {
     broker: Broker,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
-    // TODO Move to the config.
-    symbols: Vec<String>,
     config: AgentConfig,
 }
 
@@ -36,7 +34,6 @@ impl TradingAgent {
         broker: Broker,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
-        symbols: Vec<String>,
         config: AgentConfig,
     ) -> Self {
         Self {
@@ -44,7 +41,6 @@ impl TradingAgent {
             broker,
             trade_store,
             timer,
-            symbols,
             config,
         }
     }
@@ -53,7 +49,7 @@ impl TradingAgent {
     pub async fn run(&self) -> Result<(), Error> {
         info!("starting trading agent");
 
-        let contracts = join_all(self.symbols.iter().map(|symbol| {
+        let contracts = join_all(self.config.symbols().iter().map(|symbol| {
             self.broker
                 .find_contract(symbol, self.config.currency(), self.config.exchange())
         }))
@@ -387,14 +383,15 @@ mod tests {
 
     fn default_config() -> AgentConfig {
         AgentConfig::new(
+            vec!["AAPL".into()],
+            "USD".into(),
+            "SMART".into(),
             Decimal::new(5, 2),
             Decimal::new(5, 2),
             Duration::ZERO,
             Duration::from_secs(300),
             50,
             50,
-            "USD".into(),
-            "SMART".into(),
         )
     }
 
@@ -433,7 +430,6 @@ mod tests {
                 ),
                 store.clone(),
                 timer.clone(),
-                vec!["AAPL".into()],
                 config,
             ),
             client,
@@ -482,14 +478,15 @@ mod tests {
                 Duration::from_secs(30),
             ))],
             AgentConfig::new(
+                vec!["AAPL".into()],
+                "USD".into(),
+                "SMART".into(),
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
                 Duration::from_secs(120),
                 Duration::from_secs(300),
                 50,
                 50,
-                "USD".into(),
-                "SMART".into(),
             ),
         );
 
@@ -667,16 +664,16 @@ mod tests {
             broker,
             store.clone(),
             Arc::new(StubTimer::new(vec![])),
-            vec!["AAPL".into()],
             AgentConfig::new(
+                vec!["AAPL".into()],
+                "USD".into(),
+                "SMART".into(),
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
                 50,
                 50,
-                "USD".into(),
-                "SMART".into(),
             ),
         );
 
@@ -736,16 +733,16 @@ mod tests {
             broker,
             store.clone(),
             Arc::new(StubTimer::new(vec![])),
-            vec!["AAPL".into()],
             AgentConfig::new(
+                vec!["AAPL".into()],
+                "USD".into(),
+                "SMART".into(),
                 Decimal::new(5, 2),
                 Decimal::new(10, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
                 50,
                 50,
-                "USD".into(),
-                "SMART".into(),
             ),
         );
 
@@ -793,16 +790,16 @@ mod tests {
             broker,
             Arc::new(FakeTradeStore::new()),
             Arc::new(StubTimer::new(vec![])),
-            vec!["AAPL".into()],
             AgentConfig::new(
+                vec!["AAPL".into()],
+                "USD".into(),
+                "SMART".into(),
                 Decimal::new(50, 2),
                 Decimal::new(50, 2),
                 Duration::ZERO,
                 Duration::from_secs(300),
                 50,
                 50,
-                "USD".into(),
-                "SMART".into(),
             ),
         );
 

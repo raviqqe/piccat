@@ -248,16 +248,16 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker,
         Arc::new(PostgresTradeStore::new(pool)),
         Arc::new(ClockTimer::new()),
-        symbols,
         AgentConfig::new(
+            symbols,
+            arguments.currency,
+            arguments.exchange,
             arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
             arguments.max_position_size / Decimal::ONE_HUNDRED,
             arguments.min_cycle_interval.into(),
             arguments.error_backoff.into(),
             arguments.min_rationale_length,
             arguments.min_risk_assessment_length,
-            arguments.currency,
-            arguments.exchange,
         ),
     )
     .run()
