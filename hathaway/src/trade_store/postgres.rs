@@ -82,12 +82,15 @@ impl TradeStore for PostgresTradeStore {
 
         let mut transaction = self.pool.begin().await?;
 
-        let decision_row = sqlx::query(
-            "insert into decisions (market_outlook, risk_assessment) values ($1, $2) returning id",
+        let decision_id = Uuid::now_v7();
+
+        sqlx::query(
+            "insert into decisions (id, market_outlook, risk_assessment) values ($1, $2, $3)",
         )
+        .bind(decision_id)
         .bind(decision.market_outlook())
         .bind(decision.risk_assessment())
-        .fetch_one(&mut *transaction)
+        .execute(&mut *transaction)
         .await?;
 
         let mut orders = vec![];
@@ -95,11 +98,14 @@ impl TradeStore for PostgresTradeStore {
         for action in decision.actions() {
             let order = action.order();
 
+            let order_id = Uuid::now_v7();
+
             let order_row = sqlx::query(
-                "insert into orders (contract_id, buy, quantity) \
-                 values ($1, $2, $3) \
-                 returning id, created_at",
+                "insert into orders (id, contract_id, buy, quantity) \
+                 values ($1, $2, $3, $4) \
+                 returning created_at",
             )
+            .bind(order_id)
             .bind(order.contract_id().value() as i32)
             .bind(order.side() == OrderSide::Buy)
             .bind(order.quantity())
@@ -107,7 +113,7 @@ impl TradeStore for PostgresTradeStore {
             .await?;
 
             let order = Order::restore(
-                order_row.try_get("id")?,
+                order_id,
                 order.contract_id(),
                 order.side(),
                 order.r#type(),
@@ -127,7 +133,7 @@ impl TradeStore for PostgresTradeStore {
                 "insert into trade_actions (decision_id, order_id, rationale, confidence)
                  values ($1, $2, $3, $4)",
             )
-            .bind(decision_row.try_get::<Uuid, _>("id")?)
+            .bind(decision_id)
             .bind(order.id())
             .bind(action.rationale())
             .bind(action.confidence())
