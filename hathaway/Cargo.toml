@@ -63,7 +63,7 @@ uuid = { version = "1.23.0", features = ["serde", "v7"] }
 webpki-root-certs = { version = "1.0.6", optional = true }
 
 [dev-dependencies]
-insta = "1.47.1"
+insta = "1.47.2"
 pretty_assertions = "1.4.1"
 regex = "1.11.1"
 
