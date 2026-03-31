@@ -6,13 +6,13 @@ pub use self::error::BrokerError;
 use crate::{
     Contract, ContractId, MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType,
     TickValue, broker_client::BrokerClient, contract_store::ContractStore,
-    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
+    job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::Utc;
 use futures::{StreamExt, future::try_join_all};
 use std::collections::HashSet;
-use tokio::{spawn, sync::Mutex, try_join};
+use tokio::{sync::Mutex, try_join};
 use tracing::{info, warn};
 
 /// A broker.
@@ -22,6 +22,7 @@ pub struct Broker {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+    job_processor: Arc<JobProcessor>,
     subscribed_contracts: Arc<Mutex<HashSet<ContractId>>>,
 }
 
@@ -32,12 +33,14 @@ impl Broker {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+        job_processor: Arc<JobProcessor>,
     ) -> Self {
         Self {
             client,
             contract_store,
             price_tick_store,
             size_tick_store,
+            job_processor,
             subscribed_contracts: Default::default(),
         }
     }
@@ -76,8 +79,7 @@ impl Broker {
             let size_tick_store = self.size_tick_store.clone();
             let symbol = contract.symbol().to_owned();
 
-            // TODO Use a job processor.
-            spawn(async move {
+            self.job_processor.spawn(async move {
                 while let Some(result) = stream.next().await {
                     let tick = match result {
                         Ok(tick) => tick,
@@ -106,7 +108,7 @@ impl Broker {
                 }
 
                 info!(symbol = symbol.as_str(), "market data subscription ended");
-            });
+            })?;
         }
 
         Ok(())
@@ -229,8 +231,8 @@ mod tests {
     use super::*;
     use crate::{
         OrderSide, OrderType, Position, broker_client::StubBrokerClient,
-        contract_store::FakeContractStore, price_tick_store::FakePriceTickStore,
-        size_tick_store::FakeSizeTickStore,
+        contract_store::FakeContractStore, job_processor::JobProcessor,
+        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore,
     };
     use rust_decimal::Decimal;
     use uuid::Uuid;
@@ -330,6 +332,7 @@ mod tests {
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
                 Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                 Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
+                Arc::new(JobProcessor::new()),
             ),
             client,
         )
@@ -418,6 +421,7 @@ mod tests {
             Arc::new(FakeContractStore::new(vec![sample_contract()])),
             price_store.clone(),
             size_store.clone(),
+            Arc::new(JobProcessor::new()),
         );
 
         broker
@@ -450,6 +454,7 @@ mod tests {
             Arc::new(FakeContractStore::new(vec![sample_contract()])),
             Arc::new(FakePriceTickStore::new(vec![])),
             Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(JobProcessor::new()),
         );
 
         let ids = [sample_contract().id()].into();
@@ -471,6 +476,7 @@ mod tests {
                 Arc::new(FakeContractStore::new(vec![contract.clone()])),
                 Arc::new(FakePriceTickStore::new(vec![])),
                 Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(JobProcessor::new()),
             );
 
             assert_eq!(
@@ -487,6 +493,7 @@ mod tests {
                 contract_store.clone(),
                 Arc::new(FakePriceTickStore::new(vec![])),
                 Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(JobProcessor::new()),
             );
 
             let contract = broker.find_contract("AAPL", "USD", "SMART").await.unwrap();

@@ -1,6 +1,6 @@
 //! Error types.
 
-use crate::{AiClientError, BrokerError, CacheError, SecretError, StoreError};
+use crate::{AiClientError, BrokerError, CacheError, JobProcessorError, SecretError, StoreError};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
@@ -23,6 +23,8 @@ pub enum Error {
         /// A minimum ratio.
         min_ratio: Decimal,
     },
+    /// A job processor failure.
+    JobProcessor(JobProcessorError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
     /// A rationale that is too short.
@@ -66,6 +68,7 @@ impl Display for Error {
                     "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
+            Self::JobProcessor(error) => write!(formatter, "job processor: {error}"),
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
             }
@@ -108,6 +111,12 @@ impl From<BrokerError> for Error {
 impl From<CacheError> for Error {
     fn from(error: CacheError) -> Self {
         Self::Cache(error)
+    }
+}
+
+impl From<JobProcessorError> for Error {
+    fn from(error: JobProcessorError) -> Self {
+        Self::JobProcessor(error)
     }
 }
 
@@ -189,5 +198,31 @@ mod tests {
         let error: Error = AiClientError::new("timeout").into();
 
         assert_eq!(error.to_string(), "AI: timeout");
+    }
+
+    #[test]
+    fn display_job_processor_completed() {
+        assert_eq!(
+            Error::JobProcessor(JobProcessorError::Completed).to_string(),
+            "job processor: background job completed unexpectedly",
+        );
+    }
+
+    #[test]
+    fn display_job_processor_panic() {
+        assert_eq!(
+            Error::JobProcessor(JobProcessorError::Panic("test panic".into())).to_string(),
+            "job processor: test panic",
+        );
+    }
+
+    #[test]
+    fn convert_job_processor_error() {
+        let error: Error = JobProcessorError::Completed.into();
+
+        assert_eq!(
+            error.to_string(),
+            "job processor: background job completed unexpectedly",
+        );
     }
 }

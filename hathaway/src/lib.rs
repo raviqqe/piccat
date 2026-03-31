@@ -13,6 +13,7 @@ mod contract_store;
 mod contract_value;
 mod decision;
 mod error;
+mod job_processor;
 mod market_data;
 mod order;
 mod order_fulfillment;
@@ -46,6 +47,7 @@ pub use self::{
     contract_value::ContractValue,
     decision::Decision,
     error::Error,
+    job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,
     order::Order,
     order_fulfillment::OrderFulfillment,
