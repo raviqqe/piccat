@@ -111,6 +111,10 @@ struct Arguments {
     /// An exchange.
     #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
     exchange: String,
+    /// A namespace prefix for AWS Secrets Manager secret names.
+    #[cfg(feature = "aws")]
+    #[arg(long, env)]
+    aws_secret_namespace: Option<String>,
     /// The OpenTelemetry logs exporter.
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_logs_exporter: OtelExporter,
@@ -219,7 +223,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     });
 
     let secret_store = feature!(if ("aws") {
-        hathaway::AwsSecretStore::new().await?
+        hathaway::AwsSecretStore::new(arguments.aws_secret_namespace).await?
     } else {
         hathaway::EnvironmentSecretStore::new()
     });

@@ -19,12 +19,14 @@ use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 #[derive(Debug)]
 pub struct AwsSecretStore {
     client: Client,
+    namespace: Option<String>,
 }
 
 impl AwsSecretStore {
-    /// Creates a store using the default AWS configuration.
-    pub async fn new() -> Result<Self, SecretError> {
+    /// Creates a store.
+    pub async fn new(namespace: Option<String>) -> Result<Self, SecretError> {
         Ok(Self {
+            namespace,
             client: Client::new(
                 &aws_config::defaults(aws_config::BehaviorVersion::latest())
                     .http_client(
@@ -63,12 +65,17 @@ fn root_certificates_pem() -> Vec<u8> {
 #[async_trait]
 impl SecretStore for AwsSecretStore {
     async fn get(&self, name: &str) -> Result<String, SecretError> {
-        debug!(name, "fetching secret");
+        let id = if let Some(namespace) = &self.namespace {
+            format!("{namespace}/{name}")
+        } else {
+            name.to_owned()
+        };
 
-        // TODO Configure and attach a default prefix.
+        debug!(%id, "fetching secret");
+
         self.client
             .get_secret_value()
-            .secret_id(name)
+            .secret_id(&id)
             .send()
             .await?
             .secret_string()
@@ -95,6 +102,13 @@ mod tests {
 
     #[tokio::test]
     async fn create_store() {
-        AwsSecretStore::new().await.unwrap();
+        AwsSecretStore::new(None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn create_store_with_namespace() {
+        AwsSecretStore::new(Some("production".into()))
+            .await
+            .unwrap();
     }
 }
