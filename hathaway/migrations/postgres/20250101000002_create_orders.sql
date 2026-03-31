@@ -1,6 +1,5 @@
--- TODO Use the `uuidv7` function on Postgres 18.
 create table orders (
-    id uuid primary key,
+    id uuid primary key default uuidv7(),
     contract_id integer not null references contracts (id),
     buy boolean not null,
     quantity numeric not null,
