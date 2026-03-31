@@ -65,6 +65,7 @@ impl SecretStore for AwsSecretStore {
     async fn get(&self, name: &str) -> Result<String, SecretError> {
         debug!(name, "fetching secret");
 
+        // TODO Configure and attach a default prefix.
         self.client
             .get_secret_value()
             .secret_id(name)
