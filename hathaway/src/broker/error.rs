@@ -1,6 +1,6 @@
 //! A broker error.
 
-use crate::{StoreError, broker_client::BrokerClientError};
+use crate::{JobProcessorError, StoreError, broker_client::BrokerClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -11,6 +11,8 @@ use core::{
 pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
+    /// A job processor error.
+    JobProcessor(JobProcessorError),
     /// A store error.
     Store(String),
 }
@@ -21,6 +23,7 @@ impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Client(error) => write!(formatter, "{error}"),
+            Self::JobProcessor(error) => write!(formatter, "job processor: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
     }
@@ -29,6 +32,12 @@ impl Display for BrokerError {
 impl From<BrokerClientError> for BrokerError {
     fn from(error: BrokerClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+impl From<JobProcessorError> for BrokerError {
+    fn from(error: JobProcessorError) -> Self {
+        Self::JobProcessor(error)
     }
 }
 

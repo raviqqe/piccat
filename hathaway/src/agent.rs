@@ -286,8 +286,9 @@ mod tests {
     use crate::{
         Decision, OrderType, Portfolio, Position, Tick, TickType, TickValue, TradeAction,
         TradeDecision, ai_client::StubAiClient, broker_client::StubBrokerClient,
-        contract_store::FakeContractStore, price_tick_store::FakePriceTickStore,
-        size_tick_store::FakeSizeTickStore, timer::StubTimer, trade_store::FakeTradeStore,
+        contract_store::FakeContractStore, job_processor::JobProcessor,
+        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore, timer::StubTimer,
+        trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
@@ -427,6 +428,7 @@ mod tests {
                     Arc::new(FakeContractStore::new(vec![sample_contract()])),
                     Arc::new(FakePriceTickStore::new(sample_price_ticks())),
                     Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
+                    Arc::new(JobProcessor::new()),
                 ),
                 store.clone(),
                 timer.clone(),
@@ -612,6 +614,7 @@ mod tests {
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
                 Arc::new(FakePriceTickStore::new(price_ticks)),
                 Arc::new(FakeSizeTickStore::new(size_ticks)),
+                Arc::new(JobProcessor::new()),
             ),
             client,
         )

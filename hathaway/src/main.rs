@@ -8,7 +8,7 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, OpenaiClient,
+    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor, OpenaiClient,
     PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
     SecretStore, TradingAgent, build_system_prompt,
 };
@@ -18,7 +18,8 @@ use opentelemetry_otlp::{LogExporter, SpanExporter};
 use opentelemetry_sdk::{logs::SdkLoggerProvider, trace::SdkTracerProvider};
 use rust_decimal::Decimal;
 use sqlx::PgPool;
-use tracing::info;
+use tokio::select;
+use tracing::{error, info};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
@@ -139,6 +140,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let result = run(arguments).await;
 
+    if let Err(error) = &result {
+        error!(%error, "unexpected termination");
+    }
+
     logger_provider.shutdown()?;
     tracer_provider.shutdown()?;
 
@@ -219,6 +224,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         hathaway::EnvironmentSecretStore::new()
     });
 
+    let job_processor = Arc::new(JobProcessor::new());
+
     let broker = Broker::new(
         Arc::new(
             InteractiveBrokersBrokerClient::new(
@@ -230,9 +237,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         Arc::new(PostgresContractStore::new(pool.clone())),
         Arc::new(PostgresPriceTickStore::new(pool.clone())),
         Arc::new(PostgresSizeTickStore::new(pool.clone())),
+        job_processor.clone(),
     );
 
-    TradingAgent::new(
+    let agent = TradingAgent::new(
         Box::new(OpenaiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
@@ -259,9 +267,12 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.min_rationale_length,
             arguments.min_risk_assessment_length,
         ),
-    )
-    .run()
-    .await?;
+    );
+
+    select! {
+        result = agent.run() => result?,
+        result = job_processor.run() => result?,
+    }
 
     Ok(())
 }
