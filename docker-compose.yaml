@@ -2,6 +2,7 @@ services:
   hathaway:
     build:
       context: .
+      dockerfile: hathaway/Dockerfile
       args:
         FEATURES: valkey
     depends_on:
@@ -27,7 +28,8 @@ services:
       timeout: 5s
       retries: 30
   ib-gateway:
-    image: gnzsnz/ib-gateway:10.37.1q
+    build:
+      context: ib-gateway
     environment:
       EXISTING_SESSION_DETECTED_ACTION: primary
       READ_ONLY_API: no
