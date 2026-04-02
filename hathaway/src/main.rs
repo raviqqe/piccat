@@ -17,6 +17,7 @@ use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{LogExporter, SpanExporter};
 use opentelemetry_sdk::{logs::SdkLoggerProvider, trace::SdkTracerProvider};
 use rust_decimal::Decimal;
+use rustls::crypto::aws_lc_rs::default_provider;
 use sqlx::PgPool;
 use tokio::select;
 use tracing::{error, info};
@@ -147,6 +148,10 @@ fn parse_percentage(value: &str) -> Result<Decimal, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    default_provider()
+        .install_default()
+        .map_err(|_| "default crypto provider not available")?;
+
     let arguments = Arguments::parse();
 
     if matches!(arguments.command, Some(Command::HealthCheck)) {

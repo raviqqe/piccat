@@ -5,6 +5,11 @@ services:
       dockerfile: hathaway/Dockerfile
       args:
         FEATURES: valkey
+    # TODO Watch files.
+    # develop:
+    #   watch:
+    #     - action: rebuild
+    #       path: ./hathaway
     depends_on:
       ib-gateway:
         condition: service_healthy
@@ -16,6 +21,7 @@ services:
       IB_GATEWAY_ADDRESS: ib-gateway:4004
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       POSTGRES_URL: postgres://postgres@postgres/hathaway
+      RUST_BACKTRACE: full
       RUST_LOG: hathaway=info
       VALKEY_URL: redis://valkey:6379
     healthcheck:
