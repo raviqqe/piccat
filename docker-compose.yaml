@@ -18,6 +18,14 @@ services:
       POSTGRES_URL: postgres://postgres@postgres/hathaway
       RUST_LOG: hathaway=info
       VALKEY_URL: redis://valkey:6379
+    healthcheck:
+      test:
+        - CMD
+        - /hathaway
+        - health-check
+      interval: 1s
+      timeout: 5s
+      retries: 30
   valkey:
     image: valkey/valkey:9.0.3
     healthcheck:

@@ -53,9 +53,10 @@ sqlx = { version = "0.8.6", default-features = false, features = [
 ] }
 tokio = { version = "1.50.0", features = [
   "macros",
+  "net",
   "rt-multi-thread",
   "signal",
-  "time"
+  "time",
 ] }
 tracing = "0.1.44"
 tracing-opentelemetry = "0.32.1"

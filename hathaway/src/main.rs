@@ -10,7 +10,7 @@ use duration_string::DurationString;
 use hathaway::{
     AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor, OpenaiClient,
     PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
-    SecretStore, TradingAgent, build_system_prompt,
+    SecretStore, TradingAgent, build_system_prompt, health_check,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
@@ -33,6 +33,7 @@ const DEFAULT_MIN_CASH_RESERVE: &str = "5";
 const DEFAULT_MAX_POSITION_SIZE: &str = "5";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
+const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
@@ -111,6 +112,9 @@ struct Arguments {
     /// An exchange.
     #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
     exchange: String,
+    /// A health check port.
+    #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
+    health_check_port: u16,
     /// A namespace prefix for AWS Secrets Manager secret names.
     #[cfg(feature = "aws")]
     #[arg(long, env)]
@@ -121,6 +125,14 @@ struct Arguments {
     /// The OpenTelemetry traces exporter.
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_traces_exporter: OtelExporter,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Probes a health check server.
+    HealthCheck,
 }
 
 fn parse_percentage(value: &str) -> Result<Decimal, String> {
@@ -136,6 +148,10 @@ fn parse_percentage(value: &str) -> Result<Decimal, String> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = Arguments::parse();
+
+    if matches!(arguments.command, Some(Command::HealthCheck)) {
+        return Ok(health_check::probe(arguments.health_check_port).await?);
+    }
 
     let (logger_provider, tracer_provider) = initialize_telemetry(
         &arguments.otel_logs_exporter,
@@ -275,6 +291,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     select! {
         result = agent.run() => result?,
+        result = health_check::serve(arguments.health_check_port) => result?,
         result = job_processor.run() => result?,
     }
 

@@ -13,6 +13,7 @@ mod contract_store;
 mod contract_value;
 mod decision;
 mod error;
+pub mod health_check;
 mod job_processor;
 mod market_data;
 mod order;
