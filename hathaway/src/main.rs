@@ -12,16 +12,24 @@ use hathaway::{
     PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
     SecretStore, TradingAgent, build_system_prompt, health_check,
 };
+#[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
+#[cfg(feature = "otel")]
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
+#[cfg(feature = "otel")]
 use opentelemetry_otlp::{LogExporter, SpanExporter};
+#[cfg(feature = "otel")]
 use opentelemetry_sdk::{logs::SdkLoggerProvider, trace::SdkTracerProvider};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 use sqlx::PgPool;
 use tokio::select;
 use tracing::{error, info};
+#[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
+
+#[cfg(feature = "otel")]
+const TRACE_SCOPE_NAME: &str = "hathaway";
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
@@ -35,12 +43,14 @@ const DEFAULT_MAX_POSITION_SIZE: &str = "5";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
+#[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
 const DEFAULT_CURRENCY: &str = "USD";
 const DEFAULT_EXCHANGE: &str = "SMART";
 
+#[cfg(feature = "otel")]
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum OtelExporter {
     Otlp,
@@ -121,9 +131,11 @@ struct Arguments {
     #[arg(long, env)]
     aws_secret_namespace: Option<String>,
     /// The OpenTelemetry logs exporter.
+    #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_logs_exporter: OtelExporter,
     /// The OpenTelemetry traces exporter.
+    #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_traces_exporter: OtelExporter,
     #[command(subcommand)]
@@ -158,10 +170,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    let (logger_provider, tracer_provider) = initialize_telemetry(
-        &arguments.otel_logs_exporter,
-        &arguments.otel_traces_exporter,
-    )?;
+    #[cfg(feature = "otel")]
+    let _providers =
+        initialize_telemetry(arguments.otel_logs_exporter, arguments.otel_traces_exporter)?;
+
+    #[cfg(not(feature = "otel"))]
+    tracing_subscriber::fmt::init();
 
     let result = run(arguments).await;
 
@@ -169,15 +183,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         error!(%error, "unexpected termination");
     }
 
-    logger_provider.shutdown()?;
-    tracer_provider.shutdown()?;
-
     result
 }
 
+#[cfg(feature = "otel")]
 fn initialize_telemetry(
-    logs_exporter: &OtelExporter,
-    traces_exporter: &OtelExporter,
+    logs_exporter: OtelExporter,
+    traces_exporter: OtelExporter,
 ) -> Result<(SdkLoggerProvider, SdkTracerProvider), Box<dyn Error>> {
     let mut logger_builder = SdkLoggerProvider::builder();
 
@@ -199,19 +211,17 @@ fn initialize_telemetry(
         OtelExporter::Otlp => {
             tracer_builder.with_batch_exporter(SpanExporter::builder().with_tonic().build()?)
         }
-        OtelExporter::Console => {
-            tracer_builder.with_simple_exporter(opentelemetry_stdout::SpanExporter::default())
-        }
-        OtelExporter::None => tracer_builder,
+        // No console output for traces.
+        OtelExporter::Console | OtelExporter::None => tracer_builder,
     };
 
     let tracer_provider = tracer_builder.build();
 
     tracing_subscriber::registry()
         .with(EnvFilter::from_default_env())
+        .with(tracing_subscriber::fmt::layer().json())
         .with(OpenTelemetryTracingBridge::new(&logger_provider))
-        .with(tracing_subscriber::fmt::layer())
-        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer("hathaway")))
+        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer(TRACE_SCOPE_NAME)))
         .init();
 
     Ok((logger_provider, tracer_provider))
