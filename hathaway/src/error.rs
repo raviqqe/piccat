@@ -16,6 +16,8 @@ pub enum Error {
     Broker(BrokerError),
     /// A cache error.
     Cache(CacheError),
+    /// A decimal conversion failure.
+    DecimalConversion(Decimal),
     /// An insufficient cash reserve.
     InsufficientCashReserve {
         /// A predicted ratio.
@@ -27,6 +29,13 @@ pub enum Error {
     JobProcessor(JobProcessorError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
+    /// A position size exceeding the maximum.
+    PositionSizeExceeded {
+        /// A predicted ratio.
+        ratio: Decimal,
+        /// A maximum ratio.
+        max_ratio: Decimal,
+    },
     /// A rationale that is too short.
     RationaleTooShort {
         /// An actual length.
@@ -40,13 +49,6 @@ pub enum Error {
         length: usize,
         /// A minimum length.
         min_length: usize,
-    },
-    /// A position size exceeding the maximum.
-    PositionSizeExceeded {
-        /// A predicted ratio.
-        ratio: Decimal,
-        /// A maximum ratio.
-        max_ratio: Decimal,
     },
     /// A secret store error.
     Secret(SecretError),
@@ -62,6 +64,9 @@ impl Display for Error {
             Self::Ai(error) => write!(formatter, "AI: {error}"),
             Self::Broker(error) => write!(formatter, "broker: {error}"),
             Self::Cache(error) => write!(formatter, "cache: {error}"),
+            Self::DecimalConversion(value) => {
+                write!(formatter, "failed to convert decimal {value} to float")
+            }
             Self::InsufficientCashReserve { ratio, min_ratio } => {
                 write!(
                     formatter,
@@ -71,6 +76,12 @@ impl Display for Error {
             Self::JobProcessor(error) => write!(formatter, "job processor: {error}"),
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
+            }
+            Self::PositionSizeExceeded { ratio, max_ratio } => {
+                write!(
+                    formatter,
+                    "position size exceeded: estimated {ratio}, maximum {max_ratio}"
+                )
             }
             Self::RationaleTooShort { length, min_length } => {
                 write!(
@@ -82,12 +93,6 @@ impl Display for Error {
                 write!(
                     formatter,
                     "risk assessment too short: {length} characters, minimum {min_length}"
-                )
-            }
-            Self::PositionSizeExceeded { ratio, max_ratio } => {
-                write!(
-                    formatter,
-                    "position size exceeded: estimated {ratio}, maximum {max_ratio}"
                 )
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
@@ -190,6 +195,14 @@ mod tests {
             }
             .to_string(),
             "position size exceeded: estimated 0.03, maximum 0.01",
+        );
+    }
+
+    #[test]
+    fn display_decimal_conversion() {
+        assert_eq!(
+            Error::DecimalConversion(Decimal::MAX).to_string(),
+            "failed to convert decimal 79228162514264337593543950335 to float",
         );
     }
 

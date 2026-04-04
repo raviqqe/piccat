@@ -11,7 +11,7 @@ use crate::{
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::collections::HashMap;
 use tokio::{spawn, try_join};
 use tracing::{error, info, instrument, warn};
@@ -72,7 +72,7 @@ impl TradingAgent {
                 .run_cycle(&contracts, previous_time, current_time)
                 .await
             {
-                error!(%error, "cycle failed");
+                error!(monotonic_counter.cycle.errors = 1, %error, "cycle failed");
 
                 info!(
                     backoff_seconds = self.config.error_backoff().as_secs_f64(),
@@ -105,6 +105,11 @@ impl TradingAgent {
             .await?;
 
         info!(
+            gauge.portfolio.cash = portfolio
+                .cash()
+                .to_f64()
+                .ok_or(Error::DecimalConversion(portfolio.cash()))?,
+            gauge.portfolio.positions = portfolio.positions().len() as f64,
             cash = %portfolio.cash(),
             positions = portfolio.positions().len(),
             concluded_submissions = concluded_submissions.len(),
@@ -118,6 +123,7 @@ impl TradingAgent {
         let orders = self.trade_store.create_decision(decision.trade()).await?;
 
         info!(
+            monotonic_counter.trade.actions = decision.trade().actions().len(),
             actions = decision.trade().actions().len(),
             outlook = &decision.trade().market_outlook()[..decision
                 .trade()
@@ -175,7 +181,7 @@ impl TradingAgent {
             .await,
         ) {
             if let Err(error) = result {
-                warn!(contract_id = %action.order().contract_id(), %error, "skipping order");
+                warn!(monotonic_counter.orders.skipped = 1, contract_id = %action.order().contract_id(), %error, "skipping order");
             }
         }
 
@@ -183,7 +189,14 @@ impl TradingAgent {
             .cycle_interval()
             .max(self.config.min_cycle_interval());
 
-        info!(sleep_seconds = interval.as_secs_f64(), "cycle completed",);
+        info!(
+            monotonic_counter.cycles = 1,
+            gauge.portfolio.value = total_value
+                .to_f64()
+                .ok_or(Error::DecimalConversion(total_value))?,
+            sleep_seconds = interval.as_secs_f64(),
+            "cycle completed",
+        );
 
         self.timer.sleep(interval).await;
 
@@ -219,6 +232,12 @@ impl TradingAgent {
         self.trade_store
             .create_order_submission(&OrderSubmission::new(order.id()))
             .await?;
+        info!(
+            monotonic_counter.orders.submitted = 1,
+            side = %order.side(),
+            contract_id = %order.contract_id(),
+            "order submitted",
+        );
 
         let order = order.clone();
         let broker = self.broker.clone();
@@ -240,6 +259,7 @@ impl TradingAgent {
 
             match result {
                 Ok(fulfillment) => info!(
+                    monotonic_counter.orders.fulfilled = 1,
                     side = %order.side(),
                     order_type = %order.r#type(),
                     quantity = %order.quantity(),
@@ -248,7 +268,7 @@ impl TradingAgent {
                     "fulfilled order",
                 ),
                 Err(error) => {
-                    warn!(contract_id = %order.contract_id(), %error, "order submission failed")
+                    warn!(monotonic_counter.orders.failed = 1, contract_id = %order.contract_id(), %error, "order submission failed");
                 }
             }
         });
