@@ -30,13 +30,16 @@ opentelemetry-appender-tracing = { version = "0.31.1", optional = true }
 opentelemetry-otlp = { version = "0.31.1", features = [
   "grpc-tonic",
   "logs",
+  "metrics",
 ], optional = true }
 opentelemetry_sdk = { version = "0.31.0", features = [
   "logs",
+  "metrics",
   "rt-tokio",
 ], optional = true }
 opentelemetry-stdout = { version = "0.31.0", default-features = false, features = [
   "logs",
+  "metrics",
   "trace",
 ], optional = true }
 redis = { version = "1.1.0", default-features = false, features = [
@@ -66,7 +69,9 @@ tokio = { version = "1.50.0", features = [
   "time"
 ] }
 tracing = "0.1.44"
-tracing-opentelemetry = { version = "0.32.1", optional = true }
+tracing-opentelemetry = { version = "0.32.1", features = [
+  "metrics",
+], optional = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 uuid = { version = "1.23.0", features = ["serde", "v7"] }
 webpki-root-certs = { version = "1.0.6", optional = true }

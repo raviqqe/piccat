@@ -39,5 +39,4 @@ missing_docs = "deny"
 warnings = "deny"
 
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "thin"
