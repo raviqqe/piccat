@@ -78,7 +78,7 @@ struct Arguments {
     /// The TWS or IB Gateway address (host:port).
     #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
     ib_gateway_address: String,
-    /// The TWS API client identifier.
+    /// The TWS API client ID.
     #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
     ib_client_id: i32,
     /// The PostgreSQL database URL.
@@ -302,6 +302,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             InteractiveBrokersBrokerClient::new(
                 &arguments.ib_gateway_address,
                 arguments.ib_client_id,
+                &secret_store.get("ib_account_id").await?,
             )
             .await?,
         ),

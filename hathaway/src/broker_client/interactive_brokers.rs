@@ -2,8 +2,7 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    ContractValue, Order, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick,
-    TickValue,
+    ContractValue, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick, TickValue,
 };
 use async_trait::async_trait;
 use chrono::Utc;
@@ -19,7 +18,7 @@ use ibapi::{
     contracts::{Contract, SecurityType},
     market_data::realtime::{TickType, TickTypes},
     orders::{
-        Action, PlaceOrder,
+        Action, Order, PlaceOrder,
         order_builder::{limit_order, market_order},
     },
     prelude::Exchange,
@@ -68,16 +67,24 @@ macro_rules! handle_notice {
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersBrokerClient {
     client: Client,
+    account_id: String,
 }
 
 impl InteractiveBrokersBrokerClient {
     /// Creates a broker client.
-    pub async fn new(address: &str, client_id: i32) -> Result<Self, BrokerClientError> {
+    pub async fn new(
+        address: &str,
+        client_id: i32,
+        account_id: &str,
+    ) -> Result<Self, BrokerClientError> {
         let client = Client::connect(address, client_id).await?;
 
         client.next_valid_order_id().await?;
 
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            account_id: account_id.into(),
+        })
     }
 
     async fn fetch_cash_balance(&self) -> Result<Decimal, BrokerClientError> {
@@ -90,9 +97,9 @@ impl InteractiveBrokersBrokerClient {
         while let Some(result) = subscription.next().await.transpose()? {
             match result {
                 AccountSummaryResult::Summary(summary)
-                    if summary.tag.as_str() == CASH_VALUE_TAG =>
+                    if summary.tag.as_str() == CASH_VALUE_TAG
+                        && summary.account == self.account_id =>
                 {
-                    // TODO Filter by an account ID.
                     // TODO Check a currency.
                     cash += summary.value.parse::<Decimal>()?;
                 }
@@ -124,8 +131,7 @@ impl InteractiveBrokersBrokerClient {
         while let Some(update) = subscription.next().await.transpose()? {
             match update {
                 PositionUpdate::PositionEnd => break,
-                PositionUpdate::Position(position) => {
-                    // TODO Filter by an account ID.
+                PositionUpdate::Position(position) if position.account == self.account_id => {
                     let quantity = position.position.try_into()?;
                     let contract = &position.contract;
 
@@ -157,6 +163,7 @@ impl InteractiveBrokersBrokerClient {
                         );
                     }
                 }
+                PositionUpdate::Position(_) => {}
             }
         }
 
@@ -407,7 +414,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn submit_order(
         &self,
-        order: &Order,
+        order: &crate::Order,
         contract: &crate::Contract,
     ) -> Result<OrderFulfillment, BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
@@ -423,15 +430,18 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .place_order(
                 order_id,
                 &contract.into(),
-                &match order.r#type() {
-                    OrderType::Limit { price } => limit_order(
-                        order.side().into(),
-                        quantity,
-                        price.try_into().map_err(|error| {
-                            BrokerClientError::new(format!("invalid limit price: {error}"))
-                        })?,
-                    ),
-                    OrderType::Market => market_order(order.side().into(), quantity),
+                &Order {
+                    account: self.account_id.clone(),
+                    ..match order.r#type() {
+                        OrderType::Limit { price } => limit_order(
+                            order.side().into(),
+                            quantity,
+                            price.try_into().map_err(|error| {
+                                BrokerClientError::new(format!("invalid limit price: {error}"))
+                            })?,
+                        ),
+                        OrderType::Market => market_order(order.side().into(), quantity),
+                    }
                 },
             )
             .await?;
@@ -553,9 +563,10 @@ mod tests {
         use tokio::time::timeout;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
+        const ACCOUNT_ID: &str = "DU0000000";
 
         async fn create_client(client_id: i32) -> InteractiveBrokersBrokerClient {
-            InteractiveBrokersBrokerClient::new(GATEWAY_ADDRESS, client_id)
+            InteractiveBrokersBrokerClient::new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID)
                 .await
                 .unwrap()
         }

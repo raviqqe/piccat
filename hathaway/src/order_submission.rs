@@ -36,7 +36,7 @@ impl OrderSubmission {
         }
     }
 
-    /// Returns the order identifier.
+    /// Returns the order ID.
     pub const fn order_id(&self) -> Uuid {
         self.order_id
     }

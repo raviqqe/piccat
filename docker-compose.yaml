@@ -18,6 +18,7 @@ services:
       valkey:
         condition: service_healthy
     environment:
+      IB_ACCOUNT_ID: ${IB_ACCOUNT_ID}
       IB_GATEWAY_ADDRESS: ib-gateway:4004
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       POSTGRES_URL: postgres://postgres@postgres/hathaway

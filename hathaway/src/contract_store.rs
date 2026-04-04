@@ -16,7 +16,7 @@ pub trait ContractStore {
     /// Creates a contract.
     async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError>;
 
-    /// Returns a contract by identifier.
+    /// Returns a contract by ID.
     async fn get(&self, id: ContractId) -> Result<Contract, StoreError>;
 
     /// Finds a contract by symbol, currency, and exchange.
