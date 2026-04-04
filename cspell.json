@@ -1,6 +1,8 @@
 {
   "words": [
     "aquasecurity",
+    "awsemf",
+    "awsxray",
     "backtest",
     "backtesting",
     "bigserial",
@@ -34,6 +36,7 @@
     "raviqqe",
     "rediss",
     "roic",
+    "rollup",
     "rustls",
     "rustsec",
     "serde",
