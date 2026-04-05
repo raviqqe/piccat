@@ -1,4 +1,4 @@
-//! Hathaway, the AI-powered stock and ETF trading agent.
+//! Hathaway.
 
 extern crate alloc;
 
@@ -8,9 +8,9 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor, OpenaiClient,
-    PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
-    SecretStore, TradingAgent, build_system_prompt, health_check,
+    Agent, AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor,
+    OpenaiClient, PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore,
+    PostgresTradeStore, SecretStore, build_system_prompt, health_check,
 };
 #[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
@@ -67,7 +67,7 @@ const DEFAULT_SYMBOLS: &[&str] = &[
 ];
 
 #[derive(clap::Parser)]
-#[command(about = "AI-powered stock and ETF trading agent", version)]
+#[command(about = "The asset management agent", version)]
 struct Arguments {
     /// The OpenAI model to use.
     #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
@@ -312,7 +312,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         job_processor.clone(),
     );
 
-    let agent = TradingAgent::new(
+    let agent = Agent::new(
         Box::new(OpenaiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,

@@ -1,10 +1,10 @@
-//! Trading agent configuration.
+//! An agent configuration.
 
 use alloc::vec::Vec;
 use rust_decimal::Decimal;
 use tokio::time::Duration;
 
-/// Configuration for a trading agent.
+/// An agent configuration.
 #[derive(Clone, Debug)]
 pub struct AgentConfig {
     symbols: Vec<String>,
