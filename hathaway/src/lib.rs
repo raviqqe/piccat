@@ -1,4 +1,4 @@
-//! Hathaway, the AI-powered stock and ETF trading agent.
+//! Hathaway.
 
 extern crate alloc;
 
@@ -37,7 +37,7 @@ mod trade_decision;
 mod trade_store;
 
 pub use self::{
-    agent::{AgentConfig, TradingAgent},
+    agent::{Agent, AgentConfig},
     ai_client::{AiClient, AiClientError, OpenaiClient},
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},

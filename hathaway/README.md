@@ -15,7 +15,7 @@ Hathaway is an AI-powered stock and ETF trading agent that runs as a persistent 
 ```mermaid
 graph TD
   main["main.rs<br/>(wiring & configuration)"]
-  agent["TradingAgent<br/>(orchestration & risk rules)"]
+  agent["Agent<br/>(orchestration & risk rules)"]
   ai[AiClient]
   broker[BrokerClient]
   store[TradeStore]

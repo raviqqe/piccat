@@ -1,4 +1,4 @@
-//! A trading agent.
+//! An agent.
 
 mod config;
 
@@ -18,8 +18,8 @@ use tracing::{error, info, instrument, warn};
 
 const MAX_MARKET_OUTLOOK_LENGTH: usize = 80;
 
-/// A trading agent.
-pub struct TradingAgent {
+/// An agent.
+pub struct Agent {
     ai_client: Box<dyn AiClient>,
     broker: Broker,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
@@ -27,7 +27,7 @@ pub struct TradingAgent {
     config: AgentConfig,
 }
 
-impl TradingAgent {
+impl Agent {
     /// Creates an agent.
     pub fn new(
         ai_client: Box<dyn AiClient>,
@@ -47,7 +47,7 @@ impl TradingAgent {
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
-        info!("starting trading agent");
+        info!("starting agent");
 
         let contracts = join_all(self.config.symbols().iter().map(|symbol| {
             self.broker
@@ -61,7 +61,7 @@ impl TradingAgent {
             .subscribe_contracts(&contracts.iter().map(Contract::id).collect())
             .await?;
 
-        info!(contracts = contracts.len(), "starting trading agent loop");
+        info!(contracts = contracts.len(), "starting agent loop");
 
         let mut previous_time = self.timer.now().await;
 
@@ -429,7 +429,7 @@ mod tests {
     fn create_agent(
         decisions: Vec<Result<Decision, crate::AiClientError>>,
     ) -> (
-        TradingAgent,
+        Agent,
         Arc<StubBrokerClient>,
         Arc<FakeTradeStore>,
         Arc<StubTimer>,
@@ -441,7 +441,7 @@ mod tests {
         decisions: Vec<Result<Decision, crate::AiClientError>>,
         config: AgentConfig,
     ) -> (
-        TradingAgent,
+        Agent,
         Arc<StubBrokerClient>,
         Arc<FakeTradeStore>,
         Arc<StubTimer>,
@@ -451,7 +451,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
 
         (
-            TradingAgent::new(
+            Agent::new(
                 Box::new(StubAiClient::new(decisions)),
                 Broker::new(
                     client.clone(),
@@ -674,7 +674,7 @@ mod tests {
             vec![],
         );
         let store = Arc::new(FakeTradeStore::new());
-        let agent = TradingAgent::new(
+        let agent = Agent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
@@ -743,7 +743,7 @@ mod tests {
             vec![],
         );
         let store = Arc::new(FakeTradeStore::new());
-        let agent = TradingAgent::new(
+        let agent = Agent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![TradeAction::new(
@@ -811,7 +811,7 @@ mod tests {
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
         );
-        let agent = TradingAgent::new(
+        let agent = Agent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![],
@@ -858,7 +858,7 @@ mod tests {
         #[test]
         fn calculate_for_limit_order_without_existing_position() {
             assert_eq!(
-                TradingAgent::calculate_position_size(
+                Agent::calculate_position_size(
                     &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
@@ -878,7 +878,7 @@ mod tests {
         #[test]
         fn calculate_for_market_order_without_existing_position() {
             assert_eq!(
-                TradingAgent::calculate_position_size(
+                Agent::calculate_position_size(
                     &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
@@ -896,7 +896,7 @@ mod tests {
         #[test]
         fn include_existing_position_with_market_data() {
             assert_eq!(
-                TradingAgent::calculate_position_size(
+                Agent::calculate_position_size(
                     &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
@@ -924,7 +924,7 @@ mod tests {
         #[test]
         fn fall_back_to_cost_basis_without_market_data() {
             assert_eq!(
-                TradingAgent::calculate_position_size(
+                Agent::calculate_position_size(
                     &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
@@ -952,7 +952,7 @@ mod tests {
         #[test]
         fn fail_for_market_order_without_market_data() {
             assert_eq!(
-                TradingAgent::calculate_position_size(
+                Agent::calculate_position_size(
                     &OrderValue::new(
                         ContractId::new(0),
                         OrderSide::Buy,
@@ -1021,7 +1021,7 @@ mod tests {
     async fn accept_cycle_with_empty_portfolio() {
         let (broker, _) =
             create_broker_with(Portfolio::new(Default::default(), vec![]), vec![], vec![]);
-        let agent = TradingAgent::new(
+        let agent = Agent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![],
@@ -1049,7 +1049,7 @@ mod tests {
             vec![],
             vec![],
         );
-        let agent = TradingAgent::new(
+        let agent = Agent::new(
             Box::new(StubAiClient::new(vec![Ok(Decision::new(
                 TradeDecision::new(
                     vec![],
