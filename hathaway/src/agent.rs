@@ -104,13 +104,18 @@ impl TradingAgent {
             .order_submissions(previous_time, current_time)
             .await?;
 
+        let cash = portfolio
+            .cash()
+            .get(self.config.currency())
+            .copied()
+            .unwrap_or(Decimal::ZERO);
+
         info!(
-            gauge.portfolio.cash = portfolio
-                .cash()
+            gauge.portfolio.cash = cash
                 .to_f64()
-                .ok_or(Error::DecimalConversion(portfolio.cash()))?,
+                .ok_or(Error::DecimalConversion(cash))?,
             gauge.portfolio.positions = portfolio.positions().len() as f64,
-            cash = %portfolio.cash(),
+            cash = %cash,
             positions = portfolio.positions().len(),
             concluded_submissions = concluded_submissions.len(),
             "portfolio",
@@ -146,7 +151,7 @@ impl TradingAgent {
             .iter()
             .filter_map(|data| Some((data.contract_id(), data.last().or(data.close())?)))
             .collect::<HashMap<_, _>>();
-        let total_value = portfolio.cash()
+        let total_value = cash
             + portfolio
                 .positions()
                 .values()
@@ -158,7 +163,7 @@ impl TradingAgent {
                     }
                 })
                 .sum::<Decimal>();
-        let cash_ratio = portfolio.cash() / total_value;
+        let cash_ratio = cash / total_value;
 
         if cash_ratio < self.config.min_cash_reserve_ratio() {
             return Err(Error::InsufficientCashReserve {
@@ -310,6 +315,7 @@ mod tests {
         price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore, timer::StubTimer,
         trade_store::FakeTradeStore,
     };
+    use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
@@ -338,9 +344,13 @@ mod tests {
         )
     }
 
+    fn usd_cash(amount: Decimal) -> BTreeMap<String, Decimal> {
+        [("USD".into(), amount)].into()
+    }
+
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
-            Decimal::new(100_000_00, 2),
+            usd_cash(Decimal::new(100_000_00, 2)),
             vec![Position::new(
                 sample_contract().id(),
                 Decimal::new(10, 0),
@@ -653,7 +663,7 @@ mod tests {
         // Position ratio: (5 × $100 + 2 × $100) / $1,000 = 0.70 > 0.10 maximum.
         let (broker, client) = create_broker_with(
             Portfolio::new(
-                Decimal::new(500_00, 2),
+                usd_cash(Decimal::new(500_00, 2)),
                 vec![Position::new(
                     sample_contract().id(),
                     Decimal::new(5, 0),
@@ -722,7 +732,7 @@ mod tests {
         // Position ratio: 1 × $100 / $1,000 = 0.10 = 0.10 maximum.
         let (broker, client) = create_broker_with(
             Portfolio::new(
-                Decimal::new(500_00, 2),
+                usd_cash(Decimal::new(500_00, 2)),
                 vec![Position::new(
                     other_contract().id(),
                     Decimal::new(5, 0),
@@ -791,7 +801,7 @@ mod tests {
         // Cash reserve ratio: $100 / ($100 + 3 × $100) = 0.25 < 0.50 minimum.
         let (broker, _) = create_broker_with(
             Portfolio::new(
-                Decimal::new(100_00, 2),
+                usd_cash(Decimal::new(100_00, 2)),
                 vec![Position::new(
                     ContractId::new(0),
                     Decimal::new(3, 0),
@@ -857,7 +867,7 @@ mod tests {
                         },
                         Decimal::new(5, 0),
                     ),
-                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &Portfolio::new(usd_cash(Decimal::new(10_000_00, 2)), vec![]),
                     &market_data(&[]),
                 )
                 .unwrap(),
@@ -875,7 +885,7 @@ mod tests {
                         OrderType::Market,
                         Decimal::new(3, 0),
                     ),
-                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &Portfolio::new(usd_cash(Decimal::new(10_000_00, 2)), vec![]),
                     &market_data(&[(ContractId::new(0), Decimal::new(150_00, 2))]),
                 )
                 .unwrap(),
@@ -896,7 +906,7 @@ mod tests {
                         Decimal::new(2, 0),
                     ),
                     &Portfolio::new(
-                        Decimal::new(10_000_00, 2),
+                        usd_cash(Decimal::new(10_000_00, 2)),
                         vec![Position::new(
                             ContractId::new(0),
                             Decimal::new(5, 0),
@@ -924,7 +934,7 @@ mod tests {
                         Decimal::new(2, 0),
                     ),
                     &Portfolio::new(
-                        Decimal::new(10_000_00, 2),
+                        usd_cash(Decimal::new(10_000_00, 2)),
                         vec![Position::new(
                             ContractId::new(0),
                             Decimal::new(5, 0),
@@ -949,7 +959,7 @@ mod tests {
                         OrderType::Market,
                         Decimal::new(1, 0),
                     ),
-                    &Portfolio::new(Decimal::new(10_000_00, 2), vec![]),
+                    &Portfolio::new(usd_cash(Decimal::new(10_000_00, 2)), vec![]),
                     &market_data(&[]),
                 )
                 .unwrap_err(),

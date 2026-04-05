@@ -314,7 +314,7 @@ mod tests {
 
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
-            Decimal::new(100_000_00, 2),
+            [("USD".into(), Decimal::new(100_000_00, 2))].into(),
             vec![Position::new(
                 ContractId::new(0),
                 Decimal::new(10, 0),
@@ -346,7 +346,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(portfolio.cash(), Decimal::new(100_000_00, 2));
+        assert_eq!(portfolio.cash()["USD"], Decimal::new(100_000_00, 2),);
         assert_eq!(portfolio.positions().len(), 1);
     }
 
