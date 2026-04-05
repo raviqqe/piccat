@@ -4,6 +4,7 @@ use super::{BrokerClient, BrokerClientError};
 use crate::{
     ContractValue, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick, TickValue,
 };
+use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use chrono::Utc;
 use core::{
@@ -87,12 +88,12 @@ impl InteractiveBrokersBrokerClient {
         })
     }
 
-    async fn fetch_cash_balance(&self) -> Result<Decimal, BrokerClientError> {
+    async fn fetch_cash_balance(&self) -> Result<BTreeMap<String, Decimal>, BrokerClientError> {
         let mut subscription = self
             .client
             .account_summary(&AccountGroup::from("All"), &[CASH_VALUE_TAG])
             .await?;
-        let mut cash = Decimal::ZERO;
+        let mut cash = BTreeMap::new();
 
         while let Some(result) = subscription.next().await.transpose()? {
             match result {
@@ -100,8 +101,8 @@ impl InteractiveBrokersBrokerClient {
                     if summary.tag.as_str() == CASH_VALUE_TAG
                         && summary.account == self.account_id =>
                 {
-                    // TODO Check a currency.
-                    cash += summary.value.parse::<Decimal>()?;
+                    *cash.entry(summary.currency.clone()).or_default() +=
+                        summary.value.parse::<Decimal>()?;
                 }
                 AccountSummaryResult::Summary(_) => {}
                 AccountSummaryResult::End => break,
@@ -581,7 +582,12 @@ mod tests {
             let client = create_client(101).await;
             let portfolio = client.portfolio(&[]).await.unwrap();
 
-            assert!(portfolio.cash() >= Decimal::ZERO);
+            assert!(
+                portfolio
+                    .cash()
+                    .values()
+                    .all(|&value| value >= Decimal::ZERO)
+            );
         }
 
         #[tokio::test]

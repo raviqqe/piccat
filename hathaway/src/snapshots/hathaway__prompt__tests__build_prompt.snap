@@ -144,7 +144,9 @@ You will receive a JSON object with the following structure:
     }
   ],
   "portfolio": {
-    "cash": "100000.00",
+    "cash": {
+      "USD": "100000.00"
+    },
     "positions": {
       "1": {
         "average_cost": "150.00",

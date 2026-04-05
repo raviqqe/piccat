@@ -97,7 +97,7 @@ fn build_input_example() -> String {
         &serde_json::from_str::<serde_json::Value>(&build_user_prompt(
             slice::from_ref(&contract),
             &Portfolio::new(
-                Decimal::new(10_000_000, 2),
+                [("USD".into(), Decimal::new(10_000_000, 2))].into(),
                 vec![Position::new(
                     contract.id(),
                     Decimal::new(10, 0),
@@ -193,7 +193,7 @@ mod tests {
         let prompt = build_user_prompt(
             slice::from_ref(&contract),
             &Portfolio::new(
-                Decimal::new(1_000_000, 2),
+                [("USD".into(), Decimal::new(1_000_000, 2))].into(),
                 vec![Position::new(
                     contract.id(),
                     Decimal::new(10, 0),
@@ -238,7 +238,7 @@ mod tests {
 
         let prompt = build_user_prompt(
             &[],
-            &Portfolio::new(Decimal::new(1_000_000, 2), vec![]),
+            &Portfolio::new([("USD".into(), Decimal::new(1_000_000, 2))].into(), vec![]),
             &[],
             &[(order, submission)],
         );
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn build_user_prompt_with_empty_inputs() {
-        let prompt = build_user_prompt(&[], &Portfolio::new(Decimal::ZERO, vec![]), &[], &[]);
+        let prompt = build_user_prompt(&[], &Portfolio::new(Default::default(), vec![]), &[], &[]);
 
         assert!(prompt.contains("contracts"));
         assert!(prompt.contains("portfolio"));
