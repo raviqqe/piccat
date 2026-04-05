@@ -163,7 +163,7 @@ impl TradingAgent {
                     }
                 })
                 .sum::<Decimal>();
-        let cash_ratio = cash / total_value;
+        let cash_ratio = cash.checked_div(total_value).unwrap_or(Decimal::ONE);
 
         if cash_ratio < self.config.min_cash_reserve_ratio() {
             return Err(Error::InsufficientCashReserve {
@@ -1015,5 +1015,58 @@ mod tests {
             .unwrap();
 
         assert!(broker.submitted_orders().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn accept_cycle_with_empty_portfolio() {
+        let (broker, _) =
+            create_broker_with(Portfolio::new(Default::default(), vec![]), vec![], vec![]);
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(Decision::new(
+                TradeDecision::new(
+                    vec![],
+                    "Hold".into(),
+                    "Portfolio risk remains low with balanced exposure across all sectors".into(),
+                ),
+                Duration::from_secs(300),
+            ))])),
+            broker,
+            Arc::new(FakeTradeStore::new()),
+            Arc::new(StubTimer::new(vec![])),
+            default_config(),
+        );
+
+        agent
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn accept_cycle_with_cash_in_different_currency() {
+        let (broker, _) = create_broker_with(
+            Portfolio::new([("EUR".into(), Decimal::new(100_000_00, 2))].into(), vec![]),
+            vec![],
+            vec![],
+        );
+        let agent = TradingAgent::new(
+            Box::new(StubAiClient::new(vec![Ok(Decision::new(
+                TradeDecision::new(
+                    vec![],
+                    "Hold".into(),
+                    "Portfolio risk remains low with balanced exposure across all sectors".into(),
+                ),
+                Duration::from_secs(300),
+            ))])),
+            broker,
+            Arc::new(FakeTradeStore::new()),
+            Arc::new(StubTimer::new(vec![])),
+            default_config(),
+        );
+
+        agent
+            .run_cycle(&[sample_contract()], DateTime::<Utc>::MIN_UTC, Utc::now())
+            .await
+            .unwrap();
     }
 }
