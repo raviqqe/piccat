@@ -6,6 +6,7 @@ updates:
       interval: daily
   - package-ecosystem: docker
     directories:
+      - /adot
       - /hathaway
       - /ib-gateway
     schedule:
