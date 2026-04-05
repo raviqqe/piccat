@@ -149,7 +149,7 @@ impl TradingAgent {
         let total_value = portfolio.cash()
             + portfolio
                 .positions()
-                .iter()
+                .values()
                 .map(|position| {
                     if let Some(&price) = market_data.get(&position.contract_id()) {
                         position.market_value(price)

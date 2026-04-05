@@ -1,6 +1,7 @@
 //! A portfolio.
 
 use crate::{ContractId, Position};
+use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -8,14 +9,19 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Portfolio {
     cash: Decimal,
-    // TODO Use `HashMap`.
-    positions: Vec<Position>,
+    positions: BTreeMap<ContractId, Position>,
 }
 
 impl Portfolio {
     /// Creates a portfolio.
-    pub const fn new(cash: Decimal, positions: Vec<Position>) -> Self {
-        Self { cash, positions }
+    pub fn new(cash: Decimal, positions: Vec<Position>) -> Self {
+        Self {
+            cash,
+            positions: positions
+                .into_iter()
+                .map(|position| (position.contract_id(), position))
+                .collect(),
+        }
     }
 
     /// Returns the available cash balance.
@@ -24,15 +30,13 @@ impl Portfolio {
     }
 
     /// Returns all held positions.
-    pub fn positions(&self) -> &[Position] {
+    pub const fn positions(&self) -> &BTreeMap<ContractId, Position> {
         &self.positions
     }
 
     /// Finds a position by its contract ID.
     pub fn position(&self, contract_id: ContractId) -> Option<&Position> {
-        self.positions
-            .iter()
-            .find(|position| position.contract_id() == contract_id)
+        self.positions.get(&contract_id)
     }
 }
 

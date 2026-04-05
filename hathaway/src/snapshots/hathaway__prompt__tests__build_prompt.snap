@@ -145,13 +145,13 @@ You will receive a JSON object with the following structure:
   ],
   "portfolio": {
     "cash": "100000.00",
-    "positions": [
-      {
+    "positions": {
+      "1": {
         "average_cost": "150.00",
         "contract_id": 1,
         "quantity": "10"
       }
-    ]
+    }
   }
 }
 ```
