@@ -1,0 +1,114 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$defs": {
+    "ContractId": {
+      "description": "A contract ID.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "OrderSide": {
+      "description": "A side of an order.",
+      "oneOf": [
+        {
+          "const": "buy",
+          "description": "A buy order.",
+          "type": "string"
+        },
+        {
+          "const": "sell",
+          "description": "A sell order.",
+          "type": "string"
+        }
+      ]
+    },
+    "OrderType": {
+      "description": "A type of an order.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Executes at the specified price or better.",
+          "properties": {
+            "limit": {
+              "additionalProperties": false,
+              "properties": {
+                "price": {
+                  "description": "A limit price.",
+                  "pattern": "^-?\\d+(\\.\\d+)?([eE]\\d+)?$",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "price"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "limit"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "market",
+          "description": "Executes at the best available price.",
+          "type": "string"
+        }
+      ]
+    },
+    "OrderValue": {
+      "additionalProperties": false,
+      "description": "An order.",
+      "properties": {
+        "contract_id": {
+          "$ref": "#/$defs/ContractId"
+        },
+        "quantity": {
+          "pattern": "^-?\\d+(\\.\\d+)?([eE]\\d+)?$",
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "side": {
+          "$ref": "#/$defs/OrderSide"
+        },
+        "type": {
+          "$ref": "#/$defs/OrderType"
+        }
+      },
+      "required": [
+        "contract_id",
+        "side",
+        "type",
+        "quantity"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An order submission input.",
+  "properties": {
+    "order": {
+      "$ref": "#/$defs/OrderValue",
+      "description": "The order to submit."
+    },
+    "rationale": {
+      "description": "A 2-4 sentence rationale for this trade.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "order",
+    "rationale"
+  ],
+  "title": "OrderSubmissionInput",
+  "type": "object"
+}

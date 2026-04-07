@@ -9,8 +9,9 @@ use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor,
-    OpenaiClient, PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore,
-    PostgresTradeStore, SecretStore, build_system_prompt, health_check,
+    JsonAiClientAdapter, OpenaiClient, PostgresContractStore, PostgresPriceTickStore,
+    PostgresSizeTickStore, PostgresTradeStore, SecretStore, ToolExecutor, ToolExecutorConfig,
+    build_system_prompt, health_check,
 };
 #[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
@@ -40,15 +41,15 @@ const DEFAULT_IB_CLIENT_ID: i32 = 1;
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
+// TODO Use [0, 1].
 const DEFAULT_MIN_CASH_RESERVE: &str = "5";
-const DEFAULT_MAX_POSITION_SIZE: &str = "5";
+// TODO Use [0, 1].
+const DEFAULT_MAX_POSITION_SIZE: &str = "10";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
-const DEFAULT_MIN_CYCLE_INTERVAL: &str = "1s";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
-const DEFAULT_MIN_RISK_ASSESSMENT_LENGTH: usize = 50;
 const DEFAULT_CURRENCY: &str = "USD";
 const DEFAULT_EXCHANGE: &str = "SMART";
 
@@ -110,15 +111,9 @@ struct Arguments {
     /// A backoff duration after errors.
     #[arg(long, env, default_value = DEFAULT_ERROR_BACKOFF)]
     error_backoff: DurationString,
-    /// A minimum cycle interval.
-    #[arg(long, env, default_value = DEFAULT_MIN_CYCLE_INTERVAL)]
-    min_cycle_interval: DurationString,
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
-    /// A minimum risk assessment length in characters.
-    #[arg(long, env, default_value_t = DEFAULT_MIN_RISK_ASSESSMENT_LENGTH)]
-    min_risk_assessment_length: usize,
     /// A currency.
     #[arg(long, env, default_value = DEFAULT_CURRENCY)]
     currency: String,
@@ -312,33 +307,38 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         job_processor.clone(),
     );
 
+    let timer = Arc::new(ClockTimer::new());
+
+    let executor = ToolExecutor::new(
+        broker,
+        timer.clone(),
+        Arc::new(PostgresTradeStore::new(pool)),
+        &symbols,
+        &arguments.exchange,
+        ToolExecutorConfig::new(
+            arguments.currency,
+            arguments.min_rationale_length,
+            arguments.max_position_size / Decimal::ONE_HUNDRED,
+            arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
+        ),
+    )
+    .await?;
+
     let agent = Agent::new(
-        Box::new(OpenaiClient::new(
+        executor,
+        Box::new(JsonAiClientAdapter::new(Box::new(OpenaiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
             build_system_prompt(
+                &symbols,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
-                arguments.min_cycle_interval.into(),
                 arguments.min_rationale_length,
-                arguments.min_risk_assessment_length,
             ),
             arguments.openai_temperature,
-        )),
-        broker,
-        Arc::new(PostgresTradeStore::new(pool)),
-        Arc::new(ClockTimer::new()),
-        AgentConfig::new(
-            symbols,
-            arguments.currency,
-            arguments.exchange,
-            arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
-            arguments.max_position_size / Decimal::ONE_HUNDRED,
-            arguments.min_cycle_interval.into(),
-            arguments.error_backoff.into(),
-            arguments.min_rationale_length,
-            arguments.min_risk_assessment_length,
-        ),
+        )))),
+        timer,
+        AgentConfig::new(arguments.error_backoff.into()),
     );
 
     select! {

@@ -11,7 +11,6 @@ mod contract;
 mod contract_id;
 mod contract_store;
 mod contract_value;
-mod decision;
 mod error;
 pub mod health_check;
 mod job_processor;
@@ -32,13 +31,16 @@ mod tick;
 mod tick_type;
 mod tick_value;
 mod timer;
-mod trade_action;
-mod trade_decision;
+mod tool;
+mod tool_executor;
 mod trade_store;
 
 pub use self::{
     agent::{Agent, AgentConfig},
-    ai_client::{AiClient, AiClientError, OpenaiClient},
+    ai_client::{
+        AiClient, AiClientError, JsonAiClient, JsonAiClientAdapter, JsonToolInput, JsonToolOutput,
+        OpenaiClient,
+    },
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
@@ -46,7 +48,6 @@ pub use self::{
     contract_id::ContractId,
     contract_store::{ContractStore, PostgresContractStore},
     contract_value::ContractValue,
-    decision::Decision,
     error::Error,
     job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,
@@ -59,15 +60,15 @@ pub use self::{
     portfolio::Portfolio,
     position::Position,
     price_tick_store::{PostgresPriceTickStore, PriceTickStore},
-    prompt::{build_system_prompt, build_user_prompt},
+    prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{PostgresSizeTickStore, SizeTickStore},
     tick::Tick,
     tick_type::TickType,
     tick_value::TickValue,
     timer::{ClockTimer, Timer},
-    trade_action::TradeAction,
-    trade_decision::TradeDecision,
+    tool::{OrderStatusOutput, ToolError, ToolInput, ToolInputValue, ToolOutput, ToolOutputValue},
+    tool_executor::{ToolExecutor, ToolExecutorConfig},
     trade_store::{PostgresTradeStore, StoreError, TradeStore},
 };
 

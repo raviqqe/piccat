@@ -18,7 +18,7 @@ This design has fundamental limitations:
 
 ## New design
 
-Replace the single-shot JSON response with a tool-calling agentic loop. The AI model calls custom function tools to observe market state, make decisions, and submit orders. The `Agent` owns the loop, dispatches tool calls to a `ToolExecutor`, manages concurrent execution, and feeds results back to the AI via the `AiClient`.
+Replace the single-shot JSON response with a tool-calling agentic loop. The AI model calls custom function tools to observe market state, make decisions, and submit orders. The `Agent` owns the loop, dispatches tool inputs to a `ToolExecutor`, manages concurrent execution, and feeds results back to the AI via the `AiClient`.
 
 ### Tools to define
 
@@ -30,17 +30,17 @@ Use the `schemars` crate to derive JSON schemas from the Rust parameter structs 
 
 These are read-only tools that let the AI query current state on demand.
 
-1. **`get_portfolio`**
+1. **`query_portfolio`**
    - Input: none (empty object)
    - Output: the current portfolio as JSON (cash balances by currency, positions with contract ID, symbol, quantity, average cost, and current market value if available)
    - This replaces sending the entire portfolio in every prompt.
 
-2. **`get_market_data`**
+2. **`query_market_data`**
    - Input: `{ "contract_id": integer }` for a single contract
    - Output: the latest market data for that contract (OHLCV, bid/ask, volatility, week ranges, etc.)
    - This lets the AI selectively inspect contracts it cares about rather than receiving all market data upfront.
 
-3. **`get_order_status`**
+3. **`query_order_status`**
    - Input: `{ "order_id": string }` (UUID of a previously submitted order)
    - Output: the order details (contract ID, side, type, quantity) and its submission status — pending, fulfilled with fill price, or failed with error message.
    - The AI receives order IDs from `submit_order` responses and can check back on them in subsequent cycles or later in the same cycle.
@@ -69,7 +69,7 @@ These tools let the AI submit orders. Each call is validated and executed immedi
 
 ### Agentic loop
 
-The `Agent` owns the main loop. The `AiClient` becomes a single-turn interface: it takes concluded tool outputs and returns new tool calls. The agent manages concurrent execution of those tool calls via the `ToolExecutor`.
+The `Agent` owns the main loop. The `AiClient` becomes a single-turn interface: it takes concluded tool outputs and returns new tool inputs. The agent manages concurrent execution of those tool inputs via the `ToolExecutor`.
 
 #### Changes to `AiClient` trait
 
@@ -88,7 +88,7 @@ pub trait AiClient {
 }
 ```
 
-Change it to a single-turn request/response that takes concluded tool outputs and returns new tool calls:
+Change it to a single-turn request/response that takes concluded tool outputs and returns new tool inputs:
 
 ```rust
 #[async_trait]
@@ -102,8 +102,8 @@ pub trait AiClient {
 
 Where:
 
-- `ToolOutput` contains a `id: String` and `output: String` — the result of a previously executed tool call.
-- `ToolInput` contains a `id: String`, `name: String`, and `arguments: String` — a new tool call requested by the AI.
+- `ToolOutput` contains a `id: String` and `output: String` — the result of a previously executed tool input.
+- `ToolInput` contains a `id: String`, `name: String`, and `arguments: String` — a new tool input requested by the AI.
 
 On the first invocation, `tool_outputs` is empty and there is no user prompt. The `OpenaiClient` sends only the system prompt and tool definitions, which is enough for the AI to start calling tools. It uses `previous_response_id` to maintain conversation state across calls.
 
@@ -118,16 +118,16 @@ pub struct ToolExecutor {
 }
 
 impl ToolExecutor {
-    pub async fn execute(&self, call: &ToolInput) -> ToolOutput;
+    pub async fn execute(&self, input: &ToolInput) -> ToolOutput;
 }
 ```
 
-The executor dispatches on `call.name`, deserializes `call.arguments`, calls the appropriate broker/timer methods, and serializes the result into a `ToolOutput`. It is a pure dispatcher — it does not validate, persist, or apply policy rules. The agent wraps calls to the executor with:
+The executor dispatches on `input.name`, deserializes `input.arguments`, calls the appropriate broker/timer methods, and serializes the result into a `ToolOutput`. It is a pure dispatcher — it does not validate, persist, or apply policy rules. The agent wraps calls to the executor with:
 
 - **Validation** (position size, rationale length, cash reserve) based on `AgentConfig`.
 - **Persistence** (recording decisions and order submissions) via the trade store.
 
-For tools that require no validation or persistence (`get_portfolio`, `get_market_data`, `get_order_status`, `sleep`), the agent delegates directly to the executor. For `submit_order`, the agent validates first, then delegates to the executor, then records the result in the trade store.
+For tools that require no validation or persistence (`query_portfolio`, `query_market_data`, `query_order_status`, `sleep`), the agent delegates directly to the executor. For `submit_order`, the agent validates first, then delegates to the executor, then records the result in the trade store.
 
 #### `Agent` loop
 
@@ -142,12 +142,12 @@ impl Agent {
         let mut tool_outputs = vec![];
 
         loop {
-            // a. Send concluded tool outputs to the AI, receive new tool calls.
-            let tool_calls = self.ai_client.send(&tool_outputs).await?;
+            // a. Send concluded tool outputs to the AI, receive new tool inputs.
+            let tool_inputs = self.ai_client.send(&tool_outputs).await?;
 
-            // b. Execute all tool calls concurrently.
+            // b. Execute all tool inputs concurrently.
             tool_outputs = join_all(
-                tool_calls.iter().map(|call| self.tool_executor.execute(call))
+                tool_inputs.iter().map(|input| self.tool_executor.execute(input))
             ).await;
         }
     }
@@ -157,7 +157,7 @@ impl Agent {
 This keeps the agent in control of:
 
 - The main loop lifecycle and error recovery.
-- Concurrent execution of multiple tool calls (the AI may request parallel calls).
+- Concurrent execution of multiple tool inputs (the AI may request parallel calls).
 - Logging, metrics, and observability at each turn.
 
 The `sleep` tool handler calls `self.timer.sleep()` — this naturally pauses the loop since the agent awaits all tool outputs before sending them back.
@@ -171,7 +171,7 @@ Keep the `Agent` struct. It now holds:
 - `trade_store: Arc<dyn TradeStore + Send + Sync>` — for persisting decisions and order submissions.
 - `config: AgentConfig` — validation rules (position size limits, rationale length, cash reserve, etc.).
 
-The agent dispatches tool calls to the executor, then wraps the results with validation and persistence. For example, on a `submit_order` call, the agent:
+The agent dispatches tool inputs to the executor, then wraps the results with validation and persistence. For example, on a `submit_order` call, the agent:
 
 1. Deserializes the arguments.
 2. Validates rationale length, position size, and cash reserve against its config.
@@ -210,14 +210,14 @@ Update `prompt.md` to:
 
 ### Testing strategy
 
-1. **Unit tests for `ToolExecutor`**: Test each tool handler (`get_portfolio`, `get_market_data`, `get_order_status`, `submit_order`, `sleep`) independently with fake stores and broker.
+1. **Unit tests for `ToolExecutor`**: Test each tool handler (`query_portfolio`, `query_market_data`, `query_order_status`, `submit_order`, `sleep`) independently with fake stores and broker.
 2. **Unit tests for `submit_order` validation**: Reuse the existing position size and rationale length test cases but adapted to return error strings in `ToolOutput` instead of `Error` variants.
-3. **Integration test for the agent loop**: Use a `StubAiClient` that returns a scripted sequence of `Vec<ToolInput>` (e.g., first returns `get_portfolio`, then `get_market_data` for two contracts, then `submit_order`, then `sleep`). Verify that:
+3. **Integration test for the agent loop**: Use a `StubAiClient` that returns a scripted sequence of `Vec<ToolInput>` (e.g., first returns `query_portfolio`, then `query_market_data` for two contracts, then `submit_order`, then `sleep`). Verify that:
    - The tool executor returns correct data at each step.
    - The agent feeds outputs back to the AI client in the right order.
    - Orders are created and submitted.
    - Sleep is called with the expected duration.
-4. **Test concurrent tool execution**: Verify that when the AI returns multiple tool calls in one turn, the agent executes them all concurrently and collects all outputs.
+4. **Test concurrent tool execution**: Verify that when the AI returns multiple tool inputs in one turn, the agent executes them all concurrently and collects all outputs.
 5. **Test validation feedback**: Verify that when `submit_order` returns a validation error string, the loop continues and the AI can still submit corrected orders or call `sleep`.
 6. **Test error recovery**: Verify that when `ai_client.send()` returns an error, the agent backs off and retries.
 

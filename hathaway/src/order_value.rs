@@ -2,10 +2,11 @@
 
 use crate::{ContractId, OrderSide, OrderType};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// An order.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct OrderValue {
     contract_id: ContractId,
     side: OrderSide,
