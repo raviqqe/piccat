@@ -15,12 +15,11 @@ use crate::{
     trade_store::TradeStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
-use core::time::Duration;
 use futures::future::join_all;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 /// A tool executor.
 pub struct ToolExecutor {
@@ -66,6 +65,12 @@ impl ToolExecutor {
 
     /// Executes a tool.
     pub async fn execute(&self, input: &ToolInput) -> ToolOutput {
+        info!(
+            tool = input.value().name(),
+            id = input.id(),
+            "executing tool",
+        );
+
         ToolOutput::new(
             input.id().into(),
             match input.value() {
@@ -87,11 +92,15 @@ impl ToolExecutor {
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
+        info!(contracts = self.contract_ids.len(), "querying portfolio");
+
         Ok(self.broker.portfolio(&self.contract_ids).await?.into())
     }
 
     // TODO Refactor this?
     async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
+        info!(contract_id = %input.contract_id, "querying market data");
+
         Ok(self
             .broker
             .market_data(&[input.contract_id].into())
@@ -106,6 +115,8 @@ impl ToolExecutor {
         &self,
         input: &OrderStatusInput,
     ) -> Result<Box<OrderStatusOutput>, ToolError> {
+        info!(order_id = %input.order_id, "querying order status");
+
         if let Some((order, submission)) = self.trade_store.order_submission(input.order_id).await?
         {
             Ok(OrderStatusOutput {
@@ -125,6 +136,14 @@ impl ToolExecutor {
         &self,
         input: &OrderSubmissionInput,
     ) -> Result<Box<OrderStatusOutput>, ToolError> {
+        info!(
+            contract_id = %input.order.contract_id(),
+            side = %input.order.side(),
+            r#type = %input.order.r#type(),
+            quantity = %input.order.quantity(),
+            "submitting order",
+        );
+
         if input.rationale.chars().count() < self.config.min_rationale_length() {
             return Err(ToolError::Execution(format!(
                 "rationale too short ({} characters, minimum {})",
@@ -272,10 +291,9 @@ impl ToolExecutor {
     }
 
     async fn sleep(&self, input: &SleepInput) -> Result<(), ToolError> {
-        let duration = Duration::from_secs(input.seconds);
+        info!(duration = ?input.duration, "sleeping");
 
-        debug!(seconds = duration.as_secs(), "sleeping");
-        self.timer.sleep(duration).await;
+        self.timer.sleep(input.duration).await;
 
         Ok(())
     }
@@ -291,6 +309,7 @@ mod tests {
         size_tick_store::FakeSizeTickStore, timer::StubTimer, trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
+    use core::time::Duration;
     use rust_decimal::Decimal;
 
     fn sample_time() -> DateTime<Utc> {
@@ -585,7 +604,9 @@ mod tests {
         .unwrap();
         let input = ToolInput::new(
             "call-6".into(),
-            ToolInputValue::Sleep(SleepInput { seconds: 300 }),
+            ToolInputValue::Sleep(SleepInput {
+                duration: Duration::from_secs(300),
+            }),
         );
 
         let output = executor.execute(&input).await;

@@ -114,7 +114,11 @@ mod tests {
     async fn convert_json_inputs_to_typed() {
         let adapter = create_adapter(vec![Ok(vec![
             JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
-            JsonToolInput::new("id-2".into(), "sleep".into(), r#"{"seconds":60}"#.into()),
+            JsonToolInput::new(
+                "id-2".into(),
+                "sleep".into(),
+                r#"{"duration":{"secs":60,"nanos":0}}"#.into(),
+            ),
         ])]);
 
         let inputs = adapter.send(&[]).await.unwrap();
@@ -123,7 +127,9 @@ mod tests {
         assert_eq!(*inputs[0].value(), ToolInputValue::QueryPortfolio);
         assert_eq!(
             *inputs[1].value(),
-            ToolInputValue::Sleep(SleepInput { seconds: 60 })
+            ToolInputValue::Sleep(SleepInput {
+                duration: core::time::Duration::from_secs(60)
+            })
         );
     }
 
@@ -203,8 +209,10 @@ mod tests {
     #[test]
     fn deserialize_sleep_input() {
         assert_eq!(
-            deserialize_input_value("sleep", r#"{"seconds": 300}"#).unwrap(),
-            ToolInputValue::Sleep(SleepInput { seconds: 300 })
+            deserialize_input_value("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
+            ToolInputValue::Sleep(SleepInput {
+                duration: core::time::Duration::from_secs(300)
+            })
         );
     }
 

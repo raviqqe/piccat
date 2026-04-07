@@ -3,16 +3,10 @@
 mod config;
 
 pub use self::config::AgentConfig;
-use crate::{
-    Error,
-    ai_client::AiClient,
-    timer::Timer,
-    tool::{ToolInput, ToolOutput},
-    tool_executor::ToolExecutor,
-};
+use crate::{Error, ai_client::AiClient, timer::Timer, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;
-use tracing::{debug, error, info};
+use tracing::{error, info};
 
 /// An agent.
 pub struct Agent {
@@ -47,10 +41,13 @@ impl Agent {
         loop {
             outputs = match self.ai_client.send(&outputs).await {
                 Ok(inputs) => {
-                    debug!(inputs = inputs.len(), "received tool inputs");
+                    info!(inputs = inputs.len(), "received tool inputs");
 
+                    // TODO Handle empty inputs.
+
+                    // TODO Make tool execution asynchronous.
                     let outputs =
-                        join_all(inputs.iter().map(|input| self.execute_tool(input))).await;
+                        join_all(inputs.iter().map(|input| self.executor.execute(input))).await;
 
                     info!(monotonic_counter.cycle.successes = 1, "cycle succeeded");
 
@@ -70,16 +67,6 @@ impl Agent {
             }
         }
     }
-
-    async fn execute_tool(&self, input: &ToolInput) -> ToolOutput {
-        info!(
-            tool = input.value().name(),
-            id = input.id(),
-            "executing tool input"
-        );
-
-        self.executor.execute(input).await
-    }
 }
 
 #[cfg(test)]
@@ -96,7 +83,8 @@ mod tests {
         size_tick_store::FakeSizeTickStore,
         timer::StubTimer,
         tool::{
-            MarketDataInput, OrderSubmissionInput, SleepInput, ToolInputValue, ToolOutputValue,
+            MarketDataInput, OrderSubmissionInput, SleepInput, ToolInput, ToolInputValue,
+            ToolOutputValue,
         },
         tool_executor::ToolExecutorConfig,
         trade_store::FakeTradeStore,
@@ -219,7 +207,9 @@ mod tests {
     }
 
     fn sleep_input(seconds: u64) -> ToolInput {
-        tool_input(ToolInputValue::Sleep(SleepInput { seconds }))
+        tool_input(ToolInputValue::Sleep(SleepInput {
+            duration: Duration::from_secs(seconds),
+        }))
     }
 
     async fn create_agent(
@@ -282,7 +272,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         assert!(matches!(
             outputs[0].value(),
@@ -290,7 +280,7 @@ mod tests {
         ));
 
         let inputs = agent.ai_client.send(&outputs).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         assert_eq!(*outputs[0].value(), ToolOutputValue::Sleep(Ok(())));
         assert!(client.submitted_orders().await.is_empty());
@@ -309,7 +299,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
         yield_now().await;
 
         let ToolOutputValue::SubmitOrder(Ok(output)) = outputs[0].value() else {
@@ -338,7 +328,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
         yield_now().await;
 
         assert!(matches!(
@@ -385,7 +375,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         let ToolOutputValue::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
@@ -420,7 +410,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
         yield_now().await;
 
         assert!(matches!(
@@ -448,7 +438,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         let ToolOutputValue::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
@@ -471,7 +461,7 @@ mod tests {
 
         assert_eq!(inputs.len(), 2);
 
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         assert_eq!(outputs.len(), 2);
         assert!(matches!(
@@ -510,7 +500,7 @@ mod tests {
         .await;
 
         let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.execute_tool(input))).await;
+        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
 
         let ToolOutputValue::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
