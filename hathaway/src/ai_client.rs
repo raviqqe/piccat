@@ -15,12 +15,15 @@ pub use self::{
     json_adapter::JsonAiClientAdapter,
     openai::OpenaiClient,
 };
-use crate::tool::{ToolInput, ToolOutput};
+use crate::tool::{ToolCall, ToolInput, ToolOutput};
 use async_trait::async_trait;
 
 /// An AI client.
 #[async_trait]
 pub trait AiClient {
     /// Sends outputs and receives inputs.
-    async fn send(&self, outputs: &[ToolOutput]) -> Result<Vec<ToolInput>, AiClientError>;
+    async fn send(
+        &self,
+        outputs: &[ToolCall<ToolOutput>],
+    ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError>;
 }

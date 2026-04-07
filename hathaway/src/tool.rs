@@ -1,16 +1,15 @@
 //! A tool.
 
+mod call;
 mod error;
 mod input;
 mod output;
 
 pub use self::{
+    call::ToolCall,
     error::ToolError,
-    input::{
-        MarketDataInput, OrderStatusInput, OrderSubmissionInput, SleepInput, ToolInput,
-        ToolInputValue,
-    },
-    output::{OrderStatusOutput, ToolOutput, ToolOutputValue},
+    input::{MarketDataInput, OrderStatusInput, OrderSubmissionInput, SleepInput, ToolInput},
+    output::{OrderStatusOutput, ToolOutput},
 };
 use schemars::JsonSchema;
 use std::sync::LazyLock;

@@ -6,7 +6,7 @@ use serde::Serialize;
 
 /// A tool output value.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ToolOutputValue {
+pub enum ToolOutput {
     /// A portfolio.
     QueryPortfolio(Result<Box<Portfolio>, ToolError>),
     /// Market data.
@@ -27,28 +27,4 @@ pub struct OrderStatusOutput {
     /// The fulfillment on success, an error message on failure, or `None`
     /// while still pending.
     pub result: Option<Result<OrderFulfillment, String>>,
-}
-
-/// The result of a tool execution.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ToolOutput {
-    id: String,
-    value: ToolOutputValue,
-}
-
-impl ToolOutput {
-    /// Creates a tool output.
-    pub const fn new(id: String, value: ToolOutputValue) -> Self {
-        Self { id, value }
-    }
-
-    /// Returns the call ID.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Returns the output value.
-    pub const fn value(&self) -> &ToolOutputValue {
-        &self.value
-    }
 }

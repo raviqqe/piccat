@@ -1,7 +1,7 @@
 //! A JSON AI client adapter.
 
 use super::{AiClient, AiClientError, JsonAiClient, JsonToolOutput};
-use crate::tool::{ToolError, ToolInput, ToolInputValue, ToolOutput, ToolOutputValue};
+use crate::tool::{ToolCall, ToolError, ToolInput, ToolOutput};
 use async_trait::async_trait;
 
 /// A JSON AI client adapter.
@@ -18,7 +18,10 @@ impl JsonAiClientAdapter {
 
 #[async_trait]
 impl AiClient for JsonAiClientAdapter {
-    async fn send(&self, outputs: &[ToolOutput]) -> Result<Vec<ToolInput>, AiClientError> {
+    async fn send(
+        &self,
+        outputs: &[ToolCall<ToolOutput>],
+    ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError> {
         self.client
             .send(
                 &outputs
@@ -34,7 +37,7 @@ impl AiClient for JsonAiClientAdapter {
             .await?
             .into_iter()
             .map(|input| {
-                Ok(ToolInput::new(
+                Ok(ToolCall::new(
                     input.id().into(),
                     deserialize_input_value(input.name(), input.arguments())?,
                 ))
@@ -43,29 +46,25 @@ impl AiClient for JsonAiClientAdapter {
     }
 }
 
-fn serialize_output_value(value: &ToolOutputValue) -> Result<String, serde_json::Error> {
+fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
-        ToolOutputValue::QueryPortfolio(value) => serde_json::to_string(value),
-        ToolOutputValue::QueryMarketData(value) => serde_json::to_string(value),
-        ToolOutputValue::QueryOrderStatus(value) => serde_json::to_string(value),
-        ToolOutputValue::SubmitOrder(value) => serde_json::to_string(value),
-        ToolOutputValue::Sleep(value) => serde_json::to_string(value),
+        ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
+        ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
+        ToolOutput::QueryOrderStatus(value) => serde_json::to_string(value),
+        ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
+        ToolOutput::Sleep(value) => serde_json::to_string(value),
     }
 }
 
-fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInputValue, ToolError> {
+fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
-        "query_portfolio" => Ok(ToolInputValue::QueryPortfolio),
-        "query_market_data" => Ok(ToolInputValue::QueryMarketData(serde_json::from_str(
+        "query_portfolio" => Ok(ToolInput::QueryPortfolio),
+        "query_market_data" => Ok(ToolInput::QueryMarketData(serde_json::from_str(arguments)?)),
+        "query_order_status" => Ok(ToolInput::QueryOrderStatus(serde_json::from_str(
             arguments,
         )?)),
-        "query_order_status" => Ok(ToolInputValue::QueryOrderStatus(serde_json::from_str(
-            arguments,
-        )?)),
-        "submit_order" => Ok(ToolInputValue::SubmitOrder(serde_json::from_str(
-            arguments,
-        )?)),
-        "sleep" => Ok(ToolInputValue::Sleep(serde_json::from_str(arguments)?)),
+        "submit_order" => Ok(ToolInput::SubmitOrder(serde_json::from_str(arguments)?)),
+        "sleep" => Ok(ToolInput::Sleep(serde_json::from_str(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.into())),
     }
 }
@@ -75,9 +74,7 @@ mod tests {
     use super::*;
     use crate::{
         ContractId, JsonToolInput,
-        tool::{
-            MarketDataInput, SleepInput, ToolError, ToolInputValue, ToolOutput, ToolOutputValue,
-        },
+        tool::{MarketDataInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput},
     };
     use tokio::sync::Mutex;
 
@@ -124,10 +121,10 @@ mod tests {
         let inputs = adapter.send(&[]).await.unwrap();
 
         assert_eq!(inputs.len(), 2);
-        assert_eq!(*inputs[0].value(), ToolInputValue::QueryPortfolio);
+        assert_eq!(*inputs[0].value(), ToolInput::QueryPortfolio);
         assert_eq!(
             *inputs[1].value(),
-            ToolInputValue::Sleep(SleepInput {
+            ToolInput::Sleep(SleepInput {
                 duration: core::time::Duration::from_secs(60)
             })
         );
@@ -137,10 +134,7 @@ mod tests {
     async fn convert_typed_outputs_to_json() {
         let adapter = create_adapter(vec![Ok(vec![])]);
 
-        let outputs = [ToolOutput::new(
-            "id-1".into(),
-            ToolOutputValue::Sleep(Ok(())),
-        )];
+        let outputs = [ToolCall::new("id-1".into(), ToolOutput::Sleep(Ok(())))];
 
         let result = adapter.send(&outputs).await;
 
@@ -172,7 +166,7 @@ mod tests {
     #[test]
     fn serialize_sleep_success() {
         assert_eq!(
-            serialize_output_value(&ToolOutputValue::Sleep(Ok(()))).unwrap(),
+            serialize_output_value(&ToolOutput::Sleep(Ok(()))).unwrap(),
             "{\"Ok\":null}"
         );
     }
@@ -180,7 +174,7 @@ mod tests {
     #[test]
     fn serialize_sleep_error() {
         assert_eq!(
-            serialize_output_value(&ToolOutputValue::Sleep(Err(ToolError::Execution(
+            serialize_output_value(&ToolOutput::Sleep(Err(ToolError::Execution(
                 "timeout".into(),
             ))))
             .unwrap(),
@@ -192,7 +186,7 @@ mod tests {
     fn deserialize_query_portfolio_input() {
         assert_eq!(
             deserialize_input_value("query_portfolio", "{}").unwrap(),
-            ToolInputValue::QueryPortfolio
+            ToolInput::QueryPortfolio
         );
     }
 
@@ -200,7 +194,7 @@ mod tests {
     fn deserialize_query_market_data_input() {
         assert_eq!(
             deserialize_input_value("query_market_data", r#"{"contract_id": 42}"#).unwrap(),
-            ToolInputValue::QueryMarketData(MarketDataInput {
+            ToolInput::QueryMarketData(MarketDataInput {
                 contract_id: ContractId::new(42)
             })
         );
@@ -210,7 +204,7 @@ mod tests {
     fn deserialize_sleep_input() {
         assert_eq!(
             deserialize_input_value("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
-            ToolInputValue::Sleep(SleepInput {
+            ToolInput::Sleep(SleepInput {
                 duration: core::time::Duration::from_secs(300)
             })
         );

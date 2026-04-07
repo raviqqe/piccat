@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 /// A tool input value.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ToolInputValue {
+pub enum ToolInput {
     /// Queries the current portfolio.
     QueryPortfolio,
     /// Queries market data for a contract.
@@ -21,7 +21,7 @@ pub enum ToolInputValue {
     Sleep(SleepInput),
 }
 
-impl ToolInputValue {
+impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &str {
         match self {
@@ -31,31 +31,6 @@ impl ToolInputValue {
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
         }
-    }
-}
-
-/// A tool input.
-// TODO Consider introducing `ToolCall`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ToolInput {
-    id: String,
-    value: ToolInputValue,
-}
-
-impl ToolInput {
-    /// Creates an input.
-    pub const fn new(id: String, value: ToolInputValue) -> Self {
-        Self { id, value }
-    }
-
-    /// Returns an ID.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Returns a value.
-    pub const fn value(&self) -> &ToolInputValue {
-        &self.value
     }
 }
 
@@ -117,9 +92,9 @@ mod tests {
 
     #[test]
     fn query_tool_name() {
-        assert_eq!(ToolInputValue::QueryPortfolio.name(), "query_portfolio");
+        assert_eq!(ToolInput::QueryPortfolio.name(), "query_portfolio");
         assert_eq!(
-            ToolInputValue::Sleep(SleepInput {
+            ToolInput::Sleep(SleepInput {
                 duration: Duration::ZERO
             })
             .name(),
