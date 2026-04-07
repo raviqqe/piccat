@@ -1,6 +1,7 @@
 //! A tool input.
 
 use crate::{ContractId, OrderValue};
+use core::time::Duration;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -84,8 +85,8 @@ pub struct OrderSubmissionInput {
 /// A sleep input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SleepInput {
-    /// The number of seconds to sleep.
-    pub seconds: u64,
+    /// The duration to sleep.
+    pub duration: Duration,
 }
 
 #[cfg(test)]
@@ -118,7 +119,10 @@ mod tests {
     fn query_tool_name() {
         assert_eq!(ToolInputValue::QueryPortfolio.name(), "query_portfolio");
         assert_eq!(
-            ToolInputValue::Sleep(SleepInput { seconds: 0 }).name(),
+            ToolInputValue::Sleep(SleepInput {
+                duration: Duration::ZERO
+            })
+            .name(),
             "sleep"
         );
     }
