@@ -41,10 +41,8 @@ const DEFAULT_IB_CLIENT_ID: i32 = 1;
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
-// TODO Use [0, 1].
-const DEFAULT_MIN_CASH_RESERVE: &str = "5";
-// TODO Use [0, 1].
-const DEFAULT_MAX_POSITION_SIZE: &str = "10";
+const DEFAULT_MIN_CASH_RESERVE: &str = "0.05";
+const DEFAULT_MAX_POSITION_SIZE: &str = "0.1";
 const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
@@ -92,20 +90,20 @@ struct Arguments {
     /// Symbols to watch.
     #[arg(long, env, value_delimiter = ',')]
     symbol: Vec<String>,
-    /// A minimum cash reserve as a percentage of cash balance.
+    /// A minimum cash reserve as a ratio of cash balance in [0, 1].
     #[arg(
         long,
         env,
         default_value = DEFAULT_MIN_CASH_RESERVE,
-        value_parser = parse_percentage,
+        value_parser = parse_ratio,
     )]
     min_cash_reserve: Decimal,
-    /// A maximum position size as a percentage of total portfolio value.
+    /// A maximum position size as a ratio of total portfolio value in [0, 1].
     #[arg(
         long,
         env,
         default_value = DEFAULT_MAX_POSITION_SIZE,
-        value_parser = parse_percentage,
+        value_parser = parse_ratio,
     )]
     max_position_size: Decimal,
     /// A backoff duration after errors.
@@ -149,11 +147,11 @@ enum Command {
     HealthCheck,
 }
 
-fn parse_percentage(value: &str) -> Result<Decimal, String> {
+fn parse_ratio(value: &str) -> Result<Decimal, String> {
     let number = Decimal::from_str(value).map_err(|error| error.to_string())?;
 
-    if number < Decimal::ZERO || number > Decimal::ONE_HUNDRED {
-        return Err(format!("{number} is not in the range [0, 100]"));
+    if number < Decimal::ZERO || number > Decimal::ONE {
+        return Err(format!("{number} is not in the range [0, 1]"));
     }
 
     Ok(number)
@@ -318,8 +316,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         ToolExecutorConfig::new(
             arguments.currency,
             arguments.min_rationale_length,
-            arguments.max_position_size / Decimal::ONE_HUNDRED,
-            arguments.min_cash_reserve / Decimal::ONE_HUNDRED,
+            arguments.max_position_size,
+            arguments.min_cash_reserve,
         ),
     )
     .await?;
@@ -355,32 +353,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_zero_percentage() {
-        assert_eq!(parse_percentage("0").unwrap(), Decimal::ZERO);
+    fn parse_zero_ratio() {
+        assert_eq!(parse_ratio("0").unwrap(), Decimal::ZERO);
     }
 
     #[test]
-    fn parse_hundred_percentage() {
-        assert_eq!(parse_percentage("100").unwrap(), Decimal::ONE_HUNDRED);
+    fn parse_one_ratio() {
+        assert_eq!(parse_ratio("1").unwrap(), Decimal::ONE);
     }
 
     #[test]
-    fn parse_fractional_percentage() {
-        assert_eq!(parse_percentage("5.5").unwrap(), Decimal::new(55, 1));
+    fn parse_fractional_ratio() {
+        assert_eq!(parse_ratio("0.055").unwrap(), Decimal::new(55, 3));
     }
 
     #[test]
-    fn reject_negative_percentage() {
-        assert!(parse_percentage("-1").is_err());
+    fn reject_negative_ratio() {
+        assert!(parse_ratio("-0.1").is_err());
     }
 
     #[test]
-    fn reject_over_hundred_percentage() {
-        assert!(parse_percentage("100.1").is_err());
+    fn reject_over_one_ratio() {
+        assert!(parse_ratio("1.1").is_err());
     }
 
     #[test]
-    fn reject_non_numeric_percentage() {
-        assert!(parse_percentage("abc").is_err());
+    fn reject_non_numeric_ratio() {
+        assert!(parse_ratio("abc").is_err());
     }
 }

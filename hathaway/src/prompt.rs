@@ -6,6 +6,9 @@ const PROMPT: &str = include_str!("./prompt.md");
 
 /// Builds the system prompt with the given risk management parameters and
 /// symbol list.
+///
+/// The maximum position size and minimum cash reserve are expressed as ratios
+/// in `[0, 1]` and rendered as percentages in the prompt.
 pub fn build_system_prompt(
     symbols: &[String],
     max_position_size: Decimal,
@@ -21,8 +24,17 @@ pub fn build_system_prompt(
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
-        .replace("_MAX_POSITION_SIZE_", &format!("{max_position_size}%"))
-        .replace("_MIN_CASH_RESERVE_", &format!("{min_cash_reserve}%"))
+        .replace(
+            "_MAX_POSITION_SIZE_",
+            &format!(
+                "{}%",
+                (max_position_size * Decimal::ONE_HUNDRED).normalize()
+            ),
+        )
+        .replace(
+            "_MIN_CASH_RESERVE_",
+            &format!("{}%", (min_cash_reserve * Decimal::ONE_HUNDRED).normalize()),
+        )
         .replace("_MIN_RATIONALE_LENGTH_", &min_rationale_length.to_string())
         .trim()
         .into()
@@ -42,8 +54,8 @@ mod tests {
     fn leave_no_placeholders() {
         let prompt = build_system_prompt(
             &sample_symbols(),
-            Decimal::new(5, 0),
-            Decimal::new(5, 0),
+            Decimal::new(5, 2),
+            Decimal::new(5, 2),
             50,
         );
 
@@ -56,8 +68,8 @@ mod tests {
     fn build_prompt() {
         assert_snapshot!(build_system_prompt(
             &sample_symbols(),
-            Decimal::new(5, 0),
-            Decimal::new(5, 0),
+            Decimal::new(5, 2),
+            Decimal::new(5, 2),
             50,
         ));
     }
@@ -66,8 +78,8 @@ mod tests {
     fn embed_symbol_list() {
         let prompt = build_system_prompt(
             &sample_symbols(),
-            Decimal::new(5, 0),
-            Decimal::new(5, 0),
+            Decimal::new(5, 2),
+            Decimal::new(5, 2),
             50,
         );
 
