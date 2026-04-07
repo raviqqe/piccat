@@ -48,8 +48,8 @@ impl Position {
     }
 
     /// Returns an unrealized profit or loss at a given price.
-    pub fn unrealized_profit_and_loss(&self, current_price: Decimal) -> Decimal {
-        self.market_value(current_price) - self.cost_basis()
+    pub fn unrealized_profit_and_loss(&self, price: Decimal) -> Decimal {
+        self.market_value(price) - self.cost_basis()
     }
 }
 

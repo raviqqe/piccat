@@ -1,0 +1,55 @@
+//! A tool error.
+
+use crate::{broker::BrokerError, trade_store::StoreError};
+use core::{
+    error::Error,
+    fmt::{self, Display, Formatter},
+};
+use serde::Serialize;
+
+/// A tool error.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum ToolError {
+    /// A broker error.
+    Broker(String),
+    /// A tool execution error.
+    Execution(String),
+    /// A JSON deserialization error.
+    Json(String),
+    /// A store error.
+    Store(String),
+    /// An unknown tool.
+    UnknownTool(String),
+}
+
+impl Display for ToolError {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        match self {
+            Self::Broker(message)
+            | Self::Execution(message)
+            | Self::Json(message)
+            | Self::Store(message) => write!(formatter, "{message}"),
+            Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
+        }
+    }
+}
+
+impl Error for ToolError {}
+
+impl From<BrokerError> for ToolError {
+    fn from(error: BrokerError) -> Self {
+        Self::Broker(error.to_string())
+    }
+}
+
+impl From<StoreError> for ToolError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for ToolError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error.to_string())
+    }
+}

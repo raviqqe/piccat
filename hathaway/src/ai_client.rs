@@ -1,26 +1,26 @@
 //! An AI client.
 
 mod error;
+mod json;
+mod json_adapter;
 mod openai;
 #[cfg(test)]
 mod stub;
 
 #[cfg(test)]
 pub use self::stub::StubAiClient;
-pub use self::{error::AiClientError, openai::OpenaiClient};
-use crate::{Contract, Decision, MarketData, Order, OrderSubmission, Portfolio};
+pub use self::{
+    error::AiClientError,
+    json::{JsonAiClient, JsonToolInput, JsonToolOutput},
+    json_adapter::JsonAiClientAdapter,
+    openai::OpenaiClient,
+};
+use crate::tool::{ToolInput, ToolOutput};
 use async_trait::async_trait;
 
-/// A client for an AI model that produces trade decisions.
+/// An AI client.
 #[async_trait]
 pub trait AiClient {
-    /// Runs the AI model on the current portfolio and market data, returning a
-    /// decision.
-    async fn run(
-        &self,
-        contracts: &[Contract],
-        portfolio: &Portfolio,
-        market_data: &[MarketData],
-        concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiClientError>;
+    /// Sends outputs and receives inputs.
+    async fn send(&self, outputs: &[ToolOutput]) -> Result<Vec<ToolInput>, AiClientError>;
 }

@@ -1,18 +1,15 @@
 //! The OpenAI API client.
 
-use super::AiClientError;
-use crate::{
-    Contract, Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient,
-    prompt::build_user_prompt,
-};
+use super::{AiClientError, JsonAiClient, JsonToolInput, JsonToolOutput};
+use crate::tool::TOOLS;
 use async_openai::{
     Client,
     config::OpenAIConfig,
     error::OpenAIError,
     types::responses::{
-        CodeInterpreterContainerAuto, CodeInterpreterTool, CodeInterpreterToolContainer,
-        CreateResponse, InputParam, OutputItem, OutputMessageContent, Response, Tool,
-        WebSearchTool,
+        CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, FunctionCallOutput,
+        FunctionCallOutputItemParam, FunctionTool, InputItem, InputParam, OutputItem, Response,
+        Tool,
     },
 };
 use async_trait::async_trait;
@@ -25,6 +22,7 @@ pub struct OpenaiClient {
     model: String,
     system_prompt: String,
     temperature: f32,
+    tools: Vec<Tool>,
     previous_response_id: Mutex<Option<String>>,
 }
 
@@ -36,90 +34,101 @@ impl OpenaiClient {
             model,
             system_prompt,
             temperature,
+            tools: [
+                Tool::CodeInterpreter(CodeInterpreterTool {
+                    container: CodeInterpreterToolContainer::Auto(Default::default()),
+                }),
+                Tool::WebSearch(Default::default()),
+            ]
+            .into_iter()
+            .chain(TOOLS.iter().cloned().map(Into::into))
+            .collect(),
             previous_response_id: Default::default(),
         }
     }
 
-    fn extract_text(response: &Response) -> Option<&str> {
-        response.output.iter().find_map(|item| match item {
-            OutputItem::Message(message) => {
-                message.content.iter().find_map(|content| match content {
-                    OutputMessageContent::OutputText(text) => Some(text.text.as_str()),
-                    OutputMessageContent::Refusal(_) => None,
-                })
-            }
-            // TODO Support other actions.
-            OutputItem::ApplyPatchCall(_)
-            | OutputItem::ApplyPatchCallOutput(_)
-            | OutputItem::CodeInterpreterCall(_)
-            | OutputItem::Compaction(_)
-            | OutputItem::ComputerCall(_)
-            | OutputItem::CustomToolCall(_)
-            | OutputItem::FileSearchCall(_)
-            | OutputItem::FunctionCall(_)
-            | OutputItem::ImageGenerationCall(_)
-            | OutputItem::LocalShellCall(_)
-            | OutputItem::McpApprovalRequest(_)
-            | OutputItem::McpCall(_)
-            | OutputItem::McpListTools(_)
-            | OutputItem::Reasoning(_)
-            | OutputItem::ShellCall(_)
-            | OutputItem::ShellCallOutput(_)
-            | OutputItem::ToolSearchCall(_)
-            | OutputItem::ToolSearchOutput(_)
-            | OutputItem::WebSearchCall(_) => None,
-        })
+    fn extract_tool_inputs(response: &Response) -> Vec<JsonToolInput> {
+        response
+            .output
+            .iter()
+            .filter_map(|item| match item {
+                OutputItem::FunctionCall(call) => Some(JsonToolInput::new(
+                    call.call_id.clone(),
+                    call.name.clone(),
+                    call.arguments.clone(),
+                )),
+                OutputItem::ApplyPatchCall(_)
+                | OutputItem::ApplyPatchCallOutput(_)
+                | OutputItem::CodeInterpreterCall(_)
+                | OutputItem::Compaction(_)
+                | OutputItem::ComputerCall(_)
+                | OutputItem::CustomToolCall(_)
+                | OutputItem::FileSearchCall(_)
+                | OutputItem::ImageGenerationCall(_)
+                | OutputItem::LocalShellCall(_)
+                | OutputItem::McpApprovalRequest(_)
+                | OutputItem::McpCall(_)
+                | OutputItem::McpListTools(_)
+                | OutputItem::Message(_)
+                | OutputItem::Reasoning(_)
+                | OutputItem::ShellCall(_)
+                | OutputItem::ShellCallOutput(_)
+                | OutputItem::ToolSearchCall(_)
+                | OutputItem::ToolSearchOutput(_)
+                | OutputItem::WebSearchCall(_) => None,
+            })
+            .collect()
     }
 }
 
 #[async_trait]
-impl AiClient for OpenaiClient {
-    async fn run(
-        &self,
-        contracts: &[Contract],
-        portfolio: &Portfolio,
-        market_data: &[MarketData],
-        concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiClientError> {
+impl JsonAiClient for OpenaiClient {
+    async fn send(&self, outputs: &[JsonToolOutput]) -> Result<Vec<JsonToolInput>, AiClientError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
-        let request = CreateResponse {
-            model: Some(self.model.clone()),
-            instructions: Some(self.system_prompt.clone()),
-            input: InputParam::Text(build_user_prompt(
-                contracts,
-                portfolio,
-                market_data,
-                concluded_submissions,
-            )),
-            parallel_tool_calls: Some(true),
-            previous_response_id: previous_response_id.clone(),
-            temperature: Some(self.temperature),
-            tools: Some(vec![
-                Tool::CodeInterpreter(CodeInterpreterTool {
-                    container: CodeInterpreterToolContainer::Auto(
-                        CodeInterpreterContainerAuto::default(),
-                    ),
-                }),
-                Tool::WebSearch(WebSearchTool::default()),
-            ]),
-            // TODO Consider the background mode.
-            // TODO Consider explicit reasoning.
-            // TODO Use `TextResponseFormatConfiguration::JsonSchema`.
-            ..Default::default()
-        };
 
-        debug!("sending analysis request");
+        debug!("sending request to AI");
 
-        let response = self.client.responses().create(request).await?;
+        let response = self
+            .client
+            .responses()
+            .create(CreateResponse {
+                model: Some(self.model.clone()),
+                instructions: Some(self.system_prompt.clone()),
+                input: if outputs.is_empty() {
+                    InputParam::Text(Default::default())
+                } else {
+                    InputParam::Items(
+                        outputs
+                            .iter()
+                            .map(|output| {
+                                InputItem::Item(
+                                    FunctionCallOutputItemParam {
+                                        call_id: output.id().into(),
+                                        output: FunctionCallOutput::Text(output.value().into()),
+                                        id: None,
+                                        status: None,
+                                    }
+                                    .into(),
+                                )
+                            })
+                            .collect(),
+                    )
+                },
+                parallel_tool_calls: Some(true),
+                previous_response_id: previous_response_id.clone(),
+                temperature: Some(self.temperature),
+                tools: Some(self.tools.clone()),
+                ..Default::default()
+            })
+            .await?;
 
         *previous_response_id = Some(response.id.clone());
 
-        let content = Self::extract_text(&response)
-            .ok_or_else(|| AiClientError::new("no text in response"))?;
+        let inputs = Self::extract_tool_inputs(&response);
 
-        debug!(content, "received AI response");
+        debug!(inputs = inputs.len(), "received AI response");
 
-        Ok(serde_json::from_str(content)?)
+        Ok(inputs)
     }
 }
 
@@ -129,55 +138,21 @@ impl From<OpenAIError> for AiClientError {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ContractId;
-    use core::time::Duration;
+impl From<crate::tool::Tool> for Tool {
+    fn from(tool: crate::tool::Tool) -> Self {
+        let (name, description, parameters) = tool.into_parts();
 
-    #[test]
-    fn deserialize_response() {
-        let json = r#"{
-            "actions": [
-                {
-                    "order": {
-                        "contract_id": 42,
-                        "side": "buy",
-                        "type": {"limit": {"price": "150.00"}},
-                        "quantity": "10"
-                    },
-                    "rationale": "Strong growth",
-                    "confidence": "0.85"
-                }
-            ],
-            "market_outlook": "Bullish",
-            "risk_assessment": "Moderate risk",
-            "cycle_interval": 300
-        }"#;
-
-        let decision: Decision = serde_json::from_str(json).unwrap();
-
-        assert_eq!(decision.trade().actions().len(), 1);
-        assert_eq!(
-            decision.trade().actions()[0].order().contract_id(),
-            ContractId::new(42),
-        );
-        assert_eq!(decision.trade().market_outlook(), "Bullish");
-        assert_eq!(decision.cycle_interval(), Duration::from_secs(300));
-    }
-
-    #[test]
-    fn deserialize_hold_response() {
-        let json = r#"{
-            "actions": [],
-            "market_outlook": "Stable",
-            "risk_assessment": "Low",
-            "cycle_interval": 3600
-        }"#;
-
-        let decision: Decision = serde_json::from_str(json).unwrap();
-
-        assert!(decision.trade().actions().is_empty());
-        assert_eq!(decision.cycle_interval(), Duration::from_secs(3600));
+        Self::Function(FunctionTool {
+            name,
+            description: Some(description),
+            parameters: parameters.or_else(|| {
+                Some(serde_json::json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                }))
+            }),
+            strict: Some(true),
+            defer_loading: None,
+        })
     }
 }

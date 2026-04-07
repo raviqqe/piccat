@@ -1,10 +1,11 @@
 //! An order side.
 
 use core::fmt::{self, Display, Formatter};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A side of an order.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrderSide {
     /// A buy order.

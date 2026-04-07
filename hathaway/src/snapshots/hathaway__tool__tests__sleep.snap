@@ -1,0 +1,22 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A sleep input.",
+  "properties": {
+    "seconds": {
+      "description": "The number of seconds to sleep.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "seconds"
+  ],
+  "title": "SleepInput",
+  "type": "object"
+}

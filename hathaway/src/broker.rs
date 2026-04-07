@@ -235,6 +235,7 @@ mod tests {
         price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore,
     };
     use rust_decimal::Decimal;
+    use tokio::task::yield_now;
     use uuid::Uuid;
 
     fn sample_time() -> chrono::DateTime<Utc> {
@@ -428,7 +429,7 @@ mod tests {
             .subscribe_contracts(&[sample_contract().id()].into())
             .await
             .unwrap();
-        tokio::task::yield_now().await;
+        yield_now().await;
 
         let ids = [sample_contract().id()].into();
         let id = sample_contract().id();

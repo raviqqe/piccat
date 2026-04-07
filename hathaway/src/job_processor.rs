@@ -74,6 +74,7 @@ impl Default for JobProcessor {
 mod tests {
     use super::*;
     use alloc::sync::Arc;
+    use tokio::task::yield_now;
 
     #[tokio::test]
     async fn detect_completed_job() {
@@ -117,7 +118,7 @@ mod tests {
 
         let handle = spawn(async move { processor.run().await });
 
-        tokio::task::yield_now().await;
+        yield_now().await;
 
         spawner.spawn(async {}).unwrap();
 

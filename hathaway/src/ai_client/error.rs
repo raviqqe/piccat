@@ -1,10 +1,10 @@
 //! An AI client error.
 
+use crate::tool::ToolError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
-use serde_json::Error as JsonError;
 
 /// An AI client error.
 #[derive(Debug, Eq, PartialEq)]
@@ -25,8 +25,14 @@ impl Display for AiClientError {
 
 impl Error for AiClientError {}
 
-impl From<JsonError> for AiClientError {
-    fn from(error: JsonError) -> Self {
+impl From<ToolError> for AiClientError {
+    fn from(error: ToolError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<serde_json::Error> for AiClientError {
+    fn from(error: serde_json::Error) -> Self {
         Self::new(error)
     }
 }

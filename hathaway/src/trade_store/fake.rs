@@ -1,7 +1,7 @@
 //! A fake trade store for testing.
 
 use super::StoreError;
-use crate::{Order, OrderFulfillment, OrderSubmission, TradeDecision, trade_store::TradeStore};
+use crate::{Order, OrderFulfillment, OrderSubmission, OrderValue, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
@@ -13,7 +13,6 @@ pub struct FakeTradeStore {
     order_submissions: Mutex<Vec<OrderSubmission>>,
     order_fulfillments: Mutex<Vec<(Uuid, OrderFulfillment, DateTime<Utc>)>>,
     order_failures: Mutex<Vec<(Uuid, String, DateTime<Utc>)>>,
-    decisions: Mutex<Vec<TradeDecision>>,
 }
 
 impl FakeTradeStore {
@@ -23,12 +22,7 @@ impl FakeTradeStore {
             order_submissions: Mutex::new(vec![]),
             order_fulfillments: Mutex::new(vec![]),
             order_failures: Mutex::new(vec![]),
-            decisions: Mutex::new(vec![]),
         }
-    }
-
-    pub async fn recorded_decisions(&self) -> Vec<TradeDecision> {
-        self.decisions.lock().await.clone()
     }
 }
 
@@ -63,28 +57,6 @@ impl TradeStore for FakeTradeStore {
         }
 
         Ok(())
-    }
-
-    async fn create_decision(&self, decision: &TradeDecision) -> Result<Vec<Order>, StoreError> {
-        let orders = decision
-            .actions()
-            .iter()
-            .map(|action| {
-                Order::restore(
-                    Uuid::now_v7(),
-                    action.order().contract_id(),
-                    action.order().side(),
-                    action.order().r#type(),
-                    action.order().quantity(),
-                    Utc::now(),
-                )
-            })
-            .collect::<Vec<_>>();
-
-        self.orders.lock().await.extend(orders.iter().cloned());
-        self.decisions.lock().await.push(decision.clone());
-
-        Ok(orders)
     }
 
     async fn orders(
@@ -143,5 +115,57 @@ impl TradeStore for FakeTradeStore {
                 }
             })
             .collect())
+    }
+
+    async fn order_submission(
+        &self,
+        order_id: Uuid,
+    ) -> Result<Option<(Order, OrderSubmission)>, StoreError> {
+        let orders = self.orders.lock().await;
+        let submissions = self.order_submissions.lock().await;
+        let fulfillments = self.order_fulfillments.lock().await;
+        let failures = self.order_failures.lock().await;
+
+        let order = match orders.iter().find(|order| order.id() == order_id) {
+            Some(order) => order.clone(),
+            None => return Ok(None),
+        };
+
+        let submission = match submissions
+            .iter()
+            .find(|submission| submission.order_id() == order_id)
+        {
+            Some(submission) => {
+                if let Some((_, fulfillment, _)) =
+                    fulfillments.iter().find(|(id, _, _)| *id == order_id)
+                {
+                    submission.clone().with_result(Ok(fulfillment.clone()))
+                } else if let Some((_, message, _)) =
+                    failures.iter().find(|(id, _, _)| *id == order_id)
+                {
+                    submission.clone().with_result(Err(message.clone()))
+                } else {
+                    submission.clone()
+                }
+            }
+            None => OrderSubmission::new(order_id),
+        };
+
+        Ok(Some((order, submission)))
+    }
+
+    async fn create_order(&self, order_value: &OrderValue) -> Result<Order, StoreError> {
+        let order = Order::restore(
+            Uuid::now_v7(),
+            order_value.contract_id(),
+            order_value.side(),
+            order_value.r#type(),
+            order_value.quantity(),
+            Utc::now(),
+        );
+
+        self.orders.lock().await.push(order.clone());
+
+        Ok(order)
     }
 }

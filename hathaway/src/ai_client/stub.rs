@@ -2,37 +2,32 @@
 
 use super::AiClientError;
 use crate::{
-    Contract, Decision, MarketData, Order, OrderSubmission, Portfolio, ai_client::AiClient,
+    ai_client::AiClient,
+    tool::{ToolInput, ToolOutput},
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
 pub struct StubAiClient {
-    decisions: Mutex<Vec<Result<Decision, AiClientError>>>,
+    results: Mutex<Vec<Result<Vec<ToolInput>, AiClientError>>>,
 }
 
 impl StubAiClient {
-    pub fn new(decisions: Vec<Result<Decision, AiClientError>>) -> Self {
+    pub fn new(results: Vec<Result<Vec<ToolInput>, AiClientError>>) -> Self {
         Self {
-            decisions: Mutex::new(decisions.into_iter().rev().collect()),
+            results: Mutex::new(results.into_iter().rev().collect()),
         }
     }
 }
 
 #[async_trait]
 impl AiClient for StubAiClient {
-    async fn run(
-        &self,
-        _contracts: &[Contract],
-        _portfolio: &Portfolio,
-        _market_data: &[MarketData],
-        _concluded_submissions: &[(Order, OrderSubmission)],
-    ) -> Result<Decision, AiClientError> {
-        self.decisions
+    async fn send(&self, _outputs: &[ToolOutput]) -> Result<Vec<ToolInput>, AiClientError> {
+        self.results
             .lock()
             .await
             .pop()
-            .unwrap_or(Err(AiClientError::new("no more stub decisions")))
+            .unwrap_or(Err(AiClientError::new("no more stub results")))
     }
 }
