@@ -10,7 +10,7 @@ use crate::{
     timer::Timer,
     tool::{
         MarketDataInput, OrderStatusInput, OrderStatusOutput, OrderSubmissionInput, SleepInput,
-        ToolError, ToolInput, ToolInputValue, ToolOutput, ToolOutputValue,
+        ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -64,29 +64,27 @@ impl ToolExecutor {
     }
 
     /// Executes a tool.
-    pub async fn execute(&self, input: &ToolInput) -> ToolOutput {
+    pub async fn execute(&self, input: &ToolCall<ToolInput>) -> ToolCall<ToolOutput> {
         info!(
             tool = input.value().name(),
             id = input.id(),
             "executing tool",
         );
 
-        ToolOutput::new(
+        ToolCall::new(
             input.id().into(),
             match input.value() {
-                ToolInputValue::QueryPortfolio => {
-                    ToolOutputValue::QueryPortfolio(self.portfolio().await)
+                ToolInput::QueryPortfolio => ToolOutput::QueryPortfolio(self.portfolio().await),
+                ToolInput::QueryMarketData(value) => {
+                    ToolOutput::QueryMarketData(self.market_data(value).await)
                 }
-                ToolInputValue::QueryMarketData(value) => {
-                    ToolOutputValue::QueryMarketData(self.market_data(value).await)
+                ToolInput::QueryOrderStatus(value) => {
+                    ToolOutput::QueryOrderStatus(self.order_status(value).await)
                 }
-                ToolInputValue::QueryOrderStatus(value) => {
-                    ToolOutputValue::QueryOrderStatus(self.order_status(value).await)
+                ToolInput::SubmitOrder(value) => {
+                    ToolOutput::SubmitOrder(self.submit_order(value).await)
                 }
-                ToolInputValue::SubmitOrder(value) => {
-                    ToolOutputValue::SubmitOrder(self.submit_order(value).await)
-                }
-                ToolInputValue::Sleep(value) => ToolOutputValue::Sleep(self.sleep(value).await),
+                ToolInput::Sleep(value) => ToolOutput::Sleep(self.sleep(value).await),
             },
         )
     }
@@ -377,13 +375,13 @@ mod tests {
     #[tokio::test]
     async fn execute_query_portfolio() {
         let (executor, _) = create_executor().await;
-        let input = ToolInput::new("call-1".into(), ToolInputValue::QueryPortfolio);
+        let input = ToolCall::new("call-1".into(), ToolInput::QueryPortfolio);
 
         let output = executor.execute(&input).await;
 
         assert_eq!(output.id(), "call-1");
 
-        let ToolOutputValue::QueryPortfolio(Ok(portfolio)) = output.value() else {
+        let ToolOutput::QueryPortfolio(Ok(portfolio)) = output.value() else {
             panic!("expected portfolio");
         };
         assert!(portfolio.cash().contains_key("USD"));
@@ -392,9 +390,9 @@ mod tests {
     #[tokio::test]
     async fn execute_query_market_data() {
         let (executor, _) = create_executor().await;
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-2".into(),
-            ToolInputValue::QueryMarketData(MarketDataInput {
+            ToolInput::QueryMarketData(MarketDataInput {
                 contract_id: ContractId::new(1),
             }),
         );
@@ -403,7 +401,7 @@ mod tests {
 
         assert_eq!(output.id(), "call-2");
 
-        let ToolOutputValue::QueryMarketData(Ok(data)) = output.value() else {
+        let ToolOutput::QueryMarketData(Ok(data)) = output.value() else {
             panic!("expected market data");
         };
         assert_eq!(data.contract_id(), ContractId::new(1));
@@ -412,16 +410,16 @@ mod tests {
     #[tokio::test]
     async fn execute_query_order_status_not_found() {
         let (executor, _) = create_executor().await;
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-4".into(),
-            ToolInputValue::QueryOrderStatus(OrderStatusInput {
+            ToolInput::QueryOrderStatus(OrderStatusInput {
                 order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        let ToolOutputValue::QueryOrderStatus(Err(error)) = output.value() else {
+        let ToolOutput::QueryOrderStatus(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("not found"));
@@ -430,9 +428,9 @@ mod tests {
     #[tokio::test]
     async fn execute_submit_order() {
         let (executor, store) = create_executor().await;
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-submit".into(),
-            ToolInputValue::SubmitOrder(OrderSubmissionInput {
+            ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Buy,
@@ -449,7 +447,7 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutputValue::SubmitOrder(Ok(status)) = output.value() else {
+        let ToolOutput::SubmitOrder(Ok(status)) = output.value() else {
             panic!("expected submit order success");
         };
 
@@ -458,14 +456,14 @@ mod tests {
         };
         assert_eq!(fulfillment.price(), Decimal::new(150_00, 2));
 
-        let query = ToolInput::new(
+        let query = ToolCall::new(
             "call-status".into(),
-            ToolInputValue::QueryOrderStatus(OrderStatusInput {
+            ToolInput::QueryOrderStatus(OrderStatusInput {
                 order_id: status.order.id(),
             }),
         );
         let query_output = executor.execute(&query).await;
-        let ToolOutputValue::QueryOrderStatus(Ok(queried)) = query_output.value() else {
+        let ToolOutput::QueryOrderStatus(Ok(queried)) = query_output.value() else {
             panic!("expected queried status");
         };
         assert_eq!(queried.order.id(), status.order.id());
@@ -486,9 +484,9 @@ mod tests {
     #[tokio::test]
     async fn reject_submit_order_with_short_rationale() {
         let (executor, _) = create_executor().await;
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-short".into(),
-            ToolInputValue::SubmitOrder(OrderSubmissionInput {
+            ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Buy,
@@ -503,7 +501,7 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutputValue::SubmitOrder(Err(error)) = output.value() else {
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("rationale too short"));
@@ -532,9 +530,9 @@ mod tests {
         .await
         .unwrap();
 
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-empty".into(),
-            ToolInputValue::SubmitOrder(OrderSubmissionInput {
+            ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Buy,
@@ -551,18 +549,15 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        assert!(matches!(
-            output.value(),
-            ToolOutputValue::SubmitOrder(Ok(_))
-        ));
+        assert!(matches!(output.value(), ToolOutput::SubmitOrder(Ok(_))));
     }
 
     #[tokio::test]
     async fn skip_validation_for_sell_order() {
         let (executor, _) = create_executor().await;
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-sell".into(),
-            ToolInputValue::SubmitOrder(OrderSubmissionInput {
+            ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Sell,
@@ -577,7 +572,7 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutputValue::SubmitOrder(Ok(status)) = output.value() else {
+        let ToolOutput::SubmitOrder(Ok(status)) = output.value() else {
             panic!("expected sell success");
         };
         assert_eq!(status.order.side(), OrderSide::Sell);
@@ -602,16 +597,16 @@ mod tests {
         )
         .await
         .unwrap();
-        let input = ToolInput::new(
+        let input = ToolCall::new(
             "call-6".into(),
-            ToolInputValue::Sleep(SleepInput {
+            ToolInput::Sleep(SleepInput {
                 duration: Duration::from_secs(300),
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        assert_eq!(*output.value(), ToolOutputValue::Sleep(Ok(())));
+        assert_eq!(*output.value(), ToolOutput::Sleep(Ok(())));
         assert_eq!(timer.sleep_durations().await, [Duration::from_secs(300)]);
     }
 

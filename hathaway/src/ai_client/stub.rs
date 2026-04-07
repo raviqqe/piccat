@@ -3,18 +3,18 @@
 use super::AiClientError;
 use crate::{
     ai_client::AiClient,
-    tool::{ToolInput, ToolOutput},
+    tool::{ToolCall, ToolInput, ToolOutput},
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
 pub struct StubAiClient {
-    results: Mutex<Vec<Result<Vec<ToolInput>, AiClientError>>>,
+    results: Mutex<Vec<Result<Vec<ToolCall<ToolInput>>, AiClientError>>>,
 }
 
 impl StubAiClient {
-    pub fn new(results: Vec<Result<Vec<ToolInput>, AiClientError>>) -> Self {
+    pub fn new(results: Vec<Result<Vec<ToolCall<ToolInput>>, AiClientError>>) -> Self {
         Self {
             results: Mutex::new(results.into_iter().rev().collect()),
         }
@@ -23,7 +23,10 @@ impl StubAiClient {
 
 #[async_trait]
 impl AiClient for StubAiClient {
-    async fn send(&self, _outputs: &[ToolOutput]) -> Result<Vec<ToolInput>, AiClientError> {
+    async fn send(
+        &self,
+        _outputs: &[ToolCall<ToolOutput>],
+    ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError> {
         self.results
             .lock()
             .await
