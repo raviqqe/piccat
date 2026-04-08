@@ -51,7 +51,7 @@ pub struct OrderResultInput {
 /// An order submission input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderSubmissionInput {
-    // An order to submit.
+    /// An order to submit.
     pub order: OrderValue,
     /// A 2-4 sentence rationale for this trade.
     pub rationale: String,
@@ -60,7 +60,7 @@ pub struct OrderSubmissionInput {
 /// A sleep input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SleepInput {
-    // A duration to sleep.
+    /// A duration to sleep.
     pub duration: Duration,
 }
 
