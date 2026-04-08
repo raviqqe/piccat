@@ -105,6 +105,10 @@ fn enforce_strict_schema(value: &mut serde_json::Value) {
                 .or_insert(serde_json::Value::Bool(false));
         }
 
+        if object.get("$ref").is_some() && object.get("description").is_some() {
+            object.remove("description");
+        }
+
         for (_, value) in object.iter_mut() {
             enforce_strict_schema(value);
         }
