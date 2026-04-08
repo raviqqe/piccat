@@ -2,7 +2,7 @@
 
 extern crate alloc;
 
-use alloc::sync::Arc;
+use alloc::{collections::BTreeSet, sync::Arc};
 use cfg_elif::expr::feature;
 use clap::Parser;
 use core::{error::Error, str::FromStr};
@@ -48,7 +48,8 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
-const DEFAULT_CURRENCY: &str = "USD";
+// TODO Create an enum type.
+const DEFAULT_CURRENCIES: &str = "JPY,USD";
 const DEFAULT_EXCHANGE: &str = "SMART";
 
 #[cfg(feature = "otel")]
@@ -112,9 +113,9 @@ struct Arguments {
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
-    /// A currency.
-    #[arg(long, env, default_value = DEFAULT_CURRENCY)]
-    currency: String,
+    /// Currencies.
+    #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
+    currencies: Vec<String>,
     /// An exchange.
     #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
     exchange: String,
@@ -307,6 +308,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
+    let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
+
     let executor = ToolExecutor::new(
         broker,
         timer.clone(),
@@ -314,7 +317,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &symbols,
         &arguments.exchange,
         ToolExecutorConfig::new(
-            arguments.currency,
+            currencies.clone(),
             arguments.min_rationale_length,
             arguments.max_position_size,
             arguments.min_cash_reserve,
@@ -329,6 +332,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.openai_model,
             build_system_prompt(
                 &symbols,
+                &currencies,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
                 arguments.min_rationale_length,

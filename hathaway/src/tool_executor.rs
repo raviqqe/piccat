@@ -13,7 +13,10 @@ use crate::{
     },
     trade_store::TradeStore,
 };
-use alloc::{collections::BTreeSet, sync::Arc};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use futures::future::join_all;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -25,7 +28,7 @@ pub struct ToolExecutor {
     broker: Broker,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
-    contract_ids: BTreeSet<ContractId>,
+    contracts: BTreeMap<ContractId, Contract>,
     config: ToolExecutorConfig,
 }
 
@@ -40,24 +43,27 @@ impl ToolExecutor {
         config: ToolExecutorConfig,
     ) -> Result<Self, BrokerError> {
         // TODO Support dynamic contracts.
-        let contracts = join_all(
+        let contracts = join_all(config.currencies().iter().flat_map(|currency| {
             symbols
                 .iter()
-                .map(|symbol| broker.find_contract(symbol, config.currency(), exchange)),
-        )
+                .map(|symbol| broker.find_contract(symbol, currency, exchange))
+        }))
         .await
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
 
-        let contract_ids = contracts.iter().map(Contract::id).collect::<BTreeSet<_>>();
-
-        broker.subscribe_contracts(&contract_ids).await?;
+        broker
+            .subscribe_contracts(&contracts.iter().map(Contract::id).collect())
+            .await?;
 
         Ok(Self {
             broker,
             timer,
             trade_store,
-            contract_ids,
+            contracts: contracts
+                .into_iter()
+                .map(|contract| (contract.id(), contract))
+                .collect(),
             config,
         })
     }
@@ -89,9 +95,13 @@ impl ToolExecutor {
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
-        info!(contracts = self.contract_ids.len(), "querying portfolio");
+        info!(contracts = self.contracts.len(), "querying portfolio");
 
-        Ok(self.broker.portfolio(&self.contract_ids).await?.into())
+        Ok(self
+            .broker
+            .portfolio(&self.contracts.keys().copied().collect())
+            .await?
+            .into())
     }
 
     // TODO Refactor this?
@@ -197,10 +207,20 @@ impl ToolExecutor {
             return Ok(());
         }
 
+        let currency = self
+            .contracts
+            .get(&order.contract_id())
+            .ok_or_else(|| {
+                ToolError::Execution(format!("unknown contract {}", order.contract_id()))
+            })?
+            .currency()
+            .to_owned();
+
         let contract_ids = self
-            .contract_ids
-            .iter()
-            .copied()
+            .contracts
+            .values()
+            .filter(|contract| contract.currency() == currency)
+            .map(Contract::id)
             .chain([order.contract_id()])
             .collect::<BTreeSet<_>>();
 
@@ -217,7 +237,7 @@ impl ToolExecutor {
         // TODO Cache these computation.
         let cash = portfolio
             .cash()
-            .get(self.config.currency())
+            .get(&currency)
             .copied()
             .unwrap_or(Decimal::ZERO);
         let total_value = cash
@@ -353,7 +373,12 @@ mod tests {
             store.clone(),
             &["AAPL".into()],
             "SMART",
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(5, 2), Decimal::new(5, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
         )
         .await
         .unwrap();
@@ -514,7 +539,12 @@ mod tests {
             store,
             &["AAPL".into()],
             "SMART",
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(5, 2), Decimal::new(5, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
         )
         .await
         .unwrap();
@@ -539,6 +569,136 @@ mod tests {
         let output = executor.execute(&input).await;
 
         assert!(matches!(output.value(), ToolOutput::SubmitOrder(Ok(_))));
+    }
+
+    fn jpy_contract() -> Contract {
+        Contract::restore(
+            ContractId::new(2),
+            "AAPL".into(),
+            "JPY".into(),
+            "SMART".into(),
+        )
+    }
+
+    async fn create_multi_currency_executor(
+        portfolio: Portfolio,
+        max_position_ratio: Decimal,
+        min_cash_reserve_ratio: Decimal,
+    ) -> ToolExecutor {
+        ToolExecutor::new(
+            Broker::new(
+                Arc::new(StubBrokerClient::new(portfolio, vec![])),
+                Arc::new(FakeContractStore::new(vec![
+                    sample_contract(),
+                    jpy_contract(),
+                ])),
+                Arc::new(FakePriceTickStore::new(sample_price_ticks())),
+                Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(JobProcessor::new()),
+            ),
+            Arc::new(StubTimer::new(vec![])),
+            Arc::new(FakeTradeStore::new()),
+            &["AAPL".into()],
+            "SMART",
+            ToolExecutorConfig::new(
+                ["JPY".into(), "USD".into()].into(),
+                50,
+                max_position_ratio,
+                min_cash_reserve_ratio,
+            ),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn jpy_order_input() -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-jpy".into(),
+            ToolInput::SubmitOrder(OrderSubmissionInput {
+                order: OrderValue::new(
+                    jpy_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(100_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                ),
+                rationale: "A sufficiently long rationale that satisfies the minimum length \
+                            enforced by the tool executor configuration."
+                    .into(),
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn validate_order_against_its_own_currency_cash() {
+        let executor = create_multi_currency_executor(
+            Portfolio::new(
+                [
+                    ("USD".into(), Decimal::new(1_000_000_00, 2)),
+                    ("JPY".into(), Decimal::new(10_000_00, 2)),
+                ]
+                .into(),
+                vec![],
+            ),
+            Decimal::new(50, 2),
+            Decimal::new(50, 2),
+        )
+        .await;
+
+        let output = executor.execute(&jpy_order_input()).await;
+
+        assert!(matches!(output.value(), ToolOutput::SubmitOrder(Ok(_))));
+    }
+
+    #[tokio::test]
+    async fn reject_order_when_its_own_currency_cash_is_insufficient() {
+        let executor = create_multi_currency_executor(
+            Portfolio::new(
+                [
+                    ("USD".into(), Decimal::new(1_000_000_00, 2)),
+                    ("JPY".into(), Decimal::new(200_00, 2)),
+                ]
+                .into(),
+                vec![],
+            ),
+            Decimal::new(60, 2),
+            Decimal::new(60, 2),
+        )
+        .await;
+
+        let output = executor.execute(&jpy_order_input()).await;
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("insufficient cash reserve"));
+    }
+
+    #[tokio::test]
+    async fn reject_order_for_unknown_contract() {
+        let (executor, _) = create_executor().await;
+        let input = ToolCall::new(
+            "call-unknown".into(),
+            ToolInput::SubmitOrder(OrderSubmissionInput {
+                order: OrderValue::new(
+                    ContractId::new(999),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                ),
+                rationale: "A sufficiently long rationale that satisfies the minimum length \
+                            enforced by the tool executor configuration."
+                    .into(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("unknown contract"));
     }
 
     #[tokio::test]
@@ -582,7 +742,12 @@ mod tests {
             Arc::new(FakeTradeStore::new()),
             &["AAPL".into()],
             "SMART",
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(5, 2), Decimal::new(5, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
         )
         .await
         .unwrap();

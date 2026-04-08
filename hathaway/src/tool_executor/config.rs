@@ -1,11 +1,12 @@
 //! A tool executor configuration.
 
+use alloc::collections::BTreeSet;
 use rust_decimal::Decimal;
 
 /// A tool executor configuration.
 #[derive(Clone, Debug)]
 pub struct ToolExecutorConfig {
-    currency: String,
+    currencies: BTreeSet<String>,
     min_rationale_length: usize,
     max_position_ratio: Decimal,
     min_cash_reserve_ratio: Decimal,
@@ -14,22 +15,22 @@ pub struct ToolExecutorConfig {
 impl ToolExecutorConfig {
     /// Creates a configuration.
     pub const fn new(
-        currency: String,
+        currencies: BTreeSet<String>,
         min_rationale_length: usize,
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> Self {
         Self {
-            currency,
+            currencies,
             min_rationale_length,
             max_position_ratio,
             min_cash_reserve_ratio,
         }
     }
 
-    /// Returns a currency.
-    pub fn currency(&self) -> &str {
-        &self.currency
+    /// Returns currencies.
+    pub const fn currencies(&self) -> &BTreeSet<String> {
+        &self.currencies
     }
 
     /// Returns a minimum rationale length in characters.
