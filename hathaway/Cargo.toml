@@ -81,6 +81,7 @@ webpki-root-certs = { version = "1.0.6", optional = true }
 
 [dev-dependencies]
 insta = "1.47.2"
+jsonschema = "0.45.1"
 pretty_assertions = "1.4.1"
 regex = "1.11.1"
 

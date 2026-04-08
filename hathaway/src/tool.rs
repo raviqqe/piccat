@@ -119,6 +119,7 @@ fn enforce_strict_schema(value: &mut serde_json::Value) {
 mod tests {
     use super::*;
     use insta::assert_snapshot;
+    use jsonschema::Draft;
 
     #[test]
     fn build_definitions() {
@@ -135,6 +136,15 @@ mod tests {
                 tool.parameters()
                     .map(|parameters| serde_json::to_string_pretty(parameters).unwrap())
                     .unwrap_or_default()
+            );
+
+            assert!(
+                tool.parameters()
+                    .map(|schema| jsonschema::options()
+                        .with_draft(Draft::Draft202012)
+                        .build(&schema)
+                        .is_ok())
+                    .unwrap_or(true)
             );
         }
     }

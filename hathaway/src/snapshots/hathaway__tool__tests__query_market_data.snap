@@ -17,7 +17,7 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
   "properties": {
     "contract_id": {
       "$ref": "#/$defs/ContractId",
-      "description": "The contract ID to fetch market data for."
+      "description": "A contract ID to fetch market data for."
     }
   },
   "required": [
