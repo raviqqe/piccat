@@ -145,13 +145,7 @@ impl From<crate::tool::Tool> for Tool {
         Self::Function(FunctionTool {
             name,
             description: Some(description),
-            parameters: parameters.or_else(|| {
-                Some(serde_json::json!({
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": false,
-                }))
-            }),
+            parameters,
             strict: Some(true),
             defer_loading: None,
         })

@@ -97,8 +97,7 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
   "description": "An order submission input.",
   "properties": {
     "order": {
-      "$ref": "#/$defs/OrderValue",
-      "description": "The order to submit."
+      "$ref": "#/$defs/OrderValue"
     },
     "rationale": {
       "description": "A 2-4 sentence rationale for this trade.",

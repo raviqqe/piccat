@@ -8,7 +8,7 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
   "description": "An order result input.",
   "properties": {
     "order_id": {
-      "description": "The UUID of a previously submitted order.",
+      "description": "A UUID of a previously submitted order.",
       "format": "uuid",
       "type": "string"
     }

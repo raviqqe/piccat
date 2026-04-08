@@ -37,21 +37,21 @@ impl ToolInput {
 /// A market data input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDataInput {
-    /// The contract ID to fetch market data for.
+    /// A contract ID to fetch market data for.
     pub contract_id: ContractId,
 }
 
 /// An order result input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderResultInput {
-    /// The UUID of a previously submitted order.
+    /// A UUID of a previously submitted order.
     pub order_id: Uuid,
 }
 
 /// An order submission input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderSubmissionInput {
-    /// The order to submit.
+    // An order to submit.
     pub order: OrderValue,
     /// A 2-4 sentence rationale for this trade.
     pub rationale: String,
@@ -60,7 +60,7 @@ pub struct OrderSubmissionInput {
 /// A sleep input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SleepInput {
-    /// The duration to sleep.
+    // A duration to sleep.
     pub duration: Duration,
 }
 
