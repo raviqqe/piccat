@@ -1,7 +1,7 @@
 //! A fake price tick store for testing.
 
 use super::PriceTickStore;
-use crate::{ContractId, Tick, trade_store::StoreError};
+use crate::{ContractId, Tick, store::StoreError};
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use std::collections::HashMap;

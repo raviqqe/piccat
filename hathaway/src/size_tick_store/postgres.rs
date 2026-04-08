@@ -1,7 +1,7 @@
 //! A PostgreSQL size tick store.
 
 use super::SizeTickStore;
-use crate::{ContractId, Tick, TickType, TickValue, trade_store::StoreError};
+use crate::{ContractId, Tick, TickType, TickValue, store::StoreError};
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -32,14 +32,10 @@ impl SizeTickStore for PostgresSizeTickStore {
         )
         .bind(contract_id.value() as i32)
         .bind(tick.r#type().to_string())
-        .bind(
-            i64::try_from(tick.value().decimal())
-                .map_err(|error| StoreError::new(error.to_string()))?,
-        )
+        .bind(i64::try_from(tick.value().decimal())?)
         .bind(tick.time())
         .execute(&self.pool)
-        .await
-        .map_err(|error| StoreError::new(error.to_string()))?;
+        .await?;
 
         Ok(())
     }
@@ -61,8 +57,7 @@ impl SizeTickStore for PostgresSizeTickStore {
                 .collect::<Vec<_>>(),
         )
         .fetch_all(&self.pool)
-        .await
-        .map_err(|error| StoreError::new(error.to_string()))?
+        .await?
         .into_iter()
         .map(|row| {
             Ok((

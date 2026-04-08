@@ -2,8 +2,7 @@
 
 use super::StoreError;
 use crate::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderSubmission, OrderType, OrderValue,
-    trade_store::TradeStore,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, trade_store::TradeStore,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -27,22 +26,7 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn create_order_submission(
-        &self,
-        submission: &OrderSubmission,
-    ) -> Result<(), StoreError> {
-        debug!(order_id = %submission.order_id(), "recording order submission");
-
-        sqlx::query("insert into order_submissions (order_id, created_at) values ($1, $2)")
-            .bind(submission.order_id())
-            .bind(submission.created_at())
-            .execute(&self.pool)
-            .await?;
-
-        Ok(())
-    }
-
-    async fn update_order_submission(
+    async fn update_order_result(
         &self,
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
@@ -101,14 +85,14 @@ impl TradeStore for PostgresTradeStore {
         .collect()
     }
 
-    async fn order_submissions(
+    async fn order_results(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
-        debug!(%from, %to, "fetching concluded order submissions");
+    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
+        debug!(%from, %to, "fetching concluded order results");
 
-        sqlx::query(
+        Ok(sqlx::query(
             "select \
                  orders.id, \
                  orders.contract_id, \
@@ -116,15 +100,12 @@ impl TradeStore for PostgresTradeStore {
                  limit_orders.price as limit_price, \
                  orders.quantity, \
                  orders.created_at, \
-                 order_submissions.order_id, \
                  order_fulfillments.price as fulfillment_price, \
-                 order_failures.message as failure_message, \
-                 order_submissions.created_at as submission_created_at \
-             from order_submissions \
-             join orders on orders.id = order_submissions.order_id \
+                 order_failures.message as failure_message \
+             from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
-             left join order_fulfillments on order_fulfillments.order_id = order_submissions.order_id \
-             left join order_failures on order_failures.order_id = order_submissions.order_id \
+             left join order_fulfillments on order_fulfillments.order_id = orders.id \
+             left join order_failures on order_failures.order_id = orders.id \
              where order_fulfillments.created_at between $1 and $2 \
                 or order_failures.created_at between $1 and $2 \
              order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
@@ -134,32 +115,18 @@ impl TradeStore for PostgresTradeStore {
         .fetch_all(&self.pool)
         .await?
         .iter()
-        .map(|row| {
-            let fulfillment_price: Option<Decimal> = row.try_get("fulfillment_price")?;
-            let failure_message: Option<String> = row.try_get("failure_message")?;
-
-            Ok((
-                row.try_into()?,
-                OrderSubmission::restore(
-                    row.try_get("order_id")?,
-                    match (fulfillment_price, failure_message) {
-                        (Some(price), None) => Some(Ok(OrderFulfillment::new(price))),
-                        (None, Some(message)) => Some(Err(message)),
-                        (None, None) => None,
-                        (Some(_), Some(_)) => unreachable!(),
-                    },
-                    row.try_get("submission_created_at")?,
-                ),
-            ))
-        })
-        .collect()
+        .map(|row| Ok((row.try_into()?, order_result_from_row(row)?)))
+        .collect::<Result<Vec<_>, StoreError>>()?
+        .into_iter()
+        .filter_map(|(order, result)| result.map(|result| (order, result)))
+        .collect())
     }
 
-    async fn order_submission(
+    async fn order_result(
         &self,
         order_id: Uuid,
-    ) -> Result<Option<(Order, OrderSubmission)>, StoreError> {
-        debug!(%order_id, "fetching order submission by ID");
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
+        debug!(%order_id, "fetching order result by ID");
 
         let row = sqlx::query(
             "select \
@@ -169,12 +136,10 @@ impl TradeStore for PostgresTradeStore {
                  limit_orders.price as limit_price, \
                  orders.quantity, \
                  orders.created_at, \
-                 order_submissions.created_at as submission_created_at, \
                  order_fulfillments.price as fulfillment_price, \
                  order_failures.message as failure_message \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
-             left join order_submissions on order_submissions.order_id = orders.id \
              left join order_fulfillments on order_fulfillments.order_id = orders.id \
              left join order_failures on order_failures.order_id = orders.id \
              where orders.id = $1",
@@ -184,26 +149,7 @@ impl TradeStore for PostgresTradeStore {
         .await?;
 
         match row {
-            Some(row) => {
-                let fulfillment_price: Option<Decimal> = row.try_get("fulfillment_price")?;
-                let failure_message: Option<String> = row.try_get("failure_message")?;
-                let submission_created_at: Option<DateTime<Utc>> =
-                    row.try_get("submission_created_at")?;
-
-                Ok(Some((
-                    Order::try_from(&row)?,
-                    OrderSubmission::restore(
-                        order_id,
-                        match (fulfillment_price, failure_message) {
-                            (Some(price), None) => Some(Ok(OrderFulfillment::new(price))),
-                            (None, Some(message)) => Some(Err(message)),
-                            (None, None) => None,
-                            (Some(_), Some(_)) => unreachable!(),
-                        },
-                        submission_created_at.unwrap_or_else(Utc::now),
-                    ),
-                )))
-            }
+            Some(row) => Ok(Some((Order::try_from(&row)?, order_result_from_row(&row)?))),
             None => Ok(None),
         }
     }
@@ -247,6 +193,20 @@ impl TradeStore for PostgresTradeStore {
     }
 }
 
+fn order_result_from_row(
+    row: &PgRow,
+) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
+    match (
+        row.try_get("fulfillment_price")?,
+        row.try_get("failure_message")?,
+    ) {
+        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(price)))),
+        (None, Some(message)) => Ok(Some(Err(message))),
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => Err(StoreError::new("both order fulfillment and failure found")),
+    }
+}
+
 impl TryFrom<&PgRow> for Order {
     type Error = StoreError;
 
@@ -266,12 +226,6 @@ impl TryFrom<&PgRow> for Order {
             row.try_get("quantity")?,
             row.try_get("created_at")?,
         ))
-    }
-}
-
-impl From<sqlx::Error> for StoreError {
-    fn from(error: sqlx::Error) -> Self {
-        Self::new(error)
     }
 }
 
@@ -300,6 +254,13 @@ mod tests {
             .id()
     }
 
+    async fn database_time(pool: &PgPool) -> DateTime<Utc> {
+        sqlx::query_scalar::<_, DateTime<Utc>>("select now()")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
     fn order_value(contract_id: ContractId) -> OrderValue {
         OrderValue::new(
             contract_id,
@@ -315,7 +276,7 @@ mod tests {
         let contract_id = create_contract(&pool).await;
         let store = PostgresTradeStore::new(pool);
 
-        let before = Utc::now();
+        let before = database_time(&store.pool).await;
 
         let order = store.create_order(&order_value(contract_id)).await.unwrap();
 
@@ -323,7 +284,10 @@ mod tests {
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
 
-        let orders = store.orders(before, Utc::now()).await.unwrap();
+        let orders = store
+            .orders(before, database_time(&store.pool).await)
+            .await
+            .unwrap();
 
         assert!(orders.iter().any(|other| other.id() == order.id()));
     }
@@ -356,7 +320,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_and_fulfill_order_submission() {
+    async fn create_and_fulfill_order() {
         let pool = create_pool().await;
         let contract_id = create_contract(&pool).await;
         let store = PostgresTradeStore::new(pool);
@@ -364,11 +328,7 @@ mod tests {
         let order = store.create_order(&order_value(contract_id)).await.unwrap();
 
         store
-            .create_order_submission(&OrderSubmission::new(order.id()))
-            .await
-            .unwrap();
-        store
-            .update_order_submission(
+            .update_order_result(
                 order.id(),
                 &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
             )
@@ -377,7 +337,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_and_fail_order_submission() {
+    async fn create_and_fail_order() {
         let pool = create_pool().await;
         let contract_id = create_contract(&pool).await;
         let store = PostgresTradeStore::new(pool);
@@ -385,17 +345,13 @@ mod tests {
         let order = store.create_order(&order_value(contract_id)).await.unwrap();
 
         store
-            .create_order_submission(&OrderSubmission::new(order.id()))
-            .await
-            .unwrap();
-        store
-            .update_order_submission(order.id(), &Err("broker error".into()))
+            .update_order_result(order.id(), &Err("broker error".into()))
             .await
             .unwrap();
     }
 
     #[tokio::test]
-    async fn query_order_submissions_with_fulfillment() {
+    async fn query_order_results_with_fulfillment() {
         let pool = create_pool().await;
         let contract_id = create_contract(&pool).await;
         let store = PostgresTradeStore::new(pool);
@@ -412,52 +368,153 @@ mod tests {
             .await
             .unwrap();
 
-        let before = Utc::now();
+        let before = database_time(&store.pool).await;
 
         store
-            .create_order_submission(&OrderSubmission::new(order.id()))
-            .await
-            .unwrap();
-        store
-            .update_order_submission(
+            .update_order_result(
                 order.id(),
                 &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
             )
             .await
             .unwrap();
 
-        let submissions = store.order_submissions(before, Utc::now()).await.unwrap();
+        let submissions = store
+            .order_results(before, database_time(&store.pool).await)
+            .await
+            .unwrap();
 
-        assert!(submissions.iter().any(|(other, submission)| {
-            other.id() == order.id()
-                && submission.result() == Some(&Ok(OrderFulfillment::new(Decimal::new(15050, 2))))
+        assert!(submissions.iter().any(|(other, result)| {
+            other.id() == order.id() && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
         }));
     }
 
     #[tokio::test]
-    async fn query_order_submissions_with_failure() {
+    async fn query_order_results_with_failure() {
         let pool = create_pool().await;
         let contract_id = create_contract(&pool).await;
         let store = PostgresTradeStore::new(pool);
 
         let order = store.create_order(&order_value(contract_id)).await.unwrap();
 
-        let before = Utc::now();
+        let before = database_time(&store.pool).await;
 
         store
-            .create_order_submission(&OrderSubmission::new(order.id()))
-            .await
-            .unwrap();
-        store
-            .update_order_submission(order.id(), &Err("insufficient funds".into()))
+            .update_order_result(order.id(), &Err("insufficient funds".into()))
             .await
             .unwrap();
 
-        let submissions = store.order_submissions(before, Utc::now()).await.unwrap();
+        let submissions = store
+            .order_results(before, database_time(&store.pool).await)
+            .await
+            .unwrap();
 
-        assert!(submissions.iter().any(|(other, submission)| {
-            other.id() == order.id()
-                && submission.result() == Some(&Err("insufficient funds".into()))
+        assert!(submissions.iter().any(|(other, result)| {
+            other.id() == order.id() && result == &Err("insufficient funds".into())
         }));
+    }
+
+    #[tokio::test]
+    async fn query_order_result_pending() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = store.create_order(&order_value(contract_id)).await.unwrap();
+
+        let (queried, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+        assert_eq!(queried.id(), order.id());
+        assert_eq!(result, None);
+    }
+
+    #[tokio::test]
+    async fn query_order_result_fulfilled() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = store.create_order(&order_value(contract_id)).await.unwrap();
+        store
+            .update_order_result(
+                order.id(),
+                &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+            )
+            .await
+            .unwrap();
+
+        let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+        assert_eq!(
+            result,
+            Some(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
+        );
+    }
+
+    #[tokio::test]
+    async fn query_order_result_not_found() {
+        let pool = create_pool().await;
+        let store = PostgresTradeStore::new(pool);
+
+        assert!(store.order_result(Uuid::now_v7()).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn query_order_result_with_conflicting_records_fails() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let order = store.create_order(&order_value(contract_id)).await.unwrap();
+
+        sqlx::query(
+            "insert into order_fulfillments (order_id, price, created_at) \
+             values ($1, $2, now())",
+        )
+        .bind(order.id())
+        .bind(Decimal::new(15050, 2))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into order_failures (order_id, message, created_at) \
+             values ($1, $2, now())",
+        )
+        .bind(order.id())
+        .bind("conflict")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+        assert!(store.order_result(order.id()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn query_orders_includes_sell_side() {
+        let pool = create_pool().await;
+        let contract_id = create_contract(&pool).await;
+        let store = PostgresTradeStore::new(pool);
+
+        let before = database_time(&store.pool).await;
+
+        let order = store
+            .create_order(&OrderValue::new(
+                contract_id,
+                OrderSide::Sell,
+                OrderType::Market,
+                Decimal::new(3, 0),
+            ))
+            .await
+            .unwrap();
+
+        let orders = store
+            .orders(before, database_time(&store.pool).await)
+            .await
+            .unwrap();
+
+        assert!(
+            orders
+                .iter()
+                .any(|other| other.id() == order.id() && other.side() == OrderSide::Sell)
+        );
     }
 }

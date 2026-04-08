@@ -13,8 +13,8 @@ pub enum ToolInput {
     QueryPortfolio,
     /// Queries market data for a contract.
     QueryMarketData(MarketDataInput),
-    /// Queries the status of an order.
-    QueryOrderStatus(OrderStatusInput),
+    /// Queries the result of an order.
+    QueryOrderResult(OrderResultInput),
     /// Submits a trade order.
     SubmitOrder(OrderSubmissionInput),
     /// Sleeps.
@@ -27,7 +27,7 @@ impl ToolInput {
         match self {
             Self::QueryPortfolio => "query_portfolio",
             Self::QueryMarketData(_) => "query_market_data",
-            Self::QueryOrderStatus(_) => "query_order_status",
+            Self::QueryOrderResult(_) => "query_order_result",
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
         }
@@ -41,9 +41,9 @@ pub struct MarketDataInput {
     pub contract_id: ContractId,
 }
 
-/// An order status input.
+/// An order result input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct OrderStatusInput {
+pub struct OrderResultInput {
     /// The UUID of a previously submitted order.
     pub order_id: Uuid,
 }

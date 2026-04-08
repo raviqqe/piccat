@@ -7,7 +7,7 @@ mod postgres;
 #[cfg(test)]
 pub use self::fake::FakePriceTickStore;
 pub use self::postgres::PostgresPriceTickStore;
-use crate::{ContractId, Tick, trade_store::StoreError};
+use crate::{ContractId, Tick, store::StoreError};
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use std::collections::HashMap;

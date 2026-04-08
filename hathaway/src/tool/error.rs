@@ -1,6 +1,6 @@
 //! A tool error.
 
-use crate::{broker::BrokerError, trade_store::StoreError};
+use crate::{broker::BrokerError, store::StoreError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},

@@ -8,8 +8,8 @@ mod output;
 pub use self::{
     call::ToolCall,
     error::ToolError,
-    input::{MarketDataInput, OrderStatusInput, OrderSubmissionInput, SleepInput, ToolInput},
-    output::{OrderStatusOutput, ToolOutput},
+    input::{MarketDataInput, OrderResultInput, OrderSubmissionInput, SleepInput, ToolInput},
+    output::{OrderResultOutput, ToolOutput},
 };
 use schemars::JsonSchema;
 use std::sync::LazyLock;
@@ -63,12 +63,12 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<MarketDataInput>()),
         },
         Tool {
-            name: "query_order_status".into(),
-            description: "Query the status of a previously submitted order by its UUID. Returns \
-                          the order details and submission status: pending, fulfilled with fill \
-                          price, or failed with error message."
+            name: "query_order_result".into(),
+            description: "Query the result of a previously submitted order by its UUID. Returns \
+                          the order details and its result: pending, fulfilled with fill price, \
+                          or failed with error message."
                 .into(),
-            parameters: Some(json_schema::<OrderStatusInput>()),
+            parameters: Some(json_schema::<OrderResultInput>()),
         },
         Tool {
             name: "submit_order".into(),
