@@ -378,12 +378,12 @@ mod tests {
             .await
             .unwrap();
 
-        let submissions = store
+        let results = store
             .order_results(before, database_time(&store.pool).await)
             .await
             .unwrap();
 
-        assert!(submissions.iter().any(|(other, result)| {
+        assert!(results.iter().any(|(other, result)| {
             other.id() == order.id() && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
         }));
     }
@@ -403,12 +403,12 @@ mod tests {
             .await
             .unwrap();
 
-        let submissions = store
+        let results = store
             .order_results(before, database_time(&store.pool).await)
             .await
             .unwrap();
 
-        assert!(submissions.iter().any(|(other, result)| {
+        assert!(results.iter().any(|(other, result)| {
             other.id() == order.id() && result == &Err("insufficient funds".into())
         }));
     }
