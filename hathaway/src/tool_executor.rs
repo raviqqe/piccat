@@ -4,12 +4,11 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, MarketData, OrderSide, OrderSubmission, OrderType, OrderValue, Portfolio,
-    Position,
+    Contract, ContractId, MarketData, OrderSide, OrderType, OrderValue, Portfolio, Position,
     broker::{Broker, BrokerError},
     timer::Timer,
     tool::{
-        MarketDataInput, OrderStatusInput, OrderStatusOutput, OrderSubmissionInput, SleepInput,
+        MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput, SleepInput,
         ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
@@ -78,8 +77,8 @@ impl ToolExecutor {
                 ToolInput::QueryMarketData(value) => {
                     ToolOutput::QueryMarketData(self.market_data(value).await)
                 }
-                ToolInput::QueryOrderStatus(value) => {
-                    ToolOutput::QueryOrderStatus(self.order_status(value).await)
+                ToolInput::QueryOrderResult(value) => {
+                    ToolOutput::QueryOrderResult(self.order_result(value).await)
                 }
                 ToolInput::SubmitOrder(value) => {
                     ToolOutput::SubmitOrder(self.submit_order(value).await)
@@ -109,19 +108,14 @@ impl ToolExecutor {
             .into())
     }
 
-    async fn order_status(
+    async fn order_result(
         &self,
-        input: &OrderStatusInput,
-    ) -> Result<Box<OrderStatusOutput>, ToolError> {
+        input: &OrderResultInput,
+    ) -> Result<Box<OrderResultOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
 
-        if let Some((order, submission)) = self.trade_store.order_submission(input.order_id).await?
-        {
-            Ok(OrderStatusOutput {
-                order,
-                result: submission.result().cloned(),
-            }
-            .into())
+        if let Some((order, result)) = self.trade_store.order_result(input.order_id).await? {
+            Ok(OrderResultOutput { order, result }.into())
         } else {
             Err(ToolError::Execution(format!(
                 "order {} not found",
@@ -133,7 +127,7 @@ impl ToolExecutor {
     async fn submit_order(
         &self,
         input: &OrderSubmissionInput,
-    ) -> Result<Box<OrderStatusOutput>, ToolError> {
+    ) -> Result<Box<OrderResultOutput>, ToolError> {
         info!(
             contract_id = %input.order.contract_id(),
             side = %input.order.side(),
@@ -154,11 +148,6 @@ impl ToolExecutor {
 
         let order = self.trade_store.create_order(&input.order).await?;
 
-        // TODO Remove this.
-        self.trade_store
-            .create_order_submission(&OrderSubmission::new(order.id()))
-            .await?;
-
         info!(
             monotonic_counter.orders.submitted = 1,
             side = %order.side(),
@@ -173,7 +162,7 @@ impl ToolExecutor {
             .map_err(|error| error.to_string());
 
         self.trade_store
-            .update_order_submission(order.id(), &result)
+            .update_order_result(order.id(), &result)
             .await?;
 
         match &result {
@@ -196,7 +185,7 @@ impl ToolExecutor {
             }
         }
 
-        Ok(OrderStatusOutput {
+        Ok(OrderResultOutput {
             order,
             result: Some(result),
         }
@@ -408,18 +397,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_query_order_status_not_found() {
+    async fn execute_query_order_result_not_found() {
         let (executor, _) = create_executor().await;
         let input = ToolCall::new(
             "call-4".into(),
-            ToolInput::QueryOrderStatus(OrderStatusInput {
+            ToolInput::QueryOrderResult(OrderResultInput {
                 order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::QueryOrderStatus(Err(error)) = output.value() else {
+        let ToolOutput::QueryOrderResult(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("not found"));
@@ -458,19 +447,19 @@ mod tests {
 
         let query = ToolCall::new(
             "call-status".into(),
-            ToolInput::QueryOrderStatus(OrderStatusInput {
+            ToolInput::QueryOrderResult(OrderResultInput {
                 order_id: status.order.id(),
             }),
         );
         let query_output = executor.execute(&query).await;
-        let ToolOutput::QueryOrderStatus(Ok(queried)) = query_output.value() else {
+        let ToolOutput::QueryOrderResult(Ok(queried)) = query_output.value() else {
             panic!("expected queried status");
         };
         assert_eq!(queried.order.id(), status.order.id());
         assert!(matches!(queried.result, Some(Ok(_))));
 
-        let submissions = store
-            .order_submissions(
+        let results = store
+            .order_results(
                 DateTime::<Utc>::MIN_UTC,
                 DateTime::parse_from_rfc3339("9999-12-31T00:00:00Z")
                     .unwrap()
@@ -478,7 +467,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(submissions.len(), 1);
+        assert_eq!(results.len(), 1);
     }
 
     #[tokio::test]

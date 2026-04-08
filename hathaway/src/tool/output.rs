@@ -11,17 +11,17 @@ pub enum ToolOutput {
     QueryPortfolio(Result<Box<Portfolio>, ToolError>),
     /// Market data.
     QueryMarketData(Result<Box<MarketData>, ToolError>),
-    /// An order status.
-    QueryOrderStatus(Result<Box<OrderStatusOutput>, ToolError>),
+    /// An order result.
+    QueryOrderResult(Result<Box<OrderResultOutput>, ToolError>),
     /// An order submission.
-    SubmitOrder(Result<Box<OrderStatusOutput>, ToolError>),
+    SubmitOrder(Result<Box<OrderResultOutput>, ToolError>),
     /// A sleep.
     Sleep(Result<(), ToolError>),
 }
 
-/// An order status output.
+/// An order result output.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct OrderStatusOutput {
+pub struct OrderResultOutput {
     /// The order.
     pub order: Order,
     /// The fulfillment on success, an error message on failure, or `None`

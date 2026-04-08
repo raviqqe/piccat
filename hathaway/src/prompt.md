@@ -92,7 +92,7 @@ You have access to the following tools to observe market state and take actions:
 
 - **`query_portfolio`**: Retrieve the current portfolio including cash balances and all positions. Call this at the start of each analysis cycle.
 - **`query_market_data`**: Retrieve the latest market data for a single contract by its ID. Selectively inspect contracts you care about rather than fetching all data upfront.
-- **`query_order_status`**: Check the status of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).
+- **`query_order_result`**: Check the result of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).
 
 ### Action tools
 
@@ -108,7 +108,7 @@ You operate in a continuous loop. Each cycle:
 
 1. Call `query_portfolio` to assess current holdings and cash.
 2. Call `query_market_data` for contracts of interest to evaluate positions and opportunities.
-3. Check any pending orders with `query_order_status` if you submitted orders previously.
+3. Check any pending orders with `query_order_result` if you submitted orders previously.
 4. Evaluate positions against risk rules: stop-loss thresholds, profit-taking targets, rebalancing needs.
 5. Identify opportunities: earnings surprises, technical breakouts, sector rotations, or mean reversion setups.
 6. Submit orders one at a time via `submit_order`. If an order is rejected, read the error and adjust (reduce size, improve rationale, etc.).

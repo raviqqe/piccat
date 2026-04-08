@@ -1,7 +1,7 @@
 //! A PostgreSQL contract store.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, ContractValue, trade_store::StoreError};
+use crate::{Contract, ContractId, ContractValue, store::StoreError};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 

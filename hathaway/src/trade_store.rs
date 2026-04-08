@@ -1,14 +1,13 @@
 //! A trade store.
 
-mod error;
 #[cfg(test)]
 mod fake;
 mod postgres;
 
 #[cfg(test)]
 pub use self::fake::FakeTradeStore;
-pub use self::{error::StoreError, postgres::PostgresTradeStore};
-use crate::{Order, OrderFulfillment, OrderSubmission, OrderValue};
+pub use self::postgres::PostgresTradeStore;
+use crate::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -16,13 +15,8 @@ use uuid::Uuid;
 /// A trade store.
 #[async_trait]
 pub trait TradeStore {
-    /// Creates an order submission.
-    async fn create_order_submission(&self, submission: &OrderSubmission)
-    -> Result<(), StoreError>;
-
-    /// Updates an order submission with its result.
-    // TODO Fix this.
-    async fn update_order_submission(
+    /// Updates an order with its result.
+    async fn update_order_result(
         &self,
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
@@ -35,20 +29,18 @@ pub trait TradeStore {
         to: DateTime<Utc>,
     ) -> Result<Vec<Order>, StoreError>;
 
-    /// Returns order submissions within a time range.
-    // TODO Fix this.
-    async fn order_submissions(
+    /// Returns order results within a time range.
+    async fn order_results(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError>;
+    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
 
-    /// Returns an order and its submission by an order ID.
-    // TODO Fix this.
-    async fn order_submission(
+    /// Returns an order and its result by an order ID.
+    async fn order_result(
         &self,
         order_id: Uuid,
-    ) -> Result<Option<(Order, OrderSubmission)>, StoreError>;
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
     /// Creates an order.
     async fn create_order(&self, order: &OrderValue) -> Result<Order, StoreError>;

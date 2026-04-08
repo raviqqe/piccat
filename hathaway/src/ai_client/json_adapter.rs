@@ -50,7 +50,7 @@ fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Erro
     match value {
         ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
         ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
-        ToolOutput::QueryOrderStatus(value) => serde_json::to_string(value),
+        ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
         ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
         ToolOutput::Sleep(value) => serde_json::to_string(value),
     }
@@ -60,7 +60,7 @@ fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, Too
     match name {
         "query_portfolio" => Ok(ToolInput::QueryPortfolio),
         "query_market_data" => Ok(ToolInput::QueryMarketData(serde_json::from_str(arguments)?)),
-        "query_order_status" => Ok(ToolInput::QueryOrderStatus(serde_json::from_str(
+        "query_order_result" => Ok(ToolInput::QueryOrderResult(serde_json::from_str(
             arguments,
         )?)),
         "submit_order" => Ok(ToolInput::SubmitOrder(serde_json::from_str(arguments)?)),

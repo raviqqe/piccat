@@ -18,7 +18,6 @@ mod market_data;
 mod order;
 mod order_fulfillment;
 mod order_side;
-mod order_submission;
 mod order_type;
 mod order_value;
 mod portfolio;
@@ -27,6 +26,7 @@ mod price_tick_store;
 mod prompt;
 mod secret_store;
 mod size_tick_store;
+mod store;
 mod tick;
 mod tick_type;
 mod tick_value;
@@ -54,7 +54,6 @@ pub use self::{
     order::Order,
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
-    order_submission::OrderSubmission,
     order_type::OrderType,
     order_value::OrderValue,
     portfolio::Portfolio,
@@ -63,13 +62,14 @@ pub use self::{
     prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{PostgresSizeTickStore, SizeTickStore},
+    store::StoreError,
     tick::Tick,
     tick_type::TickType,
     tick_value::TickValue,
     timer::{ClockTimer, Timer},
-    tool::{OrderStatusOutput, ToolCall, ToolError, ToolInput, ToolOutput},
+    tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
-    trade_store::{PostgresTradeStore, StoreError, TradeStore},
+    trade_store::{PostgresTradeStore, TradeStore},
 };
 
 #[cfg(feature = "valkey")]

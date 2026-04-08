@@ -1,11 +1,11 @@
-//! A trade store error.
+//! A store error.
 
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
 
-/// A trade store error.
+/// A store error.
 #[derive(Debug, Eq, PartialEq)]
 pub struct StoreError(String);
 
@@ -23,6 +23,18 @@ impl Display for StoreError {
 }
 
 impl Error for StoreError {}
+
+impl From<sqlx::Error> for StoreError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<rust_decimal::Error> for StoreError {
+    fn from(error: rust_decimal::Error) -> Self {
+        Self::new(error)
+    }
+}
 
 #[cfg(test)]
 mod tests {

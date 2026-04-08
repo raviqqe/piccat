@@ -1,7 +1,7 @@
 //! A fake trade store for testing.
 
 use super::StoreError;
-use crate::{Order, OrderFulfillment, OrderSubmission, OrderValue, trade_store::TradeStore};
+use crate::{Order, OrderFulfillment, OrderValue, trade_store::TradeStore};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
@@ -10,7 +10,6 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct FakeTradeStore {
     orders: Mutex<Vec<Order>>,
-    order_submissions: Mutex<Vec<OrderSubmission>>,
     order_fulfillments: Mutex<Vec<(Uuid, OrderFulfillment, DateTime<Utc>)>>,
     order_failures: Mutex<Vec<(Uuid, String, DateTime<Utc>)>>,
 }
@@ -19,7 +18,6 @@ impl FakeTradeStore {
     pub fn new() -> Self {
         Self {
             orders: Mutex::new(vec![]),
-            order_submissions: Mutex::new(vec![]),
             order_fulfillments: Mutex::new(vec![]),
             order_failures: Mutex::new(vec![]),
         }
@@ -28,16 +26,7 @@ impl FakeTradeStore {
 
 #[async_trait]
 impl TradeStore for FakeTradeStore {
-    async fn create_order_submission(
-        &self,
-        submission: &OrderSubmission,
-    ) -> Result<(), StoreError> {
-        self.order_submissions.lock().await.push(submission.clone());
-
-        Ok(())
-    }
-
-    async fn update_order_submission(
+    async fn update_order_result(
         &self,
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
@@ -74,42 +63,30 @@ impl TradeStore for FakeTradeStore {
             .collect())
     }
 
-    async fn order_submissions(
+    async fn order_results(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> Result<Vec<(Order, OrderSubmission)>, StoreError> {
-        let orders = self.orders.lock().await;
+    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         let fulfillments = self.order_fulfillments.lock().await;
         let failures = self.order_failures.lock().await;
 
         Ok(self
-            .order_submissions
+            .orders
             .lock()
             .await
             .iter()
-            .filter_map(|submission| {
-                let order = orders
-                    .iter()
-                    .find(|order| order.id() == submission.order_id())?
-                    .clone();
-
-                if let Some((_, fulfillment, concluded_at)) = fulfillments
-                    .iter()
-                    .find(|(id, _, _)| *id == submission.order_id())
-                {
-                    (*concluded_at >= from && *concluded_at <= to).then(|| {
-                        (
-                            order,
-                            submission.clone().with_result(Ok(fulfillment.clone())),
-                        )
-                    })
-                } else if let Some((_, message, concluded_at)) = failures
-                    .iter()
-                    .find(|(id, _, _)| *id == submission.order_id())
+            .filter_map(|order| {
+                if let Some((_, fulfillment, concluded_at)) =
+                    fulfillments.iter().find(|(id, _, _)| *id == order.id())
                 {
                     (*concluded_at >= from && *concluded_at <= to)
-                        .then(|| (order, submission.clone().with_result(Err(message.clone()))))
+                        .then(|| (order.clone(), Ok(fulfillment.clone())))
+                } else if let Some((_, message, concluded_at)) =
+                    failures.iter().find(|(id, _, _)| *id == order.id())
+                {
+                    (*concluded_at >= from && *concluded_at <= to)
+                        .then(|| (order.clone(), Err(message.clone())))
                 } else {
                     None
                 }
@@ -117,41 +94,32 @@ impl TradeStore for FakeTradeStore {
             .collect())
     }
 
-    async fn order_submission(
+    async fn order_result(
         &self,
         order_id: Uuid,
-    ) -> Result<Option<(Order, OrderSubmission)>, StoreError> {
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
         let orders = self.orders.lock().await;
-        let submissions = self.order_submissions.lock().await;
         let fulfillments = self.order_fulfillments.lock().await;
         let failures = self.order_failures.lock().await;
 
-        let order = match orders.iter().find(|order| order.id() == order_id) {
-            Some(order) => order.clone(),
-            None => return Ok(None),
-        };
-
-        let submission = match submissions
+        Ok(orders
             .iter()
-            .find(|submission| submission.order_id() == order_id)
-        {
-            Some(submission) => {
-                if let Some((_, fulfillment, _)) =
+            .find(|order| order.id() == order_id)
+            .cloned()
+            .map(|order| {
+                let result = if let Some((_, fulfillment, _)) =
                     fulfillments.iter().find(|(id, _, _)| *id == order_id)
                 {
-                    submission.clone().with_result(Ok(fulfillment.clone()))
-                } else if let Some((_, message, _)) =
-                    failures.iter().find(|(id, _, _)| *id == order_id)
-                {
-                    submission.clone().with_result(Err(message.clone()))
+                    Some(Ok(fulfillment.clone()))
                 } else {
-                    submission.clone()
-                }
-            }
-            None => OrderSubmission::new(order_id),
-        };
+                    failures
+                        .iter()
+                        .find(|(id, _, _)| *id == order_id)
+                        .map(|(_, message, _)| Err(message.clone()))
+                };
 
-        Ok(Some((order, submission)))
+                (order, result)
+            }))
     }
 
     async fn create_order(&self, order_value: &OrderValue) -> Result<Order, StoreError> {

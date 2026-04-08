@@ -40,7 +40,7 @@ These are read-only tools that let the AI query current state on demand.
    - Output: the latest market data for that contract (OHLCV, bid/ask, volatility, week ranges, etc.)
    - This lets the AI selectively inspect contracts it cares about rather than receiving all market data upfront.
 
-3. **`query_order_status`**
+3. **`query_order_result`**
    - Input: `{ "order_id": string }` (UUID of a previously submitted order)
    - Output: the order details (contract ID, side, type, quantity) and its submission status — pending, fulfilled with fill price, or failed with error message.
    - The AI receives order IDs from `submit_order` responses and can check back on them in subsequent cycles or later in the same cycle.
@@ -127,7 +127,7 @@ The executor dispatches on `input.name`, deserializes `input.arguments`, calls t
 - **Validation** (position size, rationale length, cash reserve) based on `AgentConfig`.
 - **Persistence** (recording decisions and order submissions) via the trade store.
 
-For tools that require no validation or persistence (`query_portfolio`, `query_market_data`, `query_order_status`, `sleep`), the agent delegates directly to the executor. For `submit_order`, the agent validates first, then delegates to the executor, then records the result in the trade store.
+For tools that require no validation or persistence (`query_portfolio`, `query_market_data`, `query_order_result`, `sleep`), the agent delegates directly to the executor. For `submit_order`, the agent validates first, then delegates to the executor, then records the result in the trade store.
 
 #### `Agent` loop
 
@@ -210,7 +210,7 @@ Update `prompt.md` to:
 
 ### Testing strategy
 
-1. **Unit tests for `ToolExecutor`**: Test each tool handler (`query_portfolio`, `query_market_data`, `query_order_status`, `submit_order`, `sleep`) independently with fake stores and broker.
+1. **Unit tests for `ToolExecutor`**: Test each tool handler (`query_portfolio`, `query_market_data`, `query_order_result`, `submit_order`, `sleep`) independently with fake stores and broker.
 2. **Unit tests for `submit_order` validation**: Reuse the existing position size and rationale length test cases but adapted to return error strings in `ToolOutput` instead of `Error` variants.
 3. **Integration test for the agent loop**: Use a `StubAiClient` that returns a scripted sequence of `Vec<ToolInput>` (e.g., first returns `query_portfolio`, then `query_market_data` for two contracts, then `submit_order`, then `sleep`). Verify that:
    - The tool executor returns correct data at each step.
