@@ -148,6 +148,7 @@ impl From<crate::tool::Tool> for Tool {
             parameters: parameters.or_else(|| {
                 Some(serde_json::json!({
                     "type": "object",
+                    "properties": {},
                     "additionalProperties": false,
                 }))
             }),
