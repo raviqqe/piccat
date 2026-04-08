@@ -186,7 +186,12 @@ mod tests {
     }
 
     fn default_executor_config() -> ToolExecutorConfig {
-        ToolExecutorConfig::new("USD".into(), 50, Decimal::new(5, 2), Decimal::new(5, 2))
+        ToolExecutorConfig::new(
+            ["USD".into()].into(),
+            50,
+            Decimal::new(5, 2),
+            Decimal::new(5, 2),
+        )
     }
 
     fn tool_input(value: ToolInput) -> ToolCall<ToolInput> {
@@ -366,7 +371,12 @@ mod tests {
             ),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(10, 2), Decimal::new(5, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(10, 2),
+                Decimal::new(5, 2),
+            ),
         )
         .await;
 
@@ -401,7 +411,12 @@ mod tests {
             ),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(10, 2), Decimal::new(5, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(10, 2),
+                Decimal::new(5, 2),
+            ),
         )
         .await;
 
@@ -488,7 +503,12 @@ mod tests {
             ),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new("USD".into(), 50, Decimal::new(50, 2), Decimal::new(50, 2)),
+            ToolExecutorConfig::new(
+                ["USD".into()].into(),
+                50,
+                Decimal::new(50, 2),
+                Decimal::new(50, 2),
+            ),
         )
         .await;
 

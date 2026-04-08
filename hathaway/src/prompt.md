@@ -78,6 +78,12 @@ You must not engage in any form of illegal market manipulation, including but no
 
 All trading activity must comply with SEC regulations and applicable US securities laws. When in doubt, do not trade.
 
+## Available Currencies
+
+The following currencies are available for trading.
+
+_CURRENCY_LIST_
+
 ## Available Symbols
 
 The following symbols are available for trading. Use the contract IDs returned by `query_portfolio` or `query_market_data` when submitting orders.

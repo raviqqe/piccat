@@ -1,5 +1,6 @@
 //! Prompts for the AI trading model.
 
+use alloc::collections::BTreeSet;
 use rust_decimal::Decimal;
 
 const PROMPT: &str = include_str!("./prompt.md");
@@ -11,6 +12,7 @@ const PROMPT: &str = include_str!("./prompt.md");
 /// in `[0, 1]` and rendered as percentages in the prompt.
 pub fn build_system_prompt(
     symbols: &[String],
+    currencies: &BTreeSet<String>,
     max_position_size: Decimal,
     min_cash_reserve: Decimal,
     min_rationale_length: usize,
@@ -21,6 +23,14 @@ pub fn build_system_prompt(
             &symbols
                 .iter()
                 .map(|symbol| format!("- {symbol}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .replace(
+            "_CURRENCY_LIST_",
+            &currencies
+                .iter()
+                .map(|currency| format!("- {currency}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
@@ -50,10 +60,15 @@ mod tests {
         vec!["AAPL".into(), "MSFT".into()]
     }
 
+    fn sample_currencies() -> BTreeSet<String> {
+        ["USD".into(), "JPY".into()].into()
+    }
+
     #[test]
     fn leave_no_placeholders() {
         let prompt = build_system_prompt(
             &sample_symbols(),
+            &sample_currencies(),
             Decimal::new(5, 2),
             Decimal::new(5, 2),
             50,
@@ -68,6 +83,7 @@ mod tests {
     fn build_prompt() {
         assert_snapshot!(build_system_prompt(
             &sample_symbols(),
+            &sample_currencies(),
             Decimal::new(5, 2),
             Decimal::new(5, 2),
             50,
@@ -78,6 +94,7 @@ mod tests {
     fn embed_symbol_list() {
         let prompt = build_system_prompt(
             &sample_symbols(),
+            &sample_currencies(),
             Decimal::new(5, 2),
             Decimal::new(5, 2),
             50,
