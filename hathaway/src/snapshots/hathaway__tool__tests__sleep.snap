@@ -30,7 +30,8 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
   "description": "A sleep input.",
   "properties": {
     "duration": {
-      "$ref": "#/$defs/Duration"
+      "$ref": "#/$defs/Duration",
+      "description": "A duration to sleep."
     }
   },
   "required": [
