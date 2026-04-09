@@ -1,7 +1,7 @@
 //! A tool output.
 
 use super::ToolError;
-use crate::{MarketData, Order, OrderFulfillment, Portfolio};
+use crate::{Contract, MarketData, Order, OrderFulfillment, Portfolio};
 use serde::Serialize;
 
 /// A tool output value.
@@ -9,6 +9,8 @@ use serde::Serialize;
 pub enum ToolOutput {
     /// A portfolio.
     QueryPortfolio(Result<Box<Portfolio>, ToolError>),
+    /// A contract.
+    QueryContract(Result<Box<Contract>, ToolError>),
     /// Market data.
     QueryMarketData(Result<Box<MarketData>, ToolError>),
     /// An order result.

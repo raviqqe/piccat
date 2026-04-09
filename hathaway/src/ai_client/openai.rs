@@ -143,8 +143,8 @@ impl From<crate::tool::Tool> for Tool {
         let (name, description, parameters) = tool.into_parts();
 
         Self::Function(FunctionTool {
-            name,
-            description: Some(description),
+            name: name.into(),
+            description: Some(description.into()),
             parameters,
             strict: None,
             defer_loading: None,

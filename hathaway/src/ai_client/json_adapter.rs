@@ -49,6 +49,7 @@ impl AiClient for JsonAiClientAdapter {
 fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
         ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
+        ToolOutput::QueryContract(value) => serde_json::to_string(value),
         ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
         ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
         ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
@@ -59,6 +60,7 @@ fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Erro
 fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
         "query_portfolio" => Ok(ToolInput::QueryPortfolio),
+        "query_contract" => Ok(ToolInput::QueryContract(serde_json::from_str(arguments)?)),
         "query_market_data" => Ok(ToolInput::QueryMarketData(serde_json::from_str(arguments)?)),
         "query_order_result" => Ok(ToolInput::QueryOrderResult(serde_json::from_str(
             arguments,
@@ -73,8 +75,10 @@ fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, Too
 mod tests {
     use super::*;
     use crate::{
-        ContractId, JsonToolInput,
-        tool::{MarketDataInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput},
+        ContractId, Currency, JsonToolInput,
+        tool::{
+            ContractInput, MarketDataInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        },
     };
     use tokio::sync::Mutex;
 
@@ -197,6 +201,18 @@ mod tests {
             ToolInput::QueryMarketData(MarketDataInput {
                 contract_id: ContractId::new(42)
             })
+        );
+    }
+
+    #[test]
+    fn deserialize_query_contract_input() {
+        assert_eq!(
+            deserialize_input_value("query_contract", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
+                .unwrap(),
+            ToolInput::QueryContract(ContractInput {
+                symbol: "AAPL".into(),
+                currency: Currency::Usd,
+            }),
         );
     }
 
