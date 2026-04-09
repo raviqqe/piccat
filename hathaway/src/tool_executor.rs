@@ -9,7 +9,7 @@ use crate::{
     timer::Timer,
     tool::{
         ContractInput, MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput,
-        SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -99,6 +99,9 @@ impl ToolExecutor {
                     ToolOutput::SubmitOrder(self.submit_order(value).await)
                 }
                 ToolInput::Sleep(value) => ToolOutput::Sleep(self.sleep(value).await),
+                ToolInput::SubscribeContract(value) => {
+                    ToolOutput::SubscribeContract(self.subscribe_contract(value).await)
+                }
             },
         )
     }
@@ -317,6 +320,16 @@ impl ToolExecutor {
                 ToolError::Execution(format!("market data missing for {}", order.contract_id()))
             })?,
         })
+    }
+
+    async fn subscribe_contract(&self, input: &SubscribeContractInput) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "subscribing to contract");
+
+        self.broker
+            .subscribe_contracts(&[input.contract_id].into())
+            .await?;
+
+        Ok(())
     }
 
     async fn sleep(&self, input: &SleepInput) -> Result<(), ToolError> {
@@ -824,6 +837,21 @@ mod tests {
             panic!("expected sell success");
         };
         assert_eq!(status.order.side(), OrderSide::Sell);
+    }
+
+    #[tokio::test]
+    async fn execute_subscribe_contract() {
+        let (executor, _) = create_executor().await;
+        let input = ToolCall::new(
+            "call-subscribe".into(),
+            ToolInput::SubscribeContract(SubscribeContractInput {
+                contract_id: sample_contract().id(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(*output.value(), ToolOutput::SubscribeContract(Ok(())));
     }
 
     #[tokio::test]

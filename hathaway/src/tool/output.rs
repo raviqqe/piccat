@@ -19,6 +19,8 @@ pub enum ToolOutput {
     SubmitOrder(Result<Box<OrderResultOutput>, ToolError>),
     /// A sleep.
     Sleep(Result<(), ToolError>),
+    /// A contract subscription.
+    SubscribeContract(Result<(), ToolError>),
 }
 
 /// An order result output.
