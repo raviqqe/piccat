@@ -11,6 +11,7 @@ mod contract;
 mod contract_id;
 mod contract_store;
 mod contract_value;
+mod currency;
 mod error;
 pub mod health_check;
 mod job_processor;
@@ -48,6 +49,7 @@ pub use self::{
     contract_id::ContractId,
     contract_store::{ContractStore, PostgresContractStore},
     contract_value::ContractValue,
+    currency::{Currency, CurrencyError},
     error::Error,
     job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,

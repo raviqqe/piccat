@@ -46,7 +46,7 @@ impl ToolExecutor {
         let contracts = join_all(config.currencies().iter().flat_map(|currency| {
             symbols
                 .iter()
-                .map(|symbol| broker.find_contract(symbol, currency, exchange))
+                .map(|symbol| broker.find_contract(symbol, *currency, exchange))
         }))
         .await
         .into_iter()
@@ -213,8 +213,7 @@ impl ToolExecutor {
             .ok_or_else(|| {
                 ToolError::Execution(format!("unknown contract {}", order.contract_id()))
             })?
-            .currency()
-            .to_owned();
+            .currency();
 
         let contract_ids = self
             .contracts
@@ -310,8 +309,8 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        Contract, OrderSide, OrderType, OrderValue, Portfolio, Position, Tick, TickType, TickValue,
-        broker_client::StubBrokerClient, contract_store::FakeContractStore,
+        Contract, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position, Tick, TickType,
+        TickValue, broker_client::StubBrokerClient, contract_store::FakeContractStore,
         job_processor::JobProcessor, price_tick_store::FakePriceTickStore,
         size_tick_store::FakeSizeTickStore, timer::StubTimer, trade_store::FakeTradeStore,
     };
@@ -329,14 +328,14 @@ mod tests {
         Contract::restore(
             ContractId::new(1),
             "AAPL".into(),
-            "USD".into(),
+            Currency::Usd,
             "SMART".into(),
         )
     }
 
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
-            [("USD".into(), Decimal::new(100_000_00, 2))].into(),
+            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
             vec![Position::new(
                 sample_contract().id(),
                 Decimal::new(10, 0),
@@ -374,7 +373,7 @@ mod tests {
             &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
@@ -398,7 +397,7 @@ mod tests {
         let ToolOutput::QueryPortfolio(Ok(portfolio)) = output.value() else {
             panic!("expected portfolio");
         };
-        assert!(portfolio.cash().contains_key("USD"));
+        assert!(portfolio.cash().contains_key(&Currency::Usd));
     }
 
     #[tokio::test]
@@ -540,7 +539,7 @@ mod tests {
             &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
@@ -575,7 +574,7 @@ mod tests {
         Contract::restore(
             ContractId::new(2),
             "AAPL".into(),
-            "JPY".into(),
+            Currency::Jpy,
             "SMART".into(),
         )
     }
@@ -601,7 +600,7 @@ mod tests {
             &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
-                ["JPY".into(), "USD".into()].into(),
+                [Currency::Jpy, Currency::Usd].into(),
                 50,
                 max_position_ratio,
                 min_cash_reserve_ratio,
@@ -635,8 +634,8 @@ mod tests {
         let executor = create_multi_currency_executor(
             Portfolio::new(
                 [
-                    ("USD".into(), Decimal::new(1_000_000_00, 2)),
-                    ("JPY".into(), Decimal::new(10_000_00, 2)),
+                    (Currency::Usd, Decimal::new(1_000_000_00, 2)),
+                    (Currency::Jpy, Decimal::new(10_000_00, 2)),
                 ]
                 .into(),
                 vec![],
@@ -656,8 +655,8 @@ mod tests {
         let executor = create_multi_currency_executor(
             Portfolio::new(
                 [
-                    ("USD".into(), Decimal::new(1_000_000_00, 2)),
-                    ("JPY".into(), Decimal::new(200_00, 2)),
+                    (Currency::Usd, Decimal::new(1_000_000_00, 2)),
+                    (Currency::Jpy, Decimal::new(200_00, 2)),
                 ]
                 .into(),
                 vec![],
@@ -743,7 +742,7 @@ mod tests {
             &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),

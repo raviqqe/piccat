@@ -232,7 +232,7 @@ impl TryFrom<&PgRow> for Order {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::*;
-    use crate::{ContractStore, ContractValue, OrderFulfillment, PostgresContractStore};
+    use crate::{ContractStore, ContractValue, Currency, OrderFulfillment, PostgresContractStore};
 
     async fn create_pool() -> PgPool {
         let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
@@ -248,7 +248,7 @@ mod tests {
     async fn create_contract(pool: &PgPool) -> ContractId {
         let symbol = Uuid::now_v7().simple().to_string().to_uppercase();
         PostgresContractStore::new(pool.clone())
-            .create(&ContractValue::new(symbol, "USD".into(), "SMART".into()))
+            .create(&ContractValue::new(symbol, Currency::Usd, "SMART".into()))
             .await
             .unwrap()
             .id()

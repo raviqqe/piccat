@@ -1,7 +1,7 @@
 //! A fake contract store for testing.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, ContractValue, store::StoreError};
+use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
@@ -25,7 +25,7 @@ impl ContractStore for FakeContractStore {
         let created = Contract::restore(
             ContractId::new(contracts.len() as u32 + 1),
             value.symbol().into(),
-            value.currency().into(),
+            value.currency(),
             value.exchange().into(),
         );
         contracts.push(created.clone());
@@ -45,7 +45,7 @@ impl ContractStore for FakeContractStore {
     async fn find(
         &self,
         symbol: &str,
-        currency: &str,
+        currency: Currency,
         exchange: &str,
     ) -> Result<Option<Contract>, StoreError> {
         Ok(self
@@ -69,16 +69,20 @@ mod tests {
     #[tokio::test]
     async fn create_and_find() {
         let store = FakeContractStore::new(vec![]);
-        let value = ContractValue::new("AAPL".into(), "USD".into(), "SMART".into());
+        let value = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
 
         store.create(&value).await.unwrap();
 
         assert_eq!(
-            store.find("AAPL", "USD", "SMART").await.unwrap().unwrap(),
+            store
+                .find("AAPL", Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             Contract::restore(
                 ContractId::new(1),
                 "AAPL".into(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into()
             ),
         );
@@ -88,33 +92,47 @@ mod tests {
     async fn return_none_for_unknown() {
         let store = FakeContractStore::new(vec![]);
 
-        assert!(store.find("AAPL", "USD", "SMART").await.unwrap().is_none());
+        assert!(
+            store
+                .find("AAPL", Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn distinguish_by_currency() {
         let store = FakeContractStore::new(vec![]);
-        let usd = ContractValue::new("AAPL".into(), "USD".into(), "SMART".into());
-        let eur = ContractValue::new("AAPL".into(), "EUR".into(), "SMART".into());
+        let usd = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
+        let eur = ContractValue::new("AAPL".into(), Currency::Eur, "SMART".into());
 
         store.create(&usd).await.unwrap();
         store.create(&eur).await.unwrap();
 
         assert_eq!(
-            store.find("AAPL", "USD", "SMART").await.unwrap().unwrap(),
+            store
+                .find("AAPL", Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             Contract::restore(
                 ContractId::new(1),
                 "AAPL".into(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into()
             ),
         );
         assert_eq!(
-            store.find("AAPL", "EUR", "SMART").await.unwrap().unwrap(),
+            store
+                .find("AAPL", Currency::Eur, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             Contract::restore(
                 ContractId::new(2),
                 "AAPL".into(),
-                "EUR".into(),
+                Currency::Eur,
                 "SMART".into()
             ),
         );

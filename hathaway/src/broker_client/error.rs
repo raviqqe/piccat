@@ -1,5 +1,6 @@
 //! A broker client error.
 
+use crate::currency::CurrencyError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -34,6 +35,12 @@ impl From<DecimalError> for BrokerClientError {
 
 impl From<Elapsed> for BrokerClientError {
     fn from(error: Elapsed) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<CurrencyError> for BrokerClientError {
+    fn from(error: CurrencyError) -> Self {
         Self::new(error)
     }
 }

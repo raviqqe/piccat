@@ -1,6 +1,6 @@
 //! A contract.
 
-use crate::ContractId;
+use crate::{ContractId, Currency};
 use serde::{Deserialize, Serialize};
 
 /// A contract.
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub struct Contract {
     id: ContractId,
     symbol: String,
-    currency: String,
+    currency: Currency,
     exchange: String,
 }
 
@@ -17,7 +17,7 @@ impl Contract {
     pub const fn restore(
         id: ContractId,
         symbol: String,
-        currency: String,
+        currency: Currency,
         exchange: String,
     ) -> Self {
         Self {
@@ -39,8 +39,8 @@ impl Contract {
     }
 
     /// Returns a currency.
-    pub fn currency(&self) -> &str {
-        &self.currency
+    pub const fn currency(&self) -> Currency {
+        self.currency
     }
 
     /// Returns an exchange.
@@ -56,10 +56,11 @@ mod tests {
     #[test]
     fn restore() {
         let id = ContractId::new(42);
-        let contract = Contract::restore(id, "AAPL".into(), "USD".into(), "SMART".into());
+        let contract = Contract::restore(id, "AAPL".into(), Currency::Usd, "SMART".into());
 
         assert_eq!(contract.id(), id);
         assert_eq!(contract.symbol(), "AAPL");
+        assert_eq!(contract.currency(), Currency::Usd);
     }
 
     #[test]
@@ -67,7 +68,7 @@ mod tests {
         let contract = Contract::restore(
             ContractId::new(1),
             "MSFT".into(),
-            "USD".into(),
+            Currency::Usd,
             "SMART".into(),
         );
         let json = serde_json::to_string(&contract).unwrap();

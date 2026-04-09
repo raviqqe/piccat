@@ -8,7 +8,7 @@ use clap::Parser;
 use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentConfig, Broker, ClockTimer, InteractiveBrokersBrokerClient, JobProcessor,
+    Agent, AgentConfig, Broker, ClockTimer, Currency, InteractiveBrokersBrokerClient, JobProcessor,
     JsonAiClientAdapter, OpenaiClient, PostgresContractStore, PostgresPriceTickStore,
     PostgresSizeTickStore, PostgresTradeStore, SecretStore, ToolExecutor, ToolExecutorConfig,
     build_system_prompt, health_check,
@@ -48,7 +48,6 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
-// TODO Create an enum type.
 const DEFAULT_CURRENCIES: &str = "JPY,USD";
 const DEFAULT_EXCHANGE: &str = "SMART";
 
@@ -115,7 +114,7 @@ struct Arguments {
     min_rationale_length: usize,
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
-    currencies: Vec<String>,
+    currencies: Vec<Currency>,
     /// An exchange.
     #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
     exchange: String,

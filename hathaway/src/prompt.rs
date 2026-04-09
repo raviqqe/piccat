@@ -1,5 +1,6 @@
 //! Prompts for the AI trading model.
 
+use crate::Currency;
 use alloc::collections::BTreeSet;
 use rust_decimal::Decimal;
 
@@ -12,7 +13,7 @@ const PROMPT: &str = include_str!("./prompt.md");
 /// in `[0, 1]` and rendered as percentages in the prompt.
 pub fn build_system_prompt(
     symbols: &[String],
-    currencies: &BTreeSet<String>,
+    currencies: &BTreeSet<Currency>,
     max_position_size: Decimal,
     min_cash_reserve: Decimal,
     min_rationale_length: usize,
@@ -60,8 +61,8 @@ mod tests {
         vec!["AAPL".into(), "MSFT".into()]
     }
 
-    fn sample_currencies() -> BTreeSet<String> {
-        ["USD".into(), "JPY".into()].into()
+    fn sample_currencies() -> BTreeSet<Currency> {
+        [Currency::Usd, Currency::Jpy].into()
     }
 
     #[test]

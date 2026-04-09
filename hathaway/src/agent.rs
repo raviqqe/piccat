@@ -43,8 +43,6 @@ impl Agent {
                 Ok(inputs) => {
                     info!(inputs = inputs.len(), "received tool inputs");
 
-                    // TODO Handle empty inputs.
-
                     // TODO Make tool execution asynchronous.
                     let outputs =
                         join_all(inputs.iter().map(|input| self.executor.execute(input))).await;
@@ -73,8 +71,8 @@ impl Agent {
 mod tests {
     use super::*;
     use crate::{
-        Broker, Contract, ContractId, OrderSide, OrderType, OrderValue, Portfolio, Position, Tick,
-        TickType, TickValue,
+        Broker, Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio,
+        Position, Tick, TickType, TickValue,
         ai_client::StubAiClient,
         broker_client::StubBrokerClient,
         contract_store::FakeContractStore,
@@ -103,7 +101,7 @@ mod tests {
         Contract::restore(
             ContractId::new(1),
             "AAPL".into(),
-            "USD".into(),
+            Currency::Usd,
             "SMART".into(),
         )
     }
@@ -112,13 +110,13 @@ mod tests {
         Contract::restore(
             ContractId::new(2),
             "MSFT".into(),
-            "USD".into(),
+            Currency::Usd,
             "SMART".into(),
         )
     }
 
-    fn usd_cash(amount: Decimal) -> BTreeMap<String, Decimal> {
-        [("USD".into(), amount)].into()
+    fn usd_cash(amount: Decimal) -> BTreeMap<Currency, Decimal> {
+        [(Currency::Usd, amount)].into()
     }
 
     fn sample_portfolio() -> Portfolio {
@@ -187,7 +185,7 @@ mod tests {
 
     fn default_executor_config() -> ToolExecutorConfig {
         ToolExecutorConfig::new(
-            ["USD".into()].into(),
+            [Currency::Usd].into(),
             50,
             Decimal::new(5, 2),
             Decimal::new(5, 2),
@@ -372,7 +370,7 @@ mod tests {
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(10, 2),
                 Decimal::new(5, 2),
@@ -412,7 +410,7 @@ mod tests {
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(10, 2),
                 Decimal::new(5, 2),
@@ -504,7 +502,7 @@ mod tests {
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(
-                ["USD".into()].into(),
+                [Currency::Usd].into(),
                 50,
                 Decimal::new(50, 2),
                 Decimal::new(50, 2),
