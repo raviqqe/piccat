@@ -9,9 +9,9 @@ use crate::{
     job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use futures::{StreamExt, future::try_join_all};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use tokio::{sync::Mutex, try_join};
 use tracing::{info, warn};
 
@@ -23,7 +23,7 @@ pub struct Broker {
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     job_processor: Arc<JobProcessor>,
-    subscribed_contracts: Arc<Mutex<HashSet<ContractId>>>,
+    contract_subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
 }
 
 impl Broker {
@@ -41,7 +41,7 @@ impl Broker {
             price_tick_store,
             size_tick_store,
             job_processor,
-            subscribed_contracts: Default::default(),
+            contract_subscriptions: Default::default(),
         }
     }
 
@@ -69,7 +69,9 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
-            if !self.subscribed_contracts.lock().await.insert(contract_id) {
+            let mut subscriptions = self.contract_subscriptions.lock().await;
+
+            if subscriptions.contains_key(&contract_id) {
                 continue;
             }
 
@@ -109,6 +111,8 @@ impl Broker {
 
                 info!(symbol = symbol.as_str(), "market data subscription ended");
             })?;
+
+            subscriptions.insert(contract_id, Utc::now());
         }
 
         Ok(())
@@ -128,43 +132,35 @@ impl Broker {
     }
 
     /// Returns market data.
-    pub async fn market_data(
-        &self,
-        contract_ids: &BTreeSet<ContractId>,
-    ) -> Result<Vec<MarketData>, BrokerError> {
-        let (price_ticks_map, size_ticks_map) = try_join!(
-            self.price_tick_store.latest(contract_ids),
-            self.size_tick_store.latest(contract_ids),
+    pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, BrokerError> {
+        let since = self
+            .contract_subscriptions
+            .lock()
+            .await
+            .get(&contract_id)
+            .copied()
+            .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
+
+        let (price_ticks, size_ticks) = try_join!(
+            self.price_tick_store.latest(contract_id, since),
+            self.size_tick_store.latest(contract_id, since),
         )?;
 
-        Ok(contract_ids
-            .iter()
-            .map(|&contract_id| {
-                let price_ticks = price_ticks_map.get(&contract_id);
-                let size_ticks = size_ticks_map.get(&contract_id);
-
-                let mut data = MarketData::new(
+        Ok(size_ticks.iter().fold(
+            price_ticks.iter().fold(
+                MarketData::new(
                     contract_id,
                     price_ticks
-                        .into_iter()
-                        .flatten()
-                        .chain(size_ticks.into_iter().flatten())
+                        .iter()
+                        .chain(&size_ticks)
                         .map(Tick::time)
                         .max()
-                        .unwrap_or_else(Utc::now),
-                );
-
-                for tick in price_ticks.into_iter().flatten() {
-                    data = apply_price_tick(data, tick);
-                }
-
-                for tick in size_ticks.into_iter().flatten() {
-                    data = apply_size_tick(data, tick);
-                }
-
-                data
-            })
-            .collect())
+                        .ok_or(BrokerError::NoTickFound(contract_id))?,
+                ),
+                apply_price_tick,
+            ),
+            apply_size_tick,
+        ))
     }
 
     /// Submits an order.
@@ -253,63 +249,39 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks() -> Vec<(ContractId, Tick)> {
-        let time = sample_time();
-        let id = sample_contract().id();
-
+    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick> {
         vec![
-            (
-                id,
-                Tick::new(
-                    TickType::Open,
-                    TickValue::Price(Decimal::new(14900, 2)),
-                    time,
-                ),
+            Tick::new(
+                TickType::Open,
+                TickValue::Price(Decimal::new(14900, 2)),
+                time,
             ),
-            (
-                id,
-                Tick::new(
-                    TickType::High,
-                    TickValue::Price(Decimal::new(15200, 2)),
-                    time,
-                ),
+            Tick::new(
+                TickType::High,
+                TickValue::Price(Decimal::new(15200, 2)),
+                time,
             ),
-            (
-                id,
-                Tick::new(
-                    TickType::Low,
-                    TickValue::Price(Decimal::new(14850, 2)),
-                    time,
-                ),
+            Tick::new(
+                TickType::Low,
+                TickValue::Price(Decimal::new(14850, 2)),
+                time,
             ),
-            (
-                id,
-                Tick::new(
-                    TickType::Close,
-                    TickValue::Price(Decimal::new(15100, 2)),
-                    time,
-                ),
+            Tick::new(
+                TickType::Close,
+                TickValue::Price(Decimal::new(15100, 2)),
+                time,
             ),
         ]
     }
 
-    fn sample_size_ticks() -> Vec<(ContractId, Tick)> {
-        let time = sample_time();
-        let id = sample_contract().id();
-
+    fn sample_size_ticks(time: DateTime<Utc>) -> Vec<Tick> {
         vec![
-            (
-                id,
-                Tick::new(
-                    TickType::Volume,
-                    TickValue::Size(Decimal::new(1_000_000, 0)),
-                    time,
-                ),
+            Tick::new(
+                TickType::Volume,
+                TickValue::Size(Decimal::new(1_000_000, 0)),
+                time,
             ),
-            (
-                id,
-                Tick::new(TickType::Last, TickValue::Size(Decimal::new(100, 0)), time),
-            ),
+            Tick::new(TickType::Last, TickValue::Size(Decimal::new(100, 0)), time),
         ]
     }
 
@@ -324,24 +296,53 @@ mod tests {
         )
     }
 
-    fn create_broker() -> (Broker, Arc<StubBrokerClient>) {
+    fn create_broker() -> (
+        Broker,
+        Arc<StubBrokerClient>,
+        Arc<FakePriceTickStore>,
+        Arc<FakeSizeTickStore>,
+    ) {
         let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
+        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let size_tick_store = Arc::new(FakeSizeTickStore::new(vec![]));
 
         (
             Broker::new(
                 client.clone(),
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                Arc::new(FakePriceTickStore::new(sample_price_ticks())),
-                Arc::new(FakeSizeTickStore::new(sample_size_ticks())),
+                price_tick_store.clone(),
+                size_tick_store.clone(),
                 Arc::new(JobProcessor::new()),
             ),
             client,
+            price_tick_store,
+            size_tick_store,
         )
+    }
+
+    async fn populate_ticks(
+        price_tick_store: &FakePriceTickStore,
+        size_tick_store: &FakeSizeTickStore,
+        time: DateTime<Utc>,
+    ) {
+        for tick in sample_price_ticks(time) {
+            price_tick_store
+                .create(sample_contract().id(), &tick)
+                .await
+                .unwrap();
+        }
+
+        for tick in sample_size_ticks(time) {
+            size_tick_store
+                .create(sample_contract().id(), &tick)
+                .await
+                .unwrap();
+        }
     }
 
     #[tokio::test]
     async fn delegate_portfolio() {
-        let (broker, _) = create_broker();
+        let (broker, ..) = create_broker();
         let portfolio = broker
             .portfolio(&[sample_contract().id()].into())
             .await
@@ -355,37 +356,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_market_data_from_ticks() {
-        let (broker, _) = create_broker();
-        let data = broker
-            .market_data(&[sample_contract().id()].into())
+    async fn read_market_data_since_subscription_started() {
+        let (broker, _, price_tick_store, size_tick_store) = create_broker();
+
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
             .await
             .unwrap();
+        populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
 
-        assert_eq!(data.len(), 1);
-        assert_eq!(data[0].contract_id(), sample_contract().id());
-        assert_eq!(data[0].open(), Some(Decimal::new(14900, 2)));
-        assert_eq!(data[0].high(), Some(Decimal::new(15200, 2)));
-        assert_eq!(data[0].low(), Some(Decimal::new(14850, 2)));
-        assert_eq!(data[0].close(), Some(Decimal::new(15100, 2)));
-        assert_eq!(data[0].volume(), Some(1_000_000));
-        assert_eq!(data[0].last_size(), Some(100));
+        let data = broker.market_data(sample_contract().id()).await.unwrap();
+
+        assert_eq!(data.contract_id(), sample_contract().id());
+        assert_eq!(data.open(), Some(Decimal::new(14900, 2)));
+        assert_eq!(data.high(), Some(Decimal::new(15200, 2)));
+        assert_eq!(data.low(), Some(Decimal::new(14850, 2)));
+        assert_eq!(data.close(), Some(Decimal::new(15100, 2)));
+        assert_eq!(data.volume(), Some(1_000_000));
+        assert_eq!(data.last_size(), Some(100));
     }
 
     #[tokio::test]
-    async fn return_empty_market_data_for_unknown_contract() {
-        let (broker, _) = create_broker();
-        let unknown_id = ContractId::new(999);
-        let data = broker.market_data(&[unknown_id].into()).await.unwrap();
+    async fn fail_market_data_for_unsubscribed_contract() {
+        let (broker, ..) = create_broker();
 
-        assert_eq!(data.len(), 1);
-        assert_eq!(data[0].contract_id(), unknown_id);
-        assert_eq!(data[0].open(), None);
+        assert_eq!(
+            broker.market_data(sample_contract().id()).await,
+            Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_market_data_for_ticks_before_subscription_started() {
+        let (broker, _, price_tick_store, size_tick_store) = create_broker();
+
+        populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            broker.market_data(sample_contract().id()).await,
+            Err(BrokerError::NoTickFound(sample_contract().id())),
+        );
     }
 
     #[tokio::test]
     async fn delegate_submit_order() {
-        let (broker, client) = create_broker();
+        let (broker, client, ..) = create_broker();
 
         broker
             .submit_order(&Order::restore(
@@ -434,17 +453,20 @@ mod tests {
             .unwrap();
         yield_now().await;
 
-        let ids = [sample_contract().id()].into();
         let id = sample_contract().id();
 
-        let price_ticks = price_store.latest(&ids).await.unwrap();
-        let price_ticks = &price_ticks[&id];
+        let price_ticks = price_store
+            .latest(id, DateTime::<Utc>::MIN_UTC)
+            .await
+            .unwrap();
 
         assert_eq!(price_ticks.len(), 1);
         assert_eq!(price_ticks[0].r#type(), TickType::Close);
 
-        let size_ticks = size_store.latest(&ids).await.unwrap();
-        let size_ticks = &size_ticks[&id];
+        let size_ticks = size_store
+            .latest(id, DateTime::<Utc>::MIN_UTC)
+            .await
+            .unwrap();
 
         assert_eq!(size_ticks.len(), 1);
         assert_eq!(size_ticks[0].r#type(), TickType::Volume);

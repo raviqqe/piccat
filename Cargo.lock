@@ -1577,7 +1577,6 @@ dependencies = [
  "futures",
  "ibapi",
  "insta",
- "itertools",
  "jsonschema",
  "moka",
  "opentelemetry",

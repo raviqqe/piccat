@@ -2,14 +2,11 @@
 
 use super::PriceTickStore;
 use crate::{ContractId, Tick, TickType, TickValue, store::StoreError};
-use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
-use itertools::Itertools;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
-use std::collections::HashMap;
 
 /// A price tick store backed by PostgreSQL.
 #[derive(Debug)]
@@ -43,37 +40,29 @@ impl PriceTickStore for PostgresPriceTickStore {
 
     async fn latest(
         &self,
-        contract_ids: &BTreeSet<ContractId>,
-    ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
-        Ok(sqlx::query(
-            "select distinct on (contract_id, type) contract_id, type::text, value, created_at \
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Tick>, StoreError> {
+        sqlx::query(
+            "select distinct on (type) type::text, value, created_at \
              from price_ticks \
-             where contract_id = any($1) \
-             order by contract_id, type, created_at desc",
+             where contract_id = $1 and created_at >= $2 \
+             order by type, created_at desc",
         )
-        .bind(
-            contract_ids
-                .iter()
-                .map(|id| id.value() as i32)
-                .collect::<Vec<_>>(),
-        )
+        .bind(contract_id.value() as i32)
+        .bind(since)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
         .map(|row| {
-            Ok((
-                ContractId::new(row.get::<i32, _>("contract_id") as u32),
-                Tick::new(
-                    TickType::from_str(row.get::<&str, _>("type"))
-                        .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
-                    TickValue::Price(row.get::<Decimal, _>("value")),
-                    row.get::<DateTime<Utc>, _>("created_at"),
-                ),
+            Ok(Tick::new(
+                TickType::from_str(row.get::<&str, _>("type"))
+                    .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
+                TickValue::Price(row.get::<Decimal, _>("value")),
+                row.get::<DateTime<Utc>, _>("created_at"),
             ))
         })
-        .collect::<Result<Vec<_>, StoreError>>()?
-        .into_iter()
-        .into_group_map())
+        .collect()
     }
 }
 
@@ -116,14 +105,11 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&[contract_id].into()).await.unwrap();
+        let result = store.latest(contract_id, time(0)).await.unwrap();
 
-        assert_eq!(result[&contract_id].len(), 1);
-        assert_eq!(result[&contract_id][0].r#type(), TickType::Close);
-        assert_eq!(
-            result[&contract_id][0].value().decimal(),
-            Decimal::new(150, 0),
-        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].r#type(), TickType::Close);
+        assert_eq!(result[0].value().decimal(), Decimal::new(150, 0));
     }
 
     #[tokio::test]
@@ -155,13 +141,10 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&[contract_id].into()).await.unwrap();
+        let result = store.latest(contract_id, time(0)).await.unwrap();
 
-        assert_eq!(result[&contract_id].len(), 1);
-        assert_eq!(
-            result[&contract_id][0].value().decimal(),
-            Decimal::new(200, 0),
-        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(200, 0));
     }
 
     #[tokio::test]
@@ -194,10 +177,10 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&[first].into()).await.unwrap();
+        let result = store.latest(first, time(0)).await.unwrap();
 
-        assert_eq!(result[&first].len(), 1);
-        assert_eq!(result[&first][0].value().decimal(), Decimal::new(150, 0),);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(150, 0));
     }
 
     #[tokio::test]
@@ -206,24 +189,23 @@ mod tests {
         let contract_id = create_contract(&pool).await;
         let store = PostgresPriceTickStore::new(pool);
 
-        let result = store.latest(&[contract_id].into()).await.unwrap();
+        let result = store.latest(contract_id, time(0)).await.unwrap();
 
-        assert!(!result.contains_key(&contract_id));
+        assert!(result.is_empty());
     }
 
     #[tokio::test]
-    async fn return_multiple_contracts() {
+    async fn exclude_ticks_before_since() {
         let pool = create_pool().await;
-        let first = create_contract(&pool).await;
-        let second = create_contract(&pool).await;
+        let contract_id = create_contract(&pool).await;
         let store = PostgresPriceTickStore::new(pool);
 
         store
             .create(
-                first,
+                contract_id,
                 &Tick::new(
                     TickType::Close,
-                    TickValue::Price(Decimal::new(150, 0)),
+                    TickValue::Price(Decimal::new(100, 0)),
                     time(1),
                 ),
             )
@@ -231,19 +213,19 @@ mod tests {
             .unwrap();
         store
             .create(
-                second,
+                contract_id,
                 &Tick::new(
-                    TickType::Open,
+                    TickType::Close,
                     TickValue::Price(Decimal::new(200, 0)),
-                    time(1),
+                    time(3),
                 ),
             )
             .await
             .unwrap();
 
-        let result = store.latest(&[first, second].into()).await.unwrap();
+        let result = store.latest(contract_id, time(2)).await.unwrap();
 
-        assert_eq!(result[&first].len(), 1);
-        assert_eq!(result[&second].len(), 1);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(200, 0));
     }
 }
