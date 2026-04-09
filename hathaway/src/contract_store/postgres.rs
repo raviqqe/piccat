@@ -86,19 +86,8 @@ impl ContractStore for PostgresContractStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::*;
-    use crate::ContractValue;
+    use crate::{ContractValue, postgres_test::create_pool};
     use uuid::Uuid;
-
-    async fn create_pool() -> PgPool {
-        let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
-            .await
-            .unwrap();
-        sqlx::migrate!("migrations/postgres")
-            .run(&pool)
-            .await
-            .unwrap();
-        pool
-    }
 
     fn unique_symbol() -> String {
         Uuid::now_v7().simple().to_string().to_uppercase()

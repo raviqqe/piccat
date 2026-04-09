@@ -79,20 +79,11 @@ impl SizeTickStore for PostgresSizeTickStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::*;
-    use crate::{ContractStore, ContractValue, Currency, PostgresContractStore};
+    use crate::{
+        ContractStore, ContractValue, Currency, PostgresContractStore, postgres_test::create_pool,
+    };
     use rust_decimal::Decimal;
     use uuid::Uuid;
-
-    async fn create_pool() -> PgPool {
-        let pool = PgPool::connect(&std::env::var("POSTGRES_URL").unwrap())
-            .await
-            .unwrap();
-        sqlx::migrate!("migrations/postgres")
-            .run(&pool)
-            .await
-            .unwrap();
-        pool
-    }
 
     async fn create_contract(pool: &PgPool) -> ContractId {
         let symbol = Uuid::now_v7().simple().to_string().to_uppercase();

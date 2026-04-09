@@ -23,6 +23,8 @@ mod order_type;
 mod order_value;
 mod portfolio;
 mod position;
+#[cfg(all(test, feature = "postgres-test"))]
+mod postgres_test;
 mod price_tick_store;
 mod prompt;
 mod secret_store;
