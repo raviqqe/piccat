@@ -21,6 +21,8 @@ pub enum ToolInput {
     SubmitOrder(OrderSubmissionInput),
     /// Sleeps.
     Sleep(SleepInput),
+    /// Subscribes to market data for a contract.
+    SubscribeContract(SubscribeContractInput),
 }
 
 impl ToolInput {
@@ -33,6 +35,7 @@ impl ToolInput {
             Self::QueryOrderResult(_) => "query_order_result",
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
+            Self::SubscribeContract(_) => "subscribe_contract",
         }
     }
 }
@@ -74,6 +77,13 @@ pub struct OrderSubmissionInput {
 pub struct SleepInput {
     /// A duration to sleep.
     pub duration: Duration,
+}
+
+/// A contract subscription input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct SubscribeContractInput {
+    /// A contract ID to subscribe to.
+    pub contract_id: ContractId,
 }
 
 #[cfg(test)]

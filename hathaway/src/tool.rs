@@ -10,7 +10,7 @@ pub use self::{
     error::ToolError,
     input::{
         ContractInput, MarketDataInput, OrderResultInput, OrderSubmissionInput, SleepInput,
-        ToolInput,
+        SubscribeContractInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -84,6 +84,12 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
+            name: "subscribe_contract",
+            description: "Subscribe to market data for a contract by its ID so that subsequent \
+                          market data queries return up-to-date ticks.",
+            parameters: Some(json_schema::<SubscribeContractInput>()),
+        },
+        Tool {
             name: "sleep",
             description: "Pause before the next analysis cycle. Use shorter intervals during \
                           volatile markets or when monitoring active positions, and longer \
@@ -129,7 +135,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 7);
     }
 
     #[test]

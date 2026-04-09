@@ -54,6 +54,7 @@ fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Erro
         ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
         ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
         ToolOutput::Sleep(value) => serde_json::to_string(value),
+        ToolOutput::SubscribeContract(value) => serde_json::to_string(value),
     }
 }
 
@@ -67,6 +68,9 @@ fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, Too
         )?)),
         "submit_order" => Ok(ToolInput::SubmitOrder(serde_json::from_str(arguments)?)),
         "sleep" => Ok(ToolInput::Sleep(serde_json::from_str(arguments)?)),
+        "subscribe_contract" => Ok(ToolInput::SubscribeContract(serde_json::from_str(
+            arguments,
+        )?)),
         _ => Err(ToolError::UnknownTool(name.into())),
     }
 }
@@ -77,7 +81,8 @@ mod tests {
     use crate::{
         ContractId, Currency, JsonToolInput,
         tool::{
-            ContractInput, MarketDataInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+            ContractInput, MarketDataInput, SleepInput, SubscribeContractInput, ToolCall,
+            ToolError, ToolInput, ToolOutput,
         },
     };
     use tokio::sync::Mutex;
@@ -212,6 +217,16 @@ mod tests {
             ToolInput::QueryContract(ContractInput {
                 symbol: "AAPL".into(),
                 currency: Currency::Usd,
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_subscribe_contract_input() {
+        assert_eq!(
+            deserialize_input_value("subscribe_contract", r#"{"contract_id": 7}"#).unwrap(),
+            ToolInput::SubscribeContract(SubscribeContractInput {
+                contract_id: ContractId::new(7),
             }),
         );
     }
