@@ -95,7 +95,7 @@ impl JsonAiClient for OpenaiClient {
                 model: Some(self.model.clone()),
                 instructions: Some(self.system_prompt.clone()),
                 input: if outputs.is_empty() {
-                    InputParam::Text(Default::default())
+                    InputParam::Text("Continue the work following the system prompt.".into())
                 } else {
                     InputParam::Items(
                         outputs
@@ -146,7 +146,7 @@ impl From<crate::tool::Tool> for Tool {
             name,
             description: Some(description),
             parameters,
-            strict: Some(true),
+            strict: None,
             defer_loading: None,
         })
     }
