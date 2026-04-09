@@ -8,7 +8,10 @@ mod output;
 pub use self::{
     call::ToolCall,
     error::ToolError,
-    input::{MarketDataInput, OrderResultInput, OrderSubmissionInput, SleepInput, ToolInput},
+    input::{
+        ContractInput, MarketDataInput, OrderResultInput, OrderSubmissionInput, SleepInput,
+        ToolInput,
+    },
     output::{OrderResultOutput, ToolOutput},
 };
 use schemars::JsonSchema;
@@ -17,20 +20,20 @@ use std::sync::LazyLock;
 /// A tool.
 #[derive(Clone, Debug)]
 pub struct Tool {
-    name: String,
-    description: String,
+    name: &'static str,
+    description: &'static str,
     parameters: Option<serde_json::Value>,
 }
 
 impl Tool {
     /// Returns a name.
-    pub fn name(&self) -> &str {
-        &self.name
+    pub const fn name(&self) -> &'static str {
+        self.name
     }
 
     /// Returns a description.
-    pub fn description(&self) -> &str {
-        &self.description
+    pub const fn description(&self) -> &'static str {
+        self.description
     }
 
     /// Returns parameters as a JSON schema.
@@ -39,7 +42,7 @@ impl Tool {
     }
 
     /// Decomposes a tool into parts.
-    pub fn into_parts(self) -> (String, String, Option<serde_json::Value>) {
+    pub fn into_parts(self) -> (&'static str, &'static str, Option<serde_json::Value>) {
         (self.name, self.description, self.parameters)
     }
 }
@@ -48,42 +51,43 @@ impl Tool {
 pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         Tool {
-            name: "query_portfolio".into(),
+            name: "query_portfolio",
             description: "Query the current portfolio including cash balances by currency and \
                           all positions with contract ID, symbol, quantity, average cost, and \
-                          current market value if available."
-                .into(),
+                          current market value if available.",
             parameters: None,
         },
         Tool {
-            name: "query_market_data".into(),
+            name: "query_contract",
+            description: "Query a contract by its symbol and currency. Returns the contract \
+                          including its ID, symbol, currency, and exchange.",
+            parameters: Some(json_schema::<ContractInput>()),
+        },
+        Tool {
+            name: "query_market_data",
             description: "Query the latest market data for a single contract including OHLCV, \
-                          bid/ask, volatility, and week-range highs/lows."
-                .into(),
+                          bid/ask, volatility, and week-range highs/lows.",
             parameters: Some(json_schema::<MarketDataInput>()),
         },
         Tool {
-            name: "query_order_result".into(),
+            name: "query_order_result",
             description: "Query the result of a previously submitted order by its UUID. Returns \
                           the order details and its result: pending, fulfilled with fill price, \
-                          or failed with error message."
-                .into(),
+                          or failed with error message.",
             parameters: Some(json_schema::<OrderResultInput>()),
         },
         Tool {
-            name: "submit_order".into(),
+            name: "submit_order",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or a \
-                          validation error message."
-                .into(),
+                          validation error message.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
-            name: "sleep".into(),
+            name: "sleep",
             description: "Pause before the next analysis cycle. Use shorter intervals during \
                           volatile markets or when monitoring active positions, and longer \
-                          intervals during stable periods."
-                .into(),
+                          intervals during stable periods.",
             parameters: Some(json_schema::<SleepInput>()),
         },
     ]
@@ -125,7 +129,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
     }
 
     #[test]

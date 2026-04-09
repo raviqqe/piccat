@@ -1,6 +1,6 @@
 //! A tool input.
 
-use crate::{ContractId, OrderValue};
+use crate::{ContractId, Currency, OrderValue};
 use core::time::Duration;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub enum ToolInput {
     /// Queries the current portfolio.
     QueryPortfolio,
+    /// Queries a contract by a symbol and a currency.
+    QueryContract(ContractInput),
     /// Queries market data for a contract.
     QueryMarketData(MarketDataInput),
     /// Queries the result of an order.
@@ -26,12 +28,22 @@ impl ToolInput {
     pub const fn name(&self) -> &str {
         match self {
             Self::QueryPortfolio => "query_portfolio",
+            Self::QueryContract(_) => "query_contract",
             Self::QueryMarketData(_) => "query_market_data",
             Self::QueryOrderResult(_) => "query_order_result",
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
         }
     }
+}
+
+/// A contract input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ContractInput {
+    /// A symbol.
+    pub symbol: String,
+    /// A currency.
+    pub currency: Currency,
 }
 
 /// A market data input.

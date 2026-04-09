@@ -8,8 +8,8 @@ use crate::{
     broker::{Broker, BrokerError},
     timer::Timer,
     tool::{
-        MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput, SleepInput,
-        ToolCall, ToolError, ToolInput, ToolOutput,
+        ContractInput, MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput,
+        SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -29,6 +29,7 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     contracts: BTreeMap<ContractId, Contract>,
+    exchange: String,
     config: ToolExecutorConfig,
 }
 
@@ -68,6 +69,7 @@ impl ToolExecutor {
                 .into_iter()
                 .map(|contract| (contract.id(), contract))
                 .collect(),
+            exchange: exchange.into(),
             config,
         })
     }
@@ -84,6 +86,9 @@ impl ToolExecutor {
             input.id().into(),
             match input.value() {
                 ToolInput::QueryPortfolio => ToolOutput::QueryPortfolio(self.portfolio().await),
+                ToolInput::QueryContract(value) => {
+                    ToolOutput::QueryContract(self.contract(value).await)
+                }
                 ToolInput::QueryMarketData(value) => {
                     ToolOutput::QueryMarketData(self.market_data(value).await)
                 }
@@ -104,6 +109,16 @@ impl ToolExecutor {
         Ok(self
             .broker
             .portfolio(&self.contracts.keys().copied().collect())
+            .await?
+            .into())
+    }
+
+    async fn contract(&self, input: &ContractInput) -> Result<Box<Contract>, ToolError> {
+        info!(symbol = %input.symbol, currency = %input.currency, "querying contract");
+
+        Ok(self
+            .broker
+            .find_contract(&input.symbol, input.currency, &self.exchange)
             .await?
             .into())
     }
@@ -402,6 +417,47 @@ mod tests {
             panic!("expected portfolio");
         };
         assert!(portfolio.cash().contains_key(&Currency::Usd));
+    }
+
+    #[tokio::test]
+    async fn execute_query_contract() {
+        let (executor, _) = create_executor().await;
+        let input = ToolCall::new(
+            "call-contract".into(),
+            ToolInput::QueryContract(ContractInput {
+                symbol: "AAPL".into(),
+                currency: Currency::Usd,
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::QueryContract(Ok(contract)) = output.value() else {
+            panic!("expected contract");
+        };
+        assert_eq!(contract.id(), ContractId::new(1));
+        assert_eq!(contract.symbol(), "AAPL");
+        assert_eq!(contract.currency(), Currency::Usd);
+    }
+
+    #[tokio::test]
+    async fn execute_query_contract_for_unknown_symbol() {
+        let (executor, _) = create_executor().await;
+        let input = ToolCall::new(
+            "call-contract-new".into(),
+            ToolInput::QueryContract(ContractInput {
+                symbol: "MSFT".into(),
+                currency: Currency::Usd,
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::QueryContract(Ok(contract)) = output.value() else {
+            panic!("expected contract");
+        };
+        assert_eq!(contract.symbol(), "MSFT");
+        assert_eq!(contract.currency(), Currency::Usd);
     }
 
     #[tokio::test]
