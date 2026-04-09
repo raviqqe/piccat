@@ -2,8 +2,8 @@
 
 use super::PriceTickStore;
 use crate::{ContractId, Tick, store::StoreError};
-use alloc::collections::BTreeSet;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use tokio::sync::Mutex;
 
@@ -30,31 +30,25 @@ impl PriceTickStore for FakePriceTickStore {
 
     async fn latest(
         &self,
-        contract_ids: &BTreeSet<ContractId>,
-    ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError> {
-        let ticks = self.ticks.lock().await;
-        let mut result = HashMap::new();
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Tick>, StoreError> {
+        let mut latest = HashMap::<_, Tick>::new();
 
-        for &contract_id in contract_ids {
-            let mut latest = HashMap::new();
-
-            for &(stored_id, tick) in ticks.iter() {
-                if stored_id == contract_id {
-                    latest
-                        .entry(tick.r#type())
-                        .and_modify(|existing: &mut Tick| {
-                            if tick.time() > existing.time() {
-                                *existing = tick;
-                            }
-                        })
-                        .or_insert(tick);
-                }
+        for &(stored_id, tick) in self.ticks.lock().await.iter() {
+            if stored_id == contract_id && tick.time() >= since {
+                latest
+                    .entry(tick.r#type())
+                    .and_modify(|existing| {
+                        if tick.time() > existing.time() {
+                            *existing = tick;
+                        }
+                    })
+                    .or_insert(tick);
             }
-
-            result.insert(contract_id, latest.into_values().collect());
         }
 
-        Ok(result)
+        Ok(latest.into_values().collect())
     }
 }
 
@@ -93,10 +87,13 @@ mod tests {
             .await
             .unwrap();
 
-        let result = store.latest(&[contract_id()].into()).await.unwrap();
+        let result = store
+            .latest(contract_id(), DateTime::<Utc>::MIN_UTC)
+            .await
+            .unwrap();
 
-        assert_eq!(result[&contract_id()].len(), 1);
-        assert_eq!(result[&contract_id()][0].r#type(), TickType::Close);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].r#type(), TickType::Close);
     }
 
     #[tokio::test]
@@ -121,10 +118,10 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&[id].into()).await.unwrap();
+        let result = store.latest(id, DateTime::<Utc>::MIN_UTC).await.unwrap();
 
-        assert_eq!(result[&id].len(), 1);
-        assert_eq!(result[&id][0].value().decimal(), Decimal::new(200, 0));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(200, 0));
     }
 
     #[tokio::test]
@@ -148,50 +145,51 @@ mod tests {
             ),
         ]);
 
-        let result = store.latest(&[contract_id()].into()).await.unwrap();
+        let result = store
+            .latest(contract_id(), DateTime::<Utc>::MIN_UTC)
+            .await
+            .unwrap();
 
-        assert_eq!(result[&contract_id()].len(), 1);
-        assert_eq!(
-            result[&contract_id()][0].value().decimal(),
-            Decimal::new(150, 0),
-        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(150, 0));
     }
 
     #[tokio::test]
     async fn return_empty_for_unknown_contract() {
         let store = FakePriceTickStore::new(vec![]);
-        let result = store.latest(&[contract_id()].into()).await.unwrap();
+        let result = store
+            .latest(contract_id(), DateTime::<Utc>::MIN_UTC)
+            .await
+            .unwrap();
 
-        assert!(result[&contract_id()].is_empty());
+        assert!(result.is_empty());
     }
 
     #[tokio::test]
-    async fn return_multiple_contracts() {
+    async fn exclude_ticks_before_since() {
+        let id = contract_id();
         let store = FakePriceTickStore::new(vec![
             (
-                contract_id(),
+                id,
                 Tick::new(
                     TickType::Close,
-                    TickValue::Price(Decimal::new(150, 0)),
+                    TickValue::Price(Decimal::new(100, 0)),
                     time(1),
                 ),
             ),
             (
-                other_contract_id(),
+                id,
                 Tick::new(
-                    TickType::Open,
+                    TickType::Close,
                     TickValue::Price(Decimal::new(200, 0)),
-                    time(1),
+                    time(3),
                 ),
             ),
         ]);
 
-        let result = store
-            .latest(&[contract_id(), other_contract_id()].into())
-            .await
-            .unwrap();
+        let result = store.latest(id, time(2)).await.unwrap();
 
-        assert_eq!(result[&contract_id()].len(), 1);
-        assert_eq!(result[&other_contract_id()].len(), 1);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].value().decimal(), Decimal::new(200, 0));
     }
 }

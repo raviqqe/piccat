@@ -8,9 +8,8 @@ mod postgres;
 pub use self::fake::FakePriceTickStore;
 pub use self::postgres::PostgresPriceTickStore;
 use crate::{ContractId, Tick, store::StoreError};
-use alloc::collections::BTreeSet;
 use async_trait::async_trait;
-use std::collections::HashMap;
+use chrono::{DateTime, Utc};
 
 /// A store for price ticks.
 #[async_trait]
@@ -18,9 +17,10 @@ pub trait PriceTickStore {
     /// Persists a price tick.
     async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError>;
 
-    /// Returns latest price tick of each type for given contracts.
+    /// Returns the latest ticks.
     async fn latest(
         &self,
-        contract_ids: &BTreeSet<ContractId>,
-    ) -> Result<HashMap<ContractId, Vec<Tick>>, StoreError>;
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Tick>, StoreError>;
 }

@@ -17,7 +17,7 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-use futures::future::join_all;
+use futures::future::{join_all, try_join_all};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
@@ -126,18 +126,10 @@ impl ToolExecutor {
             .into())
     }
 
-    // TODO Refactor this?
     async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
         info!(contract_id = %input.contract_id, "querying market data");
 
-        Ok(self
-            .broker
-            .market_data(&[input.contract_id].into())
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| ToolError::Execution("no market data available".into()))?
-            .into())
+        Ok(self.broker.market_data(input.contract_id).await?.into())
     }
 
     async fn order_result(
@@ -251,11 +243,15 @@ impl ToolExecutor {
 
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(&contract_ids),
-            self.broker.market_data(&contract_ids),
+            try_join_all(
+                contract_ids
+                    .iter()
+                    .map(|&contract_id| self.broker.market_data(contract_id)),
+            ),
         )?;
 
         let market_data = market_data
-            .iter()
+            .into_iter()
             .filter_map(|data| Some((data.contract_id(), data.last().or(data.close())?)))
             .collect::<HashMap<_, _>>();
 
@@ -346,19 +342,18 @@ mod tests {
     use super::*;
     use crate::{
         Contract, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position, Tick, TickType,
-        TickValue, broker_client::StubBrokerClient, contract_store::FakeContractStore,
-        job_processor::JobProcessor, price_tick_store::FakePriceTickStore,
-        size_tick_store::FakeSizeTickStore, timer::StubTimer, trade_store::FakeTradeStore,
+        TickValue,
+        broker_client::StubBrokerClient,
+        contract_store::FakeContractStore,
+        job_processor::JobProcessor,
+        price_tick_store::{FakePriceTickStore, PriceTickStore},
+        size_tick_store::FakeSizeTickStore,
+        timer::StubTimer,
+        trade_store::FakeTradeStore,
     };
     use chrono::{DateTime, Utc};
     use core::time::Duration;
     use rust_decimal::Decimal;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     fn sample_contract() -> Contract {
         Contract::restore(
@@ -380,27 +375,28 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks() -> Vec<(ContractId, Tick)> {
-        let time = sample_time();
-        let id = sample_contract().id();
-
-        vec![(
-            id,
-            Tick::new(
-                TickType::Close,
-                TickValue::Price(Decimal::new(15100, 2)),
-                time,
-            ),
+    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick> {
+        vec![Tick::new(
+            TickType::Close,
+            TickValue::Price(Decimal::new(15100, 2)),
+            time,
         )]
+    }
+
+    async fn populate_sample_price_ticks(store: &FakePriceTickStore) {
+        for tick in sample_price_ticks(Utc::now()) {
+            store.create(sample_contract().id(), &tick).await.unwrap();
+        }
     }
 
     async fn create_executor() -> (ToolExecutor, Arc<FakeTradeStore>) {
         let store = Arc::new(FakeTradeStore::new());
+        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
         let executor = ToolExecutor::new(
             Broker::new(
                 Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                Arc::new(FakePriceTickStore::new(sample_price_ticks())),
+                price_tick_store.clone(),
                 Arc::new(FakeSizeTickStore::new(vec![])),
                 Arc::new(JobProcessor::new()),
             ),
@@ -417,6 +413,8 @@ mod tests {
         )
         .await
         .unwrap();
+
+        populate_sample_price_ticks(&price_tick_store).await;
 
         (executor, store)
     }
@@ -600,6 +598,7 @@ mod tests {
     #[tokio::test]
     async fn skip_validation_for_empty_portfolio() {
         let store = Arc::new(FakeTradeStore::new());
+        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
         let executor = ToolExecutor::new(
             Broker::new(
                 Arc::new(StubBrokerClient::new(
@@ -607,7 +606,7 @@ mod tests {
                     vec![],
                 )),
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                Arc::new(FakePriceTickStore::new(sample_price_ticks())),
+                price_tick_store.clone(),
                 Arc::new(FakeSizeTickStore::new(vec![])),
                 Arc::new(JobProcessor::new()),
             ),
@@ -624,6 +623,8 @@ mod tests {
         )
         .await
         .unwrap();
+
+        populate_sample_price_ticks(&price_tick_store).await;
 
         let input = ToolCall::new(
             "call-empty".into(),
@@ -661,14 +662,15 @@ mod tests {
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutor {
-        ToolExecutor::new(
+        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let executor = ToolExecutor::new(
             Broker::new(
                 Arc::new(StubBrokerClient::new(portfolio, vec![])),
                 Arc::new(FakeContractStore::new(vec![
                     sample_contract(),
                     jpy_contract(),
                 ])),
-                Arc::new(FakePriceTickStore::new(sample_price_ticks())),
+                price_tick_store.clone(),
                 Arc::new(FakeSizeTickStore::new(vec![])),
                 Arc::new(JobProcessor::new()),
             ),
@@ -684,7 +686,15 @@ mod tests {
             ),
         )
         .await
-        .unwrap()
+        .unwrap();
+
+        for contract_id in [sample_contract().id(), jpy_contract().id()] {
+            for tick in sample_price_ticks(Utc::now()) {
+                price_tick_store.create(contract_id, &tick).await.unwrap();
+            }
+        }
+
+        executor
     }
 
     fn jpy_order_input() -> ToolCall<ToolInput> {

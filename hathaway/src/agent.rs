@@ -77,8 +77,8 @@ mod tests {
         broker_client::StubBrokerClient,
         contract_store::FakeContractStore,
         job_processor::JobProcessor,
-        price_tick_store::FakePriceTickStore,
-        size_tick_store::FakeSizeTickStore,
+        price_tick_store::{FakePriceTickStore, PriceTickStore},
+        size_tick_store::{FakeSizeTickStore, SizeTickStore},
         timer::StubTimer,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
@@ -236,13 +236,15 @@ mod tests {
     ) -> (Agent, Arc<StubBrokerClient>) {
         let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
         let timer = Arc::new(StubTimer::new(vec![]));
+        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let size_tick_store = Arc::new(FakeSizeTickStore::new(vec![]));
 
         let executor = ToolExecutor::new(
             Broker::new(
                 client.clone(),
                 Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                Arc::new(FakePriceTickStore::new(price_ticks)),
-                Arc::new(FakeSizeTickStore::new(size_ticks)),
+                price_tick_store.clone(),
+                size_tick_store.clone(),
                 Arc::new(JobProcessor::new()),
             ),
             timer.clone(),
@@ -253,6 +255,26 @@ mod tests {
         )
         .await
         .unwrap();
+
+        for (contract_id, tick) in price_ticks {
+            price_tick_store
+                .create(
+                    contract_id,
+                    &Tick::new(tick.r#type(), tick.value(), Utc::now()),
+                )
+                .await
+                .unwrap();
+        }
+
+        for (contract_id, tick) in size_ticks {
+            size_tick_store
+                .create(
+                    contract_id,
+                    &Tick::new(tick.r#type(), tick.value(), Utc::now()),
+                )
+                .await
+                .unwrap();
+        }
 
         (
             Agent::new(
