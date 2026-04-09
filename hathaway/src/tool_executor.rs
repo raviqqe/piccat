@@ -43,14 +43,18 @@ impl ToolExecutor {
         config: ToolExecutorConfig,
     ) -> Result<Self, BrokerError> {
         // TODO Support dynamic contracts.
-        let contracts = join_all(config.currencies().iter().flat_map(|currency| {
+        let results = join_all(config.currencies().iter().flat_map(|currency| {
             symbols
                 .iter()
                 .map(|symbol| broker.find_contract(symbol, *currency, exchange))
         }))
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
+        .await;
+
+        for error in results.iter().map(Result::as_ref).filter_map(Result::err) {
+            warn!(error = %error, "contract not found for combination");
+        }
+
+        let contracts = results.into_iter().flatten().collect::<Vec<_>>();
 
         broker
             .subscribe_contracts(&contracts.iter().map(Contract::id).collect())
