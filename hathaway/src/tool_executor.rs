@@ -222,10 +222,6 @@ impl ToolExecutor {
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
-        if order.side() == OrderSide::Sell {
-            return Ok(());
-        }
-
         let currency = self
             .contracts
             .get(&order.contract_id())
@@ -233,6 +229,14 @@ impl ToolExecutor {
                 ToolError::Execution(format!("unknown contract {}", order.contract_id()))
             })?
             .currency();
+
+        if !self.config.currencies().contains(&currency) {
+            return Err(ToolError::Execution(format!(
+                "currency {currency} disallowed"
+            )));
+        } else if order.side() == OrderSide::Sell {
+            return Ok(());
+        }
 
         let contract_ids = self
             .contracts
@@ -731,6 +735,42 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("insufficient cash reserve"));
+    }
+
+    #[tokio::test]
+    async fn reject_order_for_disallowed_currency() {
+        let (mut executor, _) = create_executor().await;
+        let contract = Contract::restore(
+            ContractId::new(2),
+            "7203".into(),
+            Currency::Jpy,
+            "SMART".into(),
+        );
+        executor.contracts.insert(contract.id(), contract);
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-disallowed".into(),
+                ToolInput::SubmitOrder(OrderSubmissionInput {
+                    order: OrderValue::new(
+                        ContractId::new(2),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(100_00, 2),
+                        },
+                        Decimal::new(1, 0),
+                    ),
+                    rationale: "A sufficiently long rationale that satisfies the minimum \
+                                length enforced by the tool executor configuration."
+                        .into(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("disallowed"));
     }
 
     #[tokio::test]
