@@ -1,18 +1,19 @@
 //! A contract.
 
+use crate::Currency;
 use serde::{Deserialize, Serialize};
 
 /// A contract.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ContractValue {
     symbol: String,
-    currency: String,
+    currency: Currency,
     exchange: String,
 }
 
 impl ContractValue {
     /// Creates a contract.
-    pub const fn new(symbol: String, currency: String, exchange: String) -> Self {
+    pub const fn new(symbol: String, currency: Currency, exchange: String) -> Self {
         Self {
             symbol,
             currency,
@@ -26,8 +27,8 @@ impl ContractValue {
     }
 
     /// Returns a currency.
-    pub fn currency(&self) -> &str {
-        &self.currency
+    pub const fn currency(&self) -> Currency {
+        self.currency
     }
 
     /// Returns an exchange.
@@ -42,16 +43,16 @@ mod tests {
 
     #[test]
     fn create() {
-        let value = ContractValue::new("AAPL".into(), "USD".into(), "SMART".into());
+        let value = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
 
         assert_eq!(value.symbol(), "AAPL");
-        assert_eq!(value.currency(), "USD");
+        assert_eq!(value.currency(), Currency::Usd);
         assert_eq!(value.exchange(), "SMART");
     }
 
     #[test]
     fn round_trip_json() {
-        let value = ContractValue::new("MSFT".into(), "USD".into(), "SMART".into());
+        let value = ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into());
         let json = serde_json::to_string(&value).unwrap();
         let deserialized: ContractValue = serde_json::from_str(&json).unwrap();
 

@@ -2,7 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    ContractValue, OrderFulfillment, OrderSide, OrderType, Portfolio, Position, Tick, TickValue,
+    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Portfolio,
+    Position, Tick, TickValue,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -88,7 +89,7 @@ impl InteractiveBrokersBrokerClient {
         })
     }
 
-    async fn fetch_cash_balance(&self) -> Result<BTreeMap<String, Decimal>, BrokerClientError> {
+    async fn fetch_cash_balance(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
         let mut subscription = self
             .client
             .account_summary(&AccountGroup::from("All"), &[CASH_VALUE_TAG])
@@ -101,8 +102,8 @@ impl InteractiveBrokersBrokerClient {
                     if summary.tag.as_str() == CASH_VALUE_TAG
                         && summary.account == self.account_id =>
                 {
-                    *cash.entry(summary.currency.clone()).or_default() +=
-                        summary.value.parse::<Decimal>()?;
+                    *cash.entry(summary.currency.parse()?).or_default() +=
+                        summary.value.parse::<Decimal>()?
                 }
                 AccountSummaryResult::Summary(_) => {}
                 AccountSummaryResult::End => break,
@@ -147,7 +148,7 @@ impl InteractiveBrokersBrokerClient {
 
                     if let Some(&contract_id) = contract_ids.get(&(
                         contract.symbol.as_str(),
-                        contract.currency.as_str(),
+                        (&contract.currency).try_into()?,
                         contract.exchange.as_str(),
                     )) {
                         positions.push(Position::new(
@@ -256,6 +257,14 @@ impl Display for TickTypeError {
 
 impl Error for TickTypeError {}
 
+impl TryFrom<&ibapi::contracts::Currency> for Currency {
+    type Error = CurrencyError;
+
+    fn try_from(currency: &ibapi::contracts::Currency) -> Result<Self, Self::Error> {
+        currency.to_string().parse()
+    }
+}
+
 impl From<TickTypeError> for BrokerClientError {
     fn from(error: TickTypeError) -> Self {
         Self::new(error)
@@ -265,7 +274,7 @@ impl From<TickTypeError> for BrokerClientError {
 impl From<&crate::Contract> for Contract {
     fn from(contract: &crate::Contract) -> Self {
         Self::stock(contract.symbol())
-            .in_currency(contract.currency())
+            .in_currency(contract.currency().to_string())
             .on_exchange(contract.exchange())
             .build()
     }
@@ -328,13 +337,17 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn get_contract(
         &self,
         symbol: &str,
-        currency: &str,
+        currency: Currency,
     ) -> Result<ContractValue, BrokerClientError> {
-        debug!(symbol, currency, "resolving contract");
+        debug!(symbol, %currency, "resolving contract");
 
         let contracts = self
             .client
-            .contract_details(&Contract::stock(symbol).in_currency(currency).build())
+            .contract_details(
+                &Contract::stock(symbol)
+                    .in_currency(currency.to_string())
+                    .build(),
+            )
             .await?;
 
         if contracts.is_empty() {
@@ -351,7 +364,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
         Ok(ContractValue::new(
             contract.symbol.to_string(),
-            contract.currency.to_string(),
+            (&contract.currency).try_into()?,
             contract.exchange.to_string(),
         ))
     }
@@ -377,7 +390,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     > {
         debug!(
             symbol = contract.symbol(),
-            currency = contract.currency(),
+            currency = %contract.currency(),
             exchange = contract.exchange(),
             "subscribing to market data"
         );
@@ -559,6 +572,7 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
+        use crate::ContractId;
         use core::time::Duration;
         use futures::StreamExt;
         use tokio::time::timeout;
@@ -597,7 +611,7 @@ mod tests {
                 .subscribe_market_data(&crate::Contract::restore(
                     ContractId::new(0),
                     "AAPL".into(),
-                    "USD".into(),
+                    Currency::Usd,
                     "SMART".into(),
                 ))
                 .await
@@ -615,10 +629,10 @@ mod tests {
         #[tokio::test]
         async fn resolve_contract() {
             let client = create_client(103).await;
-            let contract = client.get_contract("AAPL", "USD").await.unwrap();
+            let contract = client.get_contract("AAPL", Currency::Usd).await.unwrap();
 
             assert_eq!(contract.symbol(), "AAPL");
-            assert_eq!(contract.currency(), "USD");
+            assert_eq!(contract.currency(), Currency::Usd);
         }
     }
 }

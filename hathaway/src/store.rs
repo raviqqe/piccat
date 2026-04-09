@@ -1,5 +1,6 @@
 //! A store error.
 
+use crate::currency::CurrencyError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -33,6 +34,12 @@ impl From<sqlx::Error> for StoreError {
 impl From<rust_decimal::Error> for StoreError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::new(error)
+    }
+}
+
+impl From<CurrencyError> for StoreError {
+    fn from(error: CurrencyError) -> Self {
+        Self::new(format!("invalid currency in database: {error}"))
     }
 }
 

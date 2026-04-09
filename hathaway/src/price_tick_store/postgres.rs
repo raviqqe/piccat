@@ -80,7 +80,7 @@ impl PriceTickStore for PostgresPriceTickStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::*;
-    use crate::{ContractStore, ContractValue, PostgresContractStore};
+    use crate::{ContractStore, ContractValue, Currency, PostgresContractStore};
     use uuid::Uuid;
 
     async fn create_pool() -> PgPool {
@@ -97,7 +97,7 @@ mod tests {
     async fn create_contract(pool: &PgPool) -> ContractId {
         let symbol = Uuid::now_v7().simple().to_string().to_uppercase();
         PostgresContractStore::new(pool.clone())
-            .create(&ContractValue::new(symbol, "USD".into(), "SMART".into()))
+            .create(&ContractValue::new(symbol, Currency::Usd, "SMART".into()))
             .await
             .unwrap()
             .id()

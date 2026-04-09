@@ -7,7 +7,7 @@ mod postgres;
 #[cfg(test)]
 pub use self::fake::FakeContractStore;
 pub use self::postgres::PostgresContractStore;
-use crate::{Contract, ContractId, ContractValue, store::StoreError};
+use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
 use async_trait::async_trait;
 
 /// A store for tradeable contracts.
@@ -23,7 +23,7 @@ pub trait ContractStore {
     async fn find(
         &self,
         symbol: &str,
-        currency: &str,
+        currency: Currency,
         exchange: &str,
     ) -> Result<Option<Contract>, StoreError>;
 }

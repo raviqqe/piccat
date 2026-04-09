@@ -4,7 +4,7 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType,
+    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType,
     TickValue, broker_client::BrokerClient, contract_store::ContractStore,
     job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
@@ -49,7 +49,7 @@ impl Broker {
     pub async fn find_contract(
         &self,
         symbol: &str,
-        currency: &str,
+        currency: Currency,
         exchange: &str,
     ) -> Result<Contract, BrokerError> {
         Ok(
@@ -248,7 +248,7 @@ mod tests {
         Contract::restore(
             ContractId::new(1),
             "AAPL".into(),
-            "USD".into(),
+            Currency::Usd,
             "SMART".into(),
         )
     }
@@ -315,7 +315,7 @@ mod tests {
 
     fn sample_portfolio() -> Portfolio {
         Portfolio::new(
-            [("USD".into(), Decimal::new(100_000_00, 2))].into(),
+            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
             vec![Position::new(
                 ContractId::new(0),
                 Decimal::new(10, 0),
@@ -347,7 +347,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(portfolio.cash()["USD"], Decimal::new(100_000_00, 2),);
+        assert_eq!(
+            portfolio.cash()[&Currency::Usd],
+            Decimal::new(100_000_00, 2),
+        );
         assert_eq!(portfolio.positions().len(), 1);
     }
 
@@ -481,7 +484,10 @@ mod tests {
             );
 
             assert_eq!(
-                broker.find_contract("AAPL", "USD", "SMART").await.unwrap(),
+                broker
+                    .find_contract("AAPL", Currency::Usd, "SMART")
+                    .await
+                    .unwrap(),
                 contract,
             );
         }
@@ -497,14 +503,17 @@ mod tests {
                 Arc::new(JobProcessor::new()),
             );
 
-            let contract = broker.find_contract("AAPL", "USD", "SMART").await.unwrap();
+            let contract = broker
+                .find_contract("AAPL", Currency::Usd, "SMART")
+                .await
+                .unwrap();
 
             assert_eq!(contract.symbol(), "AAPL");
-            assert_eq!(contract.currency(), "USD");
+            assert_eq!(contract.currency(), Currency::Usd);
             assert_eq!(contract.exchange(), "SMART");
             assert!(
                 contract_store
-                    .find("AAPL", "USD", "SMART")
+                    .find("AAPL", Currency::Usd, "SMART")
                     .await
                     .unwrap()
                     .is_some()

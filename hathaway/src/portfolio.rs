@@ -1,6 +1,6 @@
 //! A portfolio.
 
-use crate::{ContractId, Position};
+use crate::{ContractId, Currency, Position};
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -8,13 +8,13 @@ use serde::{Deserialize, Serialize};
 /// A portfolio consisting of cash and held positions.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Portfolio {
-    cash: BTreeMap<String, Decimal>,
+    cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractId, Position>,
 }
 
 impl Portfolio {
     /// Creates a portfolio.
-    pub fn new(cash: BTreeMap<String, Decimal>, positions: Vec<Position>) -> Self {
+    pub fn new(cash: BTreeMap<Currency, Decimal>, positions: Vec<Position>) -> Self {
         Self {
             cash,
             positions: positions
@@ -25,7 +25,7 @@ impl Portfolio {
     }
 
     /// Returns cash balances by currency.
-    pub const fn cash(&self) -> &BTreeMap<String, Decimal> {
+    pub const fn cash(&self) -> &BTreeMap<Currency, Decimal> {
         &self.cash
     }
 
@@ -49,7 +49,7 @@ mod tests {
 
     fn create_portfolio() -> Portfolio {
         Portfolio::new(
-            [("USD".into(), Decimal::new(50_000_00, 2))].into(),
+            [(Currency::Usd, Decimal::new(50_000_00, 2))].into(),
             vec![
                 Position::new(
                     AAPL_CONTRACT_ID,
@@ -65,7 +65,7 @@ mod tests {
     fn create() {
         let portfolio = create_portfolio();
 
-        assert_eq!(portfolio.cash()["USD"], Decimal::new(50_000_00, 2));
+        assert_eq!(portfolio.cash()[&Currency::Usd], Decimal::new(50_000_00, 2));
         assert_eq!(portfolio.positions().len(), 2);
     }
 

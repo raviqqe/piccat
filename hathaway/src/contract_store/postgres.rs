@@ -1,7 +1,7 @@
 //! A PostgreSQL contract store.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, ContractValue, store::StoreError};
+use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 
@@ -27,7 +27,7 @@ impl ContractStore for PostgresContractStore {
              returning id",
         )
         .bind(value.symbol())
-        .bind(value.currency())
+        .bind(value.currency().to_string())
         .bind(value.exchange())
         .fetch_one(&self.pool)
         .await?;
@@ -35,7 +35,7 @@ impl ContractStore for PostgresContractStore {
         Ok(Contract::restore(
             ContractId::new(row.try_get::<i32, _>("id")? as u32),
             value.symbol().into(),
-            value.currency().into(),
+            value.currency(),
             value.exchange().into(),
         ))
     }
@@ -51,7 +51,7 @@ impl ContractStore for PostgresContractStore {
         Ok(Contract::restore(
             ContractId::new(row.try_get::<i32, _>("id")? as u32),
             row.try_get::<String, _>("symbol")?,
-            row.try_get::<String, _>("currency")?,
+            row.try_get::<String, _>("currency")?.parse()?,
             row.try_get::<String, _>("exchange")?,
         ))
     }
@@ -59,7 +59,7 @@ impl ContractStore for PostgresContractStore {
     async fn find(
         &self,
         symbol: &str,
-        currency: &str,
+        currency: Currency,
         exchange: &str,
     ) -> Result<Option<Contract>, StoreError> {
         sqlx::query(
@@ -67,7 +67,7 @@ impl ContractStore for PostgresContractStore {
              where symbol = $1 and currency = $2::currency and exchange = $3",
         )
         .bind(symbol)
-        .bind(currency)
+        .bind(currency.to_string())
         .bind(exchange)
         .fetch_optional(&self.pool)
         .await?
@@ -75,7 +75,7 @@ impl ContractStore for PostgresContractStore {
             Ok(Contract::restore(
                 ContractId::new(row.try_get::<i32, _>("id")? as u32),
                 row.try_get::<String, _>("symbol")?,
-                row.try_get::<String, _>("currency")?,
+                row.try_get::<String, _>("currency")?.parse()?,
                 row.try_get::<String, _>("exchange")?,
             ))
         })
@@ -112,7 +112,7 @@ mod tests {
         let contract = store
             .create(&ContractValue::new(
                 symbol.clone(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into(),
             ))
             .await
@@ -120,7 +120,7 @@ mod tests {
 
         assert!(contract.id().value() > 0);
         assert_eq!(contract.symbol(), symbol);
-        assert_eq!(contract.currency(), "USD");
+        assert_eq!(contract.currency(), Currency::Usd);
         assert_eq!(contract.exchange(), "SMART");
     }
 
@@ -130,7 +130,7 @@ mod tests {
         let created = store
             .create(&ContractValue::new(
                 unique_symbol(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into(),
             ))
             .await
@@ -153,14 +153,18 @@ mod tests {
         let created = store
             .create(&ContractValue::new(
                 symbol.clone(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into(),
             ))
             .await
             .unwrap();
 
         assert_eq!(
-            store.find(&symbol, "USD", "SMART").await.unwrap().unwrap(),
+            store
+                .find(&symbol, Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             created,
         );
     }
@@ -171,7 +175,7 @@ mod tests {
 
         assert!(
             store
-                .find(&unique_symbol(), "USD", "SMART")
+                .find(&unique_symbol(), Currency::Usd, "SMART")
                 .await
                 .unwrap()
                 .is_none()
@@ -186,7 +190,7 @@ mod tests {
         let usd = store
             .create(&ContractValue::new(
                 symbol.clone(),
-                "USD".into(),
+                Currency::Usd,
                 "SMART".into(),
             ))
             .await
@@ -194,18 +198,26 @@ mod tests {
         let eur = store
             .create(&ContractValue::new(
                 symbol.clone(),
-                "EUR".into(),
+                Currency::Eur,
                 "SMART".into(),
             ))
             .await
             .unwrap();
 
         assert_eq!(
-            store.find(&symbol, "USD", "SMART").await.unwrap().unwrap(),
+            store
+                .find(&symbol, Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             usd,
         );
         assert_eq!(
-            store.find(&symbol, "EUR", "SMART").await.unwrap().unwrap(),
+            store
+                .find(&symbol, Currency::Eur, "SMART")
+                .await
+                .unwrap()
+                .unwrap(),
             eur,
         );
     }
