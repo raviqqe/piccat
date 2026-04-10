@@ -1,0 +1,329 @@
+macro_rules! trade_store_tests {
+    ($create_stores:expr) => {
+        use crate::{
+            ContractStore, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
+            OrderValue, TradeStore,
+        };
+        use chrono::Utc;
+        use rust_decimal::Decimal;
+        use uuid::Uuid;
+
+        #[tokio::test]
+        async fn create_and_query_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let before = Utc::now();
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(order.contract_id(), contract_id);
+            assert_eq!(order.side(), OrderSide::Buy);
+            assert_eq!(order.quantity(), Decimal::new(10, 0));
+
+            let orders = store.orders(before, Utc::now()).await.unwrap();
+
+            assert!(orders.iter().any(|other| other.id() == order.id()));
+        }
+
+        #[tokio::test]
+        async fn create_limit_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Sell,
+                    OrderType::Limit {
+                        price: Decimal::new(200, 0),
+                    },
+                    Decimal::new(5, 0),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(order.side(), OrderSide::Sell);
+            assert_eq!(
+                order.r#type(),
+                OrderType::Limit {
+                    price: Decimal::new(200, 0)
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn create_and_fulfill_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            store
+                .update_order_result(
+                    order.id(),
+                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                )
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn create_and_fail_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            store
+                .update_order_result(order.id(), &Err("broker error".into()))
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn query_order_results_with_fulfillment() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150, 0),
+                    },
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            let before = Utc::now();
+
+            store
+                .update_order_result(
+                    order.id(),
+                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                )
+                .await
+                .unwrap();
+
+            let results = store.order_results(before, Utc::now()).await.unwrap();
+
+            assert!(results.iter().any(|(other, result)| {
+                other.id() == order.id()
+                    && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
+            }));
+        }
+
+        #[tokio::test]
+        async fn query_order_results_with_failure() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            let before = Utc::now();
+
+            store
+                .update_order_result(order.id(), &Err("insufficient funds".into()))
+                .await
+                .unwrap();
+
+            let results = store.order_results(before, Utc::now()).await.unwrap();
+
+            assert!(results.iter().any(|(other, result)| {
+                other.id() == order.id() && result == &Err("insufficient funds".into())
+            }));
+        }
+
+        #[tokio::test]
+        async fn query_order_result_pending() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+
+            let (queried, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(queried.id(), order.id());
+            assert_eq!(result, None);
+        }
+
+        #[tokio::test]
+        async fn query_order_result_fulfilled() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ))
+                .await
+                .unwrap();
+            store
+                .update_order_result(
+                    order.id(),
+                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                )
+                .await
+                .unwrap();
+
+            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(
+                result,
+                Some(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
+            );
+        }
+
+        #[tokio::test]
+        async fn query_order_result_not_found() {
+            let (_contract_store, store) = $create_stores;
+
+            assert!(store.order_result(Uuid::now_v7()).await.unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn query_orders_includes_sell_side() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let before = Utc::now();
+
+            let order = store
+                .create_order(&OrderValue::new(
+                    contract_id,
+                    OrderSide::Sell,
+                    OrderType::Market,
+                    Decimal::new(3, 0),
+                ))
+                .await
+                .unwrap();
+
+            let orders = store.orders(before, Utc::now()).await.unwrap();
+
+            assert!(
+                orders
+                    .iter()
+                    .any(|other| other.id() == order.id() && other.side() == OrderSide::Sell)
+            );
+        }
+    };
+}
+
+pub(crate) use trade_store_tests;

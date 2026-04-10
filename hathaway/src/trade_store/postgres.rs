@@ -231,232 +231,40 @@ impl TryFrom<&PgRow> for Order {
 
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
-    use super::*;
-    use crate::{
-        ContractStore, ContractValue, Currency, OrderFulfillment, PostgresContractStore,
-        postgres_test::create_pool,
-    };
+    use super::{super::test::trade_store_tests, *};
+    use crate::{PostgresContractStore, postgres_test::create_pool};
 
-    async fn create_contract(pool: &PgPool) -> ContractId {
-        let symbol = Uuid::now_v7().simple().to_string().to_uppercase();
-        PostgresContractStore::new(pool.clone())
-            .create(&ContractValue::new(symbol, Currency::Usd, "SMART".into()))
-            .await
-            .unwrap()
-            .id()
-    }
-
-    async fn database_time(pool: &PgPool) -> DateTime<Utc> {
-        sqlx::query_scalar::<_, DateTime<Utc>>("select now()")
-            .fetch_one(pool)
-            .await
-            .unwrap()
-    }
-
-    fn order_value(contract_id: ContractId) -> OrderValue {
-        OrderValue::new(
-            contract_id,
-            OrderSide::Buy,
-            OrderType::Market,
-            Decimal::new(10, 0),
+    trade_store_tests!({
+        let pool = create_pool().await;
+        (
+            PostgresContractStore::new(pool.clone()),
+            PostgresTradeStore::new(pool),
         )
-    }
+    });
 
     #[tokio::test]
-    async fn create_and_query_order() {
+    async fn query_order_result_with_conflicting_records_fails() {
         let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let before = database_time(&store.pool).await;
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-
-        assert_eq!(order.contract_id(), contract_id);
-        assert_eq!(order.side(), OrderSide::Buy);
-        assert_eq!(order.quantity(), Decimal::new(10, 0));
-
-        let orders = store
-            .orders(before, database_time(&store.pool).await)
-            .await
-            .unwrap();
-
-        assert!(orders.iter().any(|other| other.id() == order.id()));
-    }
-
-    #[tokio::test]
-    async fn create_limit_order() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store
-            .create_order(&OrderValue::new(
-                contract_id,
-                OrderSide::Sell,
-                OrderType::Limit {
-                    price: Decimal::new(200, 0),
-                },
-                Decimal::new(5, 0),
+        let contract_id = PostgresContractStore::new(pool.clone())
+            .create(&ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
             ))
             .await
-            .unwrap();
-
-        assert_eq!(order.side(), OrderSide::Sell);
-        assert_eq!(
-            order.r#type(),
-            OrderType::Limit {
-                price: Decimal::new(200, 0)
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn create_and_fulfill_order() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-
-        store
-            .update_order_result(
-                order.id(),
-                &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
-            )
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn create_and_fail_order() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-
-        store
-            .update_order_result(order.id(), &Err("broker error".into()))
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn query_order_results_with_fulfillment() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
+            .unwrap()
+            .id();
         let store = PostgresTradeStore::new(pool);
 
         let order = store
             .create_order(&OrderValue::new(
                 contract_id,
                 OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(150, 0),
-                },
+                OrderType::Market,
                 Decimal::new(10, 0),
             ))
             .await
             .unwrap();
-
-        let before = database_time(&store.pool).await;
-
-        store
-            .update_order_result(
-                order.id(),
-                &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
-            )
-            .await
-            .unwrap();
-
-        let results = store
-            .order_results(before, database_time(&store.pool).await)
-            .await
-            .unwrap();
-
-        assert!(results.iter().any(|(other, result)| {
-            other.id() == order.id() && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
-        }));
-    }
-
-    #[tokio::test]
-    async fn query_order_results_with_failure() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-
-        let before = database_time(&store.pool).await;
-
-        store
-            .update_order_result(order.id(), &Err("insufficient funds".into()))
-            .await
-            .unwrap();
-
-        let results = store
-            .order_results(before, database_time(&store.pool).await)
-            .await
-            .unwrap();
-
-        assert!(results.iter().any(|(other, result)| {
-            other.id() == order.id() && result == &Err("insufficient funds".into())
-        }));
-    }
-
-    #[tokio::test]
-    async fn query_order_result_pending() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-
-        let (queried, result) = store.order_result(order.id()).await.unwrap().unwrap();
-
-        assert_eq!(queried.id(), order.id());
-        assert_eq!(result, None);
-    }
-
-    #[tokio::test]
-    async fn query_order_result_fulfilled() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
-        store
-            .update_order_result(
-                order.id(),
-                &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
-            )
-            .await
-            .unwrap();
-
-        let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
-
-        assert_eq!(
-            result,
-            Some(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
-        );
-    }
-
-    #[tokio::test]
-    async fn query_order_result_not_found() {
-        let pool = create_pool().await;
-        let store = PostgresTradeStore::new(pool);
-
-        assert!(store.order_result(Uuid::now_v7()).await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn query_order_result_with_conflicting_records_fails() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let order = store.create_order(&order_value(contract_id)).await.unwrap();
 
         sqlx::query(
             "insert into order_fulfillments (order_id, price, created_at) \
@@ -478,35 +286,5 @@ mod tests {
         .unwrap();
 
         assert!(store.order_result(order.id()).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn query_orders_includes_sell_side() {
-        let pool = create_pool().await;
-        let contract_id = create_contract(&pool).await;
-        let store = PostgresTradeStore::new(pool);
-
-        let before = database_time(&store.pool).await;
-
-        let order = store
-            .create_order(&OrderValue::new(
-                contract_id,
-                OrderSide::Sell,
-                OrderType::Market,
-                Decimal::new(3, 0),
-            ))
-            .await
-            .unwrap();
-
-        let orders = store
-            .orders(before, database_time(&store.pool).await)
-            .await
-            .unwrap();
-
-        assert!(
-            orders
-                .iter()
-                .any(|other| other.id() == order.id() && other.side() == OrderSide::Sell)
-        );
     }
 }
