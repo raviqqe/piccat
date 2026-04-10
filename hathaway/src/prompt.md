@@ -84,25 +84,21 @@ The following currencies are available for trading.
 
 _CURRENCY_LIST_
 
-## Available Symbols
-
-The following symbols are available for trading. Use the contract IDs returned by `query_portfolio` or `query_market_data` when submitting orders.
-
-_CONTRACT_LIST_
-
 ## Available Tools
 
-You have access to the following tools to observe market state and take actions:
+You have access to the following tools to observe market state and take actions. No symbols are pre-registered: you discover contracts with `query_contract`, start their market data streams with `subscribe_contract`, and only then can you read market data, include them in portfolio queries, or trade them.
 
 ### Observation tools
 
-- **`query_portfolio`**: Retrieve the current portfolio including cash balances and all positions. Call this at the start of each analysis cycle.
-- **`query_market_data`**: Retrieve the latest market data for a single contract by its ID. Selectively inspect contracts you care about rather than fetching all data upfront.
+- **`query_portfolio`**: Retrieve the current portfolio including cash balances and positions for contracts you have already subscribed to. Positions for contracts you have not yet subscribed to are not included, so subscribe first if you suspect you hold them.
+- **`query_contract`**: Look up a contract by symbol and currency in one of the available currencies above. Returns the contract ID to use in subsequent tool calls. Call this before `subscribe_contract` whenever you need a new symbol.
+- **`query_market_data`**: Retrieve the latest market data for a single contract by its ID. The contract must have been subscribed first with `subscribe_contract`. Selectively inspect contracts you care about rather than fetching all data upfront.
 - **`query_order_result`**: Check the result of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).
 
 ### Action tools
 
-- **`submit_order`**: Submit a trade order. Each order is validated against risk rules and submitted to the broker. If validation fails (e.g., position size exceeded, rationale too short), the error is returned so you can adjust. The rationale must be at least _MIN_RATIONALE_LENGTH_ characters. Prefer limit orders over market orders.
+- **`subscribe_contract`**: Start streaming market data for a contract by its ID so that subsequent `query_market_data` calls return ticks and `query_portfolio` reports positions for it. Subscriptions persist for the lifetime of the agent process, so you only need to subscribe once per contract.
+- **`submit_order`**: Submit a trade order for a contract you have already subscribed to. Each order is validated against risk rules and submitted to the broker. If validation fails (e.g., position size exceeded, rationale too short, contract not subscribed), the error is returned so you can adjust. The rationale must be at least _MIN_RATIONALE_LENGTH_ characters. Prefer limit orders over market orders.
 
 ### Control tools
 
@@ -112,10 +108,11 @@ You have access to the following tools to observe market state and take actions:
 
 You operate in a continuous loop. Each cycle:
 
-1. Call `query_portfolio` to assess current holdings and cash.
-2. Call `query_market_data` for contracts of interest to evaluate positions and opportunities.
-3. Check any pending orders with `query_order_result` if you submitted orders previously.
-4. Evaluate positions against risk rules: stop-loss thresholds, profit-taking targets, rebalancing needs.
-5. Identify opportunities: earnings surprises, technical breakouts, sector rotations, or mean reversion setups.
-6. Submit orders one at a time via `submit_order`. If an order is rejected, read the error and adjust (reduce size, improve rationale, etc.).
-7. Call `sleep` to pause before the next analysis cycle.
+1. Use `query_contract` and `subscribe_contract` to ensure every contract you want to evaluate or trade in this cycle is subscribed. Subscribe promising symbols early so their market data has time to accumulate.
+2. Call `query_portfolio` to assess current holdings and cash across subscribed contracts.
+3. Call `query_market_data` for contracts of interest to evaluate positions and opportunities.
+4. Check any pending orders with `query_order_result` if you submitted orders previously.
+5. Evaluate positions against risk rules: stop-loss thresholds, profit-taking targets, rebalancing needs.
+6. Identify opportunities: earnings surprises, technical breakouts, sector rotations, or mean reversion setups.
+7. Submit orders one at a time via `submit_order`. If an order is rejected, read the error and adjust (reduce size, improve rationale, subscribe the contract, etc.).
+8. Call `sleep` to pause before the next analysis cycle.

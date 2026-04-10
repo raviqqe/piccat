@@ -5,7 +5,7 @@ mod config;
 pub use self::config::ToolExecutorConfig;
 use crate::{
     Contract, ContractId, MarketData, OrderSide, OrderType, OrderValue, Portfolio, Position,
-    broker::{Broker, BrokerError},
+    broker::Broker,
     timer::Timer,
     tool::{
         ContractInput, MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput,
@@ -13,11 +13,8 @@ use crate::{
     },
     trade_store::TradeStore,
 };
-use alloc::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
-use futures::future::{join_all, try_join_all};
+use alloc::{collections::BTreeSet, sync::Arc};
+use futures::future::try_join_all;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
@@ -28,50 +25,26 @@ pub struct ToolExecutor {
     broker: Broker,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
-    contracts: BTreeMap<ContractId, Contract>,
     exchange: String,
     config: ToolExecutorConfig,
 }
 
 impl ToolExecutor {
     /// Creates a tool executor.
-    pub async fn new(
+    pub fn new(
         broker: Broker,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
-        symbols: &[String],
         exchange: &str,
         config: ToolExecutorConfig,
-    ) -> Result<Self, BrokerError> {
-        // TODO Support dynamic contracts.
-        let results = join_all(config.currencies().iter().flat_map(|currency| {
-            symbols
-                .iter()
-                .map(|symbol| broker.find_contract(symbol, *currency, exchange))
-        }))
-        .await;
-
-        for error in results.iter().map(Result::as_ref).filter_map(Result::err) {
-            warn!(error = %error, "contract not found for combination");
-        }
-
-        let contracts = results.into_iter().flatten().collect::<Vec<_>>();
-
-        broker
-            .subscribe_contracts(&contracts.iter().map(Contract::id).collect())
-            .await?;
-
-        Ok(Self {
+    ) -> Self {
+        Self {
             broker,
             timer,
             trade_store,
-            contracts: contracts
-                .into_iter()
-                .map(|contract| (contract.id(), contract))
-                .collect(),
             exchange: exchange.into(),
             config,
-        })
+        }
     }
 
     /// Executes a tool.
@@ -107,13 +80,19 @@ impl ToolExecutor {
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
-        info!(contracts = self.contracts.len(), "querying portfolio");
-
-        Ok(self
+        // TODO Fix this. We should be able to get all contracts without subscriptions in a
+        // portfolio.
+        let contract_ids = self
             .broker
-            .portfolio(&self.contracts.keys().copied().collect())
+            .subscribed_contracts()
             .await?
-            .into())
+            .into_iter()
+            .map(|contract| contract.id())
+            .collect::<BTreeSet<_>>();
+
+        info!(contracts = contract_ids.len(), "querying portfolio");
+
+        Ok(self.broker.portfolio(&contract_ids).await?.into())
     }
 
     async fn contract(&self, input: &ContractInput) -> Result<Box<Contract>, ToolError> {
@@ -217,11 +196,13 @@ impl ToolExecutor {
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
-        let currency = self
-            .contracts
-            .get(&order.contract_id())
+        // TODO Add the `Broker::is_subscribed` function.
+        let subscribed = self.broker.subscribed_contracts().await?;
+        let currency = subscribed
+            .iter()
+            .find(|contract| contract.id() == order.contract_id())
             .ok_or_else(|| {
-                ToolError::Execution(format!("unknown contract {}", order.contract_id()))
+                ToolError::Execution(format!("contract {} not subscribed", order.contract_id()))
             })?
             .currency();
 
@@ -233,12 +214,11 @@ impl ToolExecutor {
             return Ok(());
         }
 
-        let contract_ids = self
-            .contracts
-            .values()
+        // TODO Get contract IDs from portfolio.
+        let contract_ids = subscribed
+            .iter()
             .filter(|contract| contract.currency() == currency)
             .map(Contract::id)
-            .chain([order.contract_id()])
             .collect::<BTreeSet<_>>();
 
         let (portfolio, market_data) = try_join!(
@@ -392,17 +372,23 @@ mod tests {
     async fn create_executor() -> (ToolExecutor, Arc<FakeTradeStore>) {
         let store = Arc::new(FakeTradeStore::new());
         let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let broker = Broker::new(
+            Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            price_tick_store.clone(),
+            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(JobProcessor::new()),
+        );
+
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
+            .await
+            .unwrap();
+
         let executor = ToolExecutor::new(
-            Broker::new(
-                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-                Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                price_tick_store.clone(),
-                Arc::new(FakeSizeTickStore::new(vec![])),
-                Arc::new(JobProcessor::new()),
-            ),
+            broker,
             Arc::new(StubTimer::new(vec![])),
             store.clone(),
-            &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -410,9 +396,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
-        )
-        .await
-        .unwrap();
+        );
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -599,20 +583,26 @@ mod tests {
     async fn skip_validation_for_empty_portfolio() {
         let store = Arc::new(FakeTradeStore::new());
         let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let broker = Broker::new(
+            Arc::new(StubBrokerClient::new(
+                Portfolio::new([].into(), vec![]),
+                vec![],
+            )),
+            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            price_tick_store.clone(),
+            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(JobProcessor::new()),
+        );
+
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
+            .await
+            .unwrap();
+
         let executor = ToolExecutor::new(
-            Broker::new(
-                Arc::new(StubBrokerClient::new(
-                    Portfolio::new([].into(), vec![]),
-                    vec![],
-                )),
-                Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                price_tick_store.clone(),
-                Arc::new(FakeSizeTickStore::new(vec![])),
-                Arc::new(JobProcessor::new()),
-            ),
+            broker,
             Arc::new(StubTimer::new(vec![])),
             store,
-            &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -620,9 +610,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
-        )
-        .await
-        .unwrap();
+        );
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -663,20 +651,26 @@ mod tests {
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutor {
         let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let broker = Broker::new(
+            Arc::new(StubBrokerClient::new(portfolio, vec![])),
+            Arc::new(FakeContractStore::new(vec![
+                sample_contract(),
+                jpy_contract(),
+            ])),
+            price_tick_store.clone(),
+            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(JobProcessor::new()),
+        );
+
+        broker
+            .subscribe_contracts(&[sample_contract().id(), jpy_contract().id()].into())
+            .await
+            .unwrap();
+
         let executor = ToolExecutor::new(
-            Broker::new(
-                Arc::new(StubBrokerClient::new(portfolio, vec![])),
-                Arc::new(FakeContractStore::new(vec![
-                    sample_contract(),
-                    jpy_contract(),
-                ])),
-                price_tick_store.clone(),
-                Arc::new(FakeSizeTickStore::new(vec![])),
-                Arc::new(JobProcessor::new()),
-            ),
+            broker,
             Arc::new(StubTimer::new(vec![])),
             Arc::new(FakeTradeStore::new()),
-            &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
@@ -684,9 +678,7 @@ mod tests {
                 max_position_ratio,
                 min_cash_reserve_ratio,
             ),
-        )
-        .await
-        .unwrap();
+        );
 
         for contract_id in [sample_contract().id(), jpy_contract().id()] {
             for tick in sample_price_ticks(Utc::now()) {
@@ -762,21 +754,38 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_disallowed_currency() {
-        let (mut executor, _) = create_executor().await;
-        let contract = Contract::restore(
-            ContractId::new(2),
-            "7203".into(),
-            Currency::Jpy,
-            "SMART".into(),
+        let broker = Broker::new(
+            Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+            Arc::new(FakeContractStore::new(vec![jpy_contract()])),
+            Arc::new(FakePriceTickStore::new(vec![])),
+            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(JobProcessor::new()),
         );
-        executor.contracts.insert(contract.id(), contract);
+
+        broker
+            .subscribe_contracts(&[jpy_contract().id()].into())
+            .await
+            .unwrap();
+
+        let executor = ToolExecutor::new(
+            broker,
+            Arc::new(StubTimer::new(vec![])),
+            Arc::new(FakeTradeStore::new()),
+            "SMART",
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+        );
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-disallowed".into(),
                 ToolInput::SubmitOrder(OrderSubmissionInput {
                     order: OrderValue::new(
-                        ContractId::new(2),
+                        jpy_contract().id(),
                         OrderSide::Buy,
                         OrderType::Limit {
                             price: Decimal::new(100_00, 2),
@@ -797,10 +806,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_order_for_unknown_contract() {
+    async fn reject_order_for_unsubscribed_contract() {
         let (executor, _) = create_executor().await;
         let input = ToolCall::new(
-            "call-unknown".into(),
+            "call-unsubscribed".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     ContractId::new(999),
@@ -820,7 +829,7 @@ mod tests {
         let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(error.to_string().contains("unknown contract"));
+        assert!(error.to_string().contains("not subscribed"));
     }
 
     #[tokio::test]
@@ -877,7 +886,6 @@ mod tests {
             ),
             timer.clone(),
             Arc::new(FakeTradeStore::new()),
-            &["AAPL".into()],
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -885,9 +893,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
-        )
-        .await
-        .unwrap();
+        );
         let input = ToolCall::new(
             "call-6".into(),
             ToolInput::Sleep(SleepInput {
