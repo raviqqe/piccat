@@ -63,6 +63,19 @@ impl Broker {
         )
     }
 
+    /// Returns a contract by ID.
+    pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
+        Ok(self.contract_store.get(contract_id).await?)
+    }
+
+    /// Returns whether a contract is subscribed to market data.
+    pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
+        self.contract_subscriptions
+            .lock()
+            .await
+            .contains_key(&contract_id)
+    }
+
     /// Returns subscribed contracts.
     pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, BrokerError> {
         // TODO Create and use a listing query.
@@ -504,6 +517,41 @@ mod tests {
         assert_eq!(client.subscription_count(), 1);
     }
 
+    mod is_subscribed {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_false_initially() {
+            let (broker, ..) = create_broker();
+
+            assert!(!broker.is_subscribed(sample_contract().id()).await);
+        }
+
+        #[tokio::test]
+        async fn return_true_after_subscription() {
+            let (broker, ..) = create_broker();
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert!(broker.is_subscribed(sample_contract().id()).await);
+        }
+
+        #[tokio::test]
+        async fn return_false_for_other_contract() {
+            let (broker, ..) = create_broker();
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert!(!broker.is_subscribed(ContractId::new(999)).await);
+        }
+    }
+
     mod subscribed_contracts {
         use super::*;
 
@@ -527,6 +575,27 @@ mod tests {
                 broker.subscribed_contracts().await.unwrap(),
                 vec![sample_contract()],
             );
+        }
+    }
+
+    mod get_contract {
+        use super::*;
+
+        #[tokio::test]
+        async fn get_by_id() {
+            let (broker, ..) = create_broker();
+
+            assert_eq!(
+                broker.get_contract(sample_contract().id()).await.unwrap(),
+                sample_contract(),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_for_unknown_id() {
+            let (broker, ..) = create_broker();
+
+            assert!(broker.get_contract(ContractId::new(999)).await.is_err());
         }
     }
 

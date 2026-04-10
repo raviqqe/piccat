@@ -80,8 +80,8 @@ impl ToolExecutor {
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
-        // TODO Fix this. We should be able to get all contracts without subscriptions in a
-        // portfolio.
+        // TODO Fix this. We should be able to get all contracts without subscriptions
+        // in a portfolio.
         let contract_ids = self
             .broker
             .subscribed_contracts()
@@ -196,14 +196,17 @@ impl ToolExecutor {
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
-        // TODO Add the `Broker::is_subscribed` function.
-        let subscribed = self.broker.subscribed_contracts().await?;
-        let currency = subscribed
-            .iter()
-            .find(|contract| contract.id() == order.contract_id())
-            .ok_or_else(|| {
-                ToolError::Execution(format!("contract {} not subscribed", order.contract_id()))
-            })?
+        if !self.broker.is_subscribed(order.contract_id()).await {
+            return Err(ToolError::Execution(format!(
+                "contract {} not subscribed",
+                order.contract_id()
+            )));
+        }
+
+        let currency = self
+            .broker
+            .get_contract(order.contract_id())
+            .await?
             .currency();
 
         if !self.config.currencies().contains(&currency) {
@@ -215,7 +218,10 @@ impl ToolExecutor {
         }
 
         // TODO Get contract IDs from portfolio.
-        let contract_ids = subscribed
+        let contract_ids = self
+            .broker
+            .subscribed_contracts()
+            .await?
             .iter()
             .filter(|contract| contract.currency() == currency)
             .map(Contract::id)
