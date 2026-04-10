@@ -1,12 +1,9 @@
 //! A trade store.
 
-#[cfg(test)]
-mod fake;
 mod postgres;
+mod turso;
 
-#[cfg(test)]
-pub use self::fake::FakeTradeStore;
-pub use self::postgres::PostgresTradeStore;
+pub use self::{postgres::PostgresTradeStore, turso::TursoTradeStore};
 use crate::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

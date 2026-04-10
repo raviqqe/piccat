@@ -327,19 +327,15 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        Contract, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position, Tick, TickType,
-        TickValue,
-        broker_client::StubBrokerClient,
-        contract_store::FakeContractStore,
-        job_processor::JobProcessor,
-        price_tick_store::{FakePriceTickStore, PriceTickStore},
-        size_tick_store::FakeSizeTickStore,
-        timer::StubTimer,
-        trade_store::FakeTradeStore,
+        Contract, ContractStore, ContractValue, Currency, OrderSide, OrderType, OrderValue,
+        Portfolio, Position, PriceTickStore, Tick, TickType, TickValue, TursoContractStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
     };
     use chrono::{DateTime, Utc};
     use core::time::Duration;
     use rust_decimal::Decimal;
+    use turso::Database;
 
     fn sample_contract() -> Contract {
         Contract::restore(
@@ -369,20 +365,40 @@ mod tests {
         )]
     }
 
-    async fn populate_sample_price_ticks(store: &FakePriceTickStore) {
+    async fn populate_sample_price_ticks(store: &TursoPriceTickStore) {
         for tick in sample_price_ticks(Utc::now()) {
             store.create(sample_contract().id(), &tick).await.unwrap();
         }
     }
 
-    async fn create_executor() -> (ToolExecutor, Arc<FakeTradeStore>) {
-        let store = Arc::new(FakeTradeStore::new());
-        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+    async fn create_database_with_contracts(contracts: &[(&str, Currency)]) -> Database {
+        let database = create_test_database().await;
+        let store = TursoContractStore::new(database.clone());
+
+        for (symbol, currency) in contracts {
+            store
+                .create(&ContractValue::new(
+                    (*symbol).into(),
+                    *currency,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+        }
+
+        database
+    }
+
+    async fn create_executor() -> (ToolExecutor, Arc<TursoTradeStore>) {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone()));
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(TursoSizeTickStore::new(database)),
             Arc::new(JobProcessor::new()),
         );
 
@@ -394,7 +410,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            store.clone(),
+            trade_store.clone(),
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -406,7 +422,7 @@ mod tests {
 
         populate_sample_price_ticks(&price_tick_store).await;
 
-        (executor, store)
+        (executor, trade_store)
     }
 
     #[tokio::test]
@@ -587,16 +603,17 @@ mod tests {
 
     #[tokio::test]
     async fn skip_validation_for_empty_portfolio() {
-        let store = Arc::new(FakeTradeStore::new());
-        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(
                 Portfolio::new([].into(), vec![]),
                 vec![],
             )),
-            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
         );
 
@@ -608,7 +625,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            store,
+            Arc::new(TursoTradeStore::new(database)),
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -656,15 +673,16 @@ mod tests {
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutor {
-        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
+        let database =
+            create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
+                .await;
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(portfolio, vec![])),
-            Arc::new(FakeContractStore::new(vec![
-                sample_contract(),
-                jpy_contract(),
-            ])),
+            Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
         );
 
@@ -676,7 +694,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(FakeTradeStore::new()),
+            Arc::new(TursoTradeStore::new(database)),
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
@@ -760,11 +778,14 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_disallowed_currency() {
+        let database =
+            create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
+                .await;
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-            Arc::new(FakeContractStore::new(vec![jpy_contract()])),
-            Arc::new(FakePriceTickStore::new(vec![])),
-            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
         );
 
@@ -776,7 +797,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(FakeTradeStore::new()),
+            Arc::new(TursoTradeStore::new(database)),
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -881,17 +902,18 @@ mod tests {
 
     #[tokio::test]
     async fn execute_sleep() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let executor = ToolExecutor::new(
             Broker::new(
                 Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-                Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                Arc::new(FakePriceTickStore::new(vec![])),
-                Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(JobProcessor::new()),
             ),
             timer.clone(),
-            Arc::new(FakeTradeStore::new()),
+            Arc::new(TursoTradeStore::new(database)),
             "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
