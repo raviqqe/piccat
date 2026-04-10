@@ -2,6 +2,8 @@
 
 #[cfg(feature = "postgres")]
 mod postgres;
+#[cfg(test)]
+mod test;
 mod turso;
 
 #[cfg(feature = "postgres")]
