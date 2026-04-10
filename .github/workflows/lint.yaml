@@ -9,13 +9,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   clippy:
-    runs-on: ubuntu-latest
     strategy:
       matrix:
         features:
           -
           - --features aws,valkey
           - --all-features
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - uses: ./.github/actions/setup
@@ -26,12 +26,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - run: cargo fmt -- --check
   sql_format:
+    strategy:
+      matrix:
+        directory:
+          - postgres
+          - turso
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - uses: ./.github/actions/setup
       - run: cargo install --locked sqruff
       - run: sqruff lint
+        working-directory: hathaway/migrations/${{ matrix.directory }}
   javascript:
     runs-on: ubuntu-latest
     steps:

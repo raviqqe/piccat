@@ -71,20 +71,18 @@ impl Agent {
 mod tests {
     use super::*;
     use crate::{
-        Broker, Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio,
-        Position, Tick, TickType, TickValue,
+        Broker, Contract, ContractId, ContractStore, ContractValue, Currency, OrderSide, OrderType,
+        OrderValue, Portfolio, Position, PriceTickStore, SizeTickStore, Tick, TickType, TickValue,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::StubAiClient,
         broker_client::StubBrokerClient,
-        contract_store::FakeContractStore,
         job_processor::JobProcessor,
-        price_tick_store::{FakePriceTickStore, PriceTickStore},
-        size_tick_store::{FakeSizeTickStore, SizeTickStore},
+        store::turso::create_test_database,
         timer::StubTimer,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
         },
         tool_executor::ToolExecutorConfig,
-        trade_store::FakeTradeStore,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -234,14 +232,26 @@ mod tests {
         size_ticks: Vec<(ContractId, Tick)>,
         executor_config: ToolExecutorConfig,
     ) -> (Agent, Arc<StubBrokerClient>) {
+        let database = create_test_database().await;
+        let contract_store = TursoContractStore::new(database.clone());
+
+        contract_store
+            .create(&ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+            ))
+            .await
+            .unwrap();
+
         let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
         let timer = Arc::new(StubTimer::new(vec![]));
-        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
-        let size_tick_store = Arc::new(FakeSizeTickStore::new(vec![]));
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
         let broker = Broker::new(
             client.clone(),
-            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            Arc::new(contract_store),
             price_tick_store.clone(),
             size_tick_store.clone(),
             Arc::new(JobProcessor::new()),
@@ -255,7 +265,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             timer.clone(),
-            Arc::new(FakeTradeStore::new()),
+            Arc::new(TursoTradeStore::new(database)),
             "SMART",
             executor_config,
         );

@@ -1,12 +1,9 @@
 //! A size tick store.
 
-#[cfg(test)]
-mod fake;
 mod postgres;
+mod turso;
 
-#[cfg(test)]
-pub use self::fake::FakeSizeTickStore;
-pub use self::postgres::PostgresSizeTickStore;
+pub use self::{postgres::PostgresSizeTickStore, turso::TursoSizeTickStore};
 use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

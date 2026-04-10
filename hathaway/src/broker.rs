@@ -252,16 +252,18 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        OrderSide, OrderType, Position, broker_client::StubBrokerClient,
-        contract_store::FakeContractStore, job_processor::JobProcessor,
-        price_tick_store::FakePriceTickStore, size_tick_store::FakeSizeTickStore,
+        ContractValue, OrderSide, OrderType, Position, TursoContractStore, TursoPriceTickStore,
+        TursoSizeTickStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
+        store::turso::create_test_database,
     };
+    use chrono::DateTime;
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
+    use turso::Database;
     use uuid::Uuid;
 
-    fn sample_time() -> chrono::DateTime<Utc> {
-        chrono::DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
+    fn sample_time() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
             .unwrap()
             .into()
     }
@@ -322,20 +324,36 @@ mod tests {
         )
     }
 
-    fn create_broker() -> (
+    async fn create_database_with_sample_contract() -> Database {
+        let database = create_test_database().await;
+
+        TursoContractStore::new(database.clone())
+            .create(&ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+            ))
+            .await
+            .unwrap();
+
+        database
+    }
+
+    async fn create_broker() -> (
         Broker,
         Arc<StubBrokerClient>,
-        Arc<FakePriceTickStore>,
-        Arc<FakeSizeTickStore>,
+        Arc<TursoPriceTickStore>,
+        Arc<TursoSizeTickStore>,
     ) {
+        let database = create_database_with_sample_contract().await;
         let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
-        let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
-        let size_tick_store = Arc::new(FakeSizeTickStore::new(vec![]));
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
         (
             Broker::new(
                 client.clone(),
-                Arc::new(FakeContractStore::new(vec![sample_contract()])),
+                Arc::new(TursoContractStore::new(database)),
                 price_tick_store.clone(),
                 size_tick_store.clone(),
                 Arc::new(JobProcessor::new()),
@@ -347,8 +365,8 @@ mod tests {
     }
 
     async fn populate_ticks(
-        price_tick_store: &FakePriceTickStore,
-        size_tick_store: &FakeSizeTickStore,
+        price_tick_store: &TursoPriceTickStore,
+        size_tick_store: &TursoSizeTickStore,
         time: DateTime<Utc>,
     ) {
         for tick in sample_price_ticks(time) {
@@ -368,7 +386,7 @@ mod tests {
 
     #[tokio::test]
     async fn delegate_portfolio() {
-        let (broker, ..) = create_broker();
+        let (broker, ..) = create_broker().await;
         let portfolio = broker
             .portfolio(&[sample_contract().id()].into())
             .await
@@ -383,7 +401,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_market_data_since_subscription_started() {
-        let (broker, _, price_tick_store, size_tick_store) = create_broker();
+        let (broker, _, price_tick_store, size_tick_store) = create_broker().await;
 
         broker
             .subscribe_contracts(&[sample_contract().id()].into())
@@ -404,7 +422,7 @@ mod tests {
 
     #[tokio::test]
     async fn fail_market_data_for_unsubscribed_contract() {
-        let (broker, ..) = create_broker();
+        let (broker, ..) = create_broker().await;
 
         assert_eq!(
             broker.market_data(sample_contract().id()).await,
@@ -414,7 +432,7 @@ mod tests {
 
     #[tokio::test]
     async fn fail_market_data_for_ticks_before_subscription_started() {
-        let (broker, _, price_tick_store, size_tick_store) = create_broker();
+        let (broker, _, price_tick_store, size_tick_store) = create_broker().await;
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
         broker
@@ -430,7 +448,7 @@ mod tests {
 
     #[tokio::test]
     async fn delegate_submit_order() {
-        let (broker, client, ..) = create_broker();
+        let (broker, client, ..) = create_broker().await;
 
         broker
             .submit_order(&Order::restore(
@@ -449,8 +467,9 @@ mod tests {
 
     #[tokio::test]
     async fn subscribe_persists_ticks() {
-        let price_store = Arc::new(FakePriceTickStore::new(vec![]));
-        let size_store = Arc::new(FakeSizeTickStore::new(vec![]));
+        let database = create_database_with_sample_contract().await;
+        let price_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let size_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
         let ticks = vec![
             Tick::new(
@@ -467,7 +486,7 @@ mod tests {
 
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(sample_portfolio(), ticks)),
-            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            Arc::new(TursoContractStore::new(database)),
             price_store.clone(),
             size_store.clone(),
             Arc::new(JobProcessor::new()),
@@ -500,12 +519,13 @@ mod tests {
 
     #[tokio::test]
     async fn skip_duplicate_subscription() {
+        let database = create_database_with_sample_contract().await;
         let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
         let broker = Broker::new(
             client.clone(),
-            Arc::new(FakeContractStore::new(vec![sample_contract()])),
-            Arc::new(FakePriceTickStore::new(vec![])),
-            Arc::new(FakeSizeTickStore::new(vec![])),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
             Arc::new(JobProcessor::new()),
         );
 
@@ -522,14 +542,14 @@ mod tests {
 
         #[tokio::test]
         async fn return_false_initially() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             assert!(!broker.is_subscribed(sample_contract().id()).await);
         }
 
         #[tokio::test]
         async fn return_true_after_subscription() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             broker
                 .subscribe_contracts(&[sample_contract().id()].into())
@@ -541,7 +561,7 @@ mod tests {
 
         #[tokio::test]
         async fn return_false_for_other_contract() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             broker
                 .subscribe_contracts(&[sample_contract().id()].into())
@@ -557,14 +577,14 @@ mod tests {
 
         #[tokio::test]
         async fn list_nothing_initially() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             assert_eq!(broker.subscribed_contracts().await.unwrap(), vec![]);
         }
 
         #[tokio::test]
         async fn list_after_subscription() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             broker
                 .subscribe_contracts(&[sample_contract().id()].into())
@@ -583,7 +603,7 @@ mod tests {
 
         #[tokio::test]
         async fn get_by_id() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             assert_eq!(
                 broker.get_contract(sample_contract().id()).await.unwrap(),
@@ -593,7 +613,7 @@ mod tests {
 
         #[tokio::test]
         async fn fail_for_unknown_id() {
-            let (broker, ..) = create_broker();
+            let (broker, ..) = create_broker().await;
 
             assert!(broker.get_contract(ContractId::new(999)).await.is_err());
         }
@@ -604,12 +624,12 @@ mod tests {
 
         #[tokio::test]
         async fn find_from_store() {
-            let contract = sample_contract();
+            let database = create_database_with_sample_contract().await;
             let broker = Broker::new(
                 Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-                Arc::new(FakeContractStore::new(vec![contract.clone()])),
-                Arc::new(FakePriceTickStore::new(vec![])),
-                Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database)),
                 Arc::new(JobProcessor::new()),
             );
 
@@ -618,18 +638,19 @@ mod tests {
                     .find_contract("AAPL", Currency::Usd, "SMART")
                     .await
                     .unwrap(),
-                contract,
+                sample_contract(),
             );
         }
 
         #[tokio::test]
         async fn find_from_client() {
-            let contract_store = Arc::new(FakeContractStore::new(vec![]));
+            let database = create_test_database().await;
+            let contract_store = Arc::new(TursoContractStore::new(database.clone()));
             let broker = Broker::new(
                 Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
                 contract_store.clone(),
-                Arc::new(FakePriceTickStore::new(vec![])),
-                Arc::new(FakeSizeTickStore::new(vec![])),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database)),
                 Arc::new(JobProcessor::new()),
             );
 

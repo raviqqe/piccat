@@ -1,12 +1,9 @@
 //! A price tick store.
 
-#[cfg(test)]
-mod fake;
 mod postgres;
+mod turso;
 
-#[cfg(test)]
-pub use self::fake::FakePriceTickStore;
-pub use self::postgres::PostgresPriceTickStore;
+pub use self::{postgres::PostgresPriceTickStore, turso::TursoPriceTickStore};
 use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
