@@ -49,7 +49,7 @@ pub use self::{
     cache::{Cache, CacheError, MemoryCache},
     contract::Contract,
     contract_id::ContractId,
-    contract_store::{ContractStore, PostgresContractStore, TursoContractStore},
+    contract_store::{ContractStore, TursoContractStore},
     contract_value::ContractValue,
     currency::{Currency, CurrencyError},
     error::Error,
@@ -62,10 +62,10 @@ pub use self::{
     order_value::OrderValue,
     portfolio::Portfolio,
     position::Position,
-    price_tick_store::{PostgresPriceTickStore, PriceTickStore, TursoPriceTickStore},
+    price_tick_store::{PriceTickStore, TursoPriceTickStore},
     prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
-    size_tick_store::{PostgresSizeTickStore, SizeTickStore, TursoSizeTickStore},
+    size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
     tick::Tick,
     tick_type::TickType,
@@ -73,7 +73,13 @@ pub use self::{
     timer::{ClockTimer, Timer},
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
-    trade_store::{PostgresTradeStore, TradeStore, TursoTradeStore},
+    trade_store::{TradeStore, TursoTradeStore},
+};
+
+#[cfg(feature = "postgres")]
+pub use self::{
+    contract_store::PostgresContractStore, price_tick_store::PostgresPriceTickStore,
+    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
 };
 
 #[cfg(feature = "valkey")]

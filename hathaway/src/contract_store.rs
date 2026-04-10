@@ -1,9 +1,12 @@
 //! A contract store.
 
+#[cfg(feature = "postgres")]
 mod postgres;
 mod turso;
 
-pub use self::{postgres::PostgresContractStore, turso::TursoContractStore};
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresContractStore;
+pub use self::turso::TursoContractStore;
 use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
 use async_trait::async_trait;
 

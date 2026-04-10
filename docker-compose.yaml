@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: hathaway/Dockerfile
       args:
-        FEATURES: valkey
+        FEATURES: postgres,valkey
     # TODO Watch files.
     # develop:
     #   watch:
