@@ -1,9 +1,12 @@
 //! A size tick store.
 
+#[cfg(feature = "postgres")]
 mod postgres;
 mod turso;
 
-pub use self::{postgres::PostgresSizeTickStore, turso::TursoSizeTickStore};
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresSizeTickStore;
+pub use self::turso::TursoSizeTickStore;
 use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

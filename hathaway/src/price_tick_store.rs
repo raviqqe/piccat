@@ -1,9 +1,12 @@
 //! A price tick store.
 
+#[cfg(feature = "postgres")]
 mod postgres;
 mod turso;
 
-pub use self::{postgres::PostgresPriceTickStore, turso::TursoPriceTickStore};
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresPriceTickStore;
+pub use self::turso::TursoPriceTickStore;
 use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

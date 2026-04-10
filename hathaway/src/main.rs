@@ -9,9 +9,17 @@ use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentConfig, Broker, ClockTimer, Currency, InteractiveBrokersBrokerClient, JobProcessor,
-    JsonAiClientAdapter, OpenaiClient, PostgresContractStore, PostgresPriceTickStore,
-    PostgresSizeTickStore, PostgresTradeStore, SecretStore, ToolExecutor, ToolExecutorConfig,
+    JsonAiClientAdapter, OpenaiClient, SecretStore, ToolExecutor, ToolExecutorConfig,
     build_system_prompt, health_check,
+};
+#[cfg(feature = "postgres")]
+use hathaway::{
+    PostgresContractStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
+};
+#[cfg(not(feature = "postgres"))]
+use hathaway::{
+    TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+    run_turso_migrations,
 };
 #[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
@@ -25,6 +33,7 @@ use opentelemetry_sdk::{
 };
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
+#[cfg(feature = "postgres")]
 use sqlx::PgPool;
 use tokio::select;
 use tracing::{error, info};
@@ -38,7 +47,10 @@ const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
+#[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
+#[cfg(not(feature = "postgres"))]
+const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0.05";
@@ -75,8 +87,13 @@ struct Arguments {
     #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
     ib_client_id: i32,
     /// The PostgreSQL database URL.
+    #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
     postgres_url: String,
+    /// The Turso database path.
+    #[cfg(not(feature = "postgres"))]
+    #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
+    turso_database_path: String,
     /// The Valkey or Redis URL.
     #[cfg(feature = "valkey")]
     #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
@@ -248,9 +265,37 @@ fn initialize_telemetry(
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    let pool = PgPool::connect(&arguments.postgres_url).await?;
+    let (contract_store, price_tick_store, size_tick_store, trade_store) =
+        feature!(if ("postgres") {
+            {
+                let pool = PgPool::connect(&arguments.postgres_url).await?;
 
-    sqlx::migrate!("migrations/postgres").run(&pool).await?;
+                sqlx::migrate!("migrations/postgres").run(&pool).await?;
+
+                (
+                    Arc::new(PostgresContractStore::new(pool.clone())),
+                    Arc::new(PostgresPriceTickStore::new(pool.clone())),
+                    Arc::new(PostgresSizeTickStore::new(pool.clone())),
+                    Arc::new(PostgresTradeStore::new(pool)),
+                )
+            }
+        } else {
+            {
+                let database = turso::Builder::new_local(&arguments.turso_database_path)
+                    .experimental_custom_types(true)
+                    .build()
+                    .await?;
+
+                run_turso_migrations(&database).await?;
+
+                (
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoPriceTickStore::new(database.clone())),
+                    Arc::new(TursoSizeTickStore::new(database.clone())),
+                    Arc::new(TursoTradeStore::new(database)),
+                )
+            }
+        });
 
     info!(
         model = arguments.openai_model.as_str(),
@@ -280,9 +325,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             )
             .await?,
         ),
-        Arc::new(PostgresContractStore::new(pool.clone())),
-        Arc::new(PostgresPriceTickStore::new(pool.clone())),
-        Arc::new(PostgresSizeTickStore::new(pool.clone())),
+        contract_store,
+        price_tick_store,
+        size_tick_store,
         job_processor.clone(),
     );
 
@@ -293,7 +338,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let executor = ToolExecutor::new(
         broker,
         timer.clone(),
-        Arc::new(PostgresTradeStore::new(pool)),
+        trade_store,
         &arguments.exchange,
         ToolExecutorConfig::new(
             currencies.clone(),

@@ -13,7 +13,7 @@ jobs:
       matrix:
         features:
           -
-          - --features aws,valkey
+          - --features aws,postgres,valkey
           - --all-features
     runs-on: ubuntu-latest
     steps:

@@ -25,6 +25,7 @@ impl Display for StoreError {
 
 impl Error for StoreError {}
 
+#[cfg(feature = "postgres")]
 impl From<sqlx::Error> for StoreError {
     fn from(error: sqlx::Error) -> Self {
         Self::new(error)
