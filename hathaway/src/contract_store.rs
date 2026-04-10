@@ -21,6 +21,9 @@ pub trait ContractStore {
     /// Returns a contract by ID.
     async fn get(&self, id: ContractId) -> Result<Contract, StoreError>;
 
+    /// Lists contracts by IDs.
+    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError>;
+
     /// Finds a contract by symbol, currency, and exchange.
     async fn find(
         &self,

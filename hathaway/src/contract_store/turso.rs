@@ -10,7 +10,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use turso::{
-    Database, Row,
+    Database, Row, params_from_iter,
     transaction::{Transaction, TransactionBehavior},
 };
 
@@ -57,8 +57,9 @@ impl ContractStore for TursoContractStore {
     }
 
     async fn get(&self, id: ContractId) -> Result<Contract, StoreError> {
-        let connection = self.database.connect()?;
-        let mut rows = connection
+        let mut rows = self
+            .database
+            .connect()?
             .query(
                 "select id, symbol, currency, exchange from contracts where id = ?1",
                 [i64::from(id.value())],
@@ -73,14 +74,49 @@ impl ContractStore for TursoContractStore {
         )
     }
 
+    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let placeholders = (1..=ids.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut rows = self
+            .database
+            .connect()?
+            .query(
+                &format!(
+                    "select id, symbol, currency, exchange from contracts \
+                     where id in ({placeholders})"
+                ),
+                params_from_iter(
+                    ids.iter()
+                        .map(|id| i64::from(id.value()))
+                        .collect::<Vec<_>>(),
+                ),
+            )
+            .await?;
+
+        let mut contracts = vec![];
+
+        while let Some(row) = rows.next().await? {
+            contracts.push(contract_from_row(&row)?);
+        }
+
+        Ok(contracts)
+    }
+
     async fn find(
         &self,
         symbol: &str,
         currency: Currency,
         exchange: &str,
     ) -> Result<Option<Contract>, StoreError> {
-        let connection = self.database.connect()?;
-        let mut rows = connection
+        let mut rows = self
+            .database
+            .connect()?
             .query(
                 "select id, symbol, currency, exchange from contracts \
                  where symbol = ?1 and currency = ?2 and exchange = ?3",
