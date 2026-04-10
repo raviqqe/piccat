@@ -267,34 +267,30 @@ fn initialize_telemetry(
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let (contract_store, price_tick_store, size_tick_store, trade_store) =
         feature!(if ("postgres") {
-            {
-                let pool = PgPool::connect(&arguments.postgres_url).await?;
+            let pool = PgPool::connect(&arguments.postgres_url).await?;
 
-                sqlx::migrate!("migrations/postgres").run(&pool).await?;
+            sqlx::migrate!("migrations/postgres").run(&pool).await?;
 
-                (
-                    Arc::new(PostgresContractStore::new(pool.clone())),
-                    Arc::new(PostgresPriceTickStore::new(pool.clone())),
-                    Arc::new(PostgresSizeTickStore::new(pool.clone())),
-                    Arc::new(PostgresTradeStore::new(pool)),
-                )
-            }
+            (
+                Arc::new(PostgresContractStore::new(pool.clone())),
+                Arc::new(PostgresPriceTickStore::new(pool.clone())),
+                Arc::new(PostgresSizeTickStore::new(pool.clone())),
+                Arc::new(PostgresTradeStore::new(pool)),
+            )
         } else {
-            {
-                let database = turso::Builder::new_local(&arguments.turso_database_path)
-                    .experimental_custom_types(true)
-                    .build()
-                    .await?;
+            let database = turso::Builder::new_local(&arguments.turso_database_path)
+                .experimental_custom_types(true)
+                .build()
+                .await?;
 
-                run_turso_migrations(&database).await?;
+            run_turso_migrations(&database).await?;
 
-                (
-                    Arc::new(TursoContractStore::new(database.clone())),
-                    Arc::new(TursoPriceTickStore::new(database.clone())),
-                    Arc::new(TursoSizeTickStore::new(database.clone())),
-                    Arc::new(TursoTradeStore::new(database)),
-                )
-            }
+            (
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoTradeStore::new(database)),
+            )
         });
 
     info!(
