@@ -239,22 +239,26 @@ mod tests {
         let price_tick_store = Arc::new(FakePriceTickStore::new(vec![]));
         let size_tick_store = Arc::new(FakeSizeTickStore::new(vec![]));
 
+        let broker = Broker::new(
+            client.clone(),
+            Arc::new(FakeContractStore::new(vec![sample_contract()])),
+            price_tick_store.clone(),
+            size_tick_store.clone(),
+            Arc::new(JobProcessor::new()),
+        );
+
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
+            .await
+            .unwrap();
+
         let executor = ToolExecutor::new(
-            Broker::new(
-                client.clone(),
-                Arc::new(FakeContractStore::new(vec![sample_contract()])),
-                price_tick_store.clone(),
-                size_tick_store.clone(),
-                Arc::new(JobProcessor::new()),
-            ),
+            broker,
             timer.clone(),
             Arc::new(FakeTradeStore::new()),
-            &["AAPL".into()],
             "SMART",
             executor_config,
-        )
-        .await
-        .unwrap();
+        );
 
         for (contract_id, tick) in price_ticks {
             price_tick_store

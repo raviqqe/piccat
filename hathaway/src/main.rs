@@ -59,12 +59,6 @@ enum OtelExporter {
     None,
 }
 
-const DEFAULT_SYMBOLS: &[&str] = &[
-    "AAPL", "MSFT", "GOOG", "AMZN", "NVDA", "META", "TSLA", "JPM", "V", "UNH", "JNJ", "XOM", "PG",
-    "MA", "HD", "AVGO", "MRK", "COST", "PEP", "SPY", "QQQ", "IWM", "DIA", "VTI", "VOO", "VEA",
-    "VWO", "BND", "GLD",
-];
-
 #[derive(clap::Parser)]
 #[command(about = "The asset management agent", version)]
 struct Arguments {
@@ -87,9 +81,6 @@ struct Arguments {
     #[cfg(feature = "valkey")]
     #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
     valkey_url: String,
-    /// Symbols to watch.
-    #[arg(long, env, value_delimiter = ',')]
-    symbol: Vec<String>,
     /// A minimum cash reserve as a ratio of cash balance in [0, 1].
     #[arg(
         long,
@@ -261,18 +252,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     sqlx::migrate!("migrations/postgres").run(&pool).await?;
 
-    let symbols = if arguments.symbol.is_empty() {
-        DEFAULT_SYMBOLS
-            .iter()
-            .map(|symbol| symbol.to_string())
-            .collect()
-    } else {
-        arguments.symbol
-    };
-
     info!(
         model = arguments.openai_model.as_str(),
-        symbols = symbols.len(),
         "initializing agent",
     );
 
@@ -313,7 +294,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker,
         timer.clone(),
         Arc::new(PostgresTradeStore::new(pool)),
-        &symbols,
         &arguments.exchange,
         ToolExecutorConfig::new(
             currencies.clone(),
@@ -321,8 +301,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.max_position_size,
             arguments.min_cash_reserve,
         ),
-    )
-    .await?;
+    );
 
     let agent = Agent::new(
         executor,
@@ -330,7 +309,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
             build_system_prompt(
-                &symbols,
                 &currencies,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,

@@ -63,6 +63,19 @@ impl Broker {
         )
     }
 
+    /// Returns subscribed contracts.
+    pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, BrokerError> {
+        // TODO Create and use a listing query.
+        Ok(try_join_all(
+            self.contract_subscriptions
+                .lock()
+                .await
+                .keys()
+                .map(|&id| self.contract_store.get(id)),
+        )
+        .await?)
+    }
+
     /// Subscribes to market data for given contracts.
     pub async fn subscribe_contracts(
         &self,
@@ -489,6 +502,32 @@ mod tests {
         broker.subscribe_contracts(&ids).await.unwrap();
 
         assert_eq!(client.subscription_count(), 1);
+    }
+
+    mod subscribed_contracts {
+        use super::*;
+
+        #[tokio::test]
+        async fn list_nothing_initially() {
+            let (broker, ..) = create_broker();
+
+            assert_eq!(broker.subscribed_contracts().await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn list_after_subscription() {
+            let (broker, ..) = create_broker();
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                broker.subscribed_contracts().await.unwrap(),
+                vec![sample_contract()],
+            );
+        }
     }
 
     mod contract_resolution {
