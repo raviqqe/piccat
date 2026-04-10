@@ -56,6 +56,26 @@ impl ContractStore for PostgresContractStore {
         ))
     }
 
+    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError> {
+        Ok(sqlx::query(
+            "select id, symbol, currency::text, exchange from contracts \
+             where id = any($1)",
+        )
+        .bind(ids.iter().map(|id| id.value() as i32).collect::<Vec<_>>())
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(|row| {
+            Ok(Contract::restore(
+                ContractId::new(row.try_get::<i32, _>("id")? as u32),
+                row.try_get::<String, _>("symbol")?,
+                row.try_get::<String, _>("currency")?.parse()?,
+                row.try_get::<String, _>("exchange")?,
+            ))
+        })
+        .collect::<Result<_, StoreError>>()?)
+    }
+
     async fn find(
         &self,
         symbol: &str,

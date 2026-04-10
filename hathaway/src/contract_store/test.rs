@@ -69,6 +69,75 @@ macro_rules! contract_store_tests {
         }
 
         #[tokio::test]
+        async fn list_empty() {
+            let store = $create_store;
+
+            assert_eq!(store.list(&[]).await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn list_single() {
+            let store = $create_store;
+            let contract = store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(store.list(&[contract.id()]).await.unwrap(), vec![contract],);
+        }
+
+        #[tokio::test]
+        async fn list_multiple() {
+            let store = $create_store;
+            let first = store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+            let second = store
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            let mut contracts = store.list(&[first.id(), second.id()]).await.unwrap();
+            contracts.sort_by_key(|contract| contract.id());
+
+            assert_eq!(contracts, vec![first, second]);
+        }
+
+        #[tokio::test]
+        async fn list_skip_unknown_ids() {
+            let store = $create_store;
+            let contract = store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .list(&[contract.id(), ContractId::new(999)])
+                    .await
+                    .unwrap(),
+                vec![contract],
+            );
+        }
+
+        #[tokio::test]
         async fn find() {
             let store = $create_store;
             let created = store

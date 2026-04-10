@@ -78,15 +78,18 @@ impl Broker {
 
     /// Returns subscribed contracts.
     pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, BrokerError> {
-        // TODO Create and use a listing query.
-        Ok(try_join_all(
-            self.contract_subscriptions
-                .lock()
-                .await
-                .keys()
-                .map(|&id| self.contract_store.get(id)),
-        )
-        .await?)
+        Ok(self
+            .contract_store
+            .list(
+                &self
+                    .contract_subscriptions
+                    .lock()
+                    .await
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>(),
+            )
+            .await?)
     }
 
     /// Subscribes to market data for given contracts.

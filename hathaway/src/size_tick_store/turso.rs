@@ -51,8 +51,9 @@ impl SizeTickStore for TursoSizeTickStore {
         contract_id: ContractId,
         since: DateTime<Utc>,
     ) -> Result<Vec<Tick>, StoreError> {
-        let connection = self.database.connect()?;
-        let mut rows = connection
+        let mut rows = self
+            .database
+            .connect()?
             .query(
                 "select type, value, max(created_at) as created_at \
                  from size_ticks \
