@@ -2,7 +2,7 @@
 
 use super::ContractStore;
 use crate::{
-    Contract, ContractId, ContractValue, Currency,
+    Contract, ContractId, ContractValue,
     store::{
         StoreError,
         turso::{integer_column, text_column},
@@ -108,19 +108,18 @@ impl ContractStore for TursoContractStore {
         Ok(contracts)
     }
 
-    async fn find(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: &str,
-    ) -> Result<Option<Contract>, StoreError> {
+    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select id, symbol, currency, exchange from contracts \
                  where symbol = ?1 and currency = ?2 and exchange = ?3",
-                (symbol.to_owned(), currency.to_string(), exchange.to_owned()),
+                (
+                    value.symbol().to_owned(),
+                    value.currency().to_string(),
+                    value.exchange().to_owned(),
+                ),
             )
             .await?;
 
