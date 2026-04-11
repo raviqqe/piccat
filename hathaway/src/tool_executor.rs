@@ -4,7 +4,8 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, MarketData, OrderSide, OrderType, OrderValue, Portfolio, Position,
+    Contract, ContractId, ContractValue, MarketData, OrderSide, OrderType, OrderValue, Portfolio,
+    Position,
     broker::Broker,
     timer::Timer,
     tool::{
@@ -13,7 +14,7 @@ use crate::{
     },
     trade_store::TradeStore,
 };
-use alloc::{collections::BTreeSet, sync::Arc};
+use alloc::sync::Arc;
 use futures::future::try_join_all;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -80,19 +81,9 @@ impl ToolExecutor {
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
-        // TODO Fix this. We should be able to get all contracts without subscriptions
-        // in a portfolio.
-        let contract_ids = self
-            .broker
-            .subscribed_contracts()
-            .await?
-            .into_iter()
-            .map(|contract| contract.id())
-            .collect::<BTreeSet<_>>();
+        info!("querying portfolio");
 
-        info!(contracts = contract_ids.len(), "querying portfolio");
-
-        Ok(self.broker.portfolio(&contract_ids).await?.into())
+        Ok(self.broker.portfolio().await?.into())
     }
 
     async fn contract(&self, input: &ContractInput) -> Result<Box<Contract>, ToolError> {
@@ -100,7 +91,11 @@ impl ToolExecutor {
 
         Ok(self
             .broker
-            .find_contract(&input.symbol, input.currency, &self.exchange)
+            .resolve_contract(&ContractValue::new(
+                input.symbol.clone(),
+                input.currency,
+                self.exchange.clone(),
+            ))
             .await?
             .into())
     }
@@ -217,22 +212,17 @@ impl ToolExecutor {
             return Ok(());
         }
 
-        // TODO Get contract IDs from portfolio.
-        let contract_ids = self
-            .broker
-            .subscribed_contracts()
-            .await?
-            .iter()
-            .filter(|contract| contract.currency() == currency)
-            .map(Contract::id)
-            .collect::<BTreeSet<_>>();
-
+        // TODO Cache these computation.
+        // TODO List market data?
         let (portfolio, market_data) = try_join!(
-            self.broker.portfolio(&contract_ids),
+            self.broker.portfolio(),
             try_join_all(
-                contract_ids
+                self.broker
+                    .subscribed_contracts()
+                    .await?
                     .iter()
-                    .map(|&contract_id| self.broker.market_data(contract_id)),
+                    .filter(|contract| contract.currency() == currency)
+                    .map(|contract| self.broker.market_data(contract.id())),
             ),
         )?;
 
@@ -241,7 +231,14 @@ impl ToolExecutor {
             .filter_map(|data| Some((data.contract_id(), data.last().or(data.close())?)))
             .collect::<HashMap<_, _>>();
 
-        // TODO Cache these computation.
+        let position_currencies = self
+            .broker
+            .list_contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
+            .await?
+            .into_iter()
+            .map(|contract| (contract.id(), contract.currency()))
+            .collect::<HashMap<_, _>>();
+
         let cash = portfolio
             .cash()
             .get(&currency)
@@ -251,6 +248,9 @@ impl ToolExecutor {
             + portfolio
                 .positions()
                 .values()
+                .filter(|position| {
+                    position_currencies.get(&position.contract_id()) == Some(&currency)
+                })
                 .map(|position| Self::position_value(position, &market_data))
                 .sum::<Decimal>();
 
@@ -327,11 +327,12 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        Contract, ContractStore, ContractValue, Currency, OrderSide, OrderType, OrderValue,
-        Portfolio, Position, PriceTickStore, Tick, TickType, TickValue, TursoContractStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
+        ContractStore, Currency, PositionValue, PriceTickStore, Tick, TickType, TickValue,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        store::turso::create_test_database, timer::StubTimer,
     };
+    use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
     use core::time::Duration;
     use rust_decimal::Decimal;
@@ -346,15 +347,16 @@ mod tests {
         )
     }
 
-    fn sample_portfolio() -> Portfolio {
-        Portfolio::new(
-            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
-            vec![Position::new(
-                sample_contract().id(),
-                Decimal::new(10, 0),
-                Decimal::new(15000, 2),
-            )],
-        )
+    fn sample_cash() -> BTreeMap<Currency, Decimal> {
+        [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
+    }
+
+    fn sample_positions() -> BTreeMap<ContractValue, PositionValue> {
+        [(
+            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            PositionValue::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+        )]
+        .into()
     }
 
     fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick> {
@@ -395,7 +397,11 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
         let broker = Broker::new(
-            Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            )),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
@@ -608,7 +614,8 @@ mod tests {
 
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(
-                Portfolio::new([].into(), vec![]),
+                Default::default(),
+                Default::default(),
                 vec![],
             )),
             Arc::new(TursoContractStore::new(database.clone())),
@@ -669,7 +676,8 @@ mod tests {
     }
 
     async fn create_multi_currency_executor(
-        portfolio: Portfolio,
+        cash: BTreeMap<Currency, Decimal>,
+        positions: BTreeMap<ContractValue, PositionValue>,
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutor {
@@ -679,7 +687,7 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
         let broker = Broker::new(
-            Arc::new(StubBrokerClient::new(portfolio, vec![])),
+            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
@@ -735,14 +743,12 @@ mod tests {
     #[tokio::test]
     async fn validate_order_against_its_own_currency_cash() {
         let executor = create_multi_currency_executor(
-            Portfolio::new(
-                [
-                    (Currency::Usd, Decimal::new(1_000_000_00, 2)),
-                    (Currency::Jpy, Decimal::new(10_000_00, 2)),
-                ]
-                .into(),
-                vec![],
-            ),
+            [
+                (Currency::Usd, Decimal::new(1_000_000_00, 2)),
+                (Currency::Jpy, Decimal::new(10_000_00, 2)),
+            ]
+            .into(),
+            Default::default(),
             Decimal::new(50, 2),
             Decimal::new(50, 2),
         )
@@ -754,16 +760,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn skip_foreign_currency_positions_in_total_value() {
+        let executor = create_multi_currency_executor(
+            [
+                (Currency::Usd, Decimal::new(0, 0)),
+                (Currency::Jpy, Decimal::new(10_000_00, 2)),
+            ]
+            .into(),
+            [(
+                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                PositionValue::new(Decimal::new(100, 0), Decimal::new(100_00, 2)),
+            )]
+            .into(),
+            Decimal::new(60, 2),
+            Decimal::new(60, 2),
+        )
+        .await;
+
+        let output = executor.execute(&jpy_order_input()).await;
+
+        assert!(matches!(output.value(), ToolOutput::SubmitOrder(Ok(_))));
+    }
+
+    #[tokio::test]
     async fn reject_order_when_its_own_currency_cash_is_insufficient() {
         let executor = create_multi_currency_executor(
-            Portfolio::new(
-                [
-                    (Currency::Usd, Decimal::new(1_000_000_00, 2)),
-                    (Currency::Jpy, Decimal::new(200_00, 2)),
-                ]
-                .into(),
-                vec![],
-            ),
+            [
+                (Currency::Usd, Decimal::new(1_000_000_00, 2)),
+                (Currency::Jpy, Decimal::new(200_00, 2)),
+            ]
+            .into(),
+            Default::default(),
             Decimal::new(60, 2),
             Decimal::new(60, 2),
         )
@@ -782,7 +809,11 @@ mod tests {
             create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
                 .await;
         let broker = Broker::new(
-            Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            )),
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
@@ -906,7 +937,11 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let executor = ToolExecutor::new(
             Broker::new(
-                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),

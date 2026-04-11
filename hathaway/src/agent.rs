@@ -72,7 +72,7 @@ mod tests {
     use super::*;
     use crate::{
         Broker, Contract, ContractId, ContractStore, ContractValue, Currency, OrderSide, OrderType,
-        OrderValue, Portfolio, Position, PriceTickStore, SizeTickStore, Tick, TickType, TickValue,
+        OrderValue, PositionValue, PriceTickStore, SizeTickStore, Tick, TickType, TickValue,
         TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::StubAiClient,
         broker_client::StubBrokerClient,
@@ -104,28 +104,16 @@ mod tests {
         )
     }
 
-    fn other_contract() -> Contract {
-        Contract::restore(
-            ContractId::new(2),
-            "MSFT".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
-    }
-
     fn usd_cash(amount: Decimal) -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, amount)].into()
     }
 
-    fn sample_portfolio() -> Portfolio {
-        Portfolio::new(
-            usd_cash(Decimal::new(100_000_00, 2)),
-            vec![Position::new(
-                sample_contract().id(),
-                Decimal::new(10, 0),
-                Decimal::new(15000, 2),
-            )],
-        )
+    fn sample_positions() -> BTreeMap<ContractValue, PositionValue> {
+        [(
+            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            PositionValue::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+        )]
+        .into()
     }
 
     fn sample_price_ticks() -> Vec<(ContractId, Tick)> {
@@ -217,7 +205,8 @@ mod tests {
     ) -> (Agent, Arc<StubBrokerClient>) {
         create_agent_with_broker(
             responses,
-            sample_portfolio(),
+            usd_cash(Decimal::new(100_000_00, 2)),
+            sample_positions(),
             sample_price_ticks(),
             sample_size_ticks(),
             default_executor_config(),
@@ -227,7 +216,8 @@ mod tests {
 
     async fn create_agent_with_broker(
         responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
-        portfolio: Portfolio,
+        cash: BTreeMap<Currency, Decimal>,
+        positions: BTreeMap<ContractValue, PositionValue>,
         price_ticks: Vec<(ContractId, Tick)>,
         size_ticks: Vec<(ContractId, Tick)>,
         executor_config: ToolExecutorConfig,
@@ -244,7 +234,7 @@ mod tests {
             .await
             .unwrap();
 
-        let client = Arc::new(StubBrokerClient::new(portfolio, vec![]));
+        let client = Arc::new(StubBrokerClient::new(cash, positions, vec![]));
         let timer = Arc::new(StubTimer::new(vec![]));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
@@ -395,14 +385,12 @@ mod tests {
                 },
                 Decimal::new(2, 0),
             ))])],
-            Portfolio::new(
-                usd_cash(Decimal::new(500_00, 2)),
-                vec![Position::new(
-                    sample_contract().id(),
-                    Decimal::new(5, 0),
-                    Decimal::new(100_00, 2),
-                )],
-            ),
+            usd_cash(Decimal::new(500_00, 2)),
+            [(
+                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                PositionValue::new(Decimal::new(5, 0), Decimal::new(100_00, 2)),
+            )]
+            .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(
@@ -435,14 +423,12 @@ mod tests {
                 },
                 Decimal::new(1, 0),
             ))])],
-            Portfolio::new(
-                usd_cash(Decimal::new(500_00, 2)),
-                vec![Position::new(
-                    other_contract().id(),
-                    Decimal::new(5, 0),
-                    Decimal::new(100_00, 2),
-                )],
-            ),
+            usd_cash(Decimal::new(500_00, 2)),
+            [(
+                ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
+                PositionValue::new(Decimal::new(5, 0), Decimal::new(100_00, 2)),
+            )]
+            .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(
@@ -527,14 +513,12 @@ mod tests {
                 },
                 Decimal::new(1, 0),
             ))])],
-            Portfolio::new(
-                usd_cash(Decimal::new(100_00, 2)),
-                vec![Position::new(
-                    ContractId::new(0),
-                    Decimal::new(3, 0),
-                    Decimal::new(100_00, 2),
-                )],
-            ),
+            usd_cash(Decimal::new(100_00, 2)),
+            [(
+                ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
+                PositionValue::new(Decimal::new(3, 0), Decimal::new(100_00, 2)),
+            )]
+            .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
             ToolExecutorConfig::new(

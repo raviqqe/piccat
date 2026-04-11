@@ -57,7 +57,7 @@ pub use self::{
     order_side::OrderSide,
     order_type::OrderType,
     portfolio::Portfolio,
-    position::Position,
+    position::{Position, PositionValue},
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
     prompt::build_system_prompt,
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
