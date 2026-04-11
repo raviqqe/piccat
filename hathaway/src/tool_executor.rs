@@ -4,8 +4,7 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, ContractValue, MarketData, OrderSide, OrderType, OrderValue, Portfolio,
-    Position,
+    Contract, ContractId, MarketData, OrderSide, OrderType, OrderValue, Portfolio, Position,
     broker::Broker,
     timer::Timer,
     tool::{
@@ -26,7 +25,6 @@ pub struct ToolExecutor {
     broker: Broker,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
-    exchange: String,
     config: ToolExecutorConfig,
 }
 
@@ -36,14 +34,12 @@ impl ToolExecutor {
         broker: Broker,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
-        exchange: &str,
         config: ToolExecutorConfig,
     ) -> Self {
         Self {
             broker,
             timer,
             trade_store,
-            exchange: exchange.into(),
             config,
         }
     }
@@ -61,7 +57,7 @@ impl ToolExecutor {
             match input.value() {
                 ToolInput::QueryPortfolio => ToolOutput::QueryPortfolio(self.portfolio().await),
                 ToolInput::QueryContract(value) => {
-                    ToolOutput::QueryContract(self.contract(value).await)
+                    ToolOutput::QueryContract(self.contracts(value).await)
                 }
                 ToolInput::QueryMarketData(value) => {
                     ToolOutput::QueryMarketData(self.market_data(value).await)
@@ -86,18 +82,13 @@ impl ToolExecutor {
         Ok(self.broker.portfolio().await?.into())
     }
 
-    async fn contract(&self, input: &ContractInput) -> Result<Box<Contract>, ToolError> {
-        info!(symbol = %input.symbol, currency = %input.currency, "querying contract");
+    async fn contracts(&self, input: &ContractInput) -> Result<Vec<Contract>, ToolError> {
+        info!(symbol = %input.symbol, currency = %input.currency, "querying contracts");
 
         Ok(self
             .broker
-            .resolve_contract(&ContractValue::new(
-                input.symbol.clone(),
-                input.currency,
-                self.exchange.clone(),
-            ))
-            .await?
-            .into())
+            .contracts(&input.symbol, input.currency, None)
+            .await?)
     }
 
     async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
@@ -327,8 +318,8 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, Currency, PositionValue, PriceTickStore, Tick, TickType, TickValue,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        ContractStore, ContractValue, Currency, PositionValue, PriceTickStore, Tick, TickType,
+        TickValue, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
@@ -417,7 +408,6 @@ mod tests {
             broker,
             Arc::new(StubTimer::new(vec![])),
             trade_store.clone(),
-            "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -459,12 +449,13 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::QueryContract(Ok(contract)) = output.value() else {
-            panic!("expected contract");
+        let ToolOutput::QueryContract(Ok(contracts)) = output.value() else {
+            panic!("expected contracts");
         };
-        assert_eq!(contract.id(), ContractId::new(1));
-        assert_eq!(contract.symbol(), "AAPL");
-        assert_eq!(contract.currency(), Currency::Usd);
+        assert_eq!(contracts.len(), 1);
+        assert_eq!(contracts[0].id(), ContractId::new(1));
+        assert_eq!(contracts[0].symbol(), "AAPL");
+        assert_eq!(contracts[0].currency(), Currency::Usd);
     }
 
     #[tokio::test]
@@ -480,11 +471,12 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::QueryContract(Ok(contract)) = output.value() else {
-            panic!("expected contract");
+        let ToolOutput::QueryContract(Ok(contracts)) = output.value() else {
+            panic!("expected contracts");
         };
-        assert_eq!(contract.symbol(), "MSFT");
-        assert_eq!(contract.currency(), Currency::Usd);
+        assert_eq!(contracts.len(), 1);
+        assert_eq!(contracts[0].symbol(), "MSFT");
+        assert_eq!(contracts[0].currency(), Currency::Usd);
     }
 
     #[tokio::test]
@@ -633,7 +625,6 @@ mod tests {
             broker,
             Arc::new(StubTimer::new(vec![])),
             Arc::new(TursoTradeStore::new(database)),
-            "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -703,7 +694,6 @@ mod tests {
             broker,
             Arc::new(StubTimer::new(vec![])),
             Arc::new(TursoTradeStore::new(database)),
-            "SMART",
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
                 50,
@@ -829,7 +819,6 @@ mod tests {
             broker,
             Arc::new(StubTimer::new(vec![])),
             Arc::new(TursoTradeStore::new(database)),
-            "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -949,7 +938,6 @@ mod tests {
             ),
             timer.clone(),
             Arc::new(TursoTradeStore::new(database)),
-            "SMART",
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,

@@ -18,12 +18,13 @@ use rust_decimal::Decimal;
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
-    /// Returns a contract.
-    async fn get_contract(
+    /// Returns contracts.
+    async fn contracts(
         &self,
         symbol: &str,
         currency: Currency,
-    ) -> Result<ContractValue, BrokerClientError>;
+        exchange: Option<&str>,
+    ) -> Result<Vec<ContractValue>, BrokerClientError>;
 
     /// Returns cash balances.
     async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError>;

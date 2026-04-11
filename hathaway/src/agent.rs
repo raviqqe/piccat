@@ -256,7 +256,6 @@ mod tests {
             broker,
             timer.clone(),
             Arc::new(TursoTradeStore::new(database)),
-            "SMART",
             executor_config,
         );
 

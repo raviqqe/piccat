@@ -1,6 +1,8 @@
 //! A broker error.
 
-use crate::{ContractId, JobProcessorError, StoreError, broker_client::BrokerClientError};
+use crate::{
+    ContractId, ContractValue, JobProcessorError, StoreError, broker_client::BrokerClientError,
+};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -11,6 +13,8 @@ use core::{
 pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
+    /// A contract not available at the broker.
+    ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
     ContractNotSubscribed(ContractId),
     /// A job processor error.
@@ -27,6 +31,13 @@ impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Client(error) => write!(formatter, "{error}"),
+            Self::ContractNotAvailable(value) => write!(
+                formatter,
+                "contract {} ({}/{}) not available",
+                value.symbol(),
+                value.currency(),
+                value.exchange(),
+            ),
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
@@ -74,6 +85,19 @@ mod tests {
         assert_eq!(
             BrokerError::Store("connection lost".into()).to_string(),
             "store: connection lost",
+        );
+    }
+
+    #[test]
+    fn display_contract_not_available() {
+        assert_eq!(
+            BrokerError::ContractNotAvailable(ContractValue::new(
+                "AAPL".into(),
+                crate::Currency::Usd,
+                "SMART".into(),
+            ))
+            .to_string(),
+            "contract AAPL (USD/SMART) not available",
         );
     }
 

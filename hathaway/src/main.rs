@@ -61,7 +61,6 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_CURRENCIES: &str = "JPY,USD";
-const DEFAULT_EXCHANGE: &str = "SMART";
 
 #[cfg(feature = "otel")]
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -123,9 +122,6 @@ struct Arguments {
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
-    /// An exchange.
-    #[arg(long, env, default_value = DEFAULT_EXCHANGE)]
-    exchange: String,
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
@@ -344,7 +340,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker,
         timer.clone(),
         trade_store,
-        &arguments.exchange,
         ToolExecutorConfig::new(
             currencies.clone(),
             arguments.min_rationale_length,

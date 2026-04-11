@@ -9,8 +9,8 @@ use serde::Serialize;
 pub enum ToolOutput {
     /// A portfolio.
     QueryPortfolio(Result<Box<Portfolio>, ToolError>),
-    /// A contract.
-    QueryContract(Result<Box<Contract>, ToolError>),
+    /// Contracts.
+    QueryContract(Result<Vec<Contract>, ToolError>),
     /// Market data.
     QueryMarketData(Result<Box<MarketData>, ToolError>),
     /// An order result.
