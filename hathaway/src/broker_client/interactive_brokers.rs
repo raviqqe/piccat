@@ -2,8 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Portfolio,
-    Position, Tick, TickValue,
+    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
+    TickValue,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -87,89 +87,6 @@ impl InteractiveBrokersBrokerClient {
             client,
             account_id: account_id.into(),
         })
-    }
-
-    async fn fetch_cash_balance(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
-        let mut subscription = self
-            .client
-            .account_summary(&AccountGroup::from("All"), &[CASH_VALUE_TAG])
-            .await?;
-        let mut cash = BTreeMap::new();
-
-        while let Some(result) = subscription.next().await.transpose()? {
-            match result {
-                AccountSummaryResult::Summary(summary)
-                    if summary.tag.as_str() == CASH_VALUE_TAG
-                        && summary.account == self.account_id =>
-                {
-                    *cash.entry(summary.currency.parse()?).or_default() +=
-                        summary.value.parse::<Decimal>()?
-                }
-                AccountSummaryResult::Summary(_) => {}
-                AccountSummaryResult::End => break,
-            }
-        }
-
-        Ok(cash)
-    }
-
-    async fn fetch_positions(
-        &self,
-        contracts: &[crate::Contract],
-    ) -> Result<Vec<Position>, BrokerClientError> {
-        let contract_ids = contracts
-            .iter()
-            .map(|contract| {
-                (
-                    (contract.symbol(), contract.currency(), contract.exchange()),
-                    contract.id(),
-                )
-            })
-            .collect::<HashMap<_, _>>();
-
-        let mut subscription = self.client.positions().await?;
-        let mut positions = vec![];
-
-        while let Some(update) = subscription.next().await.transpose()? {
-            match update {
-                PositionUpdate::PositionEnd => break,
-                PositionUpdate::Position(position) if position.account == self.account_id => {
-                    let quantity = position.position.try_into()?;
-                    let contract = &position.contract;
-
-                    if contract.security_type != SecurityType::Stock {
-                        warn!(
-                            symbol = contract.symbol.as_str(),
-                            security_type = ?contract.security_type,
-                            "skipping unsupported security type",
-                        );
-                        continue;
-                    }
-
-                    if let Some(&contract_id) = contract_ids.get(&(
-                        contract.symbol.as_str(),
-                        (&contract.currency).try_into()?,
-                        contract.exchange.as_str(),
-                    )) {
-                        positions.push(Position::new(
-                            contract_id,
-                            quantity,
-                            position.average_cost.try_into()?,
-                        ));
-                    } else {
-                        warn!(
-                            symbol = contract.symbol.as_str(),
-                            security_type = contract.security_type.to_string(),
-                            exchange = contract.exchange.as_str(),
-                            "skipping position for unknown contract",
-                        );
-                    }
-                }
-                PositionUpdate::Position(_) => {}
-            }
-        }
-
-        Ok(positions)
     }
 
     fn convert_ticks(types: TickTypes) -> Result<Vec<Tick>, BrokerClientError> {
@@ -369,16 +286,91 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
-    async fn portfolio(
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
+        debug!("fetching cash balances");
+
+        let mut subscription = self
+            .client
+            .account_summary(&AccountGroup::from("All"), &[CASH_VALUE_TAG])
+            .await?;
+        let mut cash = BTreeMap::new();
+
+        while let Some(result) = subscription.next().await.transpose()? {
+            match result {
+                AccountSummaryResult::Summary(summary)
+                    if summary.tag.as_str() == CASH_VALUE_TAG
+                        && summary.account == self.account_id =>
+                {
+                    *cash.entry(summary.currency.parse()?).or_default() +=
+                        summary.value.parse::<Decimal>()?
+                }
+                AccountSummaryResult::Summary(_) => {}
+                AccountSummaryResult::End => break,
+            }
+        }
+
+        Ok(cash)
+    }
+
+    async fn positions(
         &self,
         contracts: &[crate::Contract],
-    ) -> Result<Portfolio, BrokerClientError> {
-        debug!("fetching portfolio");
+    ) -> Result<Vec<Position>, BrokerClientError> {
+        debug!("fetching positions");
 
-        Ok(Portfolio::new(
-            self.fetch_cash_balance().await?,
-            self.fetch_positions(contracts).await?,
-        ))
+        let contract_ids = contracts
+            .iter()
+            .map(|contract| {
+                (
+                    (contract.symbol(), contract.currency(), contract.exchange()),
+                    contract.id(),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+
+        let mut subscription = self.client.positions().await?;
+        let mut positions = vec![];
+
+        while let Some(update) = subscription.next().await.transpose()? {
+            match update {
+                PositionUpdate::PositionEnd => break,
+                PositionUpdate::Position(position) if position.account == self.account_id => {
+                    let quantity = position.position.try_into()?;
+                    let contract = &position.contract;
+
+                    if contract.security_type != SecurityType::Stock {
+                        warn!(
+                            symbol = contract.symbol.as_str(),
+                            security_type = ?contract.security_type,
+                            "skipping unsupported security type",
+                        );
+                        continue;
+                    }
+
+                    if let Some(&contract_id) = contract_ids.get(&(
+                        contract.symbol.as_str(),
+                        (&contract.currency).try_into()?,
+                        contract.exchange.as_str(),
+                    )) {
+                        positions.push(Position::new(
+                            contract_id,
+                            quantity,
+                            position.average_cost.try_into()?,
+                        ));
+                    } else {
+                        warn!(
+                            symbol = contract.symbol.as_str(),
+                            security_type = contract.security_type.to_string(),
+                            exchange = contract.exchange.as_str(),
+                            "skipping position for unknown contract",
+                        );
+                    }
+                }
+                PositionUpdate::Position(_) => {}
+            }
+        }
+
+        Ok(positions)
     }
 
     async fn subscribe_market_data(
@@ -592,16 +584,22 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fetch_portfolio() {
+        async fn fetch_cash() {
             let client = create_client(101).await;
-            let portfolio = client.portfolio(&[]).await.unwrap();
 
             assert!(
-                portfolio
+                client
                     .cash()
+                    .await
+                    .unwrap()
                     .values()
                     .all(|&value| value >= Decimal::ZERO)
             );
+        }
+
+        #[tokio::test]
+        async fn fetch_positions() {
+            assert_eq!(create_client(104).await.positions(&[]).await.unwrap(), []);
         }
 
         #[tokio::test]

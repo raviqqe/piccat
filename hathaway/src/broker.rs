@@ -152,12 +152,11 @@ impl Broker {
         &self,
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<Portfolio, BrokerError> {
-        Ok(self
-            .client
-            .portfolio(
-                &try_join_all(contract_ids.iter().map(|&id| self.contract_store.get(id))).await?,
-            )
-            .await?)
+        let contracts =
+            try_join_all(contract_ids.iter().map(|&id| self.contract_store.get(id))).await?;
+        let (cash, positions) = try_join!(self.client.cash(), self.client.positions(&contracts))?;
+
+        Ok(Portfolio::new(cash, positions))
     }
 
     /// Returns market data.
