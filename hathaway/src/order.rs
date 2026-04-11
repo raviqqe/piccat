@@ -1,5 +1,8 @@
 //! A trade order.
 
+mod value;
+
+pub use self::value::OrderValue;
 use crate::{ContractId, OrderSide, OrderType};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
