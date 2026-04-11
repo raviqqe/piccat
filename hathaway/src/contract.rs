@@ -1,5 +1,8 @@
 //! A contract.
 
+mod value;
+
+pub use self::value::ContractValue;
 use crate::{ContractId, Currency};
 use serde::{Deserialize, Serialize};
 

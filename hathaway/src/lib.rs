@@ -10,7 +10,6 @@ mod cache;
 mod contract;
 mod contract_id;
 mod contract_store;
-mod contract_value;
 mod currency;
 mod error;
 pub mod health_check;
@@ -20,7 +19,6 @@ mod order;
 mod order_fulfillment;
 mod order_side;
 mod order_type;
-mod order_value;
 mod portfolio;
 mod position;
 #[cfg(all(test, feature = "postgres-test"))]
@@ -47,19 +45,17 @@ pub use self::{
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
     cache::{Cache, CacheError, MemoryCache},
-    contract::Contract,
+    contract::{Contract, ContractValue},
     contract_id::ContractId,
     contract_store::{ContractStore, TursoContractStore},
-    contract_value::ContractValue,
     currency::{Currency, CurrencyError},
     error::Error,
     job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,
-    order::Order,
+    order::{Order, OrderValue},
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,
-    order_value::OrderValue,
     portfolio::Portfolio,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
