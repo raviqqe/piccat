@@ -1,7 +1,7 @@
 //! A PostgreSQL contract store.
 
 use super::ContractStore;
-use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
+use crate::{Contract, ContractId, ContractValue, store::StoreError};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 
@@ -76,19 +76,14 @@ impl ContractStore for PostgresContractStore {
         .collect::<Result<_, StoreError>>()?)
     }
 
-    async fn find(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: &str,
-    ) -> Result<Option<Contract>, StoreError> {
+    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError> {
         sqlx::query(
             "select id, symbol, currency::text, exchange from contracts \
              where symbol = $1 and currency = $2::currency and exchange = $3",
         )
-        .bind(symbol)
-        .bind(currency.to_string())
-        .bind(exchange)
+        .bind(value.symbol())
+        .bind(value.currency().to_string())
+        .bind(value.exchange())
         .fetch_optional(&self.pool)
         .await?
         .map(|row| {

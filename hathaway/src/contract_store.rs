@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresContractStore;
 pub use self::turso::TursoContractStore;
-use crate::{Contract, ContractId, ContractValue, Currency, store::StoreError};
+use crate::{Contract, ContractId, ContractValue, store::StoreError};
 use async_trait::async_trait;
 
 /// A store for tradeable contracts.
@@ -24,12 +24,6 @@ pub trait ContractStore {
     /// Lists contracts by IDs.
     async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError>;
 
-    /// Finds a contract by symbol, currency, and exchange.
-    // TODO Use `ContractValue`?
-    async fn find(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: &str,
-    ) -> Result<Option<Contract>, StoreError>;
+    /// Finds a contract by value.
+    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError>;
 }

@@ -4,9 +4,10 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, Portfolio, Position, Tick,
-    TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
-    job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
+    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
+    Position, Tick, TickType, TickValue, broker_client::BrokerClient,
+    contract_store::ContractStore, job_processor::JobProcessor, price_tick_store::PriceTickStore,
+    size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -142,7 +143,14 @@ impl Broker {
         exchange: Option<&str>,
     ) -> Result<Vec<Contract>, BrokerError> {
         if let Some(exchange) = exchange
-            && let Some(contract) = self.contract_store.find(symbol, currency, exchange).await?
+            && let Some(contract) = self
+                .contract_store
+                .find(&ContractValue::new(
+                    symbol.into(),
+                    currency,
+                    exchange.into(),
+                ))
+                .await?
         {
             return Ok(vec![contract]);
         }
@@ -154,11 +162,7 @@ impl Broker {
                 .into_iter()
                 .map(|value| async move {
                     Ok(
-                        if let Some(contract) = self
-                            .contract_store
-                            .find(value.symbol(), value.currency(), value.exchange())
-                            .await?
-                        {
+                        if let Some(contract) = self.contract_store.find(&value).await? {
                             contract
                         } else {
                             self.contract_store.create(&value).await?
@@ -704,7 +708,11 @@ mod tests {
 
             assert!(
                 contract_store
-                    .find("MSFT", Currency::Usd, "SMART")
+                    .find(&ContractValue::new(
+                        "MSFT".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .is_none()
@@ -712,7 +720,11 @@ mod tests {
 
             let portfolio = broker.portfolio().await.unwrap();
             let contract = contract_store
-                .find("MSFT", Currency::Usd, "SMART")
+                .find(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
                 .await
                 .unwrap()
                 .unwrap();
@@ -771,7 +783,11 @@ mod tests {
             assert_eq!(contracts[0].exchange(), "SMART");
             assert_eq!(
                 contract_store
-                    .find("MSFT", Currency::Usd, "SMART")
+                    .find(&ContractValue::new(
+                        "MSFT".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .unwrap(),

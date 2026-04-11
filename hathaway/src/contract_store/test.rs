@@ -151,7 +151,11 @@ macro_rules! contract_store_tests {
 
             assert_eq!(
                 store
-                    .find("AAPL", Currency::Usd, "SMART")
+                    .find(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .unwrap(),
@@ -165,7 +169,11 @@ macro_rules! contract_store_tests {
 
             assert!(
                 store
-                    .find("AAPL", Currency::Usd, "SMART")
+                    .find(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .is_none()
@@ -195,7 +203,11 @@ macro_rules! contract_store_tests {
 
             assert_eq!(
                 store
-                    .find("AAPL", Currency::Usd, "SMART")
+                    .find(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .unwrap(),
@@ -203,7 +215,11 @@ macro_rules! contract_store_tests {
             );
             assert_eq!(
                 store
-                    .find("AAPL", Currency::Eur, "SMART")
+                    .find(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Eur,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap()
                     .unwrap(),
