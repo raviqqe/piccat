@@ -2,8 +2,10 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Portfolio, Tick,
+    Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Portfolio, Position,
+    Tick,
 };
+use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::{
     pin::Pin,
@@ -50,8 +52,12 @@ impl BrokerClient for StubBrokerClient {
         Ok(ContractValue::new(symbol.into(), currency, "SMART".into()))
     }
 
-    async fn portfolio(&self, _contracts: &[Contract]) -> Result<Portfolio, BrokerClientError> {
-        Ok(self.portfolio.clone())
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
+        Ok(self.portfolio.cash().clone())
+    }
+
+    async fn positions(&self, _contracts: &[Contract]) -> Result<Vec<Position>, BrokerClientError> {
+        Ok(self.portfolio.positions().values().cloned().collect())
     }
 
     async fn subscribe_market_data(
