@@ -4,8 +4,8 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, ContractValue, MarketData, Order, OrderFulfillment, Portfolio, Position,
-    Tick, TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
+    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, Portfolio, Position, Tick,
+    TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
     job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
@@ -134,19 +134,39 @@ impl Broker {
         Ok(())
     }
 
-    /// Resolves a contract from the store, registering it if not present.
-    pub async fn resolve_contract(&self, value: &ContractValue) -> Result<Contract, BrokerError> {
-        Ok(
-            if let Some(contract) = self
-                .contract_store
-                .find(value.symbol(), value.currency(), value.exchange())
+    /// Returns contracts.
+    pub async fn contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<Contract>, BrokerError> {
+        if let Some(exchange) = exchange
+            && let Some(contract) = self.contract_store.find(symbol, currency, exchange).await?
+        {
+            return Ok(vec![contract]);
+        }
+
+        try_join_all(
+            self.client
+                .contracts(symbol, currency, exchange)
                 .await?
-            {
-                contract
-            } else {
-                self.contract_store.create(value).await?
-            },
+                .into_iter()
+                .map(|value| async move {
+                    Ok(
+                        if let Some(contract) = self
+                            .contract_store
+                            .find(value.symbol(), value.currency(), value.exchange())
+                            .await?
+                        {
+                            contract
+                        } else {
+                            self.contract_store.create(&value).await?
+                        },
+                    )
+                }),
         )
+        .await
     }
 
     /// Returns a portfolio.
@@ -155,13 +175,26 @@ impl Broker {
 
         Ok(Portfolio::new(
             cash,
-            try_join_all(positions.into_iter().map(|(contract, value)| async move {
-                Ok::<_, BrokerError>(Position::new(
-                    self.resolve_contract(&contract).await?.id(),
-                    value.quantity(),
-                    value.average_cost(),
-                ))
-            }))
+            try_join_all(
+                positions
+                    .into_iter()
+                    .map(|(contract, position)| async move {
+                        Ok::<_, BrokerError>(Position::new(
+                            self.contracts(
+                                contract.symbol(),
+                                contract.currency(),
+                                Some(contract.exchange()),
+                            )
+                            .await?
+                            .into_iter()
+                            .next()
+                            .ok_or(BrokerError::ContractNotAvailable(contract))?
+                            .id(),
+                            position.quantity(),
+                            position.average_cost(),
+                        ))
+                    }),
+            )
             .await?,
         ))
     }
@@ -261,9 +294,9 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        Currency, OrderSide, OrderType, PositionValue, TursoContractStore, TursoPriceTickStore,
-        TursoSizeTickStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
-        store::turso::create_test_database,
+        ContractValue, Currency, OrderSide, OrderType, PositionValue, TursoContractStore,
+        TursoPriceTickStore, TursoSizeTickStore, broker_client::StubBrokerClient,
+        job_processor::JobProcessor, store::turso::create_test_database,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
@@ -695,7 +728,7 @@ mod tests {
         }
     }
 
-    mod resolve_contract {
+    mod contracts {
         use super::*;
 
         #[tokio::test]
@@ -704,14 +737,10 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .resolve_contract(&ContractValue::new(
-                        "AAPL".into(),
-                        Currency::Usd,
-                        "SMART".into(),
-                    ))
+                    .contracts("AAPL", Currency::Usd, Some("SMART"))
                     .await
                     .unwrap(),
-                sample_contract(),
+                vec![sample_contract()],
             );
         }
 
@@ -731,25 +760,22 @@ mod tests {
                 Arc::new(JobProcessor::new()),
             );
 
-            let contract = broker
-                .resolve_contract(&ContractValue::new(
-                    "MSFT".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
+            let contracts = broker
+                .contracts("MSFT", Currency::Usd, Some("SMART"))
                 .await
                 .unwrap();
 
-            assert_eq!(contract.symbol(), "MSFT");
-            assert_eq!(contract.currency(), Currency::Usd);
-            assert_eq!(contract.exchange(), "SMART");
+            assert_eq!(contracts.len(), 1);
+            assert_eq!(contracts[0].symbol(), "MSFT");
+            assert_eq!(contracts[0].currency(), Currency::Usd);
+            assert_eq!(contracts[0].exchange(), "SMART");
             assert_eq!(
                 contract_store
                     .find("MSFT", Currency::Usd, "SMART")
                     .await
                     .unwrap()
                     .unwrap(),
-                contract,
+                contracts[0],
             );
         }
     }

@@ -49,12 +49,17 @@ impl StubBrokerClient {
 
 #[async_trait]
 impl BrokerClient for StubBrokerClient {
-    async fn get_contract(
+    async fn contracts(
         &self,
         symbol: &str,
         currency: Currency,
-    ) -> Result<ContractValue, BrokerClientError> {
-        Ok(ContractValue::new(symbol.into(), currency, "SMART".into()))
+        exchange: Option<&str>,
+    ) -> Result<Vec<ContractValue>, BrokerClientError> {
+        Ok(vec![ContractValue::new(
+            symbol.into(),
+            currency,
+            exchange.unwrap_or("SMART").into(),
+        )])
     }
 
     async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {

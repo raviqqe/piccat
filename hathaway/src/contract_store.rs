@@ -25,6 +25,7 @@ pub trait ContractStore {
     async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError>;
 
     /// Finds a contract by symbol, currency, and exchange.
+    // TODO Use `ContractValue`?
     async fn find(
         &self,
         symbol: &str,

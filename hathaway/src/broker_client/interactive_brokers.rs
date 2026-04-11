@@ -23,7 +23,6 @@ use ibapi::{
         Action, Order, PlaceOrder,
         order_builder::{limit_order, market_order},
     },
-    prelude::Exchange,
 };
 use rust_decimal::Decimal;
 use tracing::{debug, info, warn};
@@ -250,39 +249,32 @@ impl TryFrom<TickType> for crate::TickType {
 
 #[async_trait]
 impl BrokerClient for InteractiveBrokersBrokerClient {
-    async fn get_contract(
+    async fn contracts(
         &self,
         symbol: &str,
         currency: Currency,
-    ) -> Result<ContractValue, BrokerClientError> {
-        debug!(symbol, %currency, "resolving contract");
+        exchange: Option<&str>,
+    ) -> Result<Vec<ContractValue>, BrokerClientError> {
+        debug!(symbol, %currency, exchange, "listing contracts");
 
-        let contracts = self
-            .client
-            .contract_details(
-                &Contract::stock(symbol)
-                    .in_currency(currency.to_string())
-                    .build(),
-            )
-            .await?;
+        let mut builder = Contract::stock(symbol).in_currency(currency.to_string());
 
-        if contracts.is_empty() {
-            return Err(BrokerClientError::new(format!(
-                "no contract found for symbol: {symbol}"
-            )));
+        if let Some(exchange) = exchange {
+            builder = builder.on_exchange(exchange);
         }
 
-        let contract = &contracts
+        self.client
+            .contract_details(&builder.build())
+            .await?
             .iter()
-            .find(|contract| contract.contract.exchange == Exchange::default())
-            .unwrap_or(&contracts[0])
-            .contract;
-
-        Ok(ContractValue::new(
-            contract.symbol.to_string(),
-            (&contract.currency).try_into()?,
-            contract.exchange.to_string(),
-        ))
+            .map(|details| {
+                Ok(ContractValue::new(
+                    details.contract.symbol.to_string(),
+                    (&details.contract.currency).try_into()?,
+                    details.contract.exchange.to_string(),
+                ))
+            })
+            .collect()
     }
 
     async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
@@ -610,12 +602,17 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn resolve_contract() {
+        async fn list_contracts() {
             let client = create_client(103).await;
-            let contract = client.get_contract("AAPL", Currency::Usd).await.unwrap();
+            let contracts = client
+                .contracts("AAPL", Currency::Usd, Some("SMART"))
+                .await
+                .unwrap();
 
-            assert_eq!(contract.symbol(), "AAPL");
-            assert_eq!(contract.currency(), Currency::Usd);
+            assert!(!contracts.is_empty());
+            assert!(contracts.iter().all(
+                |contract| contract.symbol() == "AAPL" && contract.currency() == Currency::Usd
+            ));
         }
     }
 }
