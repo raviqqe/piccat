@@ -1,5 +1,8 @@
 //! A position.
 
+mod value;
+
+pub use self::value::PositionValue;
 use crate::ContractId;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};

@@ -4,7 +4,7 @@ use crate::Currency;
 use serde::{Deserialize, Serialize};
 
 /// A contract.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct ContractValue {
     symbol: String,
     currency: Currency,
@@ -57,5 +57,29 @@ mod tests {
         let deserialized: ContractValue = serde_json::from_str(&json).unwrap();
 
         assert_eq!(deserialized, value);
+    }
+
+    #[test]
+    fn order_by_symbol() {
+        assert!(
+            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
+                < ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
+        );
+    }
+
+    #[test]
+    fn order_by_currency() {
+        assert!(
+            ContractValue::new("AAPL".into(), Currency::Eur, "SMART".into())
+                < ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+        );
+    }
+
+    #[test]
+    fn order_by_exchange() {
+        assert!(
+            ContractValue::new("AAPL".into(), Currency::Usd, "ARCA".into())
+                < ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+        );
     }
 }

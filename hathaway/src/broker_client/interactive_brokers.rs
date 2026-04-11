@@ -2,8 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
-    TickValue,
+    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, PositionValue,
+    Tick, TickValue,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -26,7 +26,6 @@ use ibapi::{
     prelude::Exchange,
 };
 use rust_decimal::Decimal;
-use std::collections::HashMap;
 use tracing::{debug, info, warn};
 
 const CASH_VALUE_TAG: &str = "TotalCashValue";
@@ -312,30 +311,16 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         Ok(cash)
     }
 
-    async fn positions(
-        &self,
-        contracts: &[crate::Contract],
-    ) -> Result<Vec<Position>, BrokerClientError> {
+    async fn positions(&self) -> Result<BTreeMap<ContractValue, PositionValue>, BrokerClientError> {
         debug!("fetching positions");
 
-        let contract_ids = contracts
-            .iter()
-            .map(|contract| {
-                (
-                    (contract.symbol(), contract.currency(), contract.exchange()),
-                    contract.id(),
-                )
-            })
-            .collect::<HashMap<_, _>>();
-
         let mut subscription = self.client.positions().await?;
-        let mut positions = vec![];
+        let mut positions = BTreeMap::new();
 
         while let Some(update) = subscription.next().await.transpose()? {
             match update {
                 PositionUpdate::PositionEnd => break,
                 PositionUpdate::Position(position) if position.account == self.account_id => {
-                    let quantity = position.position.try_into()?;
                     let contract = &position.contract;
 
                     if contract.security_type != SecurityType::Stock {
@@ -347,24 +332,17 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         continue;
                     }
 
-                    if let Some(&contract_id) = contract_ids.get(&(
-                        contract.symbol.as_str(),
-                        (&contract.currency).try_into()?,
-                        contract.exchange.as_str(),
-                    )) {
-                        positions.push(Position::new(
-                            contract_id,
-                            quantity,
+                    positions.insert(
+                        ContractValue::new(
+                            contract.symbol.to_string(),
+                            (&contract.currency).try_into()?,
+                            contract.exchange.to_string(),
+                        ),
+                        PositionValue::new(
+                            position.position.try_into()?,
                             position.average_cost.try_into()?,
-                        ));
-                    } else {
-                        warn!(
-                            symbol = contract.symbol.as_str(),
-                            security_type = contract.security_type.to_string(),
-                            exchange = contract.exchange.as_str(),
-                            "skipping position for unknown contract",
-                        );
-                    }
+                        ),
+                    );
                 }
                 PositionUpdate::Position(_) => {}
             }
@@ -599,7 +577,14 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_positions() {
-            assert_eq!(create_client(104).await.positions(&[]).await.unwrap(), []);
+            assert!(
+                create_client(104)
+                    .await
+                    .positions()
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         }
 
         #[tokio::test]

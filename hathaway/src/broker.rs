@@ -4,8 +4,8 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, Portfolio, Tick, TickType,
-    TickValue, broker_client::BrokerClient, contract_store::ContractStore,
+    Contract, ContractId, ContractValue, MarketData, Order, OrderFulfillment, Portfolio, Position,
+    Tick, TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
     job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
@@ -45,27 +45,14 @@ impl Broker {
         }
     }
 
-    /// Finds a contract.
-    pub async fn find_contract(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: &str,
-    ) -> Result<Contract, BrokerError> {
-        Ok(
-            if let Some(contract) = self.contract_store.find(symbol, currency, exchange).await? {
-                contract
-            } else {
-                self.contract_store
-                    .create(&self.client.get_contract(symbol, currency).await?)
-                    .await?
-            },
-        )
-    }
-
     /// Returns a contract by ID.
     pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
         Ok(self.contract_store.get(contract_id).await?)
+    }
+
+    /// Returns contracts by IDs.
+    pub async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, BrokerError> {
+        Ok(self.contract_store.list(ids).await?)
     }
 
     /// Returns whether a contract is subscribed to market data.
@@ -147,16 +134,36 @@ impl Broker {
         Ok(())
     }
 
-    /// Returns a portfolio.
-    pub async fn portfolio(
-        &self,
-        contract_ids: &BTreeSet<ContractId>,
-    ) -> Result<Portfolio, BrokerError> {
-        let contracts =
-            try_join_all(contract_ids.iter().map(|&id| self.contract_store.get(id))).await?;
-        let (cash, positions) = try_join!(self.client.cash(), self.client.positions(&contracts))?;
+    /// Resolves a contract from the store, registering it if not present.
+    pub async fn resolve_contract(&self, value: &ContractValue) -> Result<Contract, BrokerError> {
+        Ok(
+            if let Some(contract) = self
+                .contract_store
+                .find(value.symbol(), value.currency(), value.exchange())
+                .await?
+            {
+                contract
+            } else {
+                self.contract_store.create(value).await?
+            },
+        )
+    }
 
-        Ok(Portfolio::new(cash, positions))
+    /// Returns a portfolio.
+    pub async fn portfolio(&self) -> Result<Portfolio, BrokerError> {
+        let (cash, positions) = try_join!(self.client.cash(), self.client.positions())?;
+
+        Ok(Portfolio::new(
+            cash,
+            try_join_all(positions.into_iter().map(|(contract, value)| async move {
+                Ok::<_, BrokerError>(Position::new(
+                    self.resolve_contract(&contract).await?.id(),
+                    value.quantity(),
+                    value.average_cost(),
+                ))
+            }))
+            .await?,
+        ))
     }
 
     /// Returns market data.
@@ -254,10 +261,11 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ContractValue, OrderSide, OrderType, Position, TursoContractStore, TursoPriceTickStore,
+        Currency, OrderSide, OrderType, PositionValue, TursoContractStore, TursoPriceTickStore,
         TursoSizeTickStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database,
     };
+    use alloc::collections::BTreeMap;
     use chrono::DateTime;
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
@@ -315,15 +323,16 @@ mod tests {
         ]
     }
 
-    fn sample_portfolio() -> Portfolio {
-        Portfolio::new(
-            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
-            vec![Position::new(
-                ContractId::new(0),
-                Decimal::new(10, 0),
-                Decimal::new(15000, 2),
-            )],
-        )
+    fn sample_cash() -> BTreeMap<Currency, Decimal> {
+        [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
+    }
+
+    fn sample_positions() -> BTreeMap<ContractValue, PositionValue> {
+        [(
+            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            PositionValue::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+        )]
+        .into()
     }
 
     async fn create_database_with_sample_contract() -> Database {
@@ -348,7 +357,11 @@ mod tests {
         Arc<TursoSizeTickStore>,
     ) {
         let database = create_database_with_sample_contract().await;
-        let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
+        let client = Arc::new(StubBrokerClient::new(
+            sample_cash(),
+            sample_positions(),
+            vec![],
+        ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
@@ -384,21 +397,6 @@ mod tests {
                 .await
                 .unwrap();
         }
-    }
-
-    #[tokio::test]
-    async fn delegate_portfolio() {
-        let (broker, ..) = create_broker().await;
-        let portfolio = broker
-            .portfolio(&[sample_contract().id()].into())
-            .await
-            .unwrap();
-
-        assert_eq!(
-            portfolio.cash()[&Currency::Usd],
-            Decimal::new(100_000_00, 2),
-        );
-        assert_eq!(portfolio.positions().len(), 1);
     }
 
     #[tokio::test]
@@ -487,7 +485,11 @@ mod tests {
         ];
 
         let broker = Broker::new(
-            Arc::new(StubBrokerClient::new(sample_portfolio(), ticks)),
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                ticks,
+            )),
             Arc::new(TursoContractStore::new(database)),
             price_store.clone(),
             size_store.clone(),
@@ -522,7 +524,11 @@ mod tests {
     #[tokio::test]
     async fn skip_duplicate_subscription() {
         let database = create_database_with_sample_contract().await;
-        let client = Arc::new(StubBrokerClient::new(sample_portfolio(), vec![]));
+        let client = Arc::new(StubBrokerClient::new(
+            sample_cash(),
+            sample_positions(),
+            vec![],
+        ));
         let broker = Broker::new(
             client.clone(),
             Arc::new(TursoContractStore::new(database.clone())),
@@ -621,23 +627,88 @@ mod tests {
         }
     }
 
-    mod contract_resolution {
+    mod portfolio {
         use super::*;
 
         #[tokio::test]
-        async fn find_from_store() {
-            let database = create_database_with_sample_contract().await;
+        async fn delegate() {
+            let (broker, ..) = create_broker().await;
+            let portfolio = broker.portfolio().await.unwrap();
+
+            assert_eq!(
+                portfolio.cash()[&Currency::Usd],
+                Decimal::new(100_000_00, 2),
+            );
+            assert_eq!(portfolio.positions().len(), 1);
+            assert_eq!(
+                portfolio
+                    .position(sample_contract().id())
+                    .unwrap()
+                    .quantity(),
+                Decimal::new(10, 0),
+            );
+        }
+
+        #[tokio::test]
+        async fn register_unknown_contract() {
+            let database = create_test_database().await;
+            let contract_store = Arc::new(TursoContractStore::new(database.clone()));
             let broker = Broker::new(
-                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
-                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    [(
+                        ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
+                        PositionValue::new(Decimal::new(7, 0), Decimal::new(30_000, 2)),
+                    )]
+                    .into(),
+                    vec![],
+                )),
+                contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database)),
                 Arc::new(JobProcessor::new()),
             );
 
+            assert!(
+                contract_store
+                    .find("MSFT", Currency::Usd, "SMART")
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+
+            let portfolio = broker.portfolio().await.unwrap();
+            let contract = contract_store
+                .find("MSFT", Currency::Usd, "SMART")
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(
+                portfolio.position(contract.id()).unwrap().quantity(),
+                Decimal::new(7, 0),
+            );
+            assert_eq!(
+                portfolio.position(contract.id()).unwrap().average_cost(),
+                Decimal::new(30_000, 2),
+            );
+        }
+    }
+
+    mod resolve_contract {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_existing() {
+            let (broker, ..) = create_broker().await;
+
             assert_eq!(
                 broker
-                    .find_contract("AAPL", Currency::Usd, "SMART")
+                    .resolve_contract(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
                     .await
                     .unwrap(),
                 sample_contract(),
@@ -645,11 +716,15 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn find_from_client() {
+        async fn register_missing() {
             let database = create_test_database().await;
             let contract_store = Arc::new(TursoContractStore::new(database.clone()));
             let broker = Broker::new(
-                Arc::new(StubBrokerClient::new(sample_portfolio(), vec![])),
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
                 contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database)),
@@ -657,19 +732,24 @@ mod tests {
             );
 
             let contract = broker
-                .find_contract("AAPL", Currency::Usd, "SMART")
+                .resolve_contract(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
                 .await
                 .unwrap();
 
-            assert_eq!(contract.symbol(), "AAPL");
+            assert_eq!(contract.symbol(), "MSFT");
             assert_eq!(contract.currency(), Currency::Usd);
             assert_eq!(contract.exchange(), "SMART");
-            assert!(
+            assert_eq!(
                 contract_store
-                    .find("AAPL", Currency::Usd, "SMART")
+                    .find("MSFT", Currency::Usd, "SMART")
                     .await
                     .unwrap()
-                    .is_some()
+                    .unwrap(),
+                contract,
             );
         }
     }
