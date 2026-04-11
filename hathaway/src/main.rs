@@ -34,7 +34,7 @@ use opentelemetry_sdk::{
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
-use sqlx::PgPool;
+use sqlx::{PgPool, postgres::PgConnectOptions};
 use tokio::select;
 use tracing::{error, info};
 #[cfg(feature = "otel")]
@@ -265,9 +265,24 @@ fn initialize_telemetry(
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
+    let secret_store = feature!(if ("aws") {
+        hathaway::AwsSecretStore::new(arguments.aws_secret_namespace).await?
+    } else {
+        hathaway::EnvironmentSecretStore::new()
+    });
+
     let (contract_store, price_tick_store, size_tick_store, trade_store) =
         feature!(if ("postgres") {
-            let pool = PgPool::connect(&arguments.postgres_url).await?;
+            let pool = PgPool::connect_with({
+                let options: PgConnectOptions = arguments.postgres_url.parse()?;
+
+                if let Ok(password) = secret_store.get("postgres_password").await {
+                    options.password(&password)
+                } else {
+                    options
+                }
+            })
+            .await?;
 
             sqlx::migrate!("migrations/postgres").run(&pool).await?;
 
@@ -302,12 +317,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         hathaway::ValkeyCache::new(&arguments.valkey_url).await?
     } else {
         hathaway::MemoryCache::new()
-    });
-
-    let secret_store = feature!(if ("aws") {
-        hathaway::AwsSecretStore::new(arguments.aws_secret_namespace).await?
-    } else {
-        hathaway::EnvironmentSecretStore::new()
     });
 
     let job_processor = Arc::new(JobProcessor::new());
