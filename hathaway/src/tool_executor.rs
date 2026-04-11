@@ -250,9 +250,24 @@ impl ToolExecutor {
         }
 
         let order_value = order.quantity() * Self::reference_price(order, &market_data)?;
+
+        self.validate_position_ratio(&portfolio, &market_data, &order, order_value, total_value)?;
+        self.validate_cash_ratio(cash, order_value, total_value)?;
+
+        Ok(())
+    }
+
+    fn validate_position_ratio(
+        &self,
+        portfolio: &Portfolio,
+        market_data: &HashMap<ContractId, Decimal>,
+        order: &OrderValue,
+        order_value: Decimal,
+        total_value: Decimal,
+    ) -> Result<(), ToolError> {
         let ratio = (portfolio
             .position(order.contract_id())
-            .map(|position| Self::position_value(position, &market_data))
+            .map(|position| Self::position_value(position, market_data))
             .unwrap_or_default()
             + order_value)
             / total_value;
@@ -264,11 +279,20 @@ impl ToolExecutor {
             )));
         }
 
-        let cash_ratio = (cash - order_value) / total_value;
+        Ok(())
+    }
 
-        if cash_ratio < self.config.min_cash_reserve_ratio() {
+    fn validate_cash_ratio(
+        &self,
+        cash: Decimal,
+        order_value: Decimal,
+        total_value: Decimal,
+    ) -> Result<(), ToolError> {
+        let ratio = (cash - order_value) / total_value;
+
+        if ratio < self.config.min_cash_reserve_ratio() {
             return Err(ToolError::Execution(format!(
-                "insufficient cash reserve: {cash_ratio} < {}",
+                "insufficient cash reserve: {ratio} < {}",
                 self.config.min_cash_reserve_ratio(),
             )));
         }
