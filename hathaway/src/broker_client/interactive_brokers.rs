@@ -3,7 +3,7 @@
 use super::{BrokerClient, BrokerClientError};
 use crate::{
     ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
-    TickValue,
+    TickSet,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -13,7 +13,7 @@ use core::{
     fmt::{self, Display, Formatter},
     pin::Pin,
 };
-use futures::{Stream, StreamExt, stream};
+use futures::{Stream, stream};
 use ibapi::{
     Client,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
@@ -87,14 +87,14 @@ impl InteractiveBrokersBrokerClient {
         })
     }
 
-    fn convert_ticks(types: TickTypes) -> Result<Vec<Tick>, BrokerClientError> {
+    fn convert_ticks(types: TickTypes) -> Result<TickSet, BrokerClientError> {
         macro_rules! try_tick_type {
             ($type:expr) => {
                 match $type.try_into() {
                     Ok(tick_type) => tick_type,
                     Err(TickTypeError::Unsupported(tick_type)) => {
                         warn!(?tick_type, "skipping unsupported tick type");
-                        return Ok(vec![]);
+                        return Ok(Default::default());
                     }
                     Err(error) => return Err(error.into()),
                 }
@@ -102,41 +102,42 @@ impl InteractiveBrokersBrokerClient {
         }
 
         let now = Utc::now();
-        let mut ticks = vec![];
+        let mut prices = vec![];
+        let mut sizes = vec![];
 
         match types {
             TickTypes::Price(tick) if tick.price > 0.0 => {
-                ticks.push(Tick::new(
+                prices.push(Tick::new(
                     try_tick_type!(tick.tick_type),
-                    TickValue::Price(tick.price.try_into()?),
+                    Decimal::try_from(tick.price)?,
                     now,
                 ));
             }
             TickTypes::Size(tick) => {
-                ticks.push(Tick::new(
+                sizes.push(Tick::new(
                     try_tick_type!(tick.tick_type),
-                    TickValue::Size(Decimal::from(tick.size as i64)),
+                    tick.size as _,
                     now,
                 ));
             }
             TickTypes::PriceSize(tick) if tick.price > 0.0 => {
-                ticks.push(Tick::new(
+                prices.push(Tick::new(
                     try_tick_type!(tick.price_tick_type),
-                    TickValue::Price(tick.price.try_into()?),
+                    Decimal::try_from(tick.price)?,
                     now,
                 ));
 
-                ticks.push(Tick::new(
+                sizes.push(Tick::new(
                     try_tick_type!(tick.size_tick_type),
-                    TickValue::Size(tick.size.try_into()?),
+                    tick.size as _,
                     now,
                 ));
             }
             TickTypes::Notice(notice) => handle_notice!(notice, "market data"),
             TickTypes::Generic(tick) => {
-                ticks.push(Tick::new(
+                prices.push(Tick::new(
                     try_tick_type!(tick.tick_type),
-                    TickValue::Price(tick.value.try_into()?),
+                    Decimal::try_from(tick.value)?,
                     now,
                 ));
             }
@@ -149,7 +150,7 @@ impl InteractiveBrokersBrokerClient {
             | TickTypes::RequestParameters(_) => {}
         }
 
-        Ok(ticks)
+        Ok(TickSet::new(prices, sizes))
     }
 }
 
@@ -351,7 +352,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         contract: &crate::Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
+        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
         BrokerClientError,
     > {
         debug!(
@@ -361,35 +362,26 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             "subscribing to market data"
         );
 
-        Ok(Box::pin(
-            stream::unfold(
-                self.client
-                    .market_data(&contract.into())
-                    .generic_ticks(&[
-                        MISC_STATS_TICK,
-                        HISTORICAL_VOLATILITY_TICK,
-                        IMPLIED_VOLATILITY_TICK,
-                        SHORT_TERM_VOLUME_TICK,
-                        IB_DIVIDENDS_TICK,
-                    ])
-                    .subscribe()
-                    .await?,
-                |mut subscription| async move {
-                    match subscription.next().await {
-                        Some(Ok(types)) => Some((
-                            match Self::convert_ticks(types) {
-                                Ok(ticks) => ticks.into_iter().map(Ok).collect(),
-                                Err(error) => vec![Err(error)],
-                            },
-                            subscription,
-                        )),
-                        Some(Err(error)) => Some((vec![Err(error.into())], subscription)),
-                        None => None,
-                    }
-                },
-            )
-            .flat_map(stream::iter),
-        ))
+        Ok(Box::pin(stream::unfold(
+            self.client
+                .market_data(&contract.into())
+                .generic_ticks(&[
+                    MISC_STATS_TICK,
+                    HISTORICAL_VOLATILITY_TICK,
+                    IMPLIED_VOLATILITY_TICK,
+                    SHORT_TERM_VOLUME_TICK,
+                    IB_DIVIDENDS_TICK,
+                ])
+                .subscribe()
+                .await?,
+            |mut subscription| async move {
+                match subscription.next().await {
+                    Some(Ok(types)) => Some((Self::convert_ticks(types), subscription)),
+                    Some(Err(error)) => Some((Err(error.into()), subscription)),
+                    None => None,
+                }
+            },
+        )))
     }
 
     async fn submit_order(
@@ -614,13 +606,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            let tick = timeout(Duration::from_secs(30), stream.next())
+            let ticks = timeout(Duration::from_secs(30), stream.next())
                 .await
                 .unwrap()
                 .unwrap()
                 .unwrap();
 
-            assert!(tick.value().decimal() > Decimal::ZERO);
+            assert!(!ticks.prices().is_empty() || !ticks.sizes().is_empty());
         }
 
         #[tokio::test]

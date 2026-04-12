@@ -13,16 +13,16 @@ use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
-/// A store for size ticks.
+/// A size tick store.
 #[async_trait]
 pub trait SizeTickStore {
     /// Persists a size tick.
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError>;
+    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError>;
 
     /// Returns the latest ticks.
     async fn latest(
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError>;
+    ) -> Result<Vec<Tick<u64>>, StoreError>;
 }

@@ -1,7 +1,7 @@
 //! A PostgreSQL price tick store.
 
 use super::PriceTickStore;
-use crate::{ContractId, Tick, TickType, TickValue, store::StoreError};
+use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -23,14 +23,18 @@ impl PostgresPriceTickStore {
 
 #[async_trait]
 impl PriceTickStore for PostgresPriceTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(
+        &self,
+        contract_id: ContractId,
+        tick: &Tick<Decimal>,
+    ) -> Result<(), StoreError> {
         sqlx::query(
             "insert into price_ticks (contract_id, type, value, created_at) \
              values ($1, $2::tick_type, $3, $4)",
         )
         .bind(contract_id.value() as i32)
         .bind(tick.r#type().to_string())
-        .bind(tick.value().decimal())
+        .bind(tick.value())
         .bind(tick.time())
         .execute(&self.pool)
         .await?;
@@ -42,7 +46,7 @@ impl PriceTickStore for PostgresPriceTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError> {
+    ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         sqlx::query(
             "select distinct on (type) type::text, value, created_at \
              from price_ticks \
@@ -58,7 +62,7 @@ impl PriceTickStore for PostgresPriceTickStore {
             Ok(Tick::new(
                 TickType::from_str(row.get::<&str, _>("type"))
                     .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
-                TickValue::Price(row.get::<Decimal, _>("value")),
+                row.get::<Decimal, _>("value"),
                 row.get::<DateTime<Utc>, _>("created_at"),
             ))
         })

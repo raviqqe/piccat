@@ -29,8 +29,8 @@ mod secret_store;
 mod size_tick_store;
 mod store;
 mod tick;
+mod tick_set;
 mod tick_type;
-mod tick_value;
 mod timer;
 mod tool;
 mod tool_executor;
@@ -64,8 +64,8 @@ pub use self::{
     size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
     tick::Tick,
+    tick_set::TickSet,
     tick_type::TickType,
-    tick_value::TickValue,
     timer::{ClockTimer, Timer},
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},

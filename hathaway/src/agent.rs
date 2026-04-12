@@ -72,8 +72,8 @@ mod tests {
     use super::*;
     use crate::{
         Broker, Contract, ContractId, ContractStore, ContractValue, Currency, OrderSide, OrderType,
-        OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType, TickValue,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType, TursoContractStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::StubAiClient,
         broker_client::StubBrokerClient,
         job_processor::JobProcessor,
@@ -116,56 +116,22 @@ mod tests {
         .into()
     }
 
-    fn sample_price_ticks() -> Vec<(ContractId, Tick)> {
+    fn sample_price_ticks() -> Vec<(ContractId, Tick<Decimal>)> {
         let time = sample_time();
         let id = sample_contract().id();
 
         vec![
-            (
-                id,
-                Tick::new(
-                    TickType::Open,
-                    TickValue::Price(Decimal::new(14900, 2)),
-                    time,
-                ),
-            ),
-            (
-                id,
-                Tick::new(
-                    TickType::High,
-                    TickValue::Price(Decimal::new(15200, 2)),
-                    time,
-                ),
-            ),
-            (
-                id,
-                Tick::new(
-                    TickType::Low,
-                    TickValue::Price(Decimal::new(14850, 2)),
-                    time,
-                ),
-            ),
-            (
-                id,
-                Tick::new(
-                    TickType::Close,
-                    TickValue::Price(Decimal::new(15100, 2)),
-                    time,
-                ),
-            ),
+            (id, Tick::new(TickType::Open, Decimal::new(14900, 2), time)),
+            (id, Tick::new(TickType::High, Decimal::new(15200, 2), time)),
+            (id, Tick::new(TickType::Low, Decimal::new(14850, 2), time)),
+            (id, Tick::new(TickType::Close, Decimal::new(15100, 2), time)),
         ]
     }
 
-    fn sample_size_ticks() -> Vec<(ContractId, Tick)> {
-        let time = sample_time();
-
+    fn sample_size_ticks() -> Vec<(ContractId, Tick<u64>)> {
         vec![(
             sample_contract().id(),
-            Tick::new(
-                TickType::Volume,
-                TickValue::Size(Decimal::new(1_000_000, 0)),
-                time,
-            ),
+            Tick::new(TickType::Volume, 1_000_000u64, sample_time()),
         )]
     }
 
@@ -218,8 +184,8 @@ mod tests {
         responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
         cash: BTreeMap<Currency, Decimal>,
         positions: BTreeMap<ContractValue, Position>,
-        price_ticks: Vec<(ContractId, Tick)>,
-        size_ticks: Vec<(ContractId, Tick)>,
+        price_ticks: Vec<(ContractId, Tick<Decimal>)>,
+        size_ticks: Vec<(ContractId, Tick<u64>)>,
         executor_config: ToolExecutorConfig,
     ) -> (Agent, Arc<StubBrokerClient>) {
         let database = create_test_database().await;
@@ -366,10 +332,10 @@ mod tests {
         assert_eq!(submitted[0].side(), OrderSide::Sell);
     }
 
-    fn close_price_tick(price: Decimal) -> (ContractId, Tick) {
+    fn close_price_tick(price: Decimal) -> (ContractId, Tick<Decimal>) {
         (
             sample_contract().id(),
-            Tick::new(TickType::Close, TickValue::Price(price), sample_time()),
+            Tick::new(TickType::Close, price, sample_time()),
         )
     }
 

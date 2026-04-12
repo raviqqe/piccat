@@ -12,17 +12,19 @@ pub use self::turso::TursoPriceTickStore;
 use crate::{ContractId, Tick, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 
-/// A store for price ticks.
+/// A price tick store.
 #[async_trait]
 pub trait PriceTickStore {
     /// Persists a price tick.
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError>;
+    async fn create(&self, contract_id: ContractId, tick: &Tick<Decimal>)
+    -> Result<(), StoreError>;
 
     /// Returns the latest ticks.
     async fn latest(
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError>;
+    ) -> Result<Vec<Tick<Decimal>>, StoreError>;
 }

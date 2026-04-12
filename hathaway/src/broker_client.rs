@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerClientError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, Tick};
+use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, TickSet};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
@@ -40,7 +40,7 @@ pub trait BrokerClient {
         &self,
         contract: &Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<Tick, BrokerClientError>> + Send>>,
+        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
         BrokerClientError,
     >;
 

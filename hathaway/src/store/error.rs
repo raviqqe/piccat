@@ -4,6 +4,7 @@ use crate::currency::CurrencyError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
+    num::TryFromIntError,
 };
 
 /// A store error.
@@ -40,6 +41,12 @@ impl From<turso::Error> for StoreError {
 
 impl From<rust_decimal::Error> for StoreError {
     fn from(error: rust_decimal::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<TryFromIntError> for StoreError {
+    fn from(error: TryFromIntError) -> Self {
         Self::new(error)
     }
 }

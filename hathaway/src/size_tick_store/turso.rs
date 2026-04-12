@@ -2,7 +2,7 @@
 
 use super::SizeTickStore;
 use crate::{
-    ContractId, Tick, TickType, TickValue,
+    ContractId, Tick, TickType,
     store::{
         StoreError,
         turso::{format_timestamp, integer_column, parse_timestamp, text_column},
@@ -28,7 +28,7 @@ impl TursoSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for TursoSizeTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError> {
         self.database
             .connect()?
             .execute(
@@ -37,7 +37,7 @@ impl SizeTickStore for TursoSizeTickStore {
                 (
                     i64::from(contract_id.value()),
                     tick.r#type().to_string(),
-                    i64::try_from(tick.value().decimal())?,
+                    i64::try_from(tick.value())?,
                     format_timestamp(tick.time()),
                 ),
             )
@@ -50,7 +50,7 @@ impl SizeTickStore for TursoSizeTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError> {
+    ) -> Result<Vec<Tick<u64>>, StoreError> {
         let mut rows = self
             .database
             .connect()?
@@ -69,7 +69,7 @@ impl SizeTickStore for TursoSizeTickStore {
             ticks.push(Tick::new(
                 TickType::from_str(&text_column(&row, 0)?)
                     .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
-                TickValue::Size(integer_column(&row, 1)?.into()),
+                u64::try_from(integer_column(&row, 1)?)?,
                 parse_timestamp(&text_column(&row, 2)?)?,
             ));
         }
