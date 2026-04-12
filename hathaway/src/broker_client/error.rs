@@ -4,6 +4,7 @@ use crate::currency::CurrencyError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
+    num::TryFromIntError,
 };
 use rust_decimal::Error as DecimalError;
 use tokio::time::error::Elapsed;
@@ -35,6 +36,12 @@ impl From<DecimalError> for BrokerClientError {
 
 impl From<Elapsed> for BrokerClientError {
     fn from(error: Elapsed) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<TryFromIntError> for BrokerClientError {
+    fn from(error: TryFromIntError) -> Self {
         Self::new(error)
     }
 }
