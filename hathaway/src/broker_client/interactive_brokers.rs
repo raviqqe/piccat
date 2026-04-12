@@ -116,7 +116,7 @@ impl InteractiveBrokersBrokerClient {
             TickTypes::Size(tick) => {
                 sizes.push(Tick::new(
                     try_tick_type!(tick.tick_type),
-                    tick.size as _,
+                    u64::try_from(Decimal::try_from(tick.size)?)?,
                     now,
                 ));
             }
@@ -129,7 +129,7 @@ impl InteractiveBrokersBrokerClient {
 
                 sizes.push(Tick::new(
                     try_tick_type!(tick.size_tick_type),
-                    tick.size as _,
+                    u64::try_from(Decimal::try_from(tick.size)?)?,
                     now,
                 ));
             }
