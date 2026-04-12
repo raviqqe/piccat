@@ -80,6 +80,7 @@ impl Broker {
     }
 
     /// Subscribes to market data for given contracts.
+    // TODO Return a stream.
     pub async fn subscribe_contracts(
         &self,
         contract_ids: &BTreeSet<ContractId>,
