@@ -81,7 +81,8 @@ impl TradeStore for TursoTradeStore {
         let mut rows = connection
             .query(
                 "select orders.id, orders.contract_id, orders.buy, \
-                     limit_orders.price as limit_price, orders.quantity, orders.created_at \
+                     limit_orders.price as limit_price, orders.quantity, \
+                     orders.paper, orders.created_at \
                  from orders \
                  left join limit_orders on limit_orders.order_id = orders.id \
                  where orders.created_at between ?1 and ?2 \
@@ -113,6 +114,7 @@ impl TradeStore for TursoTradeStore {
                      orders.buy, \
                      limit_orders.price as limit_price, \
                      orders.quantity, \
+                     orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_failures.message as failure_message \
@@ -151,6 +153,7 @@ impl TradeStore for TursoTradeStore {
                      orders.buy, \
                      limit_orders.price as limit_price, \
                      orders.quantity, \
+                     orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_failures.message as failure_message \
@@ -173,6 +176,7 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
+        paper: bool,
     ) -> Result<Order, StoreError> {
         let order = Order::restore(
             Uuid::now_v7(),
@@ -180,6 +184,7 @@ impl TradeStore for TursoTradeStore {
             order_value.side(),
             order_value.r#type(),
             order_value.quantity(),
+            paper,
             Utc::now(),
         );
 
@@ -188,13 +193,14 @@ impl TradeStore for TursoTradeStore {
 
         transaction
             .execute(
-                "insert into orders (id, contract_id, buy, quantity, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5)",
+                "insert into orders (id, contract_id, buy, quantity, paper, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6)",
                 (
                     order.id().to_string(),
                     i64::from(order.contract_id().value()),
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
+                    paper,
                     format_timestamp(order.created_at()),
                 ),
             )
@@ -240,14 +246,15 @@ fn order_from_row(row: &Row) -> Result<Order, StoreError> {
             None => OrderType::Market,
         },
         text_column(row, 4)?.parse()?,
-        parse_timestamp(&text_column(row, 5)?)?,
+        integer_column(row, 5)? != 0,
+        parse_timestamp(&text_column(row, 6)?)?,
     ))
 }
 
 fn order_result_from_row(
     row: &Row,
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
-    match (optional_text_column(row, 6)?, optional_text_column(row, 7)?) {
+    match (optional_text_column(row, 7)?, optional_text_column(row, 8)?) {
         (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(price.parse()?)))),
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),

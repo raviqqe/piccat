@@ -18,6 +18,9 @@ use rust_decimal::Decimal;
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
+    /// Returns `true` if the account is a paper trading account.
+    fn paper(&self) -> bool;
+
     /// Returns contracts.
     async fn contracts(
         &self,

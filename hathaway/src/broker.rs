@@ -45,6 +45,11 @@ impl Broker {
         }
     }
 
+    /// Returns `true` if the broker account is a paper trading account.
+    pub fn paper(&self) -> bool {
+        self.client.paper()
+    }
+
     /// Returns a contract by ID.
     pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
         Ok(self.contract_store.get(contract_id).await?)
@@ -495,6 +500,7 @@ mod tests {
                 OrderSide::Buy,
                 OrderType::Market,
                 Decimal::new(5, 0),
+                false,
                 Utc::now(),
             ))
             .await

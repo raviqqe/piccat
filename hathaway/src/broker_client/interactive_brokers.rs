@@ -249,6 +249,10 @@ impl TryFrom<TickType> for crate::TickType {
 
 #[async_trait]
 impl BrokerClient for InteractiveBrokersBrokerClient {
+    fn paper(&self) -> bool {
+        is_paper_account(&self.account_id)
+    }
+
     async fn contracts(
         &self,
         symbol: &str,
@@ -465,9 +469,27 @@ impl From<ibapi::Error> for BrokerClientError {
     }
 }
 
+fn is_paper_account(account_id: &str) -> bool {
+    account_id.starts_with('D')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod paper {
+        use super::super::is_paper_account;
+
+        #[test]
+        fn detect_paper_account() {
+            assert!(is_paper_account("DU1234567"));
+        }
+
+        #[test]
+        fn detect_live_account() {
+            assert!(!is_paper_account("U1234567"));
+        }
+    }
 
     #[test]
     fn convert_buy_side() {

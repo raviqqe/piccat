@@ -17,6 +17,7 @@ pub struct Order {
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
+    paper: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -28,6 +29,7 @@ impl Order {
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
+        paper: bool,
         created_at: DateTime<Utc>,
     ) -> Self {
         Self {
@@ -36,6 +38,7 @@ impl Order {
             side,
             r#type,
             quantity,
+            paper,
             created_at,
         }
     }
@@ -65,6 +68,11 @@ impl Order {
         self.quantity
     }
 
+    /// Returns `true` if placed on a paper trading account.
+    pub const fn paper(&self) -> bool {
+        self.paper
+    }
+
     /// Returns a timestamp.
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
@@ -85,12 +93,14 @@ mod tests {
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),
+            true,
             created_at,
         );
 
         assert_eq!(order.id(), id);
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
+        assert!(order.paper());
         assert_eq!(order.created_at(), created_at);
     }
 
@@ -104,6 +114,7 @@ mod tests {
                 price: Decimal::new(15000, 2),
             },
             Decimal::new(10, 0),
+            false,
             Utc::now(),
         );
         let json = serde_json::to_string(&order).unwrap();

@@ -21,7 +21,7 @@ pub async fn run_turso_migrations(database: &Database) -> Result<(), StoreError>
     let connection = database.connect()?;
 
     for sql in MIGRATIONS {
-        connection.execute_batch(*sql).await?;
+        connection.execute_batch(sql).await?;
     }
 
     Ok(())
