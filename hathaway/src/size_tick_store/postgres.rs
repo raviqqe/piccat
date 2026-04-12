@@ -22,17 +22,23 @@ impl PostgresSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for PostgresSizeTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError> {
-        sqlx::query(
-            "insert into size_ticks (contract_id, type, value, created_at) \
-             values ($1, $2::tick_type, $3, $4)",
-        )
-        .bind(contract_id.value() as i32)
-        .bind(tick.r#type().to_string())
-        .bind(i64::try_from(tick.value())?)
-        .bind(tick.time())
-        .execute(&self.pool)
-        .await?;
+    async fn create(&self, contract_id: ContractId, ticks: &[Tick<u64>]) -> Result<(), StoreError> {
+        let mut transaction = self.pool.begin().await?;
+
+        for tick in ticks {
+            sqlx::query(
+                "insert into size_ticks (contract_id, type, value, created_at) \
+                 values ($1, $2::tick_type, $3, $4)",
+            )
+            .bind(contract_id.value() as i32)
+            .bind(tick.r#type().to_string())
+            .bind(i64::try_from(tick.value())?)
+            .bind(tick.time())
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }

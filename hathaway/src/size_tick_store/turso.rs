@@ -11,7 +11,10 @@ use crate::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
-use turso::Database;
+use turso::{
+    Database,
+    transaction::{Transaction, TransactionBehavior},
+};
 
 /// A size tick store backed by Turso.
 #[derive(Clone, Debug)]
@@ -28,20 +31,26 @@ impl TursoSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for TursoSizeTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError> {
-        self.database
-            .connect()?
-            .execute(
-                "insert into size_ticks (contract_id, type, value, created_at) \
-                 values (?1, ?2, ?3, ?4)",
-                (
-                    i64::from(contract_id.value()),
-                    tick.r#type().to_string(),
-                    i64::try_from(tick.value())?,
-                    format_timestamp(tick.time()),
-                ),
-            )
-            .await?;
+    async fn create(&self, contract_id: ContractId, ticks: &[Tick<u64>]) -> Result<(), StoreError> {
+        let mut connection = self.database.connect()?;
+        let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
+
+        for tick in ticks {
+            transaction
+                .execute(
+                    "insert into size_ticks (contract_id, type, value, created_at) \
+                     values (?1, ?2, ?3, ?4)",
+                    (
+                        i64::from(contract_id.value()),
+                        tick.r#type().to_string(),
+                        i64::try_from(tick.value())?,
+                        format_timestamp(tick.time()),
+                    ),
+                )
+                .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }

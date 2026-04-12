@@ -16,8 +16,8 @@ use chrono::{DateTime, Utc};
 /// A size tick store.
 #[async_trait]
 pub trait SizeTickStore {
-    /// Persists a size tick.
-    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError>;
+    /// Persists size ticks.
+    async fn create(&self, contract_id: ContractId, ticks: &[Tick<u64>]) -> Result<(), StoreError>;
 
     /// Returns the latest ticks.
     async fn latest(

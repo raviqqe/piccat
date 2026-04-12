@@ -26,18 +26,24 @@ impl PriceTickStore for PostgresPriceTickStore {
     async fn create(
         &self,
         contract_id: ContractId,
-        tick: &Tick<Decimal>,
+        ticks: &[Tick<Decimal>],
     ) -> Result<(), StoreError> {
-        sqlx::query(
-            "insert into price_ticks (contract_id, type, value, created_at) \
-             values ($1, $2::tick_type, $3, $4)",
-        )
-        .bind(contract_id.value() as i32)
-        .bind(tick.r#type().to_string())
-        .bind(tick.value())
-        .bind(tick.time())
-        .execute(&self.pool)
-        .await?;
+        let mut transaction = self.pool.begin().await?;
+
+        for tick in ticks {
+            sqlx::query(
+                "insert into price_ticks (contract_id, type, value, created_at) \
+                 values ($1, $2::tick_type, $3, $4)",
+            )
+            .bind(contract_id.value() as i32)
+            .bind(tick.r#type().to_string())
+            .bind(tick.value())
+            .bind(tick.time())
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }

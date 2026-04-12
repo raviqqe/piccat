@@ -118,26 +118,20 @@ impl Broker {
                         }
                     };
 
-                    for tick in ticks.prices() {
-                        // TODO Create multiple ticks at once.
-                        if let Err(error) = price_tick_store.create(contract_id, tick).await {
-                            warn!(
-                                %error,
-                                symbol = symbol.as_str(),
-                                "failed to persist price tick",
-                            );
-                        }
+                    if let Err(error) = price_tick_store.create(contract_id, ticks.prices()).await {
+                        warn!(
+                            %error,
+                            symbol = symbol.as_str(),
+                            "failed to persist price ticks",
+                        );
                     }
 
-                    for tick in ticks.sizes() {
-                        // TODO Create multiple ticks at once.
-                        if let Err(error) = size_tick_store.create(contract_id, tick).await {
-                            warn!(
-                                %error,
-                                symbol = symbol.as_str(),
-                                "failed to persist size tick",
-                            );
-                        }
+                    if let Err(error) = size_tick_store.create(contract_id, ticks.sizes()).await {
+                        warn!(
+                            %error,
+                            symbol = symbol.as_str(),
+                            "failed to persist size ticks",
+                        );
                     }
                 }
 
@@ -412,19 +406,15 @@ mod tests {
         size_tick_store: &TursoSizeTickStore,
         time: DateTime<Utc>,
     ) {
-        for tick in sample_price_ticks(time) {
-            price_tick_store
-                .create(sample_contract().id(), &tick)
-                .await
-                .unwrap();
-        }
+        price_tick_store
+            .create(sample_contract().id(), &sample_price_ticks(time))
+            .await
+            .unwrap();
 
-        for tick in sample_size_ticks(time) {
-            size_tick_store
-                .create(sample_contract().id(), &tick)
-                .await
-                .unwrap();
-        }
+        size_tick_store
+            .create(sample_contract().id(), &sample_size_ticks(time))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

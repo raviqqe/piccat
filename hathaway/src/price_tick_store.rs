@@ -17,9 +17,12 @@ use rust_decimal::Decimal;
 /// A price tick store.
 #[async_trait]
 pub trait PriceTickStore {
-    /// Persists a price tick.
-    async fn create(&self, contract_id: ContractId, tick: &Tick<Decimal>)
-    -> Result<(), StoreError>;
+    /// Persists price ticks.
+    async fn create(
+        &self,
+        contract_id: ContractId,
+        ticks: &[Tick<Decimal>],
+    ) -> Result<(), StoreError>;
 
     /// Returns the latest ticks.
     async fn latest(

@@ -229,7 +229,7 @@ mod tests {
             price_tick_store
                 .create(
                     contract_id,
-                    &Tick::new(tick.r#type(), tick.value(), Utc::now()),
+                    &[Tick::new(tick.r#type(), tick.value(), Utc::now())],
                 )
                 .await
                 .unwrap();
@@ -239,7 +239,7 @@ mod tests {
             size_tick_store
                 .create(
                     contract_id,
-                    &Tick::new(tick.r#type(), tick.value(), Utc::now()),
+                    &[Tick::new(tick.r#type(), tick.value(), Utc::now())],
                 )
                 .await
                 .unwrap();

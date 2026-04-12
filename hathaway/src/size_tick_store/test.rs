@@ -21,7 +21,10 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(1)))
+                .create(
+                    contract_id,
+                    &[Tick::new(TickType::Volume, 1000u64, time(1))],
+                )
                 .await
                 .unwrap();
 
@@ -30,6 +33,35 @@ macro_rules! size_tick_store_tests {
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].r#type(), TickType::Volume);
             assert_eq!(result[0].value(), 1000);
+        }
+
+        #[tokio::test]
+        async fn create_many_and_get_latest() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Volume, 1000u64, time(1)),
+                        Tick::new(TickType::Last, 100u64, time(1)),
+                    ],
+                )
+                .await
+                .unwrap();
+
+            let result = store.latest(contract_id, time(0)).await.unwrap();
+
+            assert_eq!(result.len(), 2);
         }
 
         #[tokio::test]
@@ -46,11 +78,13 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(contract_id, &Tick::new(TickType::Volume, 500u64, time(1)))
-                .await
-                .unwrap();
-            store
-                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(2)))
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Volume, 500u64, time(1)),
+                        Tick::new(TickType::Volume, 1000u64, time(2)),
+                    ],
+                )
                 .await
                 .unwrap();
 
@@ -83,11 +117,11 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(first, &Tick::new(TickType::Volume, 500u64, time(1)))
+                .create(first, &[Tick::new(TickType::Volume, 500u64, time(1))])
                 .await
                 .unwrap();
             store
-                .create(second, &Tick::new(TickType::Volume, 1000u64, time(1)))
+                .create(second, &[Tick::new(TickType::Volume, 1000u64, time(1))])
                 .await
                 .unwrap();
 
@@ -127,11 +161,13 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(contract_id, &Tick::new(TickType::Volume, 500u64, time(1)))
-                .await
-                .unwrap();
-            store
-                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(3)))
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Volume, 500u64, time(1)),
+                        Tick::new(TickType::Volume, 1000u64, time(3)),
+                    ],
+                )
                 .await
                 .unwrap();
 
