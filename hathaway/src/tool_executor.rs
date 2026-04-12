@@ -348,10 +348,9 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TickValue,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, job_processor::JobProcessor,
-        store::turso::create_test_database, timer::StubTimer,
+        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TursoContractStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -380,12 +379,8 @@ mod tests {
         .into()
     }
 
-    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick> {
-        vec![Tick::new(
-            TickType::Close,
-            TickValue::Price(Decimal::new(15100, 2)),
-            time,
-        )]
+    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick<Decimal>> {
+        vec![Tick::new(TickType::Close, Decimal::new(15100, 2), time)]
     }
 
     async fn populate_sample_price_ticks(store: &TursoPriceTickStore) {

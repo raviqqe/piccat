@@ -5,12 +5,13 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
-    Tick, TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
+    Tick, TickType, broker_client::BrokerClient, contract_store::ContractStore,
     job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, future::try_join_all};
+use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{sync::Mutex, try_join};
 use tracing::{info, warn};
@@ -105,8 +106,8 @@ impl Broker {
 
             self.job_processor.spawn(async move {
                 while let Some(result) = stream.next().await {
-                    let tick = match result {
-                        Ok(tick) => tick,
+                    let ticks = match result {
+                        Ok(ticks) => ticks,
                         Err(error) => {
                             warn!(
                                 %error,
@@ -117,17 +118,26 @@ impl Broker {
                         }
                     };
 
-                    let result = match tick.value() {
-                        TickValue::Price(_) => price_tick_store.create(contract_id, &tick).await,
-                        TickValue::Size(_) => size_tick_store.create(contract_id, &tick).await,
-                    };
+                    for tick in ticks.prices() {
+                        // TODO Create multiple ticks at once.
+                        if let Err(error) = price_tick_store.create(contract_id, tick).await {
+                            warn!(
+                                %error,
+                                symbol = symbol.as_str(),
+                                "failed to persist price tick",
+                            );
+                        }
+                    }
 
-                    if let Err(error) = result {
-                        warn!(
-                            %error,
-                            symbol = symbol.as_str(),
-                            "failed to persist tick",
-                        );
+                    for tick in ticks.sizes() {
+                        // TODO Create multiple ticks at once.
+                        if let Err(error) = size_tick_store.create(contract_id, tick).await {
+                            warn!(
+                                %error,
+                                symbol = symbol.as_str(),
+                                "failed to persist size tick",
+                            );
+                        }
                     }
                 }
 
@@ -230,8 +240,8 @@ impl Broker {
                     contract_id,
                     price_ticks
                         .iter()
-                        .chain(&size_ticks)
                         .map(Tick::time)
+                        .chain(size_ticks.iter().map(Tick::time))
                         .max()
                         .ok_or(BrokerError::NoTickFound(contract_id))?,
                 ),
@@ -250,8 +260,8 @@ impl Broker {
     }
 }
 
-fn apply_price_tick(data: MarketData, tick: &Tick) -> MarketData {
-    let value = Some(tick.value().decimal());
+fn apply_price_tick(data: MarketData, tick: &Tick<Decimal>) -> MarketData {
+    let value = Some(tick.value());
 
     match tick.r#type() {
         TickType::Ask => data.with_ask(value),
@@ -276,13 +286,8 @@ fn apply_price_tick(data: MarketData, tick: &Tick) -> MarketData {
     }
 }
 
-fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
-    let value = tick
-        .value()
-        .decimal()
-        .try_into()
-        .ok()
-        .filter(|&value: &u64| value > 0);
+fn apply_size_tick(data: MarketData, tick: &Tick<u64>) -> MarketData {
+    let value = Some(tick.value()).filter(|&value| value > 0);
 
     match tick.r#type() {
         TickType::Ask => data.with_ask_size(value),
@@ -304,7 +309,7 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ContractValue, Currency, OrderSide, OrderType, Position, TursoContractStore,
+        ContractValue, Currency, OrderSide, OrderType, Position, TickSet, TursoContractStore,
         TursoPriceTickStore, TursoSizeTickStore, broker_client::StubBrokerClient,
         job_processor::JobProcessor, store::turso::create_test_database,
     };
@@ -330,39 +335,19 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick> {
+    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick<Decimal>> {
         vec![
-            Tick::new(
-                TickType::Open,
-                TickValue::Price(Decimal::new(14900, 2)),
-                time,
-            ),
-            Tick::new(
-                TickType::High,
-                TickValue::Price(Decimal::new(15200, 2)),
-                time,
-            ),
-            Tick::new(
-                TickType::Low,
-                TickValue::Price(Decimal::new(14850, 2)),
-                time,
-            ),
-            Tick::new(
-                TickType::Close,
-                TickValue::Price(Decimal::new(15100, 2)),
-                time,
-            ),
+            Tick::new(TickType::Open, Decimal::new(14900, 2), time),
+            Tick::new(TickType::High, Decimal::new(15200, 2), time),
+            Tick::new(TickType::Low, Decimal::new(14850, 2), time),
+            Tick::new(TickType::Close, Decimal::new(15100, 2), time),
         ]
     }
 
-    fn sample_size_ticks(time: DateTime<Utc>) -> Vec<Tick> {
+    fn sample_size_ticks(time: DateTime<Utc>) -> Vec<Tick<u64>> {
         vec![
-            Tick::new(
-                TickType::Volume,
-                TickValue::Size(Decimal::new(1_000_000, 0)),
-                time,
-            ),
-            Tick::new(TickType::Last, TickValue::Size(Decimal::new(100, 0)), time),
+            Tick::new(TickType::Volume, 1_000_000u64, time),
+            Tick::new(TickType::Last, 100u64, time),
         ]
     }
 
@@ -515,18 +500,14 @@ mod tests {
         let price_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
-        let ticks = vec![
-            Tick::new(
+        let ticks = vec![TickSet::new(
+            vec![Tick::new(
                 TickType::Close,
-                TickValue::Price(Decimal::new(15100, 2)),
+                Decimal::new(15100, 2),
                 sample_time(),
-            ),
-            Tick::new(
-                TickType::Volume,
-                TickValue::Size(Decimal::new(500_000, 0)),
-                sample_time(),
-            ),
-        ];
+            )],
+            vec![Tick::new(TickType::Volume, 500_000u64, sample_time())],
+        )];
 
         let broker = Broker::new(
             Arc::new(StubBrokerClient::new(

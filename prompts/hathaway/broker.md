@@ -4,9 +4,9 @@ Can you implement a `Broker` wrapper class of the bare `BrokerClient` trait?
   - We have our own `Tick` type of its domain model to describe updates to market and fundamentals data.
 
 ```rust
-struct Tick {
+struct Tick<V> {
     type: TickType,
-    value: TickValue,
+    value: V,
     time: DateTime<Utc>;
 }
 
@@ -18,14 +18,14 @@ enum TickType {
     // ...
 }
 
-enum TickValue {
-    Price(Decimal),
-    Size(Decimal),
+struct TickSet {
+    prices: Vec<Tick<Decimal>>,
+    sizes: Vec<Tick<u64>>,
 }
 
 trait BrokerClient {
     async fn portfolio(&self) -> Result<Portfolio, BrokerError>;
-    async fn subscribe_market_data(&self, symbol: &str) -> Result<impl Stream<Item = Tick>, BrokerError>;
+    async fn subscribe_market_data(&self, symbol: &str) -> Result<impl Stream<Item = TickSet>, BrokerError>;
     async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError>;
 }
 ```

@@ -1,7 +1,7 @@
 //! A PostgreSQL size tick store.
 
 use super::SizeTickStore;
-use crate::{ContractId, Tick, TickType, TickValue, store::StoreError};
+use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
@@ -22,14 +22,14 @@ impl PostgresSizeTickStore {
 
 #[async_trait]
 impl SizeTickStore for PostgresSizeTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(&self, contract_id: ContractId, tick: &Tick<u64>) -> Result<(), StoreError> {
         sqlx::query(
             "insert into size_ticks (contract_id, type, value, created_at) \
              values ($1, $2::tick_type, $3, $4)",
         )
         .bind(contract_id.value() as i32)
         .bind(tick.r#type().to_string())
-        .bind(i64::try_from(tick.value().decimal())?)
+        .bind(i64::try_from(tick.value())?)
         .bind(tick.time())
         .execute(&self.pool)
         .await?;
@@ -41,7 +41,7 @@ impl SizeTickStore for PostgresSizeTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError> {
+    ) -> Result<Vec<Tick<u64>>, StoreError> {
         sqlx::query(
             "select distinct on (type) type::text, value, created_at \
              from size_ticks \
@@ -57,7 +57,7 @@ impl SizeTickStore for PostgresSizeTickStore {
             Ok(Tick::new(
                 TickType::from_str(row.get::<&str, _>("type"))
                     .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
-                TickValue::Size(row.get::<i64, _>("value").into()),
+                u64::try_from(row.get::<i64, _>("value"))?,
                 row.get::<DateTime<Utc>, _>("created_at"),
             ))
         })

@@ -1,10 +1,7 @@
 macro_rules! size_tick_store_tests {
     ($create_stores:expr) => {
-        use crate::{
-            ContractStore, ContractValue, Currency, SizeTickStore, Tick, TickType, TickValue,
-        };
+        use crate::{ContractStore, ContractValue, Currency, SizeTickStore, Tick, TickType};
         use chrono::{DateTime, Utc};
-        use rust_decimal::Decimal;
 
         fn time(seconds: i64) -> DateTime<Utc> {
             DateTime::from_timestamp(seconds, 0).unwrap()
@@ -24,14 +21,7 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(
-                    contract_id,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(1000, 0)),
-                        time(1),
-                    ),
-                )
+                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(1)))
                 .await
                 .unwrap();
 
@@ -39,7 +29,7 @@ macro_rules! size_tick_store_tests {
 
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].r#type(), TickType::Volume);
-            assert_eq!(result[0].value().decimal(), Decimal::new(1000, 0));
+            assert_eq!(result[0].value(), 1000);
         }
 
         #[tokio::test]
@@ -56,32 +46,18 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(
-                    contract_id,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(500, 0)),
-                        time(1),
-                    ),
-                )
+                .create(contract_id, &Tick::new(TickType::Volume, 500u64, time(1)))
                 .await
                 .unwrap();
             store
-                .create(
-                    contract_id,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(1000, 0)),
-                        time(2),
-                    ),
-                )
+                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(2)))
                 .await
                 .unwrap();
 
             let result = store.latest(contract_id, time(0)).await.unwrap();
 
             assert_eq!(result.len(), 1);
-            assert_eq!(result[0].value().decimal(), Decimal::new(1000, 0));
+            assert_eq!(result[0].value(), 1000);
         }
 
         #[tokio::test]
@@ -107,32 +83,18 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(
-                    first,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(500, 0)),
-                        time(1),
-                    ),
-                )
+                .create(first, &Tick::new(TickType::Volume, 500u64, time(1)))
                 .await
                 .unwrap();
             store
-                .create(
-                    second,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(1000, 0)),
-                        time(1),
-                    ),
-                )
+                .create(second, &Tick::new(TickType::Volume, 1000u64, time(1)))
                 .await
                 .unwrap();
 
             let result = store.latest(first, time(0)).await.unwrap();
 
             assert_eq!(result.len(), 1);
-            assert_eq!(result[0].value().decimal(), Decimal::new(500, 0));
+            assert_eq!(result[0].value(), 500);
         }
 
         #[tokio::test]
@@ -165,32 +127,18 @@ macro_rules! size_tick_store_tests {
                 .id();
 
             store
-                .create(
-                    contract_id,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(500, 0)),
-                        time(1),
-                    ),
-                )
+                .create(contract_id, &Tick::new(TickType::Volume, 500u64, time(1)))
                 .await
                 .unwrap();
             store
-                .create(
-                    contract_id,
-                    &Tick::new(
-                        TickType::Volume,
-                        TickValue::Size(Decimal::new(1000, 0)),
-                        time(3),
-                    ),
-                )
+                .create(contract_id, &Tick::new(TickType::Volume, 1000u64, time(3)))
                 .await
                 .unwrap();
 
             let result = store.latest(contract_id, time(2)).await.unwrap();
 
             assert_eq!(result.len(), 1);
-            assert_eq!(result[0].value().decimal(), Decimal::new(1000, 0));
+            assert_eq!(result[0].value(), 1000);
         }
     };
 }

@@ -2,7 +2,7 @@
 
 use super::PriceTickStore;
 use crate::{
-    ContractId, Tick, TickType, TickValue,
+    ContractId, Tick, TickType,
     store::{
         StoreError,
         turso::{format_timestamp, parse_timestamp, text_column},
@@ -11,6 +11,7 @@ use crate::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
+use rust_decimal::Decimal;
 use turso::Database;
 
 /// A price tick store backed by Turso.
@@ -28,7 +29,11 @@ impl TursoPriceTickStore {
 
 #[async_trait]
 impl PriceTickStore for TursoPriceTickStore {
-    async fn create(&self, contract_id: ContractId, tick: &Tick) -> Result<(), StoreError> {
+    async fn create(
+        &self,
+        contract_id: ContractId,
+        tick: &Tick<Decimal>,
+    ) -> Result<(), StoreError> {
         self.database
             .connect()?
             .execute(
@@ -37,7 +42,7 @@ impl PriceTickStore for TursoPriceTickStore {
                 (
                     i64::from(contract_id.value()),
                     tick.r#type().to_string(),
-                    tick.value().decimal().to_string(),
+                    tick.value().to_string(),
                     format_timestamp(tick.time()),
                 ),
             )
@@ -50,7 +55,7 @@ impl PriceTickStore for TursoPriceTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
-    ) -> Result<Vec<Tick>, StoreError> {
+    ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         let mut rows = self
             .database
             .connect()?
@@ -69,7 +74,7 @@ impl PriceTickStore for TursoPriceTickStore {
             ticks.push(Tick::new(
                 TickType::from_str(&text_column(&row, 0)?)
                     .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
-                TickValue::Price(text_column(&row, 1)?.parse()?),
+                text_column(&row, 1)?.parse()?,
                 parse_timestamp(&text_column(&row, 2)?)?,
             ));
         }
