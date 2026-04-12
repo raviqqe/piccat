@@ -272,7 +272,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             let pool = PgPool::connect_with({
                 let options: PgConnectOptions = arguments.postgres_url.parse()?;
 
-                if let Ok(password) = secret_store.get("postgres_password").await {
+                if let Ok(password) = secret_store.get("postgres_password_v2").await {
                     options.password(&password)
                 } else {
                     options
