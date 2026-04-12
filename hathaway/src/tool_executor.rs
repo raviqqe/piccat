@@ -238,11 +238,11 @@ impl ToolExecutor {
         let total_value = cash
             + portfolio
                 .positions()
-                .values()
-                .filter(|position| {
-                    position_currencies.get(&position.contract_id()) == Some(&currency)
+                .iter()
+                .filter(|(contract_id, _)| position_currencies.get(contract_id) == Some(&currency))
+                .map(|(&contract_id, position)| {
+                    Self::position_value(contract_id, position, &market_data)
                 })
-                .map(|position| Self::position_value(position, &market_data))
                 .sum::<Decimal>();
 
         if total_value <= Decimal::ZERO {
@@ -267,7 +267,7 @@ impl ToolExecutor {
     ) -> Result<(), ToolError> {
         let ratio = (portfolio
             .position(order.contract_id())
-            .map(|position| Self::position_value(position, market_data))
+            .map(|position| Self::position_value(order.contract_id(), position, market_data))
             .unwrap_or_default()
             + order_value)
             / total_value;
@@ -300,9 +300,13 @@ impl ToolExecutor {
         Ok(())
     }
 
-    fn position_value(position: &Position, market_data: &HashMap<ContractId, Decimal>) -> Decimal {
+    fn position_value(
+        contract_id: ContractId,
+        position: &Position,
+        market_data: &HashMap<ContractId, Decimal>,
+    ) -> Decimal {
         market_data
-            .get(&position.contract_id())
+            .get(&contract_id)
             .map(|&price| position.market_value(price))
             .unwrap_or_else(|| position.cost_basis())
     }
@@ -342,8 +346,8 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, PositionValue, PriceTickStore, Tick, TickType,
-        TickValue, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TickValue,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
@@ -366,10 +370,10 @@ mod tests {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
-    fn sample_positions() -> BTreeMap<ContractValue, PositionValue> {
+    fn sample_positions() -> BTreeMap<ContractValue, Position> {
         [(
             ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-            PositionValue::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+            Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
@@ -695,7 +699,7 @@ mod tests {
 
     async fn create_multi_currency_executor(
         cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, PositionValue>,
+        positions: BTreeMap<ContractValue, Position>,
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutor {
@@ -786,7 +790,7 @@ mod tests {
             .into(),
             [(
                 ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-                PositionValue::new(Decimal::new(100, 0), Decimal::new(100_00, 2)),
+                Position::new(Decimal::new(100, 0), Decimal::new(100_00, 2)),
             )]
             .into(),
             Decimal::new(60, 2),
@@ -992,11 +996,8 @@ mod tests {
         fn use_market_price_when_available() {
             assert_eq!(
                 ToolExecutor::position_value(
-                    &Position::new(
-                        ContractId::new(0),
-                        Decimal::new(5, 0),
-                        Decimal::new(140_00, 2),
-                    ),
+                    ContractId::new(0),
+                    &Position::new(Decimal::new(5, 0), Decimal::new(140_00, 2)),
                     &[(ContractId::new(0), Decimal::new(150_00, 2))]
                         .into_iter()
                         .collect(),
@@ -1009,11 +1010,8 @@ mod tests {
         fn fall_back_to_cost_basis_without_market_data() {
             assert_eq!(
                 ToolExecutor::position_value(
-                    &Position::new(
-                        ContractId::new(0),
-                        Decimal::new(5, 0),
-                        Decimal::new(140_00, 2),
-                    ),
+                    ContractId::new(0),
+                    &Position::new(Decimal::new(5, 0), Decimal::new(140_00, 2)),
                     &HashMap::new(),
                 ),
                 Decimal::new(700_00, 2),

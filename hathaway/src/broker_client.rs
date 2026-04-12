@@ -8,7 +8,7 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
 pub use self::{error::BrokerClientError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, PositionValue, Tick};
+use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, Tick};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
@@ -30,7 +30,7 @@ pub trait BrokerClient {
     async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError>;
 
     /// Returns positions.
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, PositionValue>, BrokerClientError>;
+    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError>;
 
     /// Subscribes to market data.
     async fn subscribe_market_data(

@@ -2,8 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, PositionValue,
-    Tick, TickValue,
+    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
+    TickValue,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -303,7 +303,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         Ok(cash)
     }
 
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, PositionValue>, BrokerClientError> {
+    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
         debug!("fetching positions");
 
         let mut subscription = self.client.positions().await?;
@@ -330,7 +330,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                             (&contract.currency).try_into()?,
                             contract.exchange.to_string(),
                         ),
-                        PositionValue::new(
+                        Position::new(
                             position.position.try_into()?,
                             position.average_cost.try_into()?,
                         ),

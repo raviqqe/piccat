@@ -1,33 +1,22 @@
 //! A position.
 
-mod value;
-
-pub use self::value::PositionValue;
-use crate::ContractId;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A position.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Position {
-    contract_id: ContractId,
     quantity: Decimal,
     average_cost: Decimal,
 }
 
 impl Position {
     /// Creates a position.
-    pub const fn new(contract_id: ContractId, quantity: Decimal, average_cost: Decimal) -> Self {
+    pub const fn new(quantity: Decimal, average_cost: Decimal) -> Self {
         Self {
-            contract_id,
             quantity,
             average_cost,
         }
-    }
-
-    /// Returns a contract ID.
-    pub const fn contract_id(&self) -> ContractId {
-        self.contract_id
     }
 
     /// Returns a quantity.
@@ -35,7 +24,7 @@ impl Position {
         self.quantity
     }
 
-    /// Returns a average cost per share.
+    /// Returns an average cost per share.
     pub const fn average_cost(&self) -> Decimal {
         self.average_cost
     }
@@ -61,11 +50,7 @@ mod tests {
     use super::*;
 
     fn create_position() -> Position {
-        Position::new(
-            ContractId::new(0),
-            Decimal::new(100, 0),
-            Decimal::new(15000, 2),
-        )
+        Position::new(Decimal::new(100, 0), Decimal::new(15000, 2))
     }
 
     #[test]
