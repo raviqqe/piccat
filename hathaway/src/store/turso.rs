@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20250101000003_create_size_ticks.sql"),
     include_str!("../../migrations/turso/20250101000004_create_limit_orders.sql"),
     include_str!("../../migrations/turso/20250101000005_create_order_fulfillments.sql"),
+    include_str!("../../migrations/turso/20250101000006_create_order_actions.sql"),
 ];
 
 /// Applies all Turso migrations to a database.
