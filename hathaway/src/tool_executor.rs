@@ -245,13 +245,13 @@ impl ToolExecutor {
                 .map(|position| Self::position_value(position, &market_data))
                 .sum::<Decimal>();
 
-        if total_value == Decimal::ZERO {
-            return Ok(());
+        if total_value <= Decimal::ZERO {
+            return Err(ToolError::Execution("unhealthy portfolio state".into()));
         }
 
         let order_value = order.quantity() * Self::reference_price(order, &market_data)?;
 
-        self.validate_position_ratio(&portfolio, &market_data, &order, order_value, total_value)?;
+        self.validate_position_ratio(&portfolio, &market_data, order, order_value, total_value)?;
         self.validate_cash_ratio(cash, order_value, total_value)?;
 
         Ok(())
@@ -624,7 +624,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_validation_for_empty_portfolio() {
+    async fn reject_order_for_empty_portfolio() {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
@@ -678,7 +678,10 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        assert!(matches!(output.value(), ToolOutput::SubmitOrder(Ok(_))));
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("unhealthy portfolio state"));
     }
 
     fn jpy_contract() -> Contract {
