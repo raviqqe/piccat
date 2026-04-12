@@ -384,9 +384,10 @@ mod tests {
     }
 
     async fn populate_sample_price_ticks(store: &TursoPriceTickStore) {
-        for tick in sample_price_ticks(Utc::now()) {
-            store.create(sample_contract().id(), &tick).await.unwrap();
-        }
+        store
+            .create(sample_contract().id(), &sample_price_ticks(Utc::now()))
+            .await
+            .unwrap();
     }
 
     async fn create_database_with_contracts(contracts: &[(&str, Currency)]) -> Database {
@@ -731,9 +732,10 @@ mod tests {
         );
 
         for contract_id in [sample_contract().id(), jpy_contract().id()] {
-            for tick in sample_price_ticks(Utc::now()) {
-                price_tick_store.create(contract_id, &tick).await.unwrap();
-            }
+            price_tick_store
+                .create(contract_id, &sample_price_ticks(Utc::now()))
+                .await
+                .unwrap();
         }
 
         executor

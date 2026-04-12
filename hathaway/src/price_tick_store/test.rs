@@ -24,7 +24,7 @@ macro_rules! price_tick_store_tests {
             store
                 .create(
                     contract_id,
-                    &Tick::new(TickType::Close, Decimal::new(150, 0), time(1)),
+                    &[Tick::new(TickType::Close, Decimal::new(150, 0), time(1))],
                 )
                 .await
                 .unwrap();
@@ -34,6 +34,35 @@ macro_rules! price_tick_store_tests {
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].r#type(), TickType::Close);
             assert_eq!(result[0].value(), Decimal::new(150, 0));
+        }
+
+        #[tokio::test]
+        async fn create_many_and_get_latest() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(150, 0), time(1)),
+                        Tick::new(TickType::Open, Decimal::new(140, 0), time(1)),
+                    ],
+                )
+                .await
+                .unwrap();
+
+            let result = store.latest(contract_id, time(0)).await.unwrap();
+
+            assert_eq!(result.len(), 2);
         }
 
         #[tokio::test]
@@ -52,14 +81,10 @@ macro_rules! price_tick_store_tests {
             store
                 .create(
                     contract_id,
-                    &Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
-                )
-                .await
-                .unwrap();
-            store
-                .create(
-                    contract_id,
-                    &Tick::new(TickType::Close, Decimal::new(200, 0), time(2)),
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
+                        Tick::new(TickType::Close, Decimal::new(200, 0), time(2)),
+                    ],
                 )
                 .await
                 .unwrap();
@@ -95,14 +120,14 @@ macro_rules! price_tick_store_tests {
             store
                 .create(
                     first,
-                    &Tick::new(TickType::Close, Decimal::new(150, 0), time(1)),
+                    &[Tick::new(TickType::Close, Decimal::new(150, 0), time(1))],
                 )
                 .await
                 .unwrap();
             store
                 .create(
                     second,
-                    &Tick::new(TickType::Close, Decimal::new(200, 0), time(1)),
+                    &[Tick::new(TickType::Close, Decimal::new(200, 0), time(1))],
                 )
                 .await
                 .unwrap();
@@ -145,14 +170,10 @@ macro_rules! price_tick_store_tests {
             store
                 .create(
                     contract_id,
-                    &Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
-                )
-                .await
-                .unwrap();
-            store
-                .create(
-                    contract_id,
-                    &Tick::new(TickType::Close, Decimal::new(200, 0), time(3)),
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
+                        Tick::new(TickType::Close, Decimal::new(200, 0), time(3)),
+                    ],
                 )
                 .await
                 .unwrap();

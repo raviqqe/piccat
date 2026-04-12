@@ -12,7 +12,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use rust_decimal::Decimal;
-use turso::Database;
+use turso::{
+    Database,
+    transaction::{Transaction, TransactionBehavior},
+};
 
 /// A price tick store backed by Turso.
 #[derive(Clone, Debug)]
@@ -32,21 +35,27 @@ impl PriceTickStore for TursoPriceTickStore {
     async fn create(
         &self,
         contract_id: ContractId,
-        tick: &Tick<Decimal>,
+        ticks: &[Tick<Decimal>],
     ) -> Result<(), StoreError> {
-        self.database
-            .connect()?
-            .execute(
-                "insert into price_ticks (contract_id, type, value, created_at) \
-                 values (?1, ?2, ?3, ?4)",
-                (
-                    i64::from(contract_id.value()),
-                    tick.r#type().to_string(),
-                    tick.value().to_string(),
-                    format_timestamp(tick.time()),
-                ),
-            )
-            .await?;
+        let mut connection = self.database.connect()?;
+        let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
+
+        for tick in ticks {
+            transaction
+                .execute(
+                    "insert into price_ticks (contract_id, type, value, created_at) \
+                     values (?1, ?2, ?3, ?4)",
+                    (
+                        i64::from(contract_id.value()),
+                        tick.r#type().to_string(),
+                        tick.value().to_string(),
+                        format_timestamp(tick.time()),
+                    ),
+                )
+                .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }
