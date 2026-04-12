@@ -169,7 +169,11 @@ impl TradeStore for TursoTradeStore {
         }
     }
 
-    async fn create_order(&self, order_value: &OrderValue) -> Result<Order, StoreError> {
+    async fn create_order(
+        &self,
+        order_value: &OrderValue,
+        rationale: &str,
+    ) -> Result<Order, StoreError> {
         let order = Order::restore(
             Uuid::now_v7(),
             order_value.contract_id(),
@@ -204,6 +208,13 @@ impl TradeStore for TursoTradeStore {
                 )
                 .await?;
         }
+
+        transaction
+            .execute(
+                "insert into order_actions (order_id, rationale) values (?1, ?2)",
+                (order.id().to_string(), rationale.to_owned()),
+            )
+            .await?;
 
         transaction.commit().await?;
 

@@ -135,7 +135,10 @@ impl ToolExecutor {
 
         self.validate_order(&input.order).await?;
 
-        let order = self.trade_store.create_order(&input.order).await?;
+        let order = self
+            .trade_store
+            .create_order(&input.order, &input.rationale)
+            .await?;
 
         info!(
             monotonic_counter.orders.submitted = 1,

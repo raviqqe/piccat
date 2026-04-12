@@ -23,12 +23,15 @@ macro_rules! trade_store_tests {
 
             let before = Utc::now();
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -55,14 +58,17 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Sell,
-                    OrderType::Limit {
-                        price: Decimal::new(200, 0),
-                    },
-                    Decimal::new(5, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Sell,
+                        OrderType::Limit {
+                            price: Decimal::new(200, 0),
+                        },
+                        Decimal::new(5, 0),
+                    ),
+                    "valuation stretched beyond fair value",
+                )
                 .await
                 .unwrap();
 
@@ -89,12 +95,15 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -121,12 +130,15 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -150,14 +162,17 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(150, 0),
-                    },
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150, 0),
+                        },
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -193,12 +208,15 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -230,12 +248,15 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
 
@@ -259,12 +280,15 @@ macro_rules! trade_store_tests {
                 .id();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(10, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                    ),
+                    "strong earnings momentum",
+                )
                 .await
                 .unwrap();
             store
@@ -306,12 +330,15 @@ macro_rules! trade_store_tests {
             let before = Utc::now();
 
             let order = store
-                .create_order(&OrderValue::new(
-                    contract_id,
-                    OrderSide::Sell,
-                    OrderType::Market,
-                    Decimal::new(3, 0),
-                ))
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Sell,
+                        OrderType::Market,
+                        Decimal::new(3, 0),
+                    ),
+                    "taking profit after recent rally",
+                )
                 .await
                 .unwrap();
 

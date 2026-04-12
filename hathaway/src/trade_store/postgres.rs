@@ -154,7 +154,11 @@ impl TradeStore for PostgresTradeStore {
         }
     }
 
-    async fn create_order(&self, order_value: &OrderValue) -> Result<Order, StoreError> {
+    async fn create_order(
+        &self,
+        order_value: &OrderValue,
+        rationale: &str,
+    ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), "creating order");
 
         let mut transaction = self.pool.begin().await?;
@@ -186,6 +190,12 @@ impl TradeStore for PostgresTradeStore {
                 .execute(&mut *transaction)
                 .await?;
         }
+
+        sqlx::query("insert into order_actions (order_id, rationale) values ($1, $2)")
+            .bind(order.id())
+            .bind(rationale)
+            .execute(&mut *transaction)
+            .await?;
 
         transaction.commit().await?;
 
@@ -257,12 +267,15 @@ mod tests {
         let store = PostgresTradeStore::new(pool);
 
         let order = store
-            .create_order(&OrderValue::new(
-                contract_id,
-                OrderSide::Buy,
-                OrderType::Market,
-                Decimal::new(10, 0),
-            ))
+            .create_order(
+                &OrderValue::new(
+                    contract_id,
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(10, 0),
+                ),
+                "strong earnings momentum",
+            )
             .await
             .unwrap();
 
