@@ -207,7 +207,6 @@ impl ToolExecutor {
         }
 
         // TODO Cache these computation.
-        // TODO List market data?
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(),
             try_join_all(
