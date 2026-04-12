@@ -5,9 +5,8 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
-    Position, Tick, TickType, TickValue, broker_client::BrokerClient,
-    contract_store::ContractStore, job_processor::JobProcessor, price_tick_store::PriceTickStore,
-    size_tick_store::SizeTickStore,
+    Tick, TickType, TickValue, broker_client::BrokerClient, contract_store::ContractStore,
+    job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -183,7 +182,7 @@ impl Broker {
                 positions
                     .into_iter()
                     .map(|(contract, position)| async move {
-                        Ok::<_, BrokerError>(Position::new(
+                        Ok::<_, BrokerError>((
                             self.contracts(
                                 contract.symbol(),
                                 contract.currency(),
@@ -194,12 +193,13 @@ impl Broker {
                             .next()
                             .ok_or(BrokerError::ContractNotAvailable(contract))?
                             .id(),
-                            position.quantity(),
-                            position.average_cost(),
+                            position,
                         ))
                     }),
             )
-            .await?,
+            .await?
+            .into_iter()
+            .collect(),
         ))
     }
 
@@ -298,7 +298,7 @@ fn apply_size_tick(data: MarketData, tick: &Tick) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ContractValue, Currency, OrderSide, OrderType, PositionValue, TursoContractStore,
+        ContractValue, Currency, OrderSide, OrderType, Position, TursoContractStore,
         TursoPriceTickStore, TursoSizeTickStore, broker_client::StubBrokerClient,
         job_processor::JobProcessor, store::turso::create_test_database,
     };
@@ -364,10 +364,10 @@ mod tests {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
-    fn sample_positions() -> BTreeMap<ContractValue, PositionValue> {
+    fn sample_positions() -> BTreeMap<ContractValue, Position> {
         [(
             ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-            PositionValue::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+            Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
@@ -695,7 +695,7 @@ mod tests {
                     sample_cash(),
                     [(
                         ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
-                        PositionValue::new(Decimal::new(7, 0), Decimal::new(30_000, 2)),
+                        Position::new(Decimal::new(7, 0), Decimal::new(30_000, 2)),
                     )]
                     .into(),
                     vec![],

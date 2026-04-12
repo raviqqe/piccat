@@ -14,14 +14,11 @@ pub struct Portfolio {
 
 impl Portfolio {
     /// Creates a portfolio.
-    pub fn new(cash: BTreeMap<Currency, Decimal>, positions: Vec<Position>) -> Self {
-        Self {
-            cash,
-            positions: positions
-                .into_iter()
-                .map(|position| (position.contract_id(), position))
-                .collect(),
-        }
+    pub const fn new(
+        cash: BTreeMap<Currency, Decimal>,
+        positions: BTreeMap<ContractId, Position>,
+    ) -> Self {
+        Self { cash, positions }
     }
 
     /// Returns cash balances by currency.
@@ -50,14 +47,17 @@ mod tests {
     fn create_portfolio() -> Portfolio {
         Portfolio::new(
             [(Currency::Usd, Decimal::new(50_000_00, 2))].into(),
-            vec![
-                Position::new(
+            [
+                (
                     AAPL_CONTRACT_ID,
-                    Decimal::new(10, 0),
-                    Decimal::new(15000, 2),
+                    Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
                 ),
-                Position::new(SPY_CONTRACT_ID, Decimal::new(20, 0), Decimal::new(45000, 2)),
-            ],
+                (
+                    SPY_CONTRACT_ID,
+                    Position::new(Decimal::new(20, 0), Decimal::new(45000, 2)),
+                ),
+            ]
+            .into(),
         )
     }
 
@@ -71,11 +71,12 @@ mod tests {
 
     #[test]
     fn find_position() {
-        let portfolio = create_portfolio();
-
         assert_eq!(
-            portfolio.position(AAPL_CONTRACT_ID).unwrap().contract_id(),
-            AAPL_CONTRACT_ID,
+            create_portfolio()
+                .position(AAPL_CONTRACT_ID)
+                .unwrap()
+                .quantity(),
+            Decimal::new(10, 0),
         );
     }
 

@@ -2,7 +2,7 @@
 
 use super::{BrokerClient, BrokerClientError};
 use crate::{
-    Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, PositionValue, Tick,
+    Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Position, Tick,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 #[derive(Debug)]
 pub struct StubBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
-    positions: BTreeMap<ContractValue, PositionValue>,
+    positions: BTreeMap<ContractValue, Position>,
     ticks: Vec<Tick>,
     submitted_orders: Mutex<Vec<Order>>,
     subscription_count: AtomicUsize,
@@ -26,7 +26,7 @@ pub struct StubBrokerClient {
 impl StubBrokerClient {
     pub fn new(
         cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, PositionValue>,
+        positions: BTreeMap<ContractValue, Position>,
         ticks: Vec<Tick>,
     ) -> Self {
         Self {
@@ -66,7 +66,7 @@ impl BrokerClient for StubBrokerClient {
         Ok(self.cash.clone())
     }
 
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, PositionValue>, BrokerClientError> {
+    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
         Ok(self.positions.clone())
     }
 
