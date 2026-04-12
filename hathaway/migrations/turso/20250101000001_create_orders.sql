@@ -3,6 +3,7 @@ create table if not exists orders (
     contract_id integer not null references contracts (id),
     buy boolean not null,
     quantity text not null,
+    paper boolean not null,
     created_at timestamp not null
 ) strict;
 

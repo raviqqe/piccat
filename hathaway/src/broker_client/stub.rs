@@ -49,6 +49,10 @@ impl StubBrokerClient {
 
 #[async_trait]
 impl BrokerClient for StubBrokerClient {
+    fn paper(&self) -> bool {
+        false
+    }
+
     async fn contracts(
         &self,
         symbol: &str,

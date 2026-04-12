@@ -45,5 +45,10 @@ pub trait TradeStore {
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
     /// Creates an order.
-    async fn create_order(&self, order: &OrderValue, rationale: &str) -> Result<Order, StoreError>;
+    async fn create_order(
+        &self,
+        order: &OrderValue,
+        rationale: &str,
+        paper: bool,
+    ) -> Result<Order, StoreError>;
 }

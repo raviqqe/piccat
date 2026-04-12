@@ -137,7 +137,7 @@ impl ToolExecutor {
 
         let order = self
             .trade_store
-            .create_order(&input.order, &input.rationale)
+            .create_order(&input.order, &input.rationale, self.broker.paper())
             .await?;
 
         info!(

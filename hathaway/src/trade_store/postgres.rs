@@ -70,7 +70,8 @@ impl TradeStore for PostgresTradeStore {
 
         sqlx::query(
             "select orders.id, orders.contract_id, orders.buy, \
-             limit_orders.price as limit_price, orders.quantity, orders.created_at \
+             limit_orders.price as limit_price, orders.quantity, \
+             orders.paper, orders.created_at \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
              where orders.created_at between $1 and $2 \
@@ -99,6 +100,7 @@ impl TradeStore for PostgresTradeStore {
                  orders.buy, \
                  limit_orders.price as limit_price, \
                  orders.quantity, \
+                 orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
                  order_failures.message as failure_message \
@@ -135,6 +137,7 @@ impl TradeStore for PostgresTradeStore {
                  orders.buy, \
                  limit_orders.price as limit_price, \
                  orders.quantity, \
+                 orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
                  order_failures.message as failure_message \
@@ -158,19 +161,21 @@ impl TradeStore for PostgresTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
+        paper: bool,
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), "creating order");
 
         let mut transaction = self.pool.begin().await?;
 
         let order_row = sqlx::query(
-            "insert into orders (contract_id, buy, quantity) \
-             values ($1, $2, $3) \
+            "insert into orders (contract_id, buy, quantity, paper) \
+             values ($1, $2, $3, $4) \
              returning id, created_at",
         )
         .bind(order_value.contract_id().value() as i32)
         .bind(order_value.side() == OrderSide::Buy)
         .bind(order_value.quantity())
+        .bind(paper)
         .fetch_one(&mut *transaction)
         .await?;
 
@@ -180,6 +185,7 @@ impl TradeStore for PostgresTradeStore {
             order_value.side(),
             order_value.r#type(),
             order_value.quantity(),
+            paper,
             order_row.try_get("created_at")?,
         );
 
@@ -234,6 +240,7 @@ impl TryFrom<&PgRow> for Order {
                 None => OrderType::Market,
             },
             row.try_get("quantity")?,
+            row.try_get("paper")?,
             row.try_get("created_at")?,
         ))
     }
@@ -275,6 +282,7 @@ mod tests {
                     Decimal::new(10, 0),
                 ),
                 "strong earnings momentum",
+                false,
             )
             .await
             .unwrap();
