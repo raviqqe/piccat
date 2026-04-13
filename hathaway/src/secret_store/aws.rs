@@ -12,6 +12,7 @@ use aws_smithy_http_client::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use core::fmt::Debug;
+use std::env;
 use tracing::debug;
 use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 
@@ -19,14 +20,12 @@ use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 #[derive(Debug)]
 pub struct AwsSecretStore {
     client: Client,
-    namespace: Option<String>,
 }
 
 impl AwsSecretStore {
     /// Creates a store.
-    pub async fn new(namespace: Option<String>) -> Result<Self, SecretError> {
+    pub async fn new() -> Result<Self, SecretError> {
         Ok(Self {
-            namespace,
             client: Client::new(
                 &aws_config::defaults(aws_config::BehaviorVersion::latest())
                     .http_client(
@@ -65,13 +64,9 @@ fn root_certificates_pem() -> Vec<u8> {
 #[async_trait]
 impl SecretStore for AwsSecretStore {
     async fn get(&self, name: &str) -> Result<String, SecretError> {
-        let id = if let Some(namespace) = &self.namespace {
-            format!("{namespace}/{name}")
-        } else {
-            name.to_owned()
-        };
+        let id = resolve_secret_id(name)?;
 
-        debug!(%id, "fetching secret");
+        debug!(%id, %name, "fetching secret");
 
         self.client
             .get_secret_value()
@@ -82,6 +77,12 @@ impl SecretStore for AwsSecretStore {
             .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
             .map(String::from)
     }
+}
+
+fn resolve_secret_id(name: &str) -> Result<String, SecretError> {
+    let key = format!("{}_SECRET_NAME", name.to_uppercase());
+
+    env::var(&key).map_err(|error| SecretError::new(format!("{error}: {key}")))
 }
 
 impl From<HttpClientError> for SecretError {
@@ -102,13 +103,30 @@ mod tests {
 
     #[tokio::test]
     async fn create_store() {
-        AwsSecretStore::new(None).await.unwrap();
+        AwsSecretStore::new().await.unwrap();
     }
 
-    #[tokio::test]
-    async fn create_store_with_namespace() {
-        AwsSecretStore::new(Some("production".into()))
-            .await
-            .unwrap();
+    mod resolve {
+        use super::super::resolve_secret_id;
+        use std::env;
+
+        #[test]
+        fn resolve_from_environment_variable() {
+            // SAFETY: The env var name is unique to this test.
+            unsafe { env::set_var("RESOLVE_TEST_SECRET_SECRET_NAME", "custom/secret") };
+
+            assert_eq!(
+                resolve_secret_id("resolve_test_secret").unwrap(),
+                "custom/secret",
+            );
+
+            // SAFETY: The env var name is unique to this test.
+            unsafe { env::remove_var("RESOLVE_TEST_SECRET_SECRET_NAME") };
+        }
+
+        #[test]
+        fn fail_for_missing_environment_variable() {
+            assert!(resolve_secret_id("nonexistent_secret").is_err());
+        }
     }
 }

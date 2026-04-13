@@ -125,10 +125,6 @@ struct Arguments {
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
-    /// A namespace prefix for AWS Secrets Manager secret names.
-    #[cfg(feature = "aws")]
-    #[arg(long, env)]
-    aws_secret_namespace: Option<String>,
     /// The OpenTelemetry logs exporter.
     #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
@@ -262,7 +258,7 @@ fn initialize_telemetry(
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let secret_store = feature!(if ("aws") {
-        hathaway::AwsSecretStore::new(arguments.aws_secret_namespace).await?
+        hathaway::AwsSecretStore::new().await?
     } else {
         hathaway::EnvironmentSecretStore::new()
     });
@@ -272,7 +268,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             let pool = PgPool::connect_with({
                 let options: PgConnectOptions = arguments.postgres_url.parse()?;
 
-                if let Ok(password) = secret_store.get("postgres_password_v2").await {
+                if let Ok(password) = secret_store.get("postgres_password").await {
                     options.password(&password)
                 } else {
                     options
