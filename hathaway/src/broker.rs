@@ -24,7 +24,7 @@ pub struct Broker {
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     job_processor: Arc<JobProcessor>,
-    contract_subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
+    subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
 }
 
 impl Broker {
@@ -42,7 +42,7 @@ impl Broker {
             price_tick_store,
             size_tick_store,
             job_processor,
-            contract_subscriptions: Default::default(),
+            subscriptions: Default::default(),
         }
     }
 
@@ -63,10 +63,7 @@ impl Broker {
 
     /// Returns whether a contract is subscribed to market data.
     pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
-        self.contract_subscriptions
-            .lock()
-            .await
-            .contains_key(&contract_id)
+        self.subscriptions.lock().await.contains_key(&contract_id)
     }
 
     /// Returns subscribed contracts.
@@ -75,7 +72,7 @@ impl Broker {
             .contract_store
             .list(
                 &self
-                    .contract_subscriptions
+                    .subscriptions
                     .lock()
                     .await
                     .keys()
@@ -92,7 +89,7 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
-            let mut subscriptions = self.contract_subscriptions.lock().await;
+            let mut subscriptions = self.subscriptions.lock().await;
 
             if subscriptions.contains_key(&contract_id) {
                 continue;
@@ -216,7 +213,7 @@ impl Broker {
     /// Returns market data.
     pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, BrokerError> {
         let since = self
-            .contract_subscriptions
+            .subscriptions
             .lock()
             .await
             .get(&contract_id)

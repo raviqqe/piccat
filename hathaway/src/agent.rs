@@ -39,17 +39,14 @@ impl Agent {
         let mut outputs = vec![];
 
         loop {
-            outputs = match self.ai_client.send(&outputs).await {
+            match self.ai_client.send(&outputs).await {
                 Ok(inputs) => {
                     info!(inputs = inputs.len(), "received tool inputs");
 
-                    // TODO Make tool execution asynchronous.
-                    let outputs =
+                    outputs =
                         join_all(inputs.iter().map(|input| self.executor.execute(input))).await;
 
                     info!(monotonic_counter.cycle.successes = 1, "cycle succeeded");
-
-                    outputs
                 }
                 Err(error) => {
                     error!(monotonic_counter.cycle.errors = 1, %error, "AI client error");
@@ -59,8 +56,6 @@ impl Agent {
                     );
 
                     self.timer.sleep(self.config.error_backoff()).await;
-
-                    Default::default()
                 }
             }
         }
@@ -85,9 +80,10 @@ mod tests {
         tool_executor::ToolExecutorConfig,
     };
     use alloc::collections::BTreeMap;
+    use async_trait::async_trait;
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
-    use tokio::{task::yield_now, time::Duration};
+    use tokio::{sync::Mutex, task::yield_now, time::Duration};
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -180,14 +176,13 @@ mod tests {
         .await
     }
 
-    async fn create_agent_with_broker(
-        responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
+    async fn create_test_executor(
         cash: BTreeMap<Currency, Decimal>,
         positions: BTreeMap<ContractValue, Position>,
         price_ticks: Vec<(ContractId, Tick<Decimal>)>,
         size_ticks: Vec<(ContractId, Tick<u64>)>,
         executor_config: ToolExecutorConfig,
-    ) -> (Agent, Arc<StubBrokerClient>) {
+    ) -> (ToolExecutor, Arc<StubTimer>, Arc<StubBrokerClient>) {
         let database = create_test_database().await;
         let contract_store = TursoContractStore::new(database.clone());
 
@@ -244,6 +239,20 @@ mod tests {
                 .await
                 .unwrap();
         }
+
+        (executor, timer, client)
+    }
+
+    async fn create_agent_with_broker(
+        responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
+        cash: BTreeMap<Currency, Decimal>,
+        positions: BTreeMap<ContractValue, Position>,
+        price_ticks: Vec<(ContractId, Tick<Decimal>)>,
+        size_ticks: Vec<(ContractId, Tick<u64>)>,
+        executor_config: ToolExecutorConfig,
+    ) -> (Agent, Arc<StubBrokerClient>) {
+        let (executor, timer, client) =
+            create_test_executor(cash, positions, price_ticks, size_ticks, executor_config).await;
 
         (
             Agent::new(
@@ -503,5 +512,77 @@ mod tests {
         };
         assert!(error.to_string().contains("insufficient cash reserve"));
         assert!(client.submitted_orders().await.is_empty());
+    }
+
+    struct SpyAiClient {
+        results: Mutex<Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>>,
+        received_output_counts: Arc<Mutex<Vec<usize>>>,
+    }
+
+    impl SpyAiClient {
+        fn new(
+            results: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
+            received_output_counts: Arc<Mutex<Vec<usize>>>,
+        ) -> Self {
+            Self {
+                results: Mutex::new(results.into_iter().rev().collect()),
+                received_output_counts,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl AiClient for SpyAiClient {
+        async fn send(
+            &self,
+            outputs: &[ToolCall<ToolOutput>],
+        ) -> Result<Vec<ToolCall<ToolInput>>, crate::AiClientError> {
+            self.received_output_counts.lock().await.push(outputs.len());
+
+            self.results
+                .lock()
+                .await
+                .pop()
+                .unwrap_or(Err(crate::AiClientError::new("done")))
+        }
+    }
+
+    #[tokio::test]
+    async fn retain_outputs_after_send_error() {
+        let (executor, timer, _) = create_test_executor(
+            usd_cash(Decimal::new(100_000_00, 2)),
+            sample_positions(),
+            sample_price_ticks(),
+            sample_size_ticks(),
+            default_executor_config(),
+        )
+        .await;
+
+        let output_counts: Arc<Mutex<Vec<usize>>> = Default::default();
+
+        let agent = Agent::new(
+            executor,
+            Box::new(SpyAiClient::new(
+                vec![
+                    Ok(vec![tool_input(ToolInput::QueryPortfolio)]),
+                    Err(crate::AiClientError::new("transient error")),
+                    Ok(vec![sleep_input(300)]),
+                ],
+                output_counts.clone(),
+            )),
+            timer,
+            AgentConfig::new(Duration::from_secs(300)),
+        );
+
+        let handle = tokio::spawn(async move { agent.run().await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        handle.abort();
+
+        let counts = output_counts.lock().await;
+
+        assert!(counts.len() >= 3);
+        assert_eq!(counts[0], 0);
+        assert_eq!(counts[1], 1);
+        assert_eq!(counts[2], 1);
     }
 }
