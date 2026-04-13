@@ -418,7 +418,6 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
-        // TODO Wait for the order's fulfillment or cancellation.
         while let Some(update) = subscription.next().await.transpose()? {
             match update {
                 PlaceOrder::OrderStatus(status) => {
