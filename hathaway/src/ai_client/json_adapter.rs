@@ -3,16 +3,21 @@
 use super::{AiClient, AiClientError, JsonAiClient, JsonToolOutput};
 use crate::tool::{ToolCall, ToolError, ToolInput, ToolOutput};
 use async_trait::async_trait;
+use tokio::sync::Mutex;
 
 /// A JSON AI client adapter.
 pub struct JsonAiClientAdapter {
     client: Box<dyn JsonAiClient + Send + Sync>,
+    errors: Mutex<Vec<JsonToolOutput>>,
 }
 
 impl JsonAiClientAdapter {
     /// Creates an adapter.
     pub fn new(client: Box<dyn JsonAiClient + Send + Sync>) -> Self {
-        Self { client }
+        Self {
+            client,
+            errors: Default::default(),
+        }
     }
 }
 
@@ -22,31 +27,59 @@ impl AiClient for JsonAiClientAdapter {
         &self,
         outputs: &[ToolCall<ToolOutput>],
     ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError> {
-        self.client
+        let mut errors = self.errors.lock().await;
+
+        let inputs = self
+            .client
             .send(
-                &outputs
+                &errors
                     .iter()
-                    .map(|output| {
-                        Ok(JsonToolOutput::new(
-                            output.id().into(),
-                            serialize_output_value(output.value())?,
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, serde_json::Error>>()?,
+                    .cloned()
+                    .chain(
+                        outputs
+                            .iter()
+                            .map(|output| {
+                                Ok(JsonToolOutput::new(
+                                    output.id().into(),
+                                    serialize_output(output.value())?,
+                                ))
+                            })
+                            .collect::<Result<Vec<_>, serde_json::Error>>()?,
+                    )
+                    .collect::<Vec<_>>(),
             )
-            .await?
-            .into_iter()
+            .await?;
+
+        let results = inputs
+            .iter()
             .map(|input| {
-                Ok(ToolCall::new(
-                    input.id().into(),
-                    deserialize_input_value(input.name(), input.arguments())?,
+                (
+                    input.id(),
+                    deserialize_input(input.name(), input.arguments()),
+                )
+            })
+            .partition::<Vec<_>, _>(|(_, result)| result.is_ok());
+
+        *errors = results
+            .1
+            .into_iter()
+            .map(|(id, result)| {
+                Ok(JsonToolOutput::new(
+                    id.into(),
+                    serde_json::to_string(&Err::<(), _>(result.unwrap_err()))?,
                 ))
             })
-            .collect()
+            .collect::<Result<Vec<_>, ToolError>>()?;
+
+        Ok(results
+            .0
+            .into_iter()
+            .map(|(id, result)| ToolCall::new(id.into(), result.unwrap()))
+            .collect::<Vec<_>>())
     }
 }
 
-fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Error> {
+fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
         ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
         ToolOutput::QueryContract(value) => serde_json::to_string(value),
@@ -58,7 +91,7 @@ fn serialize_output_value(value: &ToolOutput) -> Result<String, serde_json::Erro
     }
 }
 
-fn deserialize_input_value(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
+fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
         "query_portfolio" => Ok(ToolInput::QueryPortfolio),
         "query_contract" => Ok(ToolInput::QueryContract(serde_json::from_str(arguments)?)),
@@ -85,23 +118,33 @@ mod tests {
             ToolError, ToolInput, ToolOutput,
         },
     };
-    use tokio::sync::Mutex;
+    use alloc::sync::Arc;
 
     struct FakeJsonAiClient {
         responses: Mutex<Vec<Result<Vec<JsonToolInput>, AiClientError>>>,
+        outputs: Arc<Mutex<Vec<Vec<JsonToolOutput>>>>,
     }
 
     impl FakeJsonAiClient {
-        fn new(responses: Vec<Result<Vec<JsonToolInput>, AiClientError>>) -> Self {
+        fn new(
+            responses: Vec<Result<Vec<JsonToolInput>, AiClientError>>,
+            outputs: Arc<Mutex<Vec<Vec<JsonToolOutput>>>>,
+        ) -> Self {
             Self {
                 responses: Mutex::new(responses.into_iter().rev().collect()),
+                outputs,
             }
         }
     }
 
     #[async_trait]
     impl JsonAiClient for FakeJsonAiClient {
-        async fn send(&self, _: &[JsonToolOutput]) -> Result<Vec<JsonToolInput>, AiClientError> {
+        async fn send(
+            &self,
+            outputs: &[JsonToolOutput],
+        ) -> Result<Vec<JsonToolInput>, AiClientError> {
+            self.outputs.lock().await.push(outputs.to_vec());
+
             self.responses
                 .lock()
                 .await
@@ -112,22 +155,29 @@ mod tests {
 
     fn create_adapter(
         responses: Vec<Result<Vec<JsonToolInput>, AiClientError>>,
-    ) -> JsonAiClientAdapter {
-        JsonAiClientAdapter::new(Box::new(FakeJsonAiClient::new(responses)))
+    ) -> (JsonAiClientAdapter, Arc<Mutex<Vec<Vec<JsonToolOutput>>>>) {
+        let outputs = Arc::new(Mutex::new(vec![]));
+
+        (
+            JsonAiClientAdapter::new(Box::new(FakeJsonAiClient::new(responses, outputs.clone()))),
+            outputs,
+        )
     }
 
     #[tokio::test]
     async fn convert_json_inputs_to_typed() {
-        let adapter = create_adapter(vec![Ok(vec![
+        let inputs = create_adapter(vec![Ok(vec![
             JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
             JsonToolInput::new(
                 "id-2".into(),
                 "sleep".into(),
                 r#"{"duration":{"secs":60,"nanos":0}}"#.into(),
             ),
-        ])]);
-
-        let inputs = adapter.send(&[]).await.unwrap();
+        ])])
+        .0
+        .send(&[])
+        .await
+        .unwrap();
 
         assert_eq!(inputs.len(), 2);
         assert_eq!(*inputs[0].value(), ToolInput::QueryPortfolio);
@@ -141,41 +191,130 @@ mod tests {
 
     #[tokio::test]
     async fn convert_typed_outputs_to_json() {
-        let adapter = create_adapter(vec![Ok(vec![])]);
-
-        let outputs = [ToolCall::new("id-1".into(), ToolOutput::Sleep(Ok(())))];
-
-        let result = adapter.send(&outputs).await;
-
-        assert!(result.is_ok());
+        assert!(
+            create_adapter(vec![Ok(vec![])])
+                .0
+                .send(&[ToolCall::new("id-1".into(), ToolOutput::Sleep(Ok(())))])
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
-    async fn fail_on_unknown_tool_name() {
-        let adapter = create_adapter(vec![Ok(vec![JsonToolInput::new(
-            "id-1".into(),
-            "nonexistent".into(),
-            "{}".into(),
-        )])]);
+    async fn drop_unknown_tool_and_report_error_next_turn() {
+        let (adapter, outputs) = create_adapter(vec![
+            Ok(vec![JsonToolInput::new(
+                "id-1".into(),
+                "nonexistent".into(),
+                "{}".into(),
+            )]),
+            Ok(vec![]),
+        ]);
 
-        assert!(adapter.send(&[]).await.is_err());
+        let inputs = adapter.send(&[]).await.unwrap();
+
+        assert!(inputs.is_empty());
+
+        adapter.send(&[]).await.unwrap();
+
+        let received = outputs.lock().await;
+
+        assert_eq!(received.len(), 2);
+        assert!(received[0].is_empty());
+        assert_eq!(received[1].len(), 1);
+        assert_eq!(received[1][0].id(), "id-1");
+        assert_eq!(
+            received[1][0].value(),
+            r#"{"Err":{"UnknownTool":"nonexistent"}}"#
+        );
     }
 
     #[tokio::test]
-    async fn fail_on_invalid_arguments() {
-        let adapter = create_adapter(vec![Ok(vec![JsonToolInput::new(
-            "id-1".into(),
-            "query_market_data".into(),
-            "invalid".into(),
-        )])]);
+    async fn drop_invalid_arguments_and_report_error_next_turn() {
+        let (adapter, outputs) = create_adapter(vec![
+            Ok(vec![JsonToolInput::new(
+                "id-1".into(),
+                "query_market_data".into(),
+                "invalid".into(),
+            )]),
+            Ok(vec![]),
+        ]);
 
+        let inputs = adapter.send(&[]).await.unwrap();
+
+        assert!(inputs.is_empty());
+
+        adapter.send(&[]).await.unwrap();
+
+        let received = outputs.lock().await;
+
+        assert_eq!(received.len(), 2);
+        assert_eq!(received[1].len(), 1);
+        assert_eq!(received[1][0].id(), "id-1");
+        assert!(received[1][0].value().starts_with(r#"{"Err":{"Json":"#));
+    }
+
+    #[tokio::test]
+    async fn return_valid_inputs_when_some_are_malformed() {
+        let (adapter, outputs) = create_adapter(vec![
+            Ok(vec![
+                JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
+                JsonToolInput::new("id-2".into(), "nonexistent".into(), "{}".into()),
+            ]),
+            Ok(vec![]),
+        ]);
+
+        let inputs = adapter.send(&[]).await.unwrap();
+
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0].id(), "id-1");
+
+        adapter
+            .send(&[ToolCall::new(
+                "id-1".into(),
+                ToolOutput::QueryPortfolio(Err(ToolError::Execution("failed".into()))),
+            )])
+            .await
+            .unwrap();
+
+        let received = outputs.lock().await;
+
+        assert_eq!(received.len(), 2);
+        assert_eq!(received[1].len(), 2);
+        assert_eq!(received[1][0].id(), "id-2");
+        assert_eq!(received[1][1].id(), "id-1");
+    }
+
+    #[tokio::test]
+    async fn retain_error_across_send_failure() {
+        let (adapter, outputs) = create_adapter(vec![
+            Ok(vec![JsonToolInput::new(
+                "id-1".into(),
+                "nonexistent".into(),
+                "{}".into(),
+            )]),
+            Err(AiClientError::new("transient")),
+            Ok(vec![]),
+        ]);
+
+        adapter.send(&[]).await.unwrap();
         assert!(adapter.send(&[]).await.is_err());
+        adapter.send(&[]).await.unwrap();
+
+        let received = outputs.lock().await;
+
+        assert_eq!(received.len(), 3);
+        assert!(received[0].is_empty());
+        assert_eq!(received[1].len(), 1);
+        assert_eq!(received[1][0].id(), "id-1");
+        assert_eq!(received[2].len(), 1);
+        assert_eq!(received[2][0].id(), "id-1");
     }
 
     #[test]
     fn serialize_sleep_success() {
         assert_eq!(
-            serialize_output_value(&ToolOutput::Sleep(Ok(()))).unwrap(),
+            serialize_output(&ToolOutput::Sleep(Ok(()))).unwrap(),
             "{\"Ok\":null}"
         );
     }
@@ -183,7 +322,7 @@ mod tests {
     #[test]
     fn serialize_sleep_error() {
         assert_eq!(
-            serialize_output_value(&ToolOutput::Sleep(Err(ToolError::Execution(
+            serialize_output(&ToolOutput::Sleep(Err(ToolError::Execution(
                 "timeout".into(),
             ))))
             .unwrap(),
@@ -194,7 +333,7 @@ mod tests {
     #[test]
     fn deserialize_query_portfolio_input() {
         assert_eq!(
-            deserialize_input_value("query_portfolio", "{}").unwrap(),
+            deserialize_input("query_portfolio", "{}").unwrap(),
             ToolInput::QueryPortfolio
         );
     }
@@ -202,7 +341,7 @@ mod tests {
     #[test]
     fn deserialize_query_market_data_input() {
         assert_eq!(
-            deserialize_input_value("query_market_data", r#"{"contract_id": 42}"#).unwrap(),
+            deserialize_input("query_market_data", r#"{"contract_id": 42}"#).unwrap(),
             ToolInput::QueryMarketData(MarketDataInput {
                 contract_id: ContractId::new(42)
             })
@@ -212,7 +351,7 @@ mod tests {
     #[test]
     fn deserialize_query_contract_input() {
         assert_eq!(
-            deserialize_input_value("query_contract", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
+            deserialize_input("query_contract", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
                 .unwrap(),
             ToolInput::QueryContract(ContractInput {
                 symbol: "AAPL".into(),
@@ -224,7 +363,7 @@ mod tests {
     #[test]
     fn deserialize_subscribe_contract_input() {
         assert_eq!(
-            deserialize_input_value("subscribe_contract", r#"{"contract_id": 7}"#).unwrap(),
+            deserialize_input("subscribe_contract", r#"{"contract_id": 7}"#).unwrap(),
             ToolInput::SubscribeContract(SubscribeContractInput {
                 contract_id: ContractId::new(7),
             }),
@@ -234,7 +373,7 @@ mod tests {
     #[test]
     fn deserialize_sleep_input() {
         assert_eq!(
-            deserialize_input_value("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
+            deserialize_input("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
             ToolInput::Sleep(SleepInput {
                 duration: core::time::Duration::from_secs(300)
             })
@@ -243,11 +382,11 @@ mod tests {
 
     #[test]
     fn fail_to_deserialize_unknown_tool() {
-        assert!(deserialize_input_value("unknown", "{}").is_err());
+        assert!(deserialize_input("unknown", "{}").is_err());
     }
 
     #[test]
     fn fail_to_deserialize_invalid_arguments() {
-        assert!(deserialize_input_value("query_market_data", "invalid").is_err());
+        assert!(deserialize_input("query_market_data", "invalid").is_err());
     }
 }
