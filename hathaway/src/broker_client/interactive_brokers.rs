@@ -401,7 +401,10 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .client
             .place_order(
                 order_id,
-                &contract.into(),
+                // We ignore exchanges specified in orders for smart routing by IB.
+                &Contract::stock(contract.symbol())
+                    .in_currency(contract.currency().to_string())
+                    .build(),
                 &Order {
                     account: self.account_id.clone(),
                     ..match order.r#type() {
