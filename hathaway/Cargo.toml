@@ -24,7 +24,7 @@ duration-string = "0.5.3"
 futures = "0.3.32"
 ibapi = "2.11.0"
 moka = { version = "0.12.15", features = ["future"] }
-opentelemetry = { version = "0.31.0", optional = true }
+opentelemetry = "0.31.0"
 opentelemetry-appender-tracing = { version = "0.31.1", optional = true }
 opentelemetry-otlp = { version = "0.31.1", features = [
   "grpc-tonic",
@@ -96,7 +96,6 @@ aws = [
 ]
 interactive-brokers-test = []
 otel = [
-  "dep:opentelemetry",
   "dep:opentelemetry-appender-tracing",
   "dep:opentelemetry-otlp",
   "dep:opentelemetry_sdk",

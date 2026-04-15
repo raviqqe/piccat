@@ -40,9 +40,6 @@ use tracing::{error, info};
 #[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-#[cfg(feature = "otel")]
-const TRACE_SCOPE_NAME: &str = "hathaway";
-
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
 const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
@@ -61,6 +58,7 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_CURRENCIES: &str = "JPY,USD";
+const SCOPE_NAME: &str = "hathaway";
 
 #[cfg(feature = "otel")]
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -228,6 +226,7 @@ fn initialize_telemetry(
     };
 
     let meter_provider = meter_builder.build();
+    opentelemetry::global::set_meter_provider(meter_provider.clone());
 
     let mut tracer_builder = SdkTracerProvider::builder();
 
@@ -247,10 +246,7 @@ fn initialize_telemetry(
         .with(EnvFilter::from_default_env())
         .with(tracing_subscriber::fmt::layer().json())
         .with(OpenTelemetryTracingBridge::new(&logger_provider))
-        .with(tracing_opentelemetry::MetricsLayer::new(
-            meter_provider.clone(),
-        ))
-        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer(TRACE_SCOPE_NAME)))
+        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer(SCOPE_NAME)))
         .init();
 
     Ok((logger_provider, meter_provider, tracer_provider))
@@ -329,8 +325,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let timer = Arc::new(ClockTimer::new());
-
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
+    let meter = opentelemetry::global::meter(SCOPE_NAME);
 
     let executor = ToolExecutor::new(
         broker,
@@ -342,6 +338,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.max_position_size,
             arguments.min_cash_reserve,
         ),
+        &meter,
     );
 
     let agent = Agent::new(
@@ -359,6 +356,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         )))),
         timer,
         AgentConfig::new(arguments.error_backoff.into()),
+        &meter,
     );
 
     select! {

@@ -6,6 +6,7 @@ pub use self::config::AgentConfig;
 use crate::{Error, ai_client::AiClient, timer::Timer, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;
+use opentelemetry::metrics::{Counter, Meter};
 use tracing::{error, info};
 
 /// An agent.
@@ -14,6 +15,8 @@ pub struct Agent {
     ai_client: Box<dyn AiClient + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
     config: AgentConfig,
+    cycle_successes: Counter<u64>,
+    cycle_errors: Counter<u64>,
 }
 
 impl Agent {
@@ -23,12 +26,15 @@ impl Agent {
         ai_client: Box<dyn AiClient + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
         config: AgentConfig,
+        meter: &Meter,
     ) -> Self {
         Self {
             executor,
             ai_client,
             timer,
             config,
+            cycle_successes: meter.u64_counter("cycle.successes").build(),
+            cycle_errors: meter.u64_counter("cycle.errors").build(),
         }
     }
 
@@ -46,10 +52,12 @@ impl Agent {
                     outputs =
                         join_all(inputs.iter().map(|input| self.executor.execute(input))).await;
 
-                    info!(monotonic_counter.cycle.successes = 1, "cycle succeeded");
+                    self.cycle_successes.add(1, &[]);
+                    info!("cycle succeeded");
                 }
                 Err(error) => {
-                    error!(monotonic_counter.cycle.errors = 1, %error, "AI client error");
+                    self.cycle_errors.add(1, &[]);
+                    error!(%error, "AI client error");
                     info!(
                         backoff_seconds = self.config.error_backoff().as_secs_f64(),
                         "backing off",
@@ -218,6 +226,7 @@ mod tests {
             timer.clone(),
             Arc::new(TursoTradeStore::new(database)),
             executor_config,
+            &opentelemetry::global::meter("hathaway"),
         );
 
         for (contract_id, tick) in price_ticks {
@@ -260,6 +269,7 @@ mod tests {
                 Box::new(StubAiClient::new(responses)),
                 timer,
                 AgentConfig::new(Duration::from_secs(300)),
+                &opentelemetry::global::meter("hathaway"),
             ),
             client,
         )
@@ -572,6 +582,7 @@ mod tests {
             )),
             timer,
             AgentConfig::new(Duration::from_secs(300)),
+            &opentelemetry::global::meter("hathaway"),
         );
 
         let handle = tokio::spawn(async move { agent.run().await });
