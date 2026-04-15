@@ -50,6 +50,7 @@
     "timestamptz",
     "tombi",
     "turso",
+    "twofa",
     "uninlined",
     "uuidv7",
     "valkey",
