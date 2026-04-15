@@ -15,6 +15,7 @@ use crate::{
 };
 use alloc::sync::Arc;
 use futures::future::try_join_all;
+use opentelemetry::metrics::{Counter, Meter};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
@@ -26,6 +27,9 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     config: ToolExecutorConfig,
+    orders_submitted: Counter<u64>,
+    orders_fulfilled: Counter<u64>,
+    orders_failed: Counter<u64>,
 }
 
 impl ToolExecutor {
@@ -35,12 +39,16 @@ impl ToolExecutor {
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         config: ToolExecutorConfig,
+        meter: &Meter,
     ) -> Self {
         Self {
             broker,
             timer,
             trade_store,
             config,
+            orders_submitted: meter.u64_counter("orders.submitted").build(),
+            orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
+            orders_failed: meter.u64_counter("orders.failed").build(),
         }
     }
 
@@ -140,8 +148,8 @@ impl ToolExecutor {
             .create_order(&input.order, &input.rationale, self.broker.paper())
             .await?;
 
+        self.orders_submitted.add(1, &[]);
         info!(
-            monotonic_counter.orders.submitted = 1,
             side = %order.side(),
             contract_id = %order.contract_id(),
             "order submitted",
@@ -158,18 +166,20 @@ impl ToolExecutor {
             .await?;
 
         match &result {
-            Ok(fulfillment) => info!(
-                monotonic_counter.orders.fulfilled = 1,
-                side = %order.side(),
-                type = %order.r#type(),
-                quantity = %order.quantity(),
-                contract_id = %order.contract_id(),
-                price = %fulfillment.price(),
-                "order fulfilled",
-            ),
+            Ok(fulfillment) => {
+                self.orders_fulfilled.add(1, &[]);
+                info!(
+                    side = %order.side(),
+                    type = %order.r#type(),
+                    quantity = %order.quantity(),
+                    contract_id = %order.contract_id(),
+                    price = %fulfillment.price(),
+                    "order fulfilled",
+                );
+            }
             Err(error) => {
+                self.orders_failed.add(1, &[]);
                 warn!(
-                    monotonic_counter.orders.failed = 1,
                     contract_id = %order.contract_id(),
                     %error,
                     "order failed",
@@ -440,6 +450,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
+            &opentelemetry::global::meter("hathaway"),
         );
 
         populate_sample_price_ticks(&price_tick_store).await;
@@ -657,6 +668,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
+            &opentelemetry::global::meter("hathaway"),
         );
 
         populate_sample_price_ticks(&price_tick_store).await;
@@ -729,6 +741,7 @@ mod tests {
                 max_position_ratio,
                 min_cash_reserve_ratio,
             ),
+            &opentelemetry::global::meter("hathaway"),
         );
 
         for contract_id in [sample_contract().id(), jpy_contract().id()] {
@@ -855,6 +868,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
+            &opentelemetry::global::meter("hathaway"),
         );
 
         let output = executor
@@ -974,6 +988,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
+            &opentelemetry::global::meter("hathaway"),
         );
         let input = ToolCall::new(
             "call-6".into(),
