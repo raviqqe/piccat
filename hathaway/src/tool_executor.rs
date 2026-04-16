@@ -19,7 +19,7 @@ use opentelemetry::metrics::{Counter, Meter};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 /// A tool executor.
 pub struct ToolExecutor {
@@ -27,7 +27,10 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     config: ToolExecutorConfig,
-    orders_submitted: Counter<u64>,
+    tool_calls: Counter<u64>,
+    tool_calls_succeeded: Counter<u64>,
+    tool_calls_failed: Counter<u64>,
+    orders: Counter<u64>,
     orders_fulfilled: Counter<u64>,
     orders_failed: Counter<u64>,
 }
@@ -46,7 +49,10 @@ impl ToolExecutor {
             timer,
             trade_store,
             config,
-            orders_submitted: meter.u64_counter("orders.submitted").build(),
+            tool_calls: meter.u64_counter("tool_calls").build(),
+            tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
+            tool_calls_failed: meter.u64_counter("tool_calls.failed").build(),
+            orders: meter.u64_counter("orders").build(),
             orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
         }
@@ -60,28 +66,46 @@ impl ToolExecutor {
             "executing tool",
         );
 
-        ToolCall::new(
-            input.id().into(),
-            match input.value() {
-                ToolInput::QueryPortfolio => ToolOutput::QueryPortfolio(self.portfolio().await),
-                ToolInput::QueryContract(value) => {
-                    ToolOutput::QueryContract(self.contracts(value).await)
-                }
-                ToolInput::QueryMarketData(value) => {
-                    ToolOutput::QueryMarketData(self.market_data(value).await)
-                }
-                ToolInput::QueryOrderResult(value) => {
-                    ToolOutput::QueryOrderResult(self.order_result(value).await)
-                }
-                ToolInput::SubmitOrder(value) => {
-                    ToolOutput::SubmitOrder(self.submit_order(value).await)
-                }
-                ToolInput::Sleep(value) => ToolOutput::Sleep(self.sleep(value).await),
-                ToolInput::SubscribeContract(value) => {
-                    ToolOutput::SubscribeContract(self.subscribe_contract(value).await)
-                }
-            },
-        )
+        let output = match input.value() {
+            ToolInput::QueryPortfolio => ToolOutput::QueryPortfolio(self.portfolio().await),
+            ToolInput::QueryContract(value) => {
+                ToolOutput::QueryContract(self.contracts(value).await)
+            }
+            ToolInput::QueryMarketData(value) => {
+                ToolOutput::QueryMarketData(self.market_data(value).await)
+            }
+            ToolInput::QueryOrderResult(value) => {
+                ToolOutput::QueryOrderResult(self.order_result(value).await)
+            }
+            ToolInput::SubmitOrder(value) => {
+                ToolOutput::SubmitOrder(self.submit_order(value).await)
+            }
+            ToolInput::Sleep(value) => ToolOutput::Sleep(self.sleep(value).await),
+            ToolInput::SubscribeContract(value) => {
+                ToolOutput::SubscribeContract(self.subscribe_contract(value).await)
+            }
+        };
+
+        self.tool_calls.add(1, &[]);
+
+        if let Some(error) = output.error() {
+            self.tool_calls_failed.add(1, &[]);
+            error!(
+                tool = input.value().name(),
+                id = input.id(),
+                %error,
+                "tool failed",
+            );
+        } else {
+            self.tool_calls_succeeded.add(1, &[]);
+            info!(
+                tool = input.value().name(),
+                id = input.id(),
+                "tool succeeded",
+            );
+        }
+
+        ToolCall::new(input.id().into(), output)
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
@@ -148,7 +172,7 @@ impl ToolExecutor {
             .create_order(&input.order, &input.rationale, self.broker.paper())
             .await?;
 
-        self.orders_submitted.add(1, &[]);
+        self.orders.add(1, &[]);
         info!(
             side = %order.side(),
             contract_id = %order.contract_id(),
