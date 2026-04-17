@@ -16,7 +16,7 @@ use core::{
 use futures::{Stream, stream};
 use ibapi::{
     Client,
-    accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
+    accounts::{AccountSummaryResult, AccountSummaryTags, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
     market_data::realtime::{TickType, TickTypes},
     orders::{
@@ -27,7 +27,8 @@ use ibapi::{
 use rust_decimal::Decimal;
 use tracing::{debug, info, warn};
 
-const CASH_VALUE_TAG: &str = "TotalCashValue";
+const CASH_BALANCE_TAG: &str = "CashBalance";
+const BASE_CURRENCY_PSEUDO_CODE: &str = "BASE";
 const HISTORICAL_VOLATILITY_TICK: &str = "104";
 const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
@@ -287,20 +288,31 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
         let mut subscription = self
             .client
-            .account_summary(&AccountGroup::from("All"), &[CASH_VALUE_TAG])
+            .account_summary(
+                &AccountGroup::from("All"),
+                &[AccountSummaryTags::LEDGER_ALL],
+            )
             .await?;
         let mut cash = BTreeMap::new();
 
         while let Some(result) = subscription.next().await.transpose()? {
             match result {
                 AccountSummaryResult::Summary(summary)
-                    if summary.tag.as_str() == CASH_VALUE_TAG
-                        && summary.account == self.account_id =>
+                    if summary.tag.as_str() == CASH_BALANCE_TAG
+                        && summary.account == self.account_id
+                        && summary.currency.as_str() != BASE_CURRENCY_PSEUDO_CODE =>
                 {
                     *cash.entry(summary.currency.parse()?).or_default() +=
                         summary.value.parse::<Decimal>()?
                 }
-                AccountSummaryResult::Summary(_) => {}
+                AccountSummaryResult::Summary(summary) => {
+                    warn!(
+                        account = summary.account,
+                        currency = summary.currency,
+                        tag = summary.tag,
+                        "skipping account summary entry"
+                    );
+                }
                 AccountSummaryResult::End => break,
             }
         }
