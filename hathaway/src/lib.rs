@@ -20,6 +20,7 @@ mod order_fulfillment;
 mod order_side;
 mod order_type;
 mod portfolio;
+mod portfolio_monitor;
 mod position;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -57,6 +58,7 @@ pub use self::{
     order_side::OrderSide,
     order_type::OrderType,
     portfolio::Portfolio,
+    portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
     prompt::build_system_prompt,

@@ -17,7 +17,6 @@ use tokio::{sync::Mutex, try_join};
 use tracing::{info, warn};
 
 /// A broker.
-#[derive(Clone)]
 pub struct Broker {
     client: Arc<dyn BrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
