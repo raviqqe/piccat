@@ -9,8 +9,8 @@ use core::{error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentConfig, Broker, ClockTimer, Currency, InteractiveBrokersBrokerClient, JobProcessor,
-    JsonAiClientAdapter, OpenaiClient, SecretStore, ToolExecutor, ToolExecutorConfig,
-    build_system_prompt, health_check,
+    JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, SecretStore, ToolExecutor,
+    ToolExecutorConfig, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -56,6 +56,7 @@ const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
+const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_CURRENCIES: &str = "JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
@@ -114,6 +115,9 @@ struct Arguments {
     /// A backoff duration after errors.
     #[arg(long, env, default_value = DEFAULT_ERROR_BACKOFF)]
     error_backoff: DurationString,
+    /// A portfolio monitoring interval.
+    #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
+    portfolio_monitor_interval: DurationString,
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
@@ -309,7 +313,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let job_processor = Arc::new(JobProcessor::new());
 
-    let broker = Broker::new(
+    let broker = Arc::new(Broker::new(
         Arc::new(
             InteractiveBrokersBrokerClient::new(
                 &arguments.ib_gateway_address,
@@ -322,11 +326,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         price_tick_store,
         size_tick_store,
         job_processor.clone(),
-    );
+    ));
 
     let timer = Arc::new(ClockTimer::new());
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
     let meter = opentelemetry::global::meter(SCOPE_NAME);
+
+    let portfolio_monitor = PortfolioMonitor::new(
+        broker.clone(),
+        timer.clone(),
+        arguments.portfolio_monitor_interval.into(),
+        &meter,
+    );
 
     let executor = ToolExecutor::new(
         broker,
@@ -363,6 +374,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = agent.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
         result = job_processor.run() => result?,
+        result = portfolio_monitor.run() => result?,
     }
 
     Ok(())

@@ -208,13 +208,13 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
-        let broker = Broker::new(
+        let broker = Arc::new(Broker::new(
             client.clone(),
             Arc::new(contract_store),
             price_tick_store.clone(),
             size_tick_store.clone(),
             Arc::new(JobProcessor::new()),
-        );
+        ));
 
         broker
             .subscribe_contracts(&[sample_contract().id()].into())

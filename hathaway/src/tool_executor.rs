@@ -23,7 +23,7 @@ use tracing::{error, info, warn};
 
 /// A tool executor.
 pub struct ToolExecutor {
-    broker: Broker,
+    broker: Arc<Broker>,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     config: ToolExecutorConfig,
@@ -38,7 +38,7 @@ pub struct ToolExecutor {
 impl ToolExecutor {
     /// Creates a tool executor.
     pub fn new(
-        broker: Broker,
+        broker: Arc<Broker>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         config: ToolExecutorConfig,
@@ -447,7 +447,7 @@ mod tests {
         let trade_store = Arc::new(TursoTradeStore::new(database.clone()));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
-        let broker = Broker::new(
+        let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
                 sample_positions(),
@@ -457,7 +457,7 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
             Arc::new(JobProcessor::new()),
-        );
+        ));
 
         broker
             .subscribe_contracts(&[sample_contract().id()].into())
@@ -665,7 +665,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
-        let broker = Broker::new(
+        let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 Default::default(),
                 Default::default(),
@@ -675,7 +675,7 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
-        );
+        ));
 
         broker
             .subscribe_contracts(&[sample_contract().id()].into())
@@ -742,13 +742,13 @@ mod tests {
                 .await;
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
-        let broker = Broker::new(
+        let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(cash, positions, vec![])),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
-        );
+        ));
 
         broker
             .subscribe_contracts(&[sample_contract().id(), jpy_contract().id()].into())
@@ -865,7 +865,7 @@ mod tests {
         let database =
             create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
                 .await;
-        let broker = Broker::new(
+        let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
                 sample_positions(),
@@ -875,7 +875,7 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(JobProcessor::new()),
-        );
+        ));
 
         broker
             .subscribe_contracts(&[jpy_contract().id()].into())
@@ -993,7 +993,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let executor = ToolExecutor::new(
-            Broker::new(
+            Arc::new(Broker::new(
                 Arc::new(StubBrokerClient::new(
                     sample_cash(),
                     sample_positions(),
@@ -1003,7 +1003,7 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(JobProcessor::new()),
-            ),
+            )),
             timer.clone(),
             Arc::new(TursoTradeStore::new(database)),
             ToolExecutorConfig::new(
