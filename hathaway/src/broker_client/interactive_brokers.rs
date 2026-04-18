@@ -302,6 +302,12 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         && summary.account == self.account_id
                         && summary.currency.as_str() != BASE_CURRENCY_PSEUDO_CODE =>
                 {
+                    info!(
+                        account = summary.account,
+                        currency = summary.currency,
+                        tag = summary.tag,
+                        "account summary entry received"
+                    );
                     *cash.entry(summary.currency.parse()?).or_default() +=
                         summary.value.parse::<Decimal>()?
                 }
@@ -310,7 +316,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         account = summary.account,
                         currency = summary.currency,
                         tag = summary.tag,
-                        "skipping account summary entry"
+                        "account summary entry skipped"
                     );
                 }
                 AccountSummaryResult::End => break,

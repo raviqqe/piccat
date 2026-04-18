@@ -5,11 +5,11 @@ services:
       dockerfile: hathaway/Dockerfile
       args:
         FEATURES: postgres,valkey
-    # TODO Watch files.
-    # develop:
-    #   watch:
-    #     - action: rebuild
-    #       path: ./hathaway
+        PROFILE: dev
+    develop:
+      watch:
+        - action: rebuild
+          path: hathaway/src
     depends_on:
       ib-gateway:
         condition: service_healthy
@@ -46,6 +46,10 @@ services:
   ib-gateway:
     build:
       context: ib-gateway
+    develop:
+      watch:
+        - action: rebuild
+          path: ib-gateway
     environment:
       EXISTING_SESSION_DETECTED_ACTION: primary
       READ_ONLY_API: no

@@ -2,10 +2,11 @@ FROM rust:1.95.0-alpine@sha256:606fd313a0f49743ee2a7bd49a0914bab7deedb12791f3a84
 COPY . /src
 WORKDIR /src
 RUN apk add build-base
+ARG PROFILE=release
 ARG FEATURES
-RUN cargo build --release --locked --target $(uname -m)-unknown-linux-musl --features $FEATURES,
+RUN cargo build --profile $PROFILE --locked --target $(uname -m)-unknown-linux-musl --features $FEATURES,
 
 FROM scratch
-COPY --from=build /src/target/*-unknown-linux-musl/release/hathaway /hathaway
+COPY --from=build /src/target/*-unknown-linux-musl/*/hathaway /hathaway
 RUN ["/hathaway", "--version"]
 ENTRYPOINT ["/hathaway"]
