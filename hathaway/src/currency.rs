@@ -24,6 +24,11 @@ pub enum Currency {
     Usd,
 }
 
+impl Currency {
+    /// All currencies.
+    pub const ALL: &[Self] = &[Self::Cad, Self::Eur, Self::Jpy, Self::Usd];
+}
+
 impl Display for Currency {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str(match self {
@@ -69,6 +74,14 @@ impl FromStr for Currency {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_all() {
+        assert_eq!(
+            Currency::ALL,
+            &[Currency::Cad, Currency::Eur, Currency::Jpy, Currency::Usd],
+        );
+    }
 
     #[test]
     fn display_uppercase_code() {

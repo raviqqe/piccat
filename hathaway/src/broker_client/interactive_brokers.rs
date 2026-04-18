@@ -16,7 +16,7 @@ use core::{
 use futures::{Stream, stream};
 use ibapi::{
     Client,
-    accounts::{AccountSummaryResult, AccountSummaryTags, PositionUpdate, types::AccountGroup},
+    accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
     market_data::realtime::{TickType, TickTypes},
     orders::{
@@ -25,10 +25,17 @@ use ibapi::{
     },
 };
 use rust_decimal::Decimal;
+use std::sync::LazyLock;
 use tracing::{debug, info, warn};
 
+static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    Currency::ALL
+        .iter()
+        .map(|currency| -> &'static str { format!("$LEDGER:{currency}").leak() })
+        .collect()
+});
+
 const CASH_BALANCE_TAG: &str = "CashBalance";
-const BASE_CURRENCY_PSEUDO_CODE: &str = "BASE";
 const HISTORICAL_VOLATILITY_TICK: &str = "104";
 const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
@@ -288,10 +295,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
         let mut subscription = self
             .client
-            .account_summary(
-                &AccountGroup::from("All"),
-                &[AccountSummaryTags::LEDGER_ALL],
-            )
+            .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
             .await?;
         let mut cash = BTreeMap::new();
 
@@ -299,8 +303,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             match result {
                 AccountSummaryResult::Summary(summary)
                     if summary.tag.as_str() == CASH_BALANCE_TAG
-                        && summary.account == self.account_id
-                        && summary.currency.as_str() != BASE_CURRENCY_PSEUDO_CODE =>
+                        && summary.account == self.account_id =>
                 {
                     info!(
                         account = summary.account,
