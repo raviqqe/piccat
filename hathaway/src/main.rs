@@ -3,9 +3,8 @@
 extern crate alloc;
 
 use alloc::{collections::BTreeSet, sync::Arc};
-use cfg_elif::expr::feature;
 use clap::Parser;
-use core::{error::Error, str::FromStr};
+use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentConfig, Broker, ClockTimer, Currency, InteractiveBrokersBrokerClient, JobProcessor,
@@ -257,14 +256,13 @@ fn initialize_telemetry(
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    let secret_store = feature!(if ("aws") {
-        hathaway::AwsSecretStore::new().await?
-    } else {
-        hathaway::EnvironmentSecretStore::new()
-    });
+    let secret_store = cfg_select! {
+        feature = "aws" => { hathaway::AwsSecretStore::new().await? }
+        _ => { hathaway::EnvironmentSecretStore::new() }
+    };
 
-    let (contract_store, price_tick_store, size_tick_store, trade_store) =
-        feature!(if ("postgres") {
+    let (contract_store, price_tick_store, size_tick_store, trade_store) = cfg_select! {
+        feature = "postgres" => {{
             let pool = PgPool::connect_with({
                 let options: PgConnectOptions = arguments.postgres_url.parse()?;
 
@@ -284,7 +282,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
                 Arc::new(PostgresTradeStore::new(pool)),
             )
-        } else {
+        }}
+        _ => {{
             let database = turso::Builder::new_local(&arguments.turso_database_path)
                 .experimental_custom_types(true)
                 .build()
@@ -298,18 +297,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoTradeStore::new(database)),
             )
-        });
+        }}
+    };
 
     info!(
         model = arguments.openai_model.as_str(),
         "initializing agent",
     );
 
-    let _cache = feature!(if ("valkey") {
-        hathaway::ValkeyCache::new(&arguments.valkey_url).await?
-    } else {
-        hathaway::MemoryCache::new()
-    });
+    let _cache = cfg_select! {
+        feature = "valkey" => { hathaway::ValkeyCache::new(&arguments.valkey_url).await? }
+        _ => { hathaway::MemoryCache::new() }
+    };
 
     let job_processor = Arc::new(JobProcessor::new());
 

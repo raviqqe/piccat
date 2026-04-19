@@ -17,7 +17,6 @@ aws-smithy-http-client = { version = "1.1.12", default-features = false, feature
   "rustls-aws-lc",
 ], optional = true }
 base64 = { version = "0.22.1", optional = true }
-cfg-elif = "0.6.6"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"

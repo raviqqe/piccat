@@ -945,12 +945,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cfg-elif"
-version = "0.6.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a9c20d0fccc9ce23a2418c96f42eb49fab740a42e74c514d077f3031c7f516b"
-
-[[package]]
 name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1865,7 +1859,6 @@ dependencies = [
  "aws-sdk-secretsmanager",
  "aws-smithy-http-client",
  "base64",
- "cfg-elif",
  "chrono",
  "clap",
  "duration-string",
