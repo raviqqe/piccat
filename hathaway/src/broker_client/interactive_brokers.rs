@@ -13,7 +13,7 @@ use core::{
     fmt::{self, Display, Formatter},
     pin::Pin,
 };
-use futures::{Stream, stream};
+use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client, ConnectionOptions,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
@@ -23,6 +23,7 @@ use ibapi::{
         Action, Order, PlaceOrder,
         order_builder::{limit_order, market_order},
     },
+    subscriptions::Subscription,
 };
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
@@ -41,6 +42,13 @@ const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
 const IB_DIVIDENDS_TICK: &str = "456";
 const SHORT_TERM_VOLUME_TICK: &str = "595";
+const GENERIC_TICKS: [&str; 5] = [
+    HISTORICAL_VOLATILITY_TICK,
+    IMPLIED_VOLATILITY_TICK,
+    MISC_STATS_TICK,
+    IB_DIVIDENDS_TICK,
+    SHORT_TERM_VOLUME_TICK,
+];
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 
 macro_rules! handle_notice {
@@ -101,6 +109,18 @@ impl InteractiveBrokersBrokerClient {
         })
     }
 
+    fn tick_stream(
+        subscription: Subscription<TickTypes>,
+    ) -> impl Stream<Item = Result<TickSet, BrokerClientError>> + Send {
+        stream::unfold(subscription, |mut subscription| async move {
+            match subscription.next().await? {
+                Ok(TickTypes::SnapshotEnd) => None,
+                Ok(types) => Some((Self::convert_ticks(types), subscription)),
+                Err(error) => Some((Err(error.into()), subscription)),
+            }
+        })
+    }
+
     fn convert_ticks(types: TickTypes) -> Result<TickSet, BrokerClientError> {
         macro_rules! try_tick_type {
             ($type:expr) => {
@@ -120,6 +140,7 @@ impl InteractiveBrokersBrokerClient {
         let mut sizes = vec![];
 
         match types {
+            // TODO Allow negative prices.
             TickTypes::Price(tick) if tick.price > 0.0 => {
                 prices.push(Tick::new(
                     try_tick_type!(tick.tick_type),
@@ -134,6 +155,7 @@ impl InteractiveBrokersBrokerClient {
                     now,
                 ));
             }
+            // TODO Allow negative prices.
             TickTypes::PriceSize(tick) if tick.price > 0.0 => {
                 prices.push(Tick::new(
                     try_tick_type!(tick.price_tick_type),
@@ -389,26 +411,25 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             "subscribing to market data"
         );
 
-        Ok(Box::pin(stream::unfold(
-            self.client
-                .market_data(&contract.into())
-                .generic_ticks(&[
-                    MISC_STATS_TICK,
-                    HISTORICAL_VOLATILITY_TICK,
-                    IMPLIED_VOLATILITY_TICK,
-                    SHORT_TERM_VOLUME_TICK,
-                    IB_DIVIDENDS_TICK,
-                ])
-                .subscribe()
-                .await?,
-            |mut subscription| async move {
-                match subscription.next().await {
-                    Some(Ok(types)) => Some((Self::convert_ticks(types), subscription)),
-                    Some(Err(error)) => Some((Err(error.into()), subscription)),
-                    None => None,
-                }
-            },
-        )))
+        let contract = Contract::from(contract);
+
+        Ok(Box::pin(
+            Self::tick_stream(
+                self.client
+                    .market_data(&contract)
+                    .generic_ticks(&GENERIC_TICKS)
+                    .snapshot()
+                    .subscribe()
+                    .await?,
+            )
+            .chain(Self::tick_stream(
+                self.client
+                    .market_data(&contract)
+                    .generic_ticks(&GENERIC_TICKS)
+                    .subscribe()
+                    .await?,
+            )),
+        ))
     }
 
     async fn submit_order(
