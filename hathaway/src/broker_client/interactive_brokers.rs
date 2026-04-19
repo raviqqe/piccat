@@ -15,7 +15,7 @@ use core::{
 };
 use futures::{Stream, stream};
 use ibapi::{
-    Client,
+    Client, ConnectionOptions,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
     market_data::realtime::{TickType, TickTypes},
@@ -84,8 +84,14 @@ impl InteractiveBrokersBrokerClient {
         address: &str,
         client_id: i32,
         account_id: &str,
+        nagle: bool,
     ) -> Result<Self, BrokerClientError> {
-        let client = Client::connect(address, client_id).await?;
+        let client = Client::connect_with_options(
+            address,
+            client_id,
+            ConnectionOptions::default().tcp_no_delay(!nagle),
+        )
+        .await?;
 
         client.next_valid_order_id().await?;
 
@@ -580,7 +586,7 @@ mod tests {
         const ACCOUNT_ID: &str = "DU0000000";
 
         async fn create_client(client_id: i32) -> InteractiveBrokersBrokerClient {
-            InteractiveBrokersBrokerClient::new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID)
+            InteractiveBrokersBrokerClient::new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID, false)
                 .await
                 .unwrap()
         }
