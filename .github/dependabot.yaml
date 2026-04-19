@@ -14,7 +14,7 @@ updates:
   - package-ecosystem: github-actions
     directories:
       - /
-      - /.github/actions
+      - /.github/actions/*
     schedule:
       interval: daily
   - package-ecosystem: npm
