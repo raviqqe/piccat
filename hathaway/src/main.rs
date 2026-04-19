@@ -83,6 +83,9 @@ struct Arguments {
     /// The TWS API client ID.
     #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
     ib_client_id: i32,
+    /// Whether Nagle's algorithm is enabled on the TWS API connection.
+    #[arg(long, env, default_value_t = false)]
+    ib_nagle: bool,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -318,6 +321,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 &arguments.ib_gateway_address,
                 arguments.ib_client_id,
                 &secret_store.get("ib_account_id").await?,
+                arguments.ib_nagle,
             )
             .await?,
         ),
