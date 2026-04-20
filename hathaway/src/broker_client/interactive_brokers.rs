@@ -18,7 +18,10 @@ use ibapi::{
     Client, ConnectionOptions,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
-    market_data::realtime::{TickType, TickTypes},
+    market_data::{
+        MarketDataType,
+        realtime::{TickType, TickTypes},
+    },
     orders::{
         Action, Order, PlaceOrder,
         order_builder::{limit_order, market_order},
@@ -103,6 +106,12 @@ impl InteractiveBrokersBrokerClient {
 
         client.next_valid_order_id().await?;
 
+        if is_paper_account(account_id) {
+            client
+                .switch_market_data_type(MarketDataType::Delayed)
+                .await?;
+        }
+
         Ok(Self {
             client,
             account_id: account_id.into(),
@@ -130,7 +139,6 @@ impl InteractiveBrokersBrokerClient {
                         warn!(?tick_type, "skipping unsupported tick type");
                         return Ok(Default::default());
                     }
-                    Err(error) => return Err(error.into()),
                 }
             };
         }
@@ -192,14 +200,12 @@ impl InteractiveBrokersBrokerClient {
 
 #[derive(Debug, PartialEq)]
 pub enum TickTypeError {
-    Delayed(TickType),
     Unsupported(TickType),
 }
 
 impl Display for TickTypeError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::Delayed(tick_type) => write!(formatter, "delayed tick type: {tick_type:?}"),
             Self::Unsupported(tick_type) => {
                 write!(formatter, "unsupported tick type: {tick_type:?}")
             }
@@ -237,20 +243,20 @@ impl TryFrom<TickType> for crate::TickType {
 
     fn try_from(tick_type: TickType) -> Result<Self, Self::Error> {
         match tick_type {
-            TickType::Open => Ok(Self::Open),
-            TickType::High => Ok(Self::High),
-            TickType::Low => Ok(Self::Low),
-            TickType::Close => Ok(Self::Close),
-            TickType::Last => Ok(Self::Last),
-            TickType::Bid => Ok(Self::Bid),
-            TickType::Ask => Ok(Self::Ask),
+            TickType::Open | TickType::DelayedOpen => Ok(Self::Open),
+            TickType::High | TickType::DelayedHigh => Ok(Self::High),
+            TickType::Low | TickType::DelayedLow => Ok(Self::Low),
+            TickType::Close | TickType::DelayedClose => Ok(Self::Close),
+            TickType::Last | TickType::DelayedLast | TickType::DelayedLastSize => Ok(Self::Last),
+            TickType::Bid | TickType::DelayedBid | TickType::DelayedBidSize => Ok(Self::Bid),
+            TickType::Ask | TickType::DelayedAsk | TickType::DelayedAskSize => Ok(Self::Ask),
             TickType::High13Week => Ok(Self::ThirteenWeekHigh),
             TickType::Low13Week => Ok(Self::ThirteenWeekLow),
             TickType::High26Week => Ok(Self::TwentySixWeekHigh),
             TickType::Low26Week => Ok(Self::TwentySixWeekLow),
             TickType::High52Week => Ok(Self::FiftyTwoWeekHigh),
             TickType::Low52Week => Ok(Self::FiftyTwoWeekLow),
-            TickType::Volume => Ok(Self::Volume),
+            TickType::Volume | TickType::DelayedVolume => Ok(Self::Volume),
             TickType::BidSize => Ok(Self::Bid),
             TickType::AskSize => Ok(Self::Ask),
             TickType::LastSize => Ok(Self::Last),
@@ -260,25 +266,6 @@ impl TryFrom<TickType> for crate::TickType {
             TickType::ShortTermVolume3Min => Ok(Self::ThreeMinuteVolume),
             TickType::ShortTermVolume5Min => Ok(Self::FiveMinuteVolume),
             TickType::ShortTermVolume10Min => Ok(Self::TenMinuteVolume),
-            TickType::DelayedOpen
-            | TickType::DelayedHigh
-            | TickType::DelayedLow
-            | TickType::DelayedClose
-            | TickType::DelayedLast
-            | TickType::DelayedBid
-            | TickType::DelayedAsk
-            | TickType::DelayedVolume
-            | TickType::DelayedBidSize
-            | TickType::DelayedAskSize
-            | TickType::DelayedLastSize
-            | TickType::DelayedBidOption
-            | TickType::DelayedAskOption
-            | TickType::DelayedLastOption
-            | TickType::DelayedModelOption
-            | TickType::DelayedLastTimestamp
-            | TickType::DelayedHalted
-            | TickType::DelayedYieldBid
-            | TickType::DelayedYieldAsk => Err(TickTypeError::Delayed(tick_type)),
             _ => Err(TickTypeError::Unsupported(tick_type)),
         }
     }
@@ -585,8 +572,31 @@ mod tests {
     }
 
     #[test]
-    fn reject_delayed_tick() {
-        assert!(crate::TickType::try_from(TickType::DelayedOpen).is_err());
+    fn convert_delayed_tick() {
+        assert_eq!(TickType::DelayedOpen.try_into(), Ok(crate::TickType::Open));
+        assert_eq!(
+            TickType::DelayedClose.try_into(),
+            Ok(crate::TickType::Close),
+        );
+        assert_eq!(TickType::DelayedBid.try_into(), Ok(crate::TickType::Bid));
+        assert_eq!(TickType::DelayedAsk.try_into(), Ok(crate::TickType::Ask));
+        assert_eq!(TickType::DelayedLast.try_into(), Ok(crate::TickType::Last));
+        assert_eq!(
+            TickType::DelayedBidSize.try_into(),
+            Ok(crate::TickType::Bid),
+        );
+        assert_eq!(
+            TickType::DelayedAskSize.try_into(),
+            Ok(crate::TickType::Ask),
+        );
+        assert_eq!(
+            TickType::DelayedLastSize.try_into(),
+            Ok(crate::TickType::Last),
+        );
+        assert_eq!(
+            TickType::DelayedVolume.try_into(),
+            Ok(crate::TickType::Volume),
+        );
     }
 
     #[test]
