@@ -417,7 +417,6 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             Self::tick_stream(
                 self.client
                     .market_data(&contract)
-                    .generic_ticks(&GENERIC_TICKS)
                     .snapshot()
                     .subscribe()
                     .await?,
