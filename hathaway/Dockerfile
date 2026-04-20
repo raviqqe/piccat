@@ -4,15 +4,9 @@ WORKDIR /src
 RUN apk add build-base
 ARG PROFILE=release
 ARG FEATURES
-RUN --mount=type=cache,target=/src/target \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/usr/local/cargo/registry <<EOF
-  set -e
-  cargo build --profile $PROFILE --locked --target $(uname -m)-unknown-linux-musl --features $FEATURES,
-  cp target/*-unknown-linux-musl/*/hathaway /hathaway
-EOF
+RUN cargo build --profile $PROFILE --locked --target $(uname -m)-unknown-linux-musl --features $FEATURES,
 
 FROM scratch
-COPY --from=build /hathaway /hathaway
+COPY --from=build /src/target/*-unknown-linux-musl/*/hathaway /hathaway
 RUN ["/hathaway", "--version"]
 ENTRYPOINT ["/hathaway"]
