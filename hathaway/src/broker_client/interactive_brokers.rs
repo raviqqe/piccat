@@ -247,9 +247,16 @@ impl TryFrom<TickType> for crate::TickType {
             TickType::High | TickType::DelayedHigh => Ok(Self::High),
             TickType::Low | TickType::DelayedLow => Ok(Self::Low),
             TickType::Close | TickType::DelayedClose => Ok(Self::Close),
-            TickType::Last | TickType::DelayedLast | TickType::DelayedLastSize => Ok(Self::Last),
-            TickType::Bid | TickType::DelayedBid | TickType::DelayedBidSize => Ok(Self::Bid),
-            TickType::Ask | TickType::DelayedAsk | TickType::DelayedAskSize => Ok(Self::Ask),
+            TickType::Last
+            | TickType::LastSize
+            | TickType::DelayedLast
+            | TickType::DelayedLastSize => Ok(Self::Last),
+            TickType::Bid | TickType::BidSize | TickType::DelayedBid | TickType::DelayedBidSize => {
+                Ok(Self::Bid)
+            }
+            TickType::Ask | TickType::AskSize | TickType::DelayedAsk | TickType::DelayedAskSize => {
+                Ok(Self::Ask)
+            }
             TickType::High13Week => Ok(Self::ThirteenWeekHigh),
             TickType::Low13Week => Ok(Self::ThirteenWeekLow),
             TickType::High26Week => Ok(Self::TwentySixWeekHigh),
@@ -257,9 +264,6 @@ impl TryFrom<TickType> for crate::TickType {
             TickType::High52Week => Ok(Self::FiftyTwoWeekHigh),
             TickType::Low52Week => Ok(Self::FiftyTwoWeekLow),
             TickType::Volume | TickType::DelayedVolume => Ok(Self::Volume),
-            TickType::BidSize => Ok(Self::Bid),
-            TickType::AskSize => Ok(Self::Ask),
-            TickType::LastSize => Ok(Self::Last),
             TickType::AvgVolume => Ok(Self::AverageVolume),
             TickType::OptionHistoricalVol => Ok(Self::HistoricalVolatility),
             TickType::OptionImpliedVol => Ok(Self::ImpliedVolatility),
