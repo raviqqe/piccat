@@ -15,7 +15,10 @@ use crate::{
 };
 use alloc::sync::Arc;
 use futures::future::try_join_all;
-use opentelemetry::metrics::{Counter, Meter};
+use opentelemetry::{
+    KeyValue,
+    metrics::{Counter, Meter},
+};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
@@ -86,10 +89,12 @@ impl ToolExecutor {
             }
         };
 
-        self.tool_calls.add(1, &[]);
+        let attributes = [KeyValue::new("name", input.value().name())];
+
+        self.tool_calls.add(1, &attributes);
 
         if let Some(error) = output.error() {
-            self.tool_calls_failed.add(1, &[]);
+            self.tool_calls_failed.add(1, &attributes);
             error!(
                 tool = input.value().name(),
                 id = input.id(),
@@ -97,7 +102,7 @@ impl ToolExecutor {
                 "tool failed",
             );
         } else {
-            self.tool_calls_succeeded.add(1, &[]);
+            self.tool_calls_succeeded.add(1, &attributes);
             info!(
                 tool = input.value().name(),
                 id = input.id(),
