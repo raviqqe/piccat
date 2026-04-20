@@ -27,7 +27,7 @@ pub enum ToolInput {
 
 impl ToolInput {
     /// Returns a name.
-    pub const fn name(&self) -> &str {
+    pub const fn name(&self) -> &'static str {
         match self {
             Self::QueryPortfolio => "query_portfolio",
             Self::QueryContract(_) => "query_contract",
