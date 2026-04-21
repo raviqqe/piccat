@@ -27,7 +27,7 @@ use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 #[cfg(feature = "otel")]
 use opentelemetry_sdk::{
     logs::SdkLoggerProvider,
-    metrics::{PeriodicReader, SdkMeterProvider},
+    metrics::{PeriodicReader, SdkMeterProvider, Temporality},
     trace::SdkTracerProvider,
 };
 use rust_decimal::Decimal;
@@ -55,6 +55,8 @@ const DEFAULT_ERROR_BACKOFF: &str = "10s";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
+#[cfg(feature = "otel")]
+const DEFAULT_OTEL_METRICS_TEMPORALITY: &str = "cumulative";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_CURRENCIES: &str = "JPY,USD";
@@ -66,6 +68,25 @@ enum OtelExporter {
     Otlp,
     Console,
     None,
+}
+
+#[cfg(feature = "otel")]
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum OtelTemporality {
+    Cumulative,
+    Delta,
+    LowMemory,
+}
+
+#[cfg(feature = "otel")]
+impl From<OtelTemporality> for Temporality {
+    fn from(temporality: OtelTemporality) -> Self {
+        match temporality {
+            OtelTemporality::Cumulative => Self::Cumulative,
+            OtelTemporality::Delta => Self::Delta,
+            OtelTemporality::LowMemory => Self::LowMemory,
+        }
+    }
 }
 
 #[derive(clap::Parser)]
@@ -137,6 +158,10 @@ struct Arguments {
     #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_metrics_exporter: OtelExporter,
+    /// The OpenTelemetry metrics temporality.
+    #[cfg(feature = "otel")]
+    #[arg(long, env, default_value = DEFAULT_OTEL_METRICS_TEMPORALITY, value_enum)]
+    otel_metrics_temporality: OtelTemporality,
     /// The OpenTelemetry traces exporter.
     #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
@@ -177,6 +202,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let _providers = initialize_telemetry(
         arguments.otel_logs_exporter,
         arguments.otel_metrics_exporter,
+        arguments.otel_metrics_temporality,
         arguments.otel_traces_exporter,
     )?;
 
@@ -196,6 +222,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 fn initialize_telemetry(
     logs_exporter: OtelExporter,
     metrics_exporter: OtelExporter,
+    metrics_temporality: OtelTemporality,
     traces_exporter: OtelExporter,
 ) -> Result<(SdkLoggerProvider, SdkMeterProvider, SdkTracerProvider), Box<dyn Error>> {
     let mut logger_builder = SdkLoggerProvider::builder();
@@ -221,12 +248,18 @@ fn initialize_telemetry(
             PeriodicReader::builder(
                 opentelemetry_otlp::MetricExporter::builder()
                     .with_tonic()
+                    .with_temporality(metrics_temporality.into())
                     .build()?,
             )
             .build(),
         ),
         OtelExporter::Console => meter_builder.with_reader(
-            PeriodicReader::builder(opentelemetry_stdout::MetricExporter::default()).build(),
+            PeriodicReader::builder(
+                opentelemetry_stdout::MetricExporter::builder()
+                    .with_temporality(metrics_temporality.into())
+                    .build(),
+            )
+            .build(),
         ),
         OtelExporter::None => meter_builder,
     };
