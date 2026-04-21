@@ -23,7 +23,7 @@ use ibapi::{
         realtime::{TickType, TickTypes},
     },
     orders::{
-        Action, Order, PlaceOrder,
+        Action, Order, PlaceOrder, TimeInForce,
         order_builder::{limit_order, market_order},
     },
     subscriptions::Subscription,
@@ -445,6 +445,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                     .build(),
                 &Order {
                     account: self.account_id.clone(),
+                    tif: TimeInForce::FillOrKill,
                     ..match order.r#type() {
                         OrderType::Limit { price } => limit_order(
                             order.side().into(),
@@ -469,8 +470,19 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         "order status",
                     );
 
-                    if status.status == "Filled" {
-                        return Ok(OrderFulfillment::new(status.average_fill_price.try_into()?));
+                    match status.status.as_str() {
+                        "Filled" => {
+                            return Ok(OrderFulfillment::new(
+                                status.average_fill_price.try_into()?,
+                            ));
+                        }
+                        "ApiCancelled" | "Cancelled" | "Inactive" => {
+                            return Err(BrokerClientError::new(format!(
+                                "order {order_id} ended without a fill with status: {}",
+                                status.status,
+                            )));
+                        }
+                        _ => {}
                     }
                 }
                 PlaceOrder::Message(notice) => handle_notice!(notice, "order"),
@@ -480,9 +492,9 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             }
         }
 
-        Err(BrokerClientError::new(
-            "order completed without a fill price",
-        ))
+        Err(BrokerClientError::new(format!(
+            "order {order_id} completed without a fill price",
+        )))
     }
 }
 
