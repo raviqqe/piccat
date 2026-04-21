@@ -74,9 +74,9 @@ impl Agent {
 mod tests {
     use super::*;
     use crate::{
-        Broker, Contract, ContractId, ContractStore, ContractValue, Currency, OrderSide, OrderType,
-        OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType, TursoContractStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
+        OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::StubAiClient,
         broker_client::StubBrokerClient,
         job_processor::JobProcessor,
@@ -224,7 +224,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             timer.clone(),
-            Arc::new(TursoTradeStore::new(database)),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             executor_config,
             &opentelemetry::global::meter("hathaway"),
         );

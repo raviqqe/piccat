@@ -2,8 +2,10 @@
 
 use super::StoreError;
 use crate::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, trade_store::TradeStore,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, timer::Timer,
+    trade_store::TradeStore,
 };
+use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -12,15 +14,15 @@ use tracing::debug;
 use uuid::Uuid;
 
 /// A trade store backed by PostgreSQL.
-#[derive(Debug)]
 pub struct PostgresTradeStore {
     pool: PgPool,
+    timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl PostgresTradeStore {
     /// Creates a store.
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+        Self { pool, timer }
     }
 }
 
@@ -31,16 +33,19 @@ impl TradeStore for PostgresTradeStore {
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError> {
+        let now = self.timer.now().await;
+
         match result {
             Ok(fulfillment) => {
                 debug!(%order_id, "recording order fulfillment");
 
                 sqlx::query(
                     "insert into order_fulfillments (order_id, price, created_at)
-                     values ($1, $2, now())",
+                     values ($1, $2, $3)",
                 )
                 .bind(order_id)
                 .bind(fulfillment.price())
+                .bind(now)
                 .execute(&self.pool)
                 .await?;
             }
@@ -49,10 +54,11 @@ impl TradeStore for PostgresTradeStore {
 
                 sqlx::query(
                     "insert into order_failures (order_id, message, created_at)
-                     values ($1, $2, now())",
+                     values ($1, $2, $3)",
                 )
                 .bind(order_id)
                 .bind(message)
+                .bind(now)
                 .execute(&self.pool)
                 .await?;
             }
@@ -165,17 +171,19 @@ impl TradeStore for PostgresTradeStore {
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), "creating order");
 
+        let created_at = self.timer.now().await;
         let mut transaction = self.pool.begin().await?;
 
         let order_row = sqlx::query(
-            "insert into orders (contract_id, buy, quantity, paper) \
-             values ($1, $2, $3, $4) \
-             returning id, created_at",
+            "insert into orders (contract_id, buy, quantity, paper, created_at) \
+             values ($1, $2, $3, $4, $5) \
+             returning id",
         )
         .bind(order_value.contract_id().value() as i32)
         .bind(order_value.side() == OrderSide::Buy)
         .bind(order_value.quantity())
         .bind(paper)
+        .bind(created_at)
         .fetch_one(&mut *transaction)
         .await?;
 
@@ -186,7 +194,7 @@ impl TradeStore for PostgresTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             paper,
-            order_row.try_get("created_at")?,
+            created_at,
         );
 
         if let OrderType::Limit { price } = order.r#type() {
@@ -249,13 +257,13 @@ impl TryFrom<&PgRow> for Order {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::trade_store_tests, *};
-    use crate::{PostgresContractStore, postgres_test::create_pool};
+    use crate::{ClockTimer, PostgresContractStore, postgres_test::create_pool};
 
     trade_store_tests!({
         let pool = create_pool().await;
         (
             PostgresContractStore::new(pool.clone()),
-            PostgresTradeStore::new(pool),
+            PostgresTradeStore::new(pool, Arc::new(ClockTimer::new())),
         )
     });
 
@@ -271,7 +279,7 @@ mod tests {
             .await
             .unwrap()
             .id();
-        let store = PostgresTradeStore::new(pool);
+        let store = PostgresTradeStore::new(pool, Arc::new(ClockTimer::new()));
 
         let order = store
             .create_order(

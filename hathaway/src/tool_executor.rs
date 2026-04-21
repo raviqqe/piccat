@@ -416,10 +416,10 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TursoContractStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
-        tool::OrderResultListInput,
+        ClockTimer, ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        store::turso::create_test_database, timer::StubTimer, tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -479,7 +479,10 @@ mod tests {
 
     async fn create_executor(times: Vec<DateTime<Utc>>) -> (ToolExecutor, Arc<TursoTradeStore>) {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone()));
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
         let broker = Arc::new(Broker::new(
@@ -797,7 +800,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(TursoTradeStore::new(database)),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -870,7 +873,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(TursoTradeStore::new(database)),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
                 50,
@@ -997,7 +1000,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(TursoTradeStore::new(database)),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1117,7 +1120,7 @@ mod tests {
                 Arc::new(JobProcessor::new()),
             )),
             timer.clone(),
-            Arc::new(TursoTradeStore::new(database)),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
