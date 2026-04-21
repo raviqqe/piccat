@@ -264,6 +264,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         _ => { hathaway::EnvironmentSecretStore::new() }
     };
 
+    let timer = Arc::new(ClockTimer::new());
+
     let (contract_store, price_tick_store, size_tick_store, trade_store) = cfg_select! {
         feature = "postgres" => {{
             let pool = PgPool::connect_with({
@@ -283,7 +285,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresContractStore::new(pool.clone())),
                 Arc::new(PostgresPriceTickStore::new(pool.clone())),
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
-                Arc::new(PostgresTradeStore::new(pool)),
+                Arc::new(PostgresTradeStore::new(pool, timer.clone())),
             )
         }}
         _ => {{
@@ -298,7 +300,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoTradeStore::new(database)),
+                Arc::new(TursoTradeStore::new(database, timer.clone())),
             )
         }}
     };
@@ -331,7 +333,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         job_processor.clone(),
     ));
 
-    let timer = Arc::new(ClockTimer::new());
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
     let meter = opentelemetry::global::meter(SCOPE_NAME);
 

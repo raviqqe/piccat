@@ -17,7 +17,6 @@ use turso::{
 };
 
 /// A size tick store backed by Turso.
-#[derive(Clone, Debug)]
 pub struct TursoSizeTickStore {
     database: Database,
 }

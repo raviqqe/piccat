@@ -18,7 +18,6 @@ use turso::{
 };
 
 /// A price tick store backed by Turso.
-#[derive(Clone, Debug)]
 pub struct TursoPriceTickStore {
     database: Database,
 }

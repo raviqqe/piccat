@@ -15,7 +15,6 @@ use turso::{
 };
 
 /// A contract store backed by Turso.
-#[derive(Clone, Debug)]
 pub struct TursoContractStore {
     database: Database,
 }

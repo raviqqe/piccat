@@ -9,7 +9,6 @@ use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
 
 /// A price tick store backed by PostgreSQL.
-#[derive(Debug)]
 pub struct PostgresPriceTickStore {
     pool: PgPool,
 }

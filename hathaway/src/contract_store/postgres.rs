@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 
 /// A contract store backed by PostgreSQL.
-#[derive(Debug)]
 pub struct PostgresContractStore {
     pool: PgPool,
 }

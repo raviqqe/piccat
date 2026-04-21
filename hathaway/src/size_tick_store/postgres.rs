@@ -8,7 +8,6 @@ use core::str::FromStr;
 use sqlx::{PgPool, Row};
 
 /// A size tick store backed by PostgreSQL.
-#[derive(Debug)]
 pub struct PostgresSizeTickStore {
     pool: PgPool,
 }

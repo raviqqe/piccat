@@ -9,7 +9,9 @@ use crate::{
             format_timestamp, integer_column, optional_text_column, parse_timestamp, text_column,
         },
     },
+    timer::Timer,
 };
+use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use turso::{
@@ -19,15 +21,15 @@ use turso::{
 use uuid::Uuid;
 
 /// A trade store backed by Turso.
-#[derive(Clone, Debug)]
 pub struct TursoTradeStore {
     database: Database,
+    timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl TursoTradeStore {
     /// Creates a store.
-    pub const fn new(database: Database) -> Self {
-        Self { database }
+    pub fn new(database: Database, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+        Self { database, timer }
     }
 }
 
@@ -39,6 +41,7 @@ impl TradeStore for TursoTradeStore {
         result: &Result<OrderFulfillment, String>,
     ) -> Result<(), StoreError> {
         let connection = self.database.connect()?;
+        let now = format_timestamp(self.timer.now().await);
 
         match result {
             Ok(fulfillment) => {
@@ -46,11 +49,7 @@ impl TradeStore for TursoTradeStore {
                     .execute(
                         "insert into order_fulfillments (order_id, price, created_at) \
                          values (?1, ?2, ?3)",
-                        (
-                            order_id.to_string(),
-                            fulfillment.price().to_string(),
-                            format_timestamp(Utc::now()),
-                        ),
+                        (order_id.to_string(), fulfillment.price().to_string(), now),
                     )
                     .await?;
             }
@@ -59,11 +58,7 @@ impl TradeStore for TursoTradeStore {
                     .execute(
                         "insert into order_failures (order_id, message, created_at) \
                          values (?1, ?2, ?3)",
-                        (
-                            order_id.to_string(),
-                            message.clone(),
-                            format_timestamp(Utc::now()),
-                        ),
+                        (order_id.to_string(), message.clone(), now),
                     )
                     .await?;
             }
@@ -185,7 +180,7 @@ impl TradeStore for TursoTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             paper,
-            Utc::now(),
+            self.timer.now().await,
         );
 
         let mut connection = self.database.connect()?;
@@ -265,13 +260,13 @@ fn order_result_from_row(
 #[cfg(test)]
 mod tests {
     use super::{super::test::trade_store_tests, *};
-    use crate::{TursoContractStore, store::turso::create_test_database};
+    use crate::{ClockTimer, TursoContractStore, store::turso::create_test_database};
 
     trade_store_tests!({
         let database = create_test_database().await;
         (
             TursoContractStore::new(database.clone()),
-            TursoTradeStore::new(database),
+            TursoTradeStore::new(database, Arc::new(ClockTimer::new())),
         )
     });
 }
