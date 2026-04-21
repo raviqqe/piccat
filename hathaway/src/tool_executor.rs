@@ -8,8 +8,9 @@ use crate::{
     broker::Broker,
     timer::Timer,
     tool::{
-        ContractInput, MarketDataInput, OrderResultInput, OrderResultOutput, OrderSubmissionInput,
-        SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        ContractInput, MarketDataInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
+        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput,
+        ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -77,6 +78,9 @@ impl ToolExecutor {
             ToolInput::QueryMarketData(value) => {
                 ToolOutput::QueryMarketData(self.market_data(value).await)
             }
+            ToolInput::QueryOrderResultList(value) => {
+                ToolOutput::QueryOrderResultList(self.order_results(value).await)
+            }
             ToolInput::QueryOrderResult(value) => {
                 ToolOutput::QueryOrderResult(self.order_result(value).await)
             }
@@ -132,6 +136,31 @@ impl ToolExecutor {
         info!(contract_id = %input.contract_id, "querying market data");
 
         Ok(self.broker.market_data(input.contract_id).await?.into())
+    }
+
+    async fn order_results(
+        &self,
+        input: &OrderResultListInput,
+    ) -> Result<Vec<OrderResultOutput>, ToolError> {
+        info!(duration = ?input.duration, "querying recent order results");
+
+        let to = self.timer.now().await;
+        let from = to
+            .checked_sub_signed(chrono::Duration::from_std(input.duration).map_err(|error| {
+                ToolError::Execution(format!("invalid look-back duration: {error}"))
+            })?)
+            .ok_or_else(|| ToolError::Execution("look-back duration overflow".into()))?;
+
+        Ok(self
+            .trade_store
+            .order_results(from, to)
+            .await?
+            .into_iter()
+            .map(|(order, result)| OrderResultOutput {
+                order,
+                result: Some(result),
+            })
+            .collect())
     }
 
     async fn order_result(
@@ -390,6 +419,7 @@ mod tests {
         ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TursoContractStore,
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
         job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
+        tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -447,7 +477,7 @@ mod tests {
         database
     }
 
-    async fn create_executor() -> (ToolExecutor, Arc<TursoTradeStore>) {
+    async fn create_executor(times: Vec<DateTime<Utc>>) -> (ToolExecutor, Arc<TursoTradeStore>) {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let trade_store = Arc::new(TursoTradeStore::new(database.clone()));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
@@ -471,7 +501,7 @@ mod tests {
 
         let executor = ToolExecutor::new(
             broker,
-            Arc::new(StubTimer::new(vec![])),
+            Arc::new(StubTimer::new(times)),
             trade_store.clone(),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -489,7 +519,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_portfolio() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new("call-1".into(), ToolInput::QueryPortfolio);
 
         let output = executor.execute(&input).await;
@@ -504,7 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_contract() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract".into(),
             ToolInput::QueryContract(ContractInput {
@@ -526,7 +556,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_contract_for_unknown_symbol() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract-new".into(),
             ToolInput::QueryContract(ContractInput {
@@ -547,7 +577,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_market_data() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-2".into(),
             ToolInput::QueryMarketData(MarketDataInput {
@@ -567,7 +597,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_order_result_not_found() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-4".into(),
             ToolInput::QueryOrderResult(OrderResultInput {
@@ -584,8 +614,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn execute_query_order_result_list_when_empty() {
+        let (executor, _) = create_executor(vec![Utc::now()]).await;
+        let input = ToolCall::new(
+            "call-list-empty".into(),
+            ToolInput::QueryOrderResultList(OrderResultListInput {
+                duration: Duration::from_secs(3_600),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::QueryOrderResultList(Ok(results)) = output.value() else {
+            panic!("expected order result list");
+        };
+        assert!(results.is_empty());
+    }
+
+    #[tokio::test]
+    async fn execute_query_order_result_list_after_submission() {
+        let (executor, _) = create_executor(vec![Utc::now()]).await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-submit-list".into(),
+                ToolInput::SubmitOrder(OrderSubmissionInput {
+                    order: OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150_00, 2),
+                        },
+                        Decimal::new(1, 0),
+                    ),
+                    rationale: "A sufficiently long rationale that satisfies the minimum length \
+                                enforced by the tool executor configuration."
+                        .into(),
+                }),
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-list".into(),
+                ToolInput::QueryOrderResultList(OrderResultListInput {
+                    duration: Duration::from_secs(3_600),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::QueryOrderResultList(Ok(results)) = output.value() else {
+            panic!("expected order result list");
+        };
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].order.contract_id(), sample_contract().id());
+        assert!(matches!(results[0].result, Some(Ok(_))));
+    }
+
+    #[tokio::test]
+    async fn reject_order_result_list_duration_overflow() {
+        let (executor, _) = create_executor(vec![Utc::now()]).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-list-overflow".into(),
+                ToolInput::QueryOrderResultList(OrderResultListInput {
+                    duration: Duration::MAX,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::QueryOrderResultList(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("look-back duration"));
+    }
+
+    #[tokio::test]
     async fn execute_submit_order() {
-        let (executor, store) = create_executor().await;
+        let (executor, store) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-submit".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -641,7 +748,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_submit_order_with_short_rationale() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-short".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -927,7 +1034,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_unsubscribed_contract() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-unsubscribed".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -954,7 +1061,7 @@ mod tests {
 
     #[tokio::test]
     async fn skip_validation_for_sell_order() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-sell".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -980,7 +1087,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_subscribe_contract() {
-        let (executor, _) = create_executor().await;
+        let (executor, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-subscribe".into(),
             ToolInput::SubscribeContract(SubscribeContractInput {

@@ -13,6 +13,8 @@ pub enum ToolOutput {
     QueryContract(Result<Vec<Contract>, ToolError>),
     /// Market data.
     QueryMarketData(Result<Box<MarketData>, ToolError>),
+    /// An order result list.
+    QueryOrderResultList(Result<Vec<OrderResultOutput>, ToolError>),
     /// An order result.
     QueryOrderResult(Result<Box<OrderResultOutput>, ToolError>),
     /// An order submission.
@@ -30,6 +32,7 @@ impl ToolOutput {
             Self::QueryPortfolio(Err(error))
             | Self::QueryContract(Err(error))
             | Self::QueryMarketData(Err(error))
+            | Self::QueryOrderResultList(Err(error))
             | Self::QueryOrderResult(Err(error))
             | Self::SubmitOrder(Err(error))
             | Self::Sleep(Err(error))
@@ -37,6 +40,7 @@ impl ToolOutput {
             Self::QueryPortfolio(Ok(_))
             | Self::QueryContract(Ok(_))
             | Self::QueryMarketData(Ok(_))
+            | Self::QueryOrderResultList(Ok(_))
             | Self::QueryOrderResult(Ok(_))
             | Self::SubmitOrder(Ok(_))
             | Self::Sleep(Ok(_))

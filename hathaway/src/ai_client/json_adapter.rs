@@ -84,6 +84,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
         ToolOutput::QueryContract(value) => serde_json::to_string(value),
         ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
+        ToolOutput::QueryOrderResultList(value) => serde_json::to_string(value),
         ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
         ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
         ToolOutput::Sleep(value) => serde_json::to_string(value),
@@ -96,6 +97,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "query_portfolio" => Ok(ToolInput::QueryPortfolio),
         "query_contract" => Ok(ToolInput::QueryContract(serde_json::from_str(arguments)?)),
         "query_market_data" => Ok(ToolInput::QueryMarketData(serde_json::from_str(arguments)?)),
+        "query_order_result_list" => Ok(ToolInput::QueryOrderResultList(serde_json::from_str(
+            arguments,
+        )?)),
         "query_order_result" => Ok(ToolInput::QueryOrderResult(serde_json::from_str(
             arguments,
         )?)),
@@ -114,11 +118,12 @@ mod tests {
     use crate::{
         ContractId, Currency, JsonToolInput,
         tool::{
-            ContractInput, MarketDataInput, SleepInput, SubscribeContractInput, ToolCall,
-            ToolError, ToolInput, ToolOutput,
+            ContractInput, MarketDataInput, OrderResultListInput, SleepInput,
+            SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
+    use core::time::Duration;
 
     struct FakeJsonAiClient {
         responses: Mutex<Vec<Result<Vec<JsonToolInput>, AiClientError>>>,
@@ -184,7 +189,7 @@ mod tests {
         assert_eq!(
             *inputs[1].value(),
             ToolInput::Sleep(SleepInput {
-                duration: core::time::Duration::from_secs(60)
+                duration: Duration::from_secs(60)
             })
         );
     }
@@ -375,8 +380,22 @@ mod tests {
         assert_eq!(
             deserialize_input("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
             ToolInput::Sleep(SleepInput {
-                duration: core::time::Duration::from_secs(300)
+                duration: Duration::from_secs(300)
             })
+        );
+    }
+
+    #[test]
+    fn deserialize_query_order_result_list_input() {
+        assert_eq!(
+            deserialize_input(
+                "query_order_result_list",
+                r#"{"duration": {"secs": 3600, "nanos": 0}}"#,
+            )
+            .unwrap(),
+            ToolInput::QueryOrderResultList(OrderResultListInput {
+                duration: Duration::from_secs(3_600),
+            }),
         );
     }
 
