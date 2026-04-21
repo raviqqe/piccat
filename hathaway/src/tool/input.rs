@@ -15,6 +15,8 @@ pub enum ToolInput {
     QueryContract(ContractInput),
     /// Queries market data for a contract.
     QueryMarketData(MarketDataInput),
+    /// Queries order results completed within a recent time window.
+    QueryOrderResultList(OrderResultListInput),
     /// Queries the result of an order.
     QueryOrderResult(OrderResultInput),
     /// Submits a trade order.
@@ -32,6 +34,7 @@ impl ToolInput {
             Self::QueryPortfolio => "query_portfolio",
             Self::QueryContract(_) => "query_contract",
             Self::QueryMarketData(_) => "query_market_data",
+            Self::QueryOrderResultList(_) => "query_order_result_list",
             Self::QueryOrderResult(_) => "query_order_result",
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
@@ -54,6 +57,13 @@ pub struct ContractInput {
 pub struct MarketDataInput {
     /// A contract ID to fetch market data for.
     pub contract_id: ContractId,
+}
+
+/// An order result list input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct OrderResultListInput {
+    /// A look-back window measured from the current time.
+    pub duration: Duration,
 }
 
 /// An order result input.
@@ -121,6 +131,13 @@ mod tests {
             })
             .name(),
             "sleep"
+        );
+        assert_eq!(
+            ToolInput::QueryOrderResultList(OrderResultListInput {
+                duration: Duration::ZERO
+            })
+            .name(),
+            "query_order_result_list",
         );
     }
 }

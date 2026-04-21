@@ -99,6 +99,7 @@ You have access to the following tools to observe market state and take actions.
 - **`query_contract`**: Look up a contract by symbol and currency in one of the available currencies above. Returns the contract ID to use in subsequent tool calls. Call this before `subscribe_contract` whenever you need a new symbol.
 - **`query_market_data`**: Retrieve the latest market data for a single contract by its ID. The contract must have been subscribed first with `subscribe_contract`. Selectively inspect contracts you care about rather than fetching all data upfront.
 - **`query_order_result`**: Check the result of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).
+- **`query_order_result_list`**: Review order results (orders that were fulfilled or failed) within a recent look-back window. Use this to audit recent trading activity, assess fills and failures in aggregate, and inform subsequent decisions without juggling individual UUIDs.
 
 ### Action tools
 
