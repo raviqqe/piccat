@@ -206,7 +206,13 @@ impl ToolExecutor {
             .create_order(&input.order, &input.rationale, self.broker.paper())
             .await?;
 
-        self.orders.add(1, &[]);
+        let contract = self.broker.get_contract(order.contract_id()).await?;
+        let attributes = [
+            KeyValue::new("symbol", contract.symbol().to_owned()),
+            KeyValue::new("exchange", contract.exchange().to_owned()),
+        ];
+
+        self.orders.add(1, &attributes);
         info!(
             side = %order.side(),
             contract_id = %order.contract_id(),
@@ -225,7 +231,7 @@ impl ToolExecutor {
 
         match &result {
             Ok(fulfillment) => {
-                self.orders_fulfilled.add(1, &[]);
+                self.orders_fulfilled.add(1, &attributes);
                 info!(
                     side = %order.side(),
                     type = %order.r#type(),
@@ -236,7 +242,7 @@ impl ToolExecutor {
                 );
             }
             Err(error) => {
-                self.orders_failed.add(1, &[]);
+                self.orders_failed.add(1, &attributes);
                 warn!(
                     contract_id = %order.contract_id(),
                     %error,
