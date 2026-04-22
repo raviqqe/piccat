@@ -1,6 +1,6 @@
 //! A JSON AI client adapter.
 
-use super::{AiClient, AiClientError, JsonAiClient, JsonToolOutput};
+use super::{AiClient, AiClientError, AiResponse, JsonAiClient, JsonToolOutput};
 use crate::tool::{ToolCall, ToolError, ToolInput, ToolOutput};
 use async_trait::async_trait;
 use tokio::sync::Mutex;
@@ -26,10 +26,10 @@ impl AiClient for JsonAiClientAdapter {
     async fn send(
         &self,
         outputs: &[ToolCall<ToolOutput>],
-    ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError> {
+    ) -> Result<AiResponse<ToolCall<ToolInput>>, AiClientError> {
         let mut errors = self.errors.lock().await;
 
-        let inputs = self
+        let response = self
             .client
             .send(
                 &errors
@@ -50,7 +50,8 @@ impl AiClient for JsonAiClientAdapter {
             )
             .await?;
 
-        let results = inputs
+        let results = response
+            .inputs()
             .iter()
             .map(|input| {
                 (
@@ -71,11 +72,14 @@ impl AiClient for JsonAiClientAdapter {
             })
             .collect::<Result<Vec<_>, ToolError>>()?;
 
-        Ok(results
-            .0
-            .into_iter()
-            .map(|(id, result)| ToolCall::new(id.into(), result.unwrap()))
-            .collect::<Vec<_>>())
+        Ok(AiResponse::new(
+            response.text().into(),
+            results
+                .0
+                .into_iter()
+                .map(|(id, result)| ToolCall::new(id.into(), result.unwrap()))
+                .collect(),
+        ))
     }
 }
 
@@ -126,13 +130,13 @@ mod tests {
     use core::time::Duration;
 
     struct FakeJsonAiClient {
-        responses: Mutex<Vec<Result<Vec<JsonToolInput>, AiClientError>>>,
+        responses: Mutex<Vec<Result<AiResponse<JsonToolInput>, AiClientError>>>,
         outputs: Arc<Mutex<Vec<Vec<JsonToolOutput>>>>,
     }
 
     impl FakeJsonAiClient {
         fn new(
-            responses: Vec<Result<Vec<JsonToolInput>, AiClientError>>,
+            responses: Vec<Result<AiResponse<JsonToolInput>, AiClientError>>,
             outputs: Arc<Mutex<Vec<Vec<JsonToolOutput>>>>,
         ) -> Self {
             Self {
@@ -147,7 +151,7 @@ mod tests {
         async fn send(
             &self,
             outputs: &[JsonToolOutput],
-        ) -> Result<Vec<JsonToolInput>, AiClientError> {
+        ) -> Result<AiResponse<JsonToolInput>, AiClientError> {
             self.outputs.lock().await.push(outputs.to_vec());
 
             self.responses
@@ -158,8 +162,12 @@ mod tests {
         }
     }
 
+    fn json_response(inputs: Vec<JsonToolInput>) -> AiResponse<JsonToolInput> {
+        AiResponse::new(String::new(), inputs)
+    }
+
     fn create_adapter(
-        responses: Vec<Result<Vec<JsonToolInput>, AiClientError>>,
+        responses: Vec<Result<AiResponse<JsonToolInput>, AiClientError>>,
     ) -> (JsonAiClientAdapter, Arc<Mutex<Vec<Vec<JsonToolOutput>>>>) {
         let outputs = Arc::new(Mutex::new(vec![]));
 
@@ -171,23 +179,23 @@ mod tests {
 
     #[tokio::test]
     async fn convert_json_inputs_to_typed() {
-        let inputs = create_adapter(vec![Ok(vec![
+        let response = create_adapter(vec![Ok(json_response(vec![
             JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
             JsonToolInput::new(
                 "id-2".into(),
                 "sleep".into(),
                 r#"{"duration":{"secs":60,"nanos":0}}"#.into(),
             ),
-        ])])
+        ]))])
         .0
         .send(&[])
         .await
         .unwrap();
 
-        assert_eq!(inputs.len(), 2);
-        assert_eq!(*inputs[0].value(), ToolInput::QueryPortfolio);
+        assert_eq!(response.inputs().len(), 2);
+        assert_eq!(*response.inputs()[0].value(), ToolInput::QueryPortfolio);
         assert_eq!(
-            *inputs[1].value(),
+            *response.inputs()[1].value(),
             ToolInput::Sleep(SleepInput {
                 duration: Duration::from_secs(60)
             })
@@ -197,7 +205,7 @@ mod tests {
     #[tokio::test]
     async fn convert_typed_outputs_to_json() {
         assert!(
-            create_adapter(vec![Ok(vec![])])
+            create_adapter(vec![Ok(json_response(vec![]))])
                 .0
                 .send(&[ToolCall::new("id-1".into(), ToolOutput::Sleep(Ok(())))])
                 .await
@@ -206,19 +214,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pass_through_text() {
+        let response = create_adapter(vec![Ok(AiResponse::new(
+            "hello world".into(),
+            vec![JsonToolInput::new(
+                "id-1".into(),
+                "query_portfolio".into(),
+                "{}".into(),
+            )],
+        ))])
+        .0
+        .send(&[])
+        .await
+        .unwrap();
+
+        assert_eq!(response.text(), "hello world");
+        assert_eq!(response.inputs().len(), 1);
+    }
+
+    #[tokio::test]
     async fn drop_unknown_tool_and_report_error_next_turn() {
         let (adapter, outputs) = create_adapter(vec![
-            Ok(vec![JsonToolInput::new(
+            Ok(json_response(vec![JsonToolInput::new(
                 "id-1".into(),
                 "nonexistent".into(),
                 "{}".into(),
-            )]),
-            Ok(vec![]),
+            )])),
+            Ok(json_response(vec![])),
         ]);
 
-        let inputs = adapter.send(&[]).await.unwrap();
+        let response = adapter.send(&[]).await.unwrap();
 
-        assert!(inputs.is_empty());
+        assert!(response.inputs().is_empty());
 
         adapter.send(&[]).await.unwrap();
 
@@ -237,17 +264,17 @@ mod tests {
     #[tokio::test]
     async fn drop_invalid_arguments_and_report_error_next_turn() {
         let (adapter, outputs) = create_adapter(vec![
-            Ok(vec![JsonToolInput::new(
+            Ok(json_response(vec![JsonToolInput::new(
                 "id-1".into(),
                 "query_market_data".into(),
                 "invalid".into(),
-            )]),
-            Ok(vec![]),
+            )])),
+            Ok(json_response(vec![])),
         ]);
 
-        let inputs = adapter.send(&[]).await.unwrap();
+        let response = adapter.send(&[]).await.unwrap();
 
-        assert!(inputs.is_empty());
+        assert!(response.inputs().is_empty());
 
         adapter.send(&[]).await.unwrap();
 
@@ -262,17 +289,17 @@ mod tests {
     #[tokio::test]
     async fn return_valid_inputs_when_some_are_malformed() {
         let (adapter, outputs) = create_adapter(vec![
-            Ok(vec![
+            Ok(json_response(vec![
                 JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
                 JsonToolInput::new("id-2".into(), "nonexistent".into(), "{}".into()),
-            ]),
-            Ok(vec![]),
+            ])),
+            Ok(json_response(vec![])),
         ]);
 
-        let inputs = adapter.send(&[]).await.unwrap();
+        let response = adapter.send(&[]).await.unwrap();
 
-        assert_eq!(inputs.len(), 1);
-        assert_eq!(inputs[0].id(), "id-1");
+        assert_eq!(response.inputs().len(), 1);
+        assert_eq!(response.inputs()[0].id(), "id-1");
 
         adapter
             .send(&[ToolCall::new(
@@ -293,13 +320,13 @@ mod tests {
     #[tokio::test]
     async fn retain_error_across_send_failure() {
         let (adapter, outputs) = create_adapter(vec![
-            Ok(vec![JsonToolInput::new(
+            Ok(json_response(vec![JsonToolInput::new(
                 "id-1".into(),
                 "nonexistent".into(),
                 "{}".into(),
-            )]),
+            )])),
             Err(AiClientError::new("transient")),
-            Ok(vec![]),
+            Ok(json_response(vec![])),
         ]);
 
         adapter.send(&[]).await.unwrap();

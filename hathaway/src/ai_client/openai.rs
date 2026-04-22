@@ -1,6 +1,6 @@
 //! The OpenAI API client.
 
-use super::{AiClientError, JsonAiClient, JsonToolInput, JsonToolOutput};
+use super::{AiClientError, AiResponse, JsonAiClient, JsonToolInput, JsonToolOutput};
 use crate::tool::TOOLS;
 use async_openai::{
     Client,
@@ -8,8 +8,8 @@ use async_openai::{
     error::OpenAIError,
     types::responses::{
         CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, FunctionCallOutput,
-        FunctionCallOutputItemParam, FunctionTool, InputItem, InputParam, OutputItem, Response,
-        Tool,
+        FunctionCallOutputItemParam, FunctionTool, InputItem, InputParam, OutputItem,
+        OutputMessageContent, Response, Tool,
     },
 };
 use async_trait::async_trait;
@@ -82,11 +82,52 @@ impl OpenaiClient {
             })
             .collect()
     }
+
+    fn extract_text(response: &Response) -> String {
+        response
+            .output
+            .iter()
+            .filter_map(|item| match item {
+                OutputItem::Message(message) => {
+                    Some(message.content.iter().map(|content| match content {
+                        OutputMessageContent::OutputText(text) => text.text.as_str(),
+                        OutputMessageContent::Refusal(refusal) => refusal.refusal.as_str(),
+                    }))
+                }
+                OutputItem::ApplyPatchCall(_)
+                | OutputItem::ApplyPatchCallOutput(_)
+                | OutputItem::CodeInterpreterCall(_)
+                | OutputItem::Compaction(_)
+                | OutputItem::ComputerCall(_)
+                | OutputItem::ComputerCallOutput(_)
+                | OutputItem::CustomToolCall(_)
+                | OutputItem::CustomToolCallOutput(_)
+                | OutputItem::FileSearchCall(_)
+                | OutputItem::FunctionCall(_)
+                | OutputItem::FunctionCallOutput(_)
+                | OutputItem::ImageGenerationCall(_)
+                | OutputItem::LocalShellCall(_)
+                | OutputItem::McpApprovalRequest(_)
+                | OutputItem::McpCall(_)
+                | OutputItem::McpListTools(_)
+                | OutputItem::Reasoning(_)
+                | OutputItem::ShellCall(_)
+                | OutputItem::ShellCallOutput(_)
+                | OutputItem::ToolSearchCall(_)
+                | OutputItem::ToolSearchOutput(_)
+                | OutputItem::WebSearchCall(_) => None,
+            })
+            .flatten()
+            .collect()
+    }
 }
 
 #[async_trait]
 impl JsonAiClient for OpenaiClient {
-    async fn send(&self, outputs: &[JsonToolOutput]) -> Result<Vec<JsonToolInput>, AiClientError> {
+    async fn send(
+        &self,
+        outputs: &[JsonToolOutput],
+    ) -> Result<AiResponse<JsonToolInput>, AiClientError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
 
         debug!("sending request to AI");
@@ -127,11 +168,14 @@ impl JsonAiClient for OpenaiClient {
 
         *previous_response_id = Some(response.id.clone());
 
-        let inputs = Self::extract_tool_inputs(&response);
+        let response = AiResponse::new(
+            Self::extract_text(&response),
+            Self::extract_tool_inputs(&response),
+        );
 
-        debug!(inputs = inputs.len(), "received AI response");
+        debug!(inputs = response.inputs().len(), "received AI response");
 
-        Ok(inputs)
+        Ok(response)
     }
 }
 

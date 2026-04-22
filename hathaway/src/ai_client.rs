@@ -4,6 +4,7 @@ mod error;
 mod json;
 mod json_adapter;
 mod openai;
+mod response;
 #[cfg(test)]
 mod stub;
 
@@ -14,6 +15,7 @@ pub use self::{
     json::{JsonAiClient, JsonToolInput, JsonToolOutput},
     json_adapter::JsonAiClientAdapter,
     openai::OpenaiClient,
+    response::AiResponse,
 };
 use crate::tool::{ToolCall, ToolInput, ToolOutput};
 use async_trait::async_trait;
@@ -21,9 +23,9 @@ use async_trait::async_trait;
 /// An AI client.
 #[async_trait]
 pub trait AiClient {
-    /// Sends outputs and receives inputs.
+    /// Sends a request.
     async fn send(
         &self,
         outputs: &[ToolCall<ToolOutput>],
-    ) -> Result<Vec<ToolCall<ToolInput>>, AiClientError>;
+    ) -> Result<AiResponse<ToolCall<ToolInput>>, AiClientError>;
 }

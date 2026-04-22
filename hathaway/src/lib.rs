@@ -40,8 +40,8 @@ mod trade_store;
 pub use self::{
     agent::{Agent, AgentConfig},
     ai_client::{
-        AiClient, AiClientError, JsonAiClient, JsonAiClientAdapter, JsonToolInput, JsonToolOutput,
-        OpenaiClient,
+        AiClient, AiClientError, AiResponse, JsonAiClient, JsonAiClientAdapter, JsonToolInput,
+        JsonToolOutput, OpenaiClient,
     },
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
