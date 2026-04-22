@@ -46,11 +46,17 @@ impl Agent {
 
         loop {
             match self.ai_client.send(&outputs).await {
-                Ok(inputs) => {
-                    info!(inputs = inputs.len(), "received tool inputs");
+                Ok(response) => {
+                    info!(text = response.text(), "received text");
+                    info!(inputs = response.inputs().len(), "received tool inputs");
 
-                    outputs =
-                        join_all(inputs.iter().map(|input| self.executor.execute(input))).await;
+                    outputs = join_all(
+                        response
+                            .inputs()
+                            .iter()
+                            .map(|input| self.executor.execute(input)),
+                    )
+                    .await;
 
                     self.cycle_successes.add(1, &[]);
                     info!("cycle succeeded");
@@ -77,7 +83,7 @@ mod tests {
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
         TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        ai_client::StubAiClient,
+        ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
         job_processor::JobProcessor,
         store::turso::create_test_database,
@@ -88,10 +94,9 @@ mod tests {
         tool_executor::ToolExecutorConfig,
     };
     use alloc::collections::BTreeMap;
-    use async_trait::async_trait;
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
-    use tokio::{sync::Mutex, task::yield_now, time::Duration};
+    use tokio::{task::yield_now, time::Duration};
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -170,8 +175,12 @@ mod tests {
         }))
     }
 
+    fn ai_response(inputs: Vec<ToolCall<ToolInput>>) -> AiResponse<ToolCall<ToolInput>> {
+        AiResponse::new(String::new(), inputs)
+    }
+
     async fn create_agent(
-        responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
+        responses: Vec<Result<AiResponse<ToolCall<ToolInput>>, AiClientError>>,
     ) -> (Agent, Arc<StubBrokerClient>) {
         create_agent_with_broker(
             responses,
@@ -253,7 +262,7 @@ mod tests {
     }
 
     async fn create_agent_with_broker(
-        responses: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
+        responses: Vec<Result<AiResponse<ToolCall<ToolInput>>, AiClientError>>,
         cash: BTreeMap<Currency, Decimal>,
         positions: BTreeMap<ContractValue, Position>,
         price_ticks: Vec<(ContractId, Tick<Decimal>)>,
@@ -278,21 +287,33 @@ mod tests {
     #[tokio::test]
     async fn execute_hold_cycle() {
         let (agent, client) = create_agent(vec![
-            Ok(vec![tool_input(ToolInput::QueryPortfolio)]),
-            Ok(vec![sleep_input(300)]),
+            Ok(ai_response(vec![tool_input(ToolInput::QueryPortfolio)])),
+            Ok(ai_response(vec![sleep_input(300)])),
         ])
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         assert!(matches!(
             outputs[0].value(),
             ToolOutput::QueryPortfolio(Ok(_))
         ));
 
-        let inputs = agent.ai_client.send(&outputs).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&outputs).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         assert_eq!(*outputs[0].value(), ToolOutput::Sleep(Ok(())));
         assert!(client.submitted_orders().await.is_empty());
@@ -300,18 +321,25 @@ mod tests {
 
     #[tokio::test]
     async fn execute_buy_order() {
-        let (agent, client) = create_agent(vec![Ok(vec![tool_input(submit_order_value(
-            1,
-            OrderSide::Buy,
-            OrderType::Limit {
-                price: Decimal::new(40000, 2),
-            },
-            Decimal::new(5, 0),
-        ))])])
-        .await;
+        let (agent, client) =
+            create_agent(vec![Ok(ai_response(vec![tool_input(submit_order_value(
+                1,
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::new(40000, 2),
+                },
+                Decimal::new(5, 0),
+            ))]))])
+            .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
         yield_now().await;
 
         let ToolOutput::SubmitOrder(Ok(output)) = outputs[0].value() else {
@@ -331,16 +359,19 @@ mod tests {
 
     #[tokio::test]
     async fn execute_sell_order() {
-        let (agent, client) = create_agent(vec![Ok(vec![tool_input(submit_order_value(
-            1,
-            OrderSide::Sell,
-            OrderType::Market,
-            Decimal::new(5, 0),
-        ))])])
+        let (agent, client) = create_agent(vec![Ok(ai_response(vec![tool_input(
+            submit_order_value(1, OrderSide::Sell, OrderType::Market, Decimal::new(5, 0)),
+        )]))])
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
         yield_now().await;
 
         assert!(matches!(outputs[0].value(), ToolOutput::SubmitOrder(Ok(_))));
@@ -361,14 +392,14 @@ mod tests {
     #[tokio::test]
     async fn reject_buy_order_exceeding_position_ratio() {
         let (agent, client) = create_agent_with_broker(
-            vec![Ok(vec![tool_input(submit_order_value(
+            vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 1,
                 OrderSide::Buy,
                 OrderType::Limit {
                     price: Decimal::new(10000, 2),
                 },
                 Decimal::new(2, 0),
-            ))])],
+            ))]))],
             usd_cash(Decimal::new(500_00, 2)),
             [(
                 ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
@@ -386,8 +417,14 @@ mod tests {
         )
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
@@ -399,14 +436,14 @@ mod tests {
     #[tokio::test]
     async fn submit_buy_order_at_position_ratio_limit() {
         let (agent, client) = create_agent_with_broker(
-            vec![Ok(vec![tool_input(submit_order_value(
+            vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 1,
                 OrderSide::Buy,
                 OrderType::Limit {
                     price: Decimal::new(10000, 2),
                 },
                 Decimal::new(1, 0),
-            ))])],
+            ))]))],
             usd_cash(Decimal::new(500_00, 2)),
             [(
                 ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
@@ -424,8 +461,14 @@ mod tests {
         )
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
         yield_now().await;
 
         assert!(matches!(outputs[0].value(), ToolOutput::SubmitOrder(Ok(_))));
@@ -434,8 +477,8 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_with_short_rationale() {
-        let (agent, client) = create_agent(vec![Ok(vec![tool_input(ToolInput::SubmitOrder(
-            OrderSubmissionInput {
+        let (agent, client) = create_agent(vec![Ok(ai_response(vec![tool_input(
+            ToolInput::SubmitOrder(OrderSubmissionInput {
                 order: OrderValue::new(
                     ContractId::new(1),
                     OrderSide::Buy,
@@ -445,12 +488,18 @@ mod tests {
                     Decimal::new(5, 0),
                 ),
                 rationale: "Buy now".into(),
-            },
-        ))])])
+            }),
+        )]))])
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
@@ -461,19 +510,25 @@ mod tests {
 
     #[tokio::test]
     async fn execute_concurrent_tool_inputs() {
-        let (agent, _) = create_agent(vec![Ok(vec![
+        let (agent, _) = create_agent(vec![Ok(ai_response(vec![
             tool_input(ToolInput::QueryPortfolio),
             tool_input(ToolInput::QueryMarketData(MarketDataInput {
                 contract_id: ContractId::new(1),
             })),
-        ])])
+        ]))])
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
+        let response = agent.ai_client.send(&[]).await.unwrap();
 
-        assert_eq!(inputs.len(), 2);
+        assert_eq!(response.inputs().len(), 2);
 
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         assert_eq!(outputs.len(), 2);
         assert!(matches!(
@@ -489,14 +544,14 @@ mod tests {
     #[tokio::test]
     async fn reject_buy_order_with_insufficient_cash_reserve() {
         let (agent, client) = create_agent_with_broker(
-            vec![Ok(vec![tool_input(submit_order_value(
+            vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 1,
                 OrderSide::Buy,
                 OrderType::Limit {
                     price: Decimal::new(10000, 2),
                 },
                 Decimal::new(1, 0),
-            ))])],
+            ))]))],
             usd_cash(Decimal::new(100_00, 2)),
             [(
                 ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
@@ -514,47 +569,20 @@ mod tests {
         )
         .await;
 
-        let inputs = agent.ai_client.send(&[]).await.unwrap();
-        let outputs = join_all(inputs.iter().map(|input| agent.executor.execute(input))).await;
+        let response = agent.ai_client.send(&[]).await.unwrap();
+        let outputs = join_all(
+            response
+                .inputs()
+                .iter()
+                .map(|input| agent.executor.execute(input)),
+        )
+        .await;
 
         let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("insufficient cash reserve"));
         assert!(client.submitted_orders().await.is_empty());
-    }
-
-    struct SpyAiClient {
-        results: Mutex<Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>>,
-        received_output_counts: Arc<Mutex<Vec<usize>>>,
-    }
-
-    impl SpyAiClient {
-        fn new(
-            results: Vec<Result<Vec<ToolCall<ToolInput>>, crate::AiClientError>>,
-            received_output_counts: Arc<Mutex<Vec<usize>>>,
-        ) -> Self {
-            Self {
-                results: Mutex::new(results.into_iter().rev().collect()),
-                received_output_counts,
-            }
-        }
-    }
-
-    #[async_trait]
-    impl AiClient for SpyAiClient {
-        async fn send(
-            &self,
-            outputs: &[ToolCall<ToolOutput>],
-        ) -> Result<Vec<ToolCall<ToolInput>>, crate::AiClientError> {
-            self.received_output_counts.lock().await.push(outputs.len());
-
-            self.results
-                .lock()
-                .await
-                .pop()
-                .unwrap_or(Err(crate::AiClientError::new("done")))
-        }
     }
 
     #[tokio::test]
@@ -568,18 +596,16 @@ mod tests {
         )
         .await;
 
-        let output_counts: Arc<Mutex<Vec<usize>>> = Default::default();
+        let ai_client = StubAiClient::new(vec![
+            Ok(ai_response(vec![tool_input(ToolInput::QueryPortfolio)])),
+            Err(AiClientError::new("transient error")),
+            Ok(ai_response(vec![sleep_input(300)])),
+        ]);
+        let received_outputs = ai_client.received_outputs();
 
         let agent = Agent::new(
             executor,
-            Box::new(SpyAiClient::new(
-                vec![
-                    Ok(vec![tool_input(ToolInput::QueryPortfolio)]),
-                    Err(crate::AiClientError::new("transient error")),
-                    Ok(vec![sleep_input(300)]),
-                ],
-                output_counts.clone(),
-            )),
+            Box::new(ai_client),
             timer,
             AgentConfig::new(Duration::from_secs(300)),
             &opentelemetry::global::meter("hathaway"),
@@ -589,11 +615,15 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         handle.abort();
 
-        let counts = output_counts.lock().await;
+        let received = received_outputs.lock().await;
 
-        assert!(counts.len() >= 3);
-        assert_eq!(counts[0], 0);
-        assert_eq!(counts[1], 1);
-        assert_eq!(counts[2], 1);
+        assert!(received.len() >= 3);
+        assert!(received[0].is_empty());
+        assert_eq!(received[1].len(), 1);
+        assert!(matches!(
+            received[1][0].value(),
+            ToolOutput::QueryPortfolio(Ok(_))
+        ));
+        assert_eq!(received[2], received[1]);
     }
 }
