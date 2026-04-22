@@ -445,7 +445,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                     .build(),
                 &Order {
                     account: self.account_id.clone(),
-                    tif: TimeInForce::FillOrKill,
+                    tif: TimeInForce::ImmediateOrCancel,
                     ..match order.r#type() {
                         OrderType::Limit { price } => limit_order(
                             order.side().into(),
