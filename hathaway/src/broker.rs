@@ -299,9 +299,10 @@ fn apply_size_tick(data: MarketData, tick: &Tick<u64>) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ContractValue, Currency, OrderSide, OrderType, Position, TickSet, TursoContractStore,
-        TursoPriceTickStore, TursoSizeTickStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database,
+        ContractValue, Currency, OrderSide, OrderType, Position, TickSet, TimeInForce,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
+        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        store::turso::create_test_database,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
@@ -471,6 +472,7 @@ mod tests {
                 OrderSide::Buy,
                 OrderType::Market,
                 Decimal::new(5, 0),
+                TimeInForce::FillOrKill,
                 false,
                 Utc::now(),
             ))

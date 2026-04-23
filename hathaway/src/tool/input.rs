@@ -99,27 +99,29 @@ pub struct SubscribeContractInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::OrderType;
+    use crate::{OrderType, TimeInForce};
 
     #[test]
     fn deserialize_submit_order_market() {
         let input: OrderSubmissionInput = serde_json::from_str(
-            r#"{"order": {"contract_id": 1, "side": "buy", "type": "market", "quantity": "10"}, "rationale": "test rationale that is long enough"}"#,
+            r#"{"order": {"contract_id": 1, "side": "buy", "type": "market", "quantity": "10", "time_in_force": "fill_or_kill"}, "rationale": "test rationale that is long enough"}"#,
         )
         .unwrap();
 
         assert_eq!(input.order.contract_id(), ContractId::new(1));
         assert!(matches!(input.order.r#type(), OrderType::Market));
+        assert_eq!(input.order.time_in_force(), TimeInForce::FillOrKill);
     }
 
     #[test]
     fn deserialize_submit_order_limit() {
         let input: OrderSubmissionInput = serde_json::from_str(
-            r#"{"order": {"contract_id": 1, "side": "sell", "type": {"limit": {"price": "150.00"}}, "quantity": "5"}, "rationale": "test rationale that is long enough"}"#,
+            r#"{"order": {"contract_id": 1, "side": "sell", "type": {"limit": {"price": "150.00"}}, "quantity": "5", "time_in_force": "day"}, "rationale": "test rationale that is long enough"}"#,
         )
         .unwrap();
 
         assert!(matches!(input.order.r#type(), OrderType::Limit { .. }));
+        assert_eq!(input.order.time_in_force(), TimeInForce::Day);
     }
 
     #[test]

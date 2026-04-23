@@ -3,7 +3,7 @@
 mod value;
 
 pub use self::value::OrderValue;
-use crate::{ContractId, OrderSide, OrderType};
+use crate::{ContractId, OrderSide, OrderType, TimeInForce};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -17,18 +17,21 @@ pub struct Order {
     side: OrderSide,
     r#type: OrderType,
     quantity: Decimal,
+    time_in_force: TimeInForce,
     paper: bool,
     created_at: DateTime<Utc>,
 }
 
 impl Order {
     /// Restores an order from persistent storage.
+    #[allow(clippy::too_many_arguments)]
     pub const fn restore(
         id: Uuid,
         contract_id: ContractId,
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
+        time_in_force: TimeInForce,
         paper: bool,
         created_at: DateTime<Utc>,
     ) -> Self {
@@ -38,6 +41,7 @@ impl Order {
             side,
             r#type,
             quantity,
+            time_in_force,
             paper,
             created_at,
         }
@@ -68,6 +72,11 @@ impl Order {
         self.quantity
     }
 
+    /// Returns a time in force.
+    pub const fn time_in_force(&self) -> TimeInForce {
+        self.time_in_force
+    }
+
     /// Returns `true` if placed on a paper trading account.
     pub const fn paper(&self) -> bool {
         self.paper
@@ -93,6 +102,7 @@ mod tests {
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),
+            TimeInForce::FillOrKill,
             true,
             created_at,
         );
@@ -100,6 +110,7 @@ mod tests {
         assert_eq!(order.id(), id);
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
+        assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
         assert!(order.paper());
         assert_eq!(order.created_at(), created_at);
     }
@@ -114,6 +125,7 @@ mod tests {
                 price: Decimal::new(15000, 2),
             },
             Decimal::new(10, 0),
+            TimeInForce::Day,
             false,
             Utc::now(),
         );

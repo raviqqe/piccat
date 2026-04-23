@@ -82,7 +82,7 @@ mod tests {
     use crate::{
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
         job_processor::JobProcessor,
@@ -164,7 +164,13 @@ mod tests {
         quantity: Decimal,
     ) -> ToolInput {
         ToolInput::SubmitOrder(OrderSubmissionInput {
-            order: OrderValue::new(ContractId::new(contract_id), side, order_type, quantity),
+            order: OrderValue::new(
+                ContractId::new(contract_id),
+                side,
+                order_type,
+                quantity,
+                TimeInForce::FillOrKill,
+            ),
             rationale: "Strong cloud revenue growth and expanding enterprise adoption drive upside potential".into(),
         })
     }
@@ -486,6 +492,7 @@ mod tests {
                         price: Decimal::new(40000, 2),
                     },
                     Decimal::new(5, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "Buy now".into(),
             }),

@@ -1,6 +1,6 @@
 //! A store error.
 
-use crate::currency::CurrencyError;
+use crate::{currency::CurrencyError, time_in_force::TimeInForceError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -54,6 +54,12 @@ impl From<TryFromIntError> for StoreError {
 impl From<CurrencyError> for StoreError {
     fn from(error: CurrencyError) -> Self {
         Self::new(format!("invalid currency in database: {error}"))
+    }
+}
+
+impl From<TimeInForceError> for StoreError {
+    fn from(error: TimeInForceError) -> Self {
+        Self::new(format!("invalid time in force in database: {error}"))
     }
 }
 

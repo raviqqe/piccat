@@ -440,10 +440,10 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TursoContractStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
-        tool::OrderResultListInput,
+        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TimeInForce,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        store::turso::create_test_database, timer::StubTimer, tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -671,6 +671,7 @@ mod tests {
                             price: Decimal::new(150_00, 2),
                         },
                         Decimal::new(1, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     rationale: "A sufficiently long rationale that satisfies the minimum length \
                                 enforced by the tool executor configuration."
@@ -728,6 +729,7 @@ mod tests {
                         price: Decimal::new(150_00, 2),
                     },
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -784,6 +786,7 @@ mod tests {
                         price: Decimal::new(150_00, 2),
                     },
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "Too short".into(),
             }),
@@ -845,6 +848,7 @@ mod tests {
                         price: Decimal::new(150_00, 2),
                     },
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -929,6 +933,7 @@ mod tests {
                         price: Decimal::new(100_00, 2),
                     },
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -1050,6 +1055,7 @@ mod tests {
                             price: Decimal::new(100_00, 2),
                         },
                         Decimal::new(1, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     rationale: "A sufficiently long rationale that satisfies the minimum \
                                 length enforced by the tool executor configuration."
@@ -1077,6 +1083,7 @@ mod tests {
                         price: Decimal::new(150_00, 2),
                     },
                     Decimal::new(-1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -1104,6 +1111,7 @@ mod tests {
                         price: Decimal::new(150_00, 2),
                     },
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -1129,6 +1137,7 @@ mod tests {
                     OrderSide::Sell,
                     OrderType::Market,
                     Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
@@ -1242,6 +1251,7 @@ mod tests {
                             price: Decimal::new(400_00, 2),
                         },
                         Decimal::new(5, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     &HashMap::new(),
                 )
@@ -1259,6 +1269,7 @@ mod tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(3, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     &[(ContractId::new(0), Decimal::new(150_00, 2))]
                         .into_iter()
@@ -1278,6 +1289,7 @@ mod tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(1, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     &HashMap::new(),
                 )
