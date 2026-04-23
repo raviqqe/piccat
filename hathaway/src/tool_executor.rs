@@ -20,7 +20,7 @@ use opentelemetry::{
     KeyValue,
     metrics::{Counter, Meter},
 };
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::collections::HashMap;
 use tokio::try_join;
 use tracing::{error, info, warn};
@@ -37,6 +37,9 @@ pub struct ToolExecutor {
     orders: Counter<u64>,
     orders_fulfilled: Counter<u64>,
     orders_failed: Counter<u64>,
+    order_quantity: Counter<f64>,
+    order_quantity_fulfilled: Counter<f64>,
+    order_quantity_failed: Counter<f64>,
 }
 
 impl ToolExecutor {
@@ -59,6 +62,9 @@ impl ToolExecutor {
             orders: meter.u64_counter("orders").build(),
             orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
+            order_quantity: meter.f64_counter("order_quantity").build(),
+            order_quantity_fulfilled: meter.f64_counter("order_quantity.fulfilled").build(),
+            order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
         }
     }
 
@@ -210,9 +216,14 @@ impl ToolExecutor {
         let attributes = [
             KeyValue::new("symbol", contract.symbol().to_owned()),
             KeyValue::new("exchange", contract.exchange().to_owned()),
+            KeyValue::new("side", order.side().to_string()),
         ];
+        let quantity = order.quantity().to_f64().ok_or_else(|| {
+            ToolError::Execution(format!("invalid order quantity: {}", order.quantity()))
+        })?;
 
         self.orders.add(1, &attributes);
+        self.order_quantity.add(quantity, &attributes);
         info!(
             side = %order.side(),
             contract_id = %order.contract_id(),
@@ -232,6 +243,7 @@ impl ToolExecutor {
         match &result {
             Ok(fulfillment) => {
                 self.orders_fulfilled.add(1, &attributes);
+                self.order_quantity_fulfilled.add(quantity, &attributes);
                 info!(
                     side = %order.side(),
                     type = %order.r#type(),
@@ -243,6 +255,7 @@ impl ToolExecutor {
             }
             Err(error) => {
                 self.orders_failed.add(1, &attributes);
+                self.order_quantity_failed.add(quantity, &attributes);
                 warn!(
                     contract_id = %order.contract_id(),
                     %error,
@@ -259,7 +272,12 @@ impl ToolExecutor {
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
-        if !self.broker.is_subscribed(order.contract_id()).await {
+        if order.quantity() < Decimal::ZERO {
+            return Err(ToolError::Execution(format!(
+                "negative order quantity: {}",
+                order.quantity()
+            )));
+        } else if !self.broker.is_subscribed(order.contract_id()).await {
             return Err(ToolError::Execution(format!(
                 "contract {} not subscribed",
                 order.contract_id()
@@ -1044,6 +1062,33 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("disallowed"));
+    }
+
+    #[tokio::test]
+    async fn reject_order_with_negative_quantity() {
+        let (executor, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-negative-quantity".into(),
+            ToolInput::SubmitOrder(OrderSubmissionInput {
+                order: OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(-1, 0),
+                ),
+                rationale: "A sufficiently long rationale that satisfies the minimum length \
+                            enforced by the tool executor configuration."
+                    .into(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+        let ToolOutput::SubmitOrder(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("negative order quantity"));
     }
 
     #[tokio::test]
