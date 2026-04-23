@@ -2,7 +2,7 @@ macro_rules! trade_store_tests {
     ($create_stores:expr) => {
         use crate::{
             ContractStore, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-            OrderValue, TradeStore,
+            OrderValue, TimeInForce, TradeStore,
         };
         use chrono::Utc;
         use rust_decimal::Decimal;
@@ -29,6 +29,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -39,6 +40,7 @@ macro_rules! trade_store_tests {
             assert_eq!(order.contract_id(), contract_id);
             assert_eq!(order.side(), OrderSide::Buy);
             assert_eq!(order.quantity(), Decimal::new(10, 0));
+            assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
             assert!(!order.paper());
 
             let orders = store.orders(before, Utc::now()).await.unwrap();
@@ -67,6 +69,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     true,
@@ -105,6 +108,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     true,
@@ -147,6 +151,7 @@ macro_rules! trade_store_tests {
                             price: Decimal::new(200, 0),
                         },
                         Decimal::new(5, 0),
+                        TimeInForce::Day,
                     ),
                     "valuation stretched beyond fair value",
                     false,
@@ -161,6 +166,7 @@ macro_rules! trade_store_tests {
                     price: Decimal::new(200, 0)
                 }
             );
+            assert_eq!(order.time_in_force(), TimeInForce::Day);
         }
 
         #[tokio::test]
@@ -183,6 +189,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -219,6 +226,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -254,6 +262,7 @@ macro_rules! trade_store_tests {
                             price: Decimal::new(150, 0),
                         },
                         Decimal::new(10, 0),
+                        TimeInForce::ImmediateOrCancel,
                     ),
                     "strong earnings momentum",
                     false,
@@ -275,6 +284,7 @@ macro_rules! trade_store_tests {
 
             assert!(results.iter().any(|(other, result)| {
                 other.id() == order.id()
+                    && other.time_in_force() == TimeInForce::ImmediateOrCancel
                     && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
             }));
         }
@@ -299,6 +309,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -340,6 +351,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -373,6 +385,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
                     false,
@@ -424,6 +437,7 @@ macro_rules! trade_store_tests {
                         OrderSide::Sell,
                         OrderType::Market,
                         Decimal::new(3, 0),
+                        TimeInForce::FillOrKill,
                     ),
                     "taking profit after recent rally",
                     false,
@@ -438,6 +452,41 @@ macro_rules! trade_store_tests {
                     .iter()
                     .any(|other| other.id() == order.id() && other.side() == OrderSide::Sell)
             );
+        }
+
+        #[tokio::test]
+        async fn round_trip_day_time_in_force() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150, 0),
+                        },
+                        Decimal::new(1, 0),
+                        TimeInForce::Day,
+                    ),
+                    "rebuilding a long-term core position after drawdown",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            let (queried, _) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(queried.time_in_force(), TimeInForce::Day);
         }
     };
 }

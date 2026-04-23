@@ -99,7 +99,11 @@ You have access to the following tools to observe market state and take actions.
 ### Action tools
 
 - **`subscribe_contract`**: Start streaming market data for a contract by its ID so that subsequent `query_market_data` calls return ticks and `query_portfolio` reports positions for it. Subscriptions persist for the lifetime of the agent process, so you only need to subscribe once per contract.
-- **`submit_order`**: Submit a trade order for a contract you have already subscribed to. Each order is validated against risk rules and submitted to the broker. If validation fails (e.g., position size exceeded, rationale too short, contract not subscribed), the error is returned so you can adjust. The rationale must be at least _MIN_RATIONALE_LENGTH_ characters. Prefer limit orders over market orders. The broker might ignore the exchange specified on the contract and smart-route the order to a different venue for cheaper execution. All orders are submitted with the fill-or-kill time-in-force, so an order is canceled immediately unless it can be filled in full at submission; size limit prices carefully and be ready to resubmit if the order does not fill.
+- **`submit_order`**: Submit a trade order for a contract you have already subscribed to. Each order is validated against risk rules and submitted to the broker. If validation fails (e.g., position size exceeded, rationale too short, contract not subscribed), the error is returned so you can adjust. The rationale must be at least _MIN_RATIONALE_LENGTH_ characters. Prefer limit orders over market orders. The broker might ignore the exchange specified on the contract and smart-route the order to a different venue for cheaper execution. You must explicitly pick a `time_in_force`, choosing from:
+    - `day`: remains active until the close of the current trading session; use for swing or core entries where partial fills throughout the session are acceptable.
+    - `fill_or_kill`: fills the entire quantity immediately or cancels the whole order; use for intraday execution where a partial fill would leave an unwanted residual position.
+    - `immediate_or_cancel`: fills whatever is immediately available and cancels the remainder; use when partial fills are acceptable but you do not want a resting order.
+  Size limit prices carefully and be ready to resubmit if the order does not fill.
 
 ### Control tools
 

@@ -3,7 +3,7 @@
 use super::{BrokerClient, BrokerClientError};
 use crate::{
     ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
-    TickSet,
+    TickSet, TimeInForce,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ use ibapi::{
         realtime::{TickType, TickTypes},
     },
     orders::{
-        Action, Order, PlaceOrder, TimeInForce,
+        Action, Order, PlaceOrder, TimeInForce as IbTimeInForce,
         order_builder::{limit_order, market_order},
     },
     subscriptions::Subscription,
@@ -445,7 +445,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                     .build(),
                 &Order {
                     account: self.account_id.clone(),
-                    tif: TimeInForce::ImmediateOrCancel,
+                    tif: order.time_in_force().into(),
                     ..match order.r#type() {
                         OrderType::Limit { price } => limit_order(
                             order.side().into(),
@@ -476,7 +476,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                                 status.average_fill_price.try_into()?,
                             ));
                         }
-                        "ApiCancelled" | "Cancelled" | "Inactive" => {
+                        "ApiCancelled" | "Cancelled" => {
                             return Err(BrokerClientError::new(format!(
                                 "order {order_id} ended without a fill with status: {}",
                                 status.status,
@@ -503,6 +503,16 @@ impl From<OrderSide> for Action {
         match side {
             OrderSide::Buy => Self::Buy,
             OrderSide::Sell => Self::Sell,
+        }
+    }
+}
+
+impl From<TimeInForce> for IbTimeInForce {
+    fn from(time_in_force: TimeInForce) -> Self {
+        match time_in_force {
+            TimeInForce::Day => Self::Day,
+            TimeInForce::FillOrKill => Self::FillOrKill,
+            TimeInForce::ImmediateOrCancel => Self::ImmediateOrCancel,
         }
     }
 }

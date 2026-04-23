@@ -32,6 +32,7 @@ mod store;
 mod tick;
 mod tick_set;
 mod tick_type;
+mod time_in_force;
 mod timer;
 mod tool;
 mod tool_executor;
@@ -68,6 +69,7 @@ pub use self::{
     tick::Tick,
     tick_set::TickSet,
     tick_type::TickType,
+    time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
