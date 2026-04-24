@@ -21,14 +21,19 @@ pub struct OpenaiClient {
     client: Client<OpenAIConfig>,
     model: String,
     system_prompt: String,
-    temperature: f32,
+    temperature: Option<f32>,
     tools: Vec<Tool>,
     previous_response_id: Mutex<Option<String>>,
 }
 
 impl OpenaiClient {
     /// Creates a client.
-    pub fn new(api_key: String, model: String, system_prompt: String, temperature: f32) -> Self {
+    pub fn new(
+        api_key: String,
+        model: String,
+        system_prompt: String,
+        temperature: Option<f32>,
+    ) -> Self {
         Self {
             client: Client::with_config(OpenAIConfig::new().with_api_key(api_key)),
             model,
@@ -160,7 +165,7 @@ impl JsonAiClient for OpenaiClient {
                 },
                 parallel_tool_calls: Some(true),
                 previous_response_id: previous_response_id.clone(),
-                temperature: Some(self.temperature),
+                temperature: self.temperature,
                 tools: Some(self.tools.clone()),
                 ..Default::default()
             })

@@ -41,7 +41,6 @@ use tracing::{error, info};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
-const DEFAULT_OPENAI_TEMPERATURE: f32 = 0.2;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 #[cfg(feature = "postgres")]
@@ -82,8 +81,8 @@ struct Arguments {
     #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
     openai_model: String,
     /// The OpenAI model temperature.
-    #[arg(long, env, default_value_t = DEFAULT_OPENAI_TEMPERATURE)]
-    openai_temperature: f32,
+    #[arg(long, env)]
+    openai_temperature: Option<f32>,
     /// The TWS or IB Gateway address (host:port).
     #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
     ib_gateway_address: String,
