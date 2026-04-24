@@ -63,7 +63,7 @@ impl Agent {
                 }
                 Err(error) => {
                     self.cycle_errors.add(1, &[]);
-                    error!(%error, "AI client error");
+                    error!(%error, "cycle failed");
                     info!(
                         backoff_seconds = self.config.error_backoff().as_secs_f64(),
                         "backing off",
