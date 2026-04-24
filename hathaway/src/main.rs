@@ -7,9 +7,10 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentConfig, Broker, ClockTimer, Currency, InteractiveBrokersBrokerClient, JobProcessor,
-    JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, SecretStore, ToolExecutor,
-    ToolExecutorConfig, build_system_prompt, health_check,
+    Agent, AgentConfig, Broker, ClockTimer, Currency, DEFAULT_PROMPT,
+    InteractiveBrokersBrokerClient, JobProcessor, JsonAiClientAdapter, OpenaiClient,
+    PortfolioMonitor, SecretStore, ToolExecutor, ToolExecutorConfig, build_system_prompt,
+    health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -126,6 +127,9 @@ struct Arguments {
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
+    /// A prompt.
+    #[arg(long, env, default_value = DEFAULT_PROMPT, hide_default_value = true)]
+    prompt: String,
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
@@ -362,6 +366,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
             build_system_prompt(
+                &arguments.prompt,
                 &currencies,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
