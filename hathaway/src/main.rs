@@ -58,7 +58,7 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
-const DEFAULT_CURRENCIES: &str = "JPY,USD";
+const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
 
 #[cfg(feature = "otel")]
