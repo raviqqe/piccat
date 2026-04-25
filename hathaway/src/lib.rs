@@ -62,7 +62,7 @@ pub use self::{
     portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
-    prompt::{DEFAULT_PROMPT, PromptConfig, build_system_prompt},
+    prompt::{DEFAULT_PROMPT, build_system_prompt},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
