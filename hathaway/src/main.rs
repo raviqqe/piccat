@@ -7,10 +7,9 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentConfig, Broker, ClockTimer, Currency, DEFAULT_PROMPT,
-    InteractiveBrokersBrokerClient, JobProcessor, JsonAiClientAdapter, OpenaiClient,
-    PortfolioMonitor, PromptConfig, SecretStore, ToolExecutor, ToolExecutorConfig,
-    build_system_prompt, health_check,
+    Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
+    JobProcessor, JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, PromptConfig, SecretStore,
+    ToolExecutor, ToolExecutorConfig, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -57,7 +56,6 @@ const DEFAULT_LOSS_REDUCTION_THRESHOLD: &str = "0.015";
 const DEFAULT_LOSS_EXIT_THRESHOLD: &str = "0.03";
 const DEFAULT_PROFIT_TAKING_THRESHOLD: &str = "0.6";
 const DEFAULT_MIN_DAILY_VOLUME: u64 = 1_000_000;
-const DEFAULT_ERROR_BACKOFF: &str = "1m";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
@@ -160,9 +158,6 @@ struct Arguments {
     /// A minimum average daily trading volume in shares.
     #[arg(long, env, default_value_t = DEFAULT_MIN_DAILY_VOLUME)]
     min_daily_volume: u64,
-    /// A backoff duration after errors.
-    #[arg(long, env, default_value = DEFAULT_ERROR_BACKOFF)]
-    error_backoff: DurationString,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
@@ -427,8 +422,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             ),
             arguments.openai_temperature,
         )))),
-        timer,
-        AgentConfig::new(arguments.error_backoff.into()),
         &meter,
     );
 
