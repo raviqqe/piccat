@@ -1,22 +1,15 @@
 //! An agent.
 
-mod config;
-
-pub use self::config::AgentConfig;
-use crate::{Error, ai_client::AiClient, timer::Timer, tool_executor::ToolExecutor};
-use alloc::sync::Arc;
+use crate::{Error, ai_client::AiClient, tool_executor::ToolExecutor};
 use futures::future::join_all;
 use opentelemetry::metrics::{Counter, Meter};
-use tracing::{error, info};
+use tracing::info;
 
 /// An agent.
 pub struct Agent {
     executor: ToolExecutor,
     ai_client: Box<dyn AiClient + Send + Sync>,
-    timer: Arc<dyn Timer + Send + Sync>,
-    config: AgentConfig,
-    cycle_successes: Counter<u64>,
-    cycle_errors: Counter<u64>,
+    cycles: Counter<u64>,
 }
 
 impl Agent {
@@ -24,17 +17,12 @@ impl Agent {
     pub fn new(
         executor: ToolExecutor,
         ai_client: Box<dyn AiClient + Send + Sync>,
-        timer: Arc<dyn Timer + Send + Sync>,
-        config: AgentConfig,
         meter: &Meter,
     ) -> Self {
         Self {
             executor,
             ai_client,
-            timer,
-            config,
-            cycle_successes: meter.u64_counter("cycle.successes").build(),
-            cycle_errors: meter.u64_counter("cycle.errors").build(),
+            cycles: meter.u64_counter("cycles").build(),
         }
     }
 
@@ -45,33 +33,21 @@ impl Agent {
         let mut outputs = vec![];
 
         loop {
-            match self.ai_client.send(&outputs).await {
-                Ok(response) => {
-                    info!(text = response.text(), "received text");
-                    info!(inputs = response.inputs().len(), "received tool inputs");
+            let response = self.ai_client.send(&outputs).await?;
 
-                    outputs = join_all(
-                        response
-                            .inputs()
-                            .iter()
-                            .map(|input| self.executor.execute(input)),
-                    )
-                    .await;
+            info!(text = response.text(), "received text");
+            info!(inputs = response.inputs().len(), "received tool inputs");
 
-                    self.cycle_successes.add(1, &[]);
-                    info!("cycle succeeded");
-                }
-                Err(error) => {
-                    self.cycle_errors.add(1, &[]);
-                    error!(%error, "cycle failed");
-                    info!(
-                        backoff_seconds = self.config.error_backoff().as_secs_f64(),
-                        "backing off",
-                    );
+            outputs = join_all(
+                response
+                    .inputs()
+                    .iter()
+                    .map(|input| self.executor.execute(input)),
+            )
+            .await;
 
-                    self.timer.sleep(self.config.error_backoff()).await;
-                }
-            }
+            self.cycles.add(1, &[]);
+            info!("cycle finished");
         }
     }
 }
@@ -93,7 +69,7 @@ mod tests {
         },
         tool_executor::ToolExecutorConfig,
     };
-    use alloc::collections::BTreeMap;
+    use alloc::{collections::BTreeMap, sync::Arc};
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
@@ -205,7 +181,7 @@ mod tests {
         price_ticks: Vec<(ContractId, Tick<Decimal>)>,
         size_ticks: Vec<(ContractId, Tick<u64>)>,
         executor_config: ToolExecutorConfig,
-    ) -> (ToolExecutor, Arc<StubTimer>, Arc<StubBrokerClient>) {
+    ) -> (ToolExecutor, Arc<StubBrokerClient>) {
         let database = create_test_database().await;
         let contract_store = TursoContractStore::new(database.clone());
 
@@ -219,7 +195,6 @@ mod tests {
             .unwrap();
 
         let client = Arc::new(StubBrokerClient::new(cash, positions, vec![]));
-        let timer = Arc::new(StubTimer::new(vec![]));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
@@ -238,7 +213,7 @@ mod tests {
 
         let executor = ToolExecutor::new(
             broker,
-            timer.clone(),
+            Arc::new(StubTimer::new(vec![])),
             Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             executor_config,
             &opentelemetry::global::meter("hathaway"),
@@ -264,7 +239,7 @@ mod tests {
                 .unwrap();
         }
 
-        (executor, timer, client)
+        (executor, client)
     }
 
     async fn create_agent_with_broker(
@@ -275,15 +250,13 @@ mod tests {
         size_ticks: Vec<(ContractId, Tick<u64>)>,
         executor_config: ToolExecutorConfig,
     ) -> (Agent, Arc<StubBrokerClient>) {
-        let (executor, timer, client) =
+        let (executor, client) =
             create_test_executor(cash, positions, price_ticks, size_ticks, executor_config).await;
 
         (
             Agent::new(
                 executor,
                 Box::new(StubAiClient::new(responses)),
-                timer,
-                AgentConfig::new(Duration::from_secs(300)),
                 &opentelemetry::global::meter("hathaway"),
             ),
             client,
@@ -593,8 +566,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retain_outputs_after_send_error() {
-        let (executor, timer, _) = create_test_executor(
+    async fn fail_run_on_send_error() {
+        let (executor, _) = create_test_executor(
+            usd_cash(Decimal::new(100_000_00, 2)),
+            sample_positions(),
+            sample_price_ticks(),
+            sample_size_ticks(),
+            default_executor_config(),
+        )
+        .await;
+
+        let agent = Agent::new(
+            executor,
+            Box::new(StubAiClient::new(vec![Err(AiClientError::new(
+                "transient error",
+            ))])),
+            &opentelemetry::global::meter("hathaway"),
+        );
+
+        let error = agent.run().await.unwrap_err();
+
+        assert!(error.to_string().contains("transient error"));
+    }
+
+    #[tokio::test]
+    async fn forward_cycle_outputs_to_next_send() {
+        let (executor, _) = create_test_executor(
             usd_cash(Decimal::new(100_000_00, 2)),
             sample_positions(),
             sample_price_ticks(),
@@ -605,32 +602,28 @@ mod tests {
 
         let ai_client = StubAiClient::new(vec![
             Ok(ai_response(vec![tool_input(ToolInput::QueryPortfolio)])),
-            Err(AiClientError::new("transient error")),
-            Ok(ai_response(vec![sleep_input(300)])),
+            Ok(ai_response(vec![sleep_input(0)])),
         ]);
         let received_outputs = ai_client.received_outputs();
 
         let agent = Agent::new(
             executor,
             Box::new(ai_client),
-            timer,
-            AgentConfig::new(Duration::from_secs(300)),
             &opentelemetry::global::meter("hathaway"),
         );
 
-        let handle = tokio::spawn(async move { agent.run().await });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        handle.abort();
+        agent.run().await.unwrap_err();
 
         let received = received_outputs.lock().await;
 
-        assert!(received.len() >= 3);
+        assert_eq!(received.len(), 3);
         assert!(received[0].is_empty());
         assert_eq!(received[1].len(), 1);
         assert!(matches!(
             received[1][0].value(),
             ToolOutput::QueryPortfolio(Ok(_))
         ));
-        assert_eq!(received[2], received[1]);
+        assert_eq!(received[2].len(), 1);
+        assert_eq!(*received[2][0].value(), ToolOutput::Sleep(Ok(())));
     }
 }

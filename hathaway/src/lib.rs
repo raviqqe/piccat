@@ -39,7 +39,7 @@ mod tool_executor;
 mod trade_store;
 
 pub use self::{
-    agent::{Agent, AgentConfig},
+    agent::Agent,
     ai_client::{
         AiClient, AiClientError, AiResponse, JsonAiClient, JsonAiClientAdapter, JsonToolInput,
         JsonToolOutput, OpenaiClient,
