@@ -8,8 +8,8 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
-    JobProcessor, JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, PromptConfig, SecretStore,
-    ToolExecutor, ToolExecutorConfig, build_system_prompt, health_check,
+    JobProcessor, JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, SecretStore, ToolExecutor,
+    ToolExecutorConfig, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -50,12 +50,6 @@ const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0.05";
 const DEFAULT_MAX_POSITION_SIZE: &str = "0.5";
-const DEFAULT_MAX_SECTOR_CONCENTRATION: &str = "0.6";
-const DEFAULT_MIN_CORE_POSITIONS: usize = 4;
-const DEFAULT_LOSS_REDUCTION_THRESHOLD: &str = "0.015";
-const DEFAULT_LOSS_EXIT_THRESHOLD: &str = "0.03";
-const DEFAULT_PROFIT_TAKING_THRESHOLD: &str = "0.6";
-const DEFAULT_MIN_DAILY_VOLUME: u64 = 1_000_000;
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
@@ -118,46 +112,6 @@ struct Arguments {
         value_parser = parse_ratio,
     )]
     max_position_size: Decimal,
-    /// A maximum sector concentration as a ratio of total portfolio value in
-    /// [0, 1].
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_MAX_SECTOR_CONCENTRATION,
-        value_parser = parse_ratio,
-    )]
-    max_sector_concentration: Decimal,
-    /// A minimum number of core positions.
-    #[arg(long, env, default_value_t = DEFAULT_MIN_CORE_POSITIONS)]
-    min_core_positions: usize,
-    /// A loss ratio in [0, 1] at which to reduce a core position by half.
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_LOSS_REDUCTION_THRESHOLD,
-        value_parser = parse_ratio,
-    )]
-    loss_reduction_threshold: Decimal,
-    /// A loss ratio in [0, 1] at which to exit a core position entirely.
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_LOSS_EXIT_THRESHOLD,
-        value_parser = parse_ratio,
-    )]
-    loss_exit_threshold: Decimal,
-    /// A gain ratio in [0, 1] at which to trim a core position back to its
-    /// original size.
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_PROFIT_TAKING_THRESHOLD,
-        value_parser = parse_ratio,
-    )]
-    profit_taking_threshold: Decimal,
-    /// A minimum average daily trading volume in shares.
-    #[arg(long, env, default_value_t = DEFAULT_MIN_DAILY_VOLUME)]
-    min_daily_volume: u64,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
@@ -377,7 +331,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         job_processor.clone(),
     ));
 
-    let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
     let meter = opentelemetry::global::meter(SCOPE_NAME);
 
     let portfolio_monitor = PortfolioMonitor::new(
@@ -386,6 +339,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.portfolio_monitor_interval.into(),
         &meter,
     );
+
+    let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
     let executor = ToolExecutor::new(
         broker,
@@ -407,18 +362,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.openai_model,
             build_system_prompt(
                 &arguments.prompt,
-                &PromptConfig::new(
-                    currencies.clone(),
-                    arguments.min_rationale_length,
-                    arguments.max_position_size,
-                    arguments.min_cash_reserve,
-                    arguments.max_sector_concentration,
-                    arguments.min_core_positions,
-                    arguments.loss_reduction_threshold,
-                    arguments.loss_exit_threshold,
-                    arguments.profit_taking_threshold,
-                    arguments.min_daily_volume,
-                ),
+                &currencies,
+                arguments.min_rationale_length,
             ),
             arguments.openai_temperature,
         )))),
