@@ -1,14 +1,18 @@
 //! A broker client.
 
 mod error;
+mod external_order;
 mod interactive_brokers;
 #[cfg(test)]
 mod stub;
 
 #[cfg(test)]
 pub use self::stub::StubBrokerClient;
-pub use self::{error::BrokerClientError, interactive_brokers::InteractiveBrokersBrokerClient};
-use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, TickSet};
+pub use self::{
+    error::BrokerClientError, external_order::ExternalOrder,
+    interactive_brokers::InteractiveBrokersBrokerClient,
+};
+use crate::{BrokerKind, Contract, ContractValue, Currency, Order, Position, TickSet};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
@@ -18,6 +22,9 @@ use rust_decimal::Decimal;
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
+    /// Returns the kind of the broker.
+    fn kind(&self) -> BrokerKind;
+
     /// Returns `true` if the account is a paper trading account.
     fn paper(&self) -> bool;
 
@@ -49,5 +56,5 @@ pub trait BrokerClient {
         &self,
         order: &Order,
         contract: &Contract,
-    ) -> Result<OrderFulfillment, BrokerClientError>;
+    ) -> Result<ExternalOrder, BrokerClientError>;
 }

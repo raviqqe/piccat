@@ -198,11 +198,14 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
+        let trade_store = Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new())));
+
         let broker = Arc::new(Broker::new(
             client.clone(),
             Arc::new(contract_store),
             price_tick_store.clone(),
             size_tick_store.clone(),
+            trade_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -214,7 +217,7 @@ mod tests {
         let executor = ToolExecutor::new(
             broker,
             Arc::new(StubTimer::new(vec![])),
-            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
+            trade_store,
             executor_config,
             &opentelemetry::global::meter("hathaway"),
         );

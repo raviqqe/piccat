@@ -35,10 +35,10 @@ pub struct ToolExecutor {
     tool_calls_succeeded: Counter<u64>,
     tool_calls_failed: Counter<u64>,
     orders: Counter<u64>,
-    orders_fulfilled: Counter<u64>,
+    orders_submitted: Counter<u64>,
     orders_failed: Counter<u64>,
     order_quantity: Counter<f64>,
-    order_quantity_fulfilled: Counter<f64>,
+    order_quantity_submitted: Counter<f64>,
     order_quantity_failed: Counter<f64>,
 }
 
@@ -60,10 +60,10 @@ impl ToolExecutor {
             tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
             tool_calls_failed: meter.u64_counter("tool_calls.failed").build(),
             orders: meter.u64_counter("orders").build(),
-            orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
+            orders_submitted: meter.u64_counter("orders.submitted").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
             order_quantity: meter.f64_counter("order_quantity").build(),
-            order_quantity_fulfilled: meter.f64_counter("order_quantity.fulfilled").build(),
+            order_quantity_submitted: meter.f64_counter("order_quantity.submitted").build(),
             order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
         }
     }
@@ -150,6 +150,8 @@ impl ToolExecutor {
     ) -> Result<Vec<OrderResultOutput>, ToolError> {
         info!(duration = ?input.duration, "querying recent order results");
 
+        // TODO Fetch the latest order results.
+
         let to = self.timer.now().await;
         let from = to
             .checked_sub_signed(chrono::Duration::from_std(input.duration).map_err(|error| {
@@ -174,6 +176,8 @@ impl ToolExecutor {
         input: &OrderResultInput,
     ) -> Result<Box<OrderResultOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
+
+        // TODO Fetch the latest order results.
 
         if let Some((order, result)) = self.trade_store.order_result(input.order_id).await? {
             Ok(OrderResultOutput { order, result }.into())
@@ -222,51 +226,50 @@ impl ToolExecutor {
 
         self.orders.add(1, &attributes);
         self.order_quantity.add(quantity, &attributes);
-        info!(
-            side = %order.side(),
-            contract_id = %order.contract_id(),
-            "order submitted",
-        );
 
-        let result = self
-            .broker
-            .submit_order(&order)
-            .await
-            .map_err(|error| error.to_string());
+        match self.broker.submit_order(&order).await {
+            Ok(()) => {
+                self.orders_submitted.add(1, &attributes);
+                self.order_quantity_submitted.add(quantity, &attributes);
 
-        self.trade_store
-            .update_order_result(order.id(), &result)
-            .await?;
-
-        match &result {
-            Ok(fulfillment) => {
-                self.orders_fulfilled.add(1, &attributes);
-                self.order_quantity_fulfilled.add(quantity, &attributes);
                 info!(
                     side = %order.side(),
                     type = %order.r#type(),
                     quantity = %order.quantity(),
                     contract_id = %order.contract_id(),
-                    price = %fulfillment.price(),
-                    "order fulfilled",
+                    "order submission succeeded",
                 );
+
+                Ok(OrderResultOutput {
+                    order,
+                    result: None,
+                }
+                .into())
             }
             Err(error) => {
+                self.trade_store
+                    .update_order_result(order.id(), &Err(error.to_string()))
+                    .await?;
+
                 self.orders_failed.add(1, &attributes);
                 self.order_quantity_failed.add(quantity, &attributes);
+
                 warn!(
+                    side = %order.side(),
+                    type = %order.r#type(),
+                    quantity = %order.quantity(),
                     contract_id = %order.contract_id(),
                     %error,
-                    "order failed",
+                    "order submission failed",
                 );
+
+                Ok(OrderResultOutput {
+                    order,
+                    result: Some(Err(error.to_string())),
+                }
+                .into())
             }
         }
-
-        Ok(OrderResultOutput {
-            order,
-            result: Some(result),
-        }
-        .into())
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
@@ -435,9 +438,9 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType, TimeInForce,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, PriceTickStore, Tick,
+        TickType, TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
+        TursoTradeStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer, tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
@@ -511,6 +514,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
+            trade_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -652,7 +656,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_query_order_result_list_after_submission() {
+    async fn skip_pending_order_in_result_list() {
         let (executor, _) = create_executor(vec![Utc::now(); 3]).await;
 
         executor
@@ -687,9 +691,7 @@ mod tests {
         let ToolOutput::QueryOrderResultList(Ok(results)) = output.value() else {
             panic!("expected order result list");
         };
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].order.contract_id(), sample_contract().id());
-        assert!(matches!(results[0].result, Some(Ok(_))));
+        assert!(results.is_empty());
     }
 
     #[tokio::test]
@@ -737,11 +739,7 @@ mod tests {
         let ToolOutput::SubmitOrder(Ok(status)) = output.value() else {
             panic!("expected submit order success");
         };
-
-        let Some(Ok(fulfillment)) = status.result.as_ref() else {
-            panic!("expected fulfillment");
-        };
-        assert_eq!(fulfillment.price(), Decimal::new(150_00, 2));
+        assert_eq!(status.result, None);
 
         let query = ToolCall::new(
             "call-status".into(),
@@ -754,18 +752,15 @@ mod tests {
             panic!("expected queried status");
         };
         assert_eq!(queried.order.id(), status.order.id());
-        assert!(matches!(queried.result, Some(Ok(_))));
+        assert_eq!(queried.result, None);
 
-        let results = store
-            .order_results(
-                DateTime::<Utc>::MIN_UTC,
-                DateTime::parse_from_rfc3339("9999-12-31T00:00:00Z")
-                    .unwrap()
-                    .into(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(results.len(), 1);
+        assert_eq!(
+            store.external_order(status.order.id()).await.unwrap(),
+            Some((
+                BrokerKind::Stub,
+                ExternalOrder::new("stub-1".into(), serde_json::Value::Null),
+            )),
+        );
     }
 
     #[tokio::test]
@@ -799,6 +794,8 @@ mod tests {
     async fn reject_order_for_empty_portfolio() {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
@@ -808,7 +805,8 @@ mod tests {
             )),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
+            trade_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -817,11 +815,10 @@ mod tests {
             .await
             .unwrap();
 
-        let timer = Arc::new(StubTimer::new(vec![]));
         let executor = ToolExecutor::new(
             broker,
-            timer.clone(),
-            Arc::new(TursoTradeStore::new(database, timer)),
+            timer,
+            trade_store,
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -880,12 +877,14 @@ mod tests {
                 .await;
         let timer = Arc::new(StubTimer::new(times));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(cash, positions, vec![])),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
+            trade_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -896,8 +895,8 @@ mod tests {
 
         let executor = ToolExecutor::new(
             broker,
-            timer.clone(),
-            Arc::new(TursoTradeStore::new(database, timer)),
+            timer,
+            trade_store,
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
                 50,
@@ -1008,6 +1007,8 @@ mod tests {
         let database =
             create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
                 .await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
@@ -1016,7 +1017,8 @@ mod tests {
             )),
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
+            trade_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -1025,11 +1027,10 @@ mod tests {
             .await
             .unwrap();
 
-        let timer = Arc::new(StubTimer::new(vec![]));
         let executor = ToolExecutor::new(
             broker,
-            timer.clone(),
-            Arc::new(TursoTradeStore::new(database, timer)),
+            timer,
+            trade_store,
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1167,6 +1168,7 @@ mod tests {
     async fn execute_sleep() {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let executor = ToolExecutor::new(
             Arc::new(Broker::new(
                 Arc::new(StubBrokerClient::new(
@@ -1176,11 +1178,12 @@ mod tests {
                 )),
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database)),
+                trade_store.clone(),
                 Arc::new(JobProcessor::new()),
             )),
             timer.clone(),
-            Arc::new(TursoTradeStore::new(database, timer.clone())),
+            trade_store,
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,

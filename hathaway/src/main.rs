@@ -328,6 +328,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store,
         price_tick_store,
         size_tick_store,
+        trade_store.clone(),
         job_processor.clone(),
     ));
 

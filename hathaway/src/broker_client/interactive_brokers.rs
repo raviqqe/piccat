@@ -1,8 +1,8 @@
 //! A broker client for the Interactive Brokers TWS API.
 
-use super::{BrokerClient, BrokerClientError};
+use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
-    ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType, Position, Tick,
+    BrokerKind, ContractValue, Currency, CurrencyError, OrderSide, OrderType, Position, Tick,
     TickSet, TimeInForce,
 };
 use alloc::collections::BTreeMap;
@@ -29,7 +29,9 @@ use ibapi::{
     subscriptions::Subscription,
 };
 use rust_decimal::Decimal;
+use serde_json::{Value, json};
 use std::sync::LazyLock;
+use tokio::spawn;
 use tracing::{debug, info, warn};
 
 static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
@@ -277,6 +279,10 @@ impl TryFrom<TickType> for crate::TickType {
 
 #[async_trait]
 impl BrokerClient for InteractiveBrokersBrokerClient {
+    fn kind(&self) -> BrokerKind {
+        BrokerKind::InteractiveBrokers
+    }
+
     fn paper(&self) -> bool {
         is_paper_account(&self.account_id)
     }
@@ -426,7 +432,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         order: &crate::Order,
         contract: &crate::Contract,
-    ) -> Result<OrderFulfillment, BrokerClientError> {
+    ) -> Result<ExternalOrder, BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
         let quantity = order
@@ -460,41 +466,98 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
-        while let Some(update) = subscription.next().await.transpose()? {
-            match update {
-                PlaceOrder::OrderStatus(status) => {
-                    debug!(
-                        order_id,
-                        status = status.status.as_str(),
-                        filled = status.filled,
-                        "order status",
-                    );
+        let metadata = read_order_metadata(order_id, &mut subscription).await?;
 
-                    match status.status.as_str() {
-                        "Filled" => {
-                            return Ok(OrderFulfillment::new(
-                                status.average_fill_price.try_into()?,
-                            ));
-                        }
-                        "ApiCancelled" | "Cancelled" => {
-                            return Err(BrokerClientError::new(format!(
-                                "order {order_id} ended without a fill with status: {}",
-                                status.status,
-                            )));
-                        }
-                        _ => {}
-                    }
-                }
-                PlaceOrder::Message(notice) => handle_notice!(notice, "order"),
-                PlaceOrder::CommissionReport(_)
-                | PlaceOrder::ExecutionData(_)
-                | PlaceOrder::OpenOrder(_) => {}
+        // TODO Use a job processor.
+        spawn(log_place_order_events(order_id, subscription));
+
+        Ok(ExternalOrder::new(order_id.to_string(), metadata))
+    }
+}
+
+async fn read_order_metadata(
+    order_id: i32,
+    subscription: &mut Subscription<PlaceOrder>,
+) -> Result<Value, BrokerClientError> {
+    loop {
+        match subscription.next().await.ok_or_else(|| {
+            BrokerClientError::new(format!(
+                "order {order_id} subscription closed before assignment of a permanent ID",
+            ))
+        })?? {
+            PlaceOrder::OrderStatus(status) if status.perm_id != 0 => {
+                return Ok(json!({
+                    "perm_id": status.perm_id,
+                    "parent_id": status.parent_id,
+                    "client_id": status.client_id,
+                    "status": status.status,
+                }));
+            }
+            PlaceOrder::OpenOrder(data) if data.order.perm_id != 0 => {
+                return Ok(json!({
+                    "perm_id": data.order.perm_id,
+                    "parent_id": data.order.parent_id,
+                    "client_id": data.order.client_id,
+                    "status": data.order_state.status,
+                }));
+            }
+            update => log_place_order_event(order_id, update),
+        }
+    }
+}
+
+async fn log_place_order_events(order_id: i32, mut subscription: Subscription<PlaceOrder>) {
+    while let Some(update) = subscription.next().await {
+        match update {
+            Ok(update) => log_place_order_event(order_id, update),
+            Err(error) => {
+                warn!(order_id, %error, "order subscription error");
+                break;
             }
         }
+    }
+}
 
-        Err(BrokerClientError::new(format!(
-            "order {order_id} completed without a fill price",
-        )))
+fn log_place_order_event(order_id: i32, update: PlaceOrder) {
+    match update {
+        PlaceOrder::OrderStatus(status) => {
+            debug!(
+                order_id,
+                perm_id = status.perm_id,
+                status = status.status.as_str(),
+                filled = status.filled,
+                "order status",
+            );
+        }
+        PlaceOrder::Message(notice) => {
+            if notice.is_error() {
+                warn!(
+                    order_id,
+                    code = notice.code,
+                    message = notice.message.as_str(),
+                    "order error",
+                );
+            } else if notice.is_cancellation() || notice.is_system_message() || notice.is_warning()
+            {
+                warn!(
+                    order_id,
+                    code = notice.code,
+                    message = notice.message.as_str(),
+                    "order warning",
+                );
+            } else {
+                info!(
+                    order_id,
+                    code = notice.code,
+                    message = notice.message.as_str(),
+                    "order notice",
+                );
+            }
+        }
+        PlaceOrder::OpenOrder(data) => {
+            info!(order_id, perm_id = data.order.perm_id, "open order");
+        }
+        PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
     }
 }
 
