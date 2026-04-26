@@ -58,7 +58,8 @@ mod tests {
     use crate::{
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
-        TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TimeInForce, TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore,
+        TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
         job_processor::JobProcessor,
@@ -198,14 +199,16 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
-        let trade_store = Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new())));
+        let timer = Arc::new(ClockTimer::new());
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(database, timer));
 
         let broker = Arc::new(Broker::new(
             client.clone(),
             Arc::new(contract_store),
             price_tick_store.clone(),
             size_tick_store.clone(),
-            trade_store.clone(),
+            external_order_store,
             Arc::new(JobProcessor::new()),
         ));
 

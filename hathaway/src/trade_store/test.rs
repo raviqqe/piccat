@@ -1,12 +1,11 @@
 macro_rules! trade_store_tests {
     ($create_stores:expr) => {
         use crate::{
-            BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, OrderFulfillment,
-            OrderSide, OrderType, OrderValue, TimeInForce, TradeStore,
+            ContractStore, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
+            OrderValue, TimeInForce, TradeStore,
         };
         use chrono::Utc;
         use rust_decimal::Decimal;
-        use serde_json::json;
         use uuid::Uuid;
 
         #[tokio::test]
@@ -453,59 +452,6 @@ macro_rules! trade_store_tests {
                     .iter()
                     .any(|other| other.id() == order.id() && other.side() == OrderSide::Sell)
             );
-        }
-
-        #[tokio::test]
-        async fn record_and_query_external_order() {
-            let (contract_store, store) = $create_stores;
-            let contract_id = contract_store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap()
-                .id();
-
-            let order = store
-                .create_order(
-                    &OrderValue::new(
-                        contract_id,
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(10, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    "strong earnings momentum",
-                    false,
-                )
-                .await
-                .unwrap();
-
-            let external_order =
-                ExternalOrder::new("ext-1".into(), json!({ "perm_id": 7 }));
-
-            store
-                .create_external_order(
-                    order.id(),
-                    BrokerKind::InteractiveBrokers,
-                    &external_order,
-                )
-                .await
-                .unwrap();
-
-            assert_eq!(
-                store.external_order(order.id()).await.unwrap(),
-                Some((BrokerKind::InteractiveBrokers, external_order)),
-            );
-        }
-
-        #[tokio::test]
-        async fn query_missing_external_order() {
-            let (_contract_store, store) = $create_stores;
-
-            assert_eq!(store.external_order(Uuid::now_v7()).await.unwrap(), None);
         }
 
         #[tokio::test]

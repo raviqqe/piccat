@@ -438,10 +438,11 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::{
-        BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, PriceTickStore, Tick,
-        TickType, TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
-        TursoTradeStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
-        store::turso::create_test_database, timer::StubTimer, tool::OrderResultListInput,
+        BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
+        PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
+        tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -499,10 +500,20 @@ mod tests {
         database
     }
 
-    async fn create_executor(times: Vec<DateTime<Utc>>) -> (ToolExecutor, Arc<TursoTradeStore>) {
+    async fn create_executor(
+        times: Vec<DateTime<Utc>>,
+    ) -> (
+        ToolExecutor,
+        Arc<TursoTradeStore>,
+        Arc<TursoExternalOrderStore>,
+    ) {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(times));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
         let broker = Arc::new(Broker::new(
@@ -514,7 +525,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
-            trade_store.clone(),
+            external_order_store.clone(),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -538,12 +549,12 @@ mod tests {
 
         populate_sample_price_ticks(&price_tick_store).await;
 
-        (executor, trade_store)
+        (executor, trade_store, external_order_store)
     }
 
     #[tokio::test]
     async fn execute_query_portfolio() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new("call-1".into(), ToolInput::QueryPortfolio);
 
         let output = executor.execute(&input).await;
@@ -558,7 +569,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_contract() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract".into(),
             ToolInput::QueryContract(ContractInput {
@@ -580,7 +591,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_contract_for_unknown_symbol() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract-new".into(),
             ToolInput::QueryContract(ContractInput {
@@ -601,7 +612,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_market_data() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-2".into(),
             ToolInput::QueryMarketData(MarketDataInput {
@@ -621,7 +632,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_order_result_not_found() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-4".into(),
             ToolInput::QueryOrderResult(OrderResultInput {
@@ -639,7 +650,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_query_order_result_list_when_empty() {
-        let (executor, _) = create_executor(vec![Utc::now()]).await;
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
         let input = ToolCall::new(
             "call-list-empty".into(),
             ToolInput::QueryOrderResultList(OrderResultListInput {
@@ -657,7 +668,7 @@ mod tests {
 
     #[tokio::test]
     async fn skip_pending_order_in_result_list() {
-        let (executor, _) = create_executor(vec![Utc::now(); 3]).await;
+        let (executor, _, _) = create_executor(vec![Utc::now(); 3]).await;
 
         executor
             .execute(&ToolCall::new(
@@ -696,7 +707,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_result_list_duration_overflow() {
-        let (executor, _) = create_executor(vec![Utc::now()]).await;
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
 
         let output = executor
             .execute(&ToolCall::new(
@@ -715,7 +726,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_submit_order() {
-        let (executor, store) = create_executor(vec![Utc::now(); 2]).await;
+        let (executor, _, external_order_store) = create_executor(vec![Utc::now(); 2]).await;
         let input = ToolCall::new(
             "call-submit".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -755,17 +766,18 @@ mod tests {
         assert_eq!(queried.result, None);
 
         assert_eq!(
-            store.external_order(status.order.id()).await.unwrap(),
-            Some((
+            external_order_store.get(status.order.id()).await.unwrap(),
+            Some(ExternalOrder::new(
+                "stub-1".into(),
                 BrokerKind::Stub,
-                ExternalOrder::new("stub-1".into(), serde_json::Value::Null),
+                serde_json::Value::Null,
             )),
         );
     }
 
     #[tokio::test]
     async fn reject_submit_order_with_short_rationale() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-short".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -805,8 +817,8 @@ mod tests {
             )),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database)),
-            trade_store.clone(),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -883,8 +895,8 @@ mod tests {
             Arc::new(StubBrokerClient::new(cash, positions, vec![])),
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database)),
-            trade_store.clone(),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -1017,8 +1029,8 @@ mod tests {
             )),
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database)),
-            trade_store.clone(),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(JobProcessor::new()),
         ));
 
@@ -1068,7 +1080,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_with_negative_quantity() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-negative-quantity".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -1096,7 +1108,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_unsubscribed_contract() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-unsubscribed".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -1124,7 +1136,7 @@ mod tests {
 
     #[tokio::test]
     async fn skip_validation_for_sell_order() {
-        let (executor, _) = create_executor(vec![Utc::now(); 2]).await;
+        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
         let input = ToolCall::new(
             "call-sell".into(),
             ToolInput::SubmitOrder(OrderSubmissionInput {
@@ -1151,7 +1163,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_subscribe_contract() {
-        let (executor, _) = create_executor(vec![]).await;
+        let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-subscribe".into(),
             ToolInput::SubscribeContract(SubscribeContractInput {
@@ -1178,8 +1190,8 @@ mod tests {
                 )),
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database)),
-                trade_store.clone(),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
                 Arc::new(JobProcessor::new()),
             )),
             timer.clone(),

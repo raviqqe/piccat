@@ -2,14 +2,13 @@
 
 use super::StoreError;
 use crate::{
-    BrokerKind, ContractId, ExternalOrder, Order, OrderFulfillment, OrderSide, OrderType,
-    OrderValue, TimeInForce, timer::Timer, trade_store::TradeStore,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    timer::Timer, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde_json::Value;
 use sqlx::{PgPool, Row, postgres::PgRow};
 use tracing::debug;
 use uuid::Uuid;
@@ -29,61 +28,6 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn create_external_order(
-        &self,
-        order_id: Uuid,
-        broker: BrokerKind,
-        external_order: &ExternalOrder,
-    ) -> Result<(), StoreError> {
-        debug!(
-            %order_id,
-            %broker,
-            external_id = external_order.id(),
-            metadata = %external_order.metadata(),
-            "creating external order",
-        );
-
-        sqlx::query(
-            "insert into external_orders (order_id, broker, external_id, metadata, created_at)
-             values ($1, $2::broker, $3, $4, $5)",
-        )
-        .bind(order_id)
-        .bind(broker.to_string())
-        .bind(external_order.id())
-        .bind(external_order.metadata())
-        .bind(self.timer.now().await)
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
-    }
-
-    async fn external_order(
-        &self,
-        order_id: Uuid,
-    ) -> Result<Option<(BrokerKind, ExternalOrder)>, StoreError> {
-        debug!(%order_id, "fetching external order");
-
-        let row = sqlx::query(
-            "select broker::text, external_id, metadata \
-             from external_orders where order_id = $1",
-        )
-        .bind(order_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        match row {
-            Some(row) => Ok(Some((
-                row.try_get::<String, _>("broker")?.parse()?,
-                ExternalOrder::new(
-                    row.try_get("external_id")?,
-                    row.try_get::<Value, _>("metadata")?,
-                ),
-            ))),
-            None => Ok(None),
-        }
-    }
-
     async fn update_order_result(
         &self,
         order_id: Uuid,

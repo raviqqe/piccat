@@ -12,7 +12,7 @@ pub use self::{
     error::BrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersBrokerClient,
 };
-use crate::{BrokerKind, Contract, ContractValue, Currency, Order, Position, TickSet};
+use crate::{Contract, ContractValue, Currency, Order, Position, TickSet};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
@@ -22,9 +22,6 @@ use rust_decimal::Decimal;
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
-    /// Returns the kind of the broker.
-    fn kind(&self) -> BrokerKind;
-
     /// Returns `true` if the account is a paper trading account.
     fn paper(&self) -> bool;
 

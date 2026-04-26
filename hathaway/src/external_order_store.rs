@@ -1,0 +1,28 @@
+//! An external order store.
+
+#[cfg(feature = "postgres")]
+mod postgres;
+#[cfg(test)]
+mod test;
+mod turso;
+
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresExternalOrderStore;
+pub use self::turso::TursoExternalOrderStore;
+use crate::{ExternalOrder, store::StoreError};
+use async_trait::async_trait;
+use uuid::Uuid;
+
+/// An external order store.
+#[async_trait]
+pub trait ExternalOrderStore {
+    /// Creates an order.
+    async fn create(
+        &self,
+        order_id: Uuid,
+        external_order: &ExternalOrder,
+    ) -> Result<(), StoreError>;
+
+    /// Returns an order.
+    async fn get(&self, order_id: Uuid) -> Result<Option<ExternalOrder>, StoreError>;
+}
