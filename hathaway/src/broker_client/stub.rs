@@ -48,10 +48,6 @@ impl StubBrokerClient {
 
 #[async_trait]
 impl BrokerClient for StubBrokerClient {
-    fn kind(&self) -> BrokerKind {
-        BrokerKind::Stub
-    }
-
     fn paper(&self) -> bool {
         false
     }
@@ -101,6 +97,7 @@ impl BrokerClient for StubBrokerClient {
 
         Ok(ExternalOrder::new(
             format!("stub-{}", orders.len()),
+            BrokerKind::Stub,
             Value::Null,
         ))
     }

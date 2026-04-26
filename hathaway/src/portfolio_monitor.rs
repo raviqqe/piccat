@@ -139,7 +139,7 @@ mod tests {
     use super::*;
     use crate::{
         ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
         broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
@@ -179,7 +179,7 @@ mod tests {
             contract_store,
             price_tick_store.clone(),
             size_tick_store,
-            Arc::new(TursoTradeStore::new(database, timer.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(JobProcessor::new()),
         ));
 

@@ -1,0 +1,94 @@
+//! A Turso external order store.
+
+use super::ExternalOrderStore;
+use crate::{
+    BrokerKind, ExternalOrder,
+    store::{
+        StoreError,
+        turso::{format_timestamp, text_column},
+    },
+    timer::Timer,
+};
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use turso::Database;
+use uuid::Uuid;
+
+/// An external order store backed by Turso.
+pub struct TursoExternalOrderStore {
+    database: Database,
+    timer: Arc<dyn Timer + Send + Sync>,
+}
+
+impl TursoExternalOrderStore {
+    /// Creates a store.
+    pub fn new(database: Database, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+        Self { database, timer }
+    }
+}
+
+#[async_trait]
+impl ExternalOrderStore for TursoExternalOrderStore {
+    async fn create(
+        &self,
+        order_id: Uuid,
+        external_order: &ExternalOrder,
+    ) -> Result<(), StoreError> {
+        self.database
+            .connect()?
+            .execute(
+                "insert into external_orders \
+                     (order_id, broker, external_id, metadata, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5)",
+                (
+                    order_id.to_string(),
+                    external_order.broker().to_string(),
+                    external_order.id().to_owned(),
+                    serde_json::to_string(external_order.metadata())?,
+                    format_timestamp(self.timer.now().await),
+                ),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn get(&self, order_id: Uuid) -> Result<Option<ExternalOrder>, StoreError> {
+        let connection = self.database.connect()?;
+        let mut rows = connection
+            .query(
+                "select broker, external_id, metadata \
+                 from external_orders where order_id = ?1",
+                [order_id.to_string()],
+            )
+            .await?;
+
+        Ok(if let Some(row) = rows.next().await? {
+            Some(ExternalOrder::new(
+                text_column(&row, 1)?,
+                text_column(&row, 0)?.parse::<BrokerKind>()?,
+                serde_json::from_str(&text_column(&row, 2)?)?,
+            ))
+        } else {
+            None
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::test::external_order_store_tests, *};
+    use crate::{
+        ClockTimer, TursoContractStore, TursoTradeStore, store::turso::create_test_database,
+    };
+
+    external_order_store_tests!({
+        let database = create_test_database().await;
+        let timer = Arc::new(ClockTimer::new());
+        (
+            TursoContractStore::new(database.clone()),
+            TursoTradeStore::new(database.clone(), timer.clone()),
+            TursoExternalOrderStore::new(database, timer),
+        )
+    });
+}

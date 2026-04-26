@@ -279,10 +279,6 @@ impl TryFrom<TickType> for crate::TickType {
 
 #[async_trait]
 impl BrokerClient for InteractiveBrokersBrokerClient {
-    fn kind(&self) -> BrokerKind {
-        BrokerKind::InteractiveBrokers
-    }
-
     fn paper(&self) -> bool {
         is_paper_account(&self.account_id)
     }
@@ -471,7 +467,11 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         // TODO Use a job processor.
         spawn(log_place_order_events(order_id, subscription));
 
-        Ok(ExternalOrder::new(order_id.to_string(), metadata))
+        Ok(ExternalOrder::new(
+            order_id.to_string(),
+            BrokerKind::InteractiveBrokers,
+            metadata,
+        ))
     }
 }
 

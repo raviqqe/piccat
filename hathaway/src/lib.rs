@@ -13,6 +13,7 @@ mod contract_id;
 mod contract_store;
 mod currency;
 mod error;
+mod external_order_store;
 pub mod health_check;
 mod job_processor;
 mod market_data;
@@ -56,6 +57,7 @@ pub use self::{
     contract_store::{ContractStore, TursoContractStore},
     currency::{Currency, CurrencyError},
     error::Error,
+    external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
     job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,
     order::{Order, OrderValue},
@@ -82,8 +84,9 @@ pub use self::{
 
 #[cfg(feature = "postgres")]
 pub use self::{
-    contract_store::PostgresContractStore, price_tick_store::PostgresPriceTickStore,
-    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
+    contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
+    price_tick_store::PostgresPriceTickStore, size_tick_store::PostgresSizeTickStore,
+    trade_store::PostgresTradeStore,
 };
 
 #[cfg(feature = "valkey")]

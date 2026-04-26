@@ -5,8 +5,9 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, Order, Portfolio, Tick, TickType,
-    broker_client::BrokerClient, contract_store::ContractStore, job_processor::JobProcessor,
-    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore, trade_store::TradeStore,
+    broker_client::BrokerClient, contract_store::ContractStore,
+    external_order_store::ExternalOrderStore, job_processor::JobProcessor,
+    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -22,7 +23,7 @@ pub struct Broker {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
-    trade_store: Arc<dyn TradeStore + Send + Sync>,
+    external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     job_processor: Arc<JobProcessor>,
     subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
 }
@@ -34,7 +35,7 @@ impl Broker {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
-        trade_store: Arc<dyn TradeStore + Send + Sync>,
+        external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         job_processor: Arc<JobProcessor>,
     ) -> Self {
         Self {
@@ -42,7 +43,7 @@ impl Broker {
             contract_store,
             price_tick_store,
             size_tick_store,
-            trade_store,
+            external_order_store,
             job_processor,
             subscriptions: Default::default(),
         }
@@ -253,13 +254,14 @@ impl Broker {
 
         info!(
             order_id = %order.id(),
+            broker = %external_order.broker(),
             external_id = external_order.id(),
             metadata = %external_order.metadata(),
             "order submitted",
         );
 
-        self.trade_store
-            .create_external_order(order.id(), self.client.kind(), &external_order)
+        self.external_order_store
+            .create(order.id(), &external_order)
             .await?;
 
         Ok(())
@@ -316,9 +318,9 @@ mod tests {
     use super::*;
     use crate::{
         ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position, TickSet,
-        TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, job_processor::JobProcessor,
-        store::turso::create_test_database, trade_store::TradeStore,
+        TimeInForce, TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore,
+        TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job_processor::JobProcessor, store::turso::create_test_database, trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
@@ -392,6 +394,7 @@ mod tests {
         Arc<TursoTradeStore>,
     ) {
         let database = create_database_with_sample_contract().await;
+        let timer = Arc::new(ClockTimer::new());
         let client = Arc::new(StubBrokerClient::new(
             sample_cash(),
             sample_positions(),
@@ -399,18 +402,15 @@ mod tests {
         ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
-        let trade_store = Arc::new(TursoTradeStore::new(
-            database.clone(),
-            Arc::new(ClockTimer::new()),
-        ));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
         (
             Broker::new(
                 client.clone(),
-                Arc::new(TursoContractStore::new(database)),
+                Arc::new(TursoContractStore::new(database.clone())),
                 price_tick_store.clone(),
                 size_tick_store.clone(),
-                trade_store.clone(),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
                 Arc::new(JobProcessor::new()),
             ),
             client,
@@ -534,7 +534,10 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_store.clone(),
             size_store.clone(),
-            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
+            Arc::new(TursoExternalOrderStore::new(
+                database,
+                Arc::new(ClockTimer::new()),
+            )),
             Arc::new(JobProcessor::new()),
         );
 
@@ -576,7 +579,10 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
+            Arc::new(TursoExternalOrderStore::new(
+                database,
+                Arc::new(ClockTimer::new()),
+            )),
             Arc::new(JobProcessor::new()),
         );
 
@@ -709,7 +715,10 @@ mod tests {
                 contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
+                Arc::new(TursoExternalOrderStore::new(
+                    database,
+                    Arc::new(ClockTimer::new()),
+                )),
                 Arc::new(JobProcessor::new()),
             );
 
@@ -776,7 +785,10 @@ mod tests {
                 contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
+                Arc::new(TursoExternalOrderStore::new(
+                    database,
+                    Arc::new(ClockTimer::new()),
+                )),
                 Arc::new(JobProcessor::new()),
             );
 
