@@ -1,6 +1,8 @@
 //! A store error.
 
-use crate::{currency::CurrencyError, time_in_force::TimeInForceError};
+use crate::{
+    broker_kind::BrokerKindError, currency::CurrencyError, time_in_force::TimeInForceError,
+};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -39,6 +41,12 @@ impl From<turso::Error> for StoreError {
     }
 }
 
+impl From<serde_json::Error> for StoreError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::new(error)
+    }
+}
+
 impl From<rust_decimal::Error> for StoreError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::new(error)
@@ -60,6 +68,12 @@ impl From<CurrencyError> for StoreError {
 impl From<TimeInForceError> for StoreError {
     fn from(error: TimeInForceError) -> Self {
         Self::new(format!("invalid time in force in database: {error}"))
+    }
+}
+
+impl From<BrokerKindError> for StoreError {
+    fn from(error: BrokerKindError) -> Self {
+        Self::new(format!("invalid broker in database: {error}"))
     }
 }
 

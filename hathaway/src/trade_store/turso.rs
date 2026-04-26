@@ -2,7 +2,8 @@
 
 use super::TradeStore;
 use crate::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    BrokerKind, ContractId, ExternalOrder, Order, OrderFulfillment, OrderSide, OrderType,
+    OrderValue, TimeInForce,
     store::{
         StoreError,
         turso::{
@@ -35,6 +36,57 @@ impl TursoTradeStore {
 
 #[async_trait]
 impl TradeStore for TursoTradeStore {
+    async fn create_external_order(
+        &self,
+        order_id: Uuid,
+        broker: BrokerKind,
+        external_order: &ExternalOrder,
+    ) -> Result<(), StoreError> {
+        self.database
+            .connect()?
+            .execute(
+                "insert into external_orders \
+                     (order_id, broker, external_id, metadata, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5)",
+                (
+                    order_id.to_string(),
+                    broker.to_string(),
+                    external_order.id().to_owned(),
+                    serde_json::to_string(external_order.metadata())?,
+                    format_timestamp(self.timer.now().await),
+                ),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn external_order(
+        &self,
+        order_id: Uuid,
+    ) -> Result<Option<(BrokerKind, ExternalOrder)>, StoreError> {
+        let connection = self.database.connect()?;
+        let mut rows = connection
+            .query(
+                "select broker, external_id, metadata \
+                 from external_orders where order_id = ?1",
+                [order_id.to_string()],
+            )
+            .await?;
+
+        Ok(if let Some(row) = rows.next().await? {
+            Some((
+                text_column(&row, 0)?.parse::<BrokerKind>()?,
+                ExternalOrder::new(
+                    text_column(&row, 1)?,
+                    serde_json::from_str(&text_column(&row, 2)?)?,
+                ),
+            ))
+        } else {
+            None
+        })
+    }
+
     async fn update_order_result(
         &self,
         order_id: Uuid,

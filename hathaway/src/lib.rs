@@ -6,6 +6,7 @@ mod agent;
 mod ai_client;
 mod broker;
 mod broker_client;
+mod broker_kind;
 mod cache;
 mod contract;
 mod contract_id;
@@ -45,7 +46,10 @@ pub use self::{
         JsonToolOutput, OpenaiClient,
     },
     broker::{Broker, BrokerError},
-    broker_client::{BrokerClient, BrokerClientError, InteractiveBrokersBrokerClient},
+    broker_client::{
+        BrokerClient, BrokerClientError, ExternalOrder, InteractiveBrokersBrokerClient,
+    },
+    broker_kind::{BrokerKind, BrokerKindError},
     cache::{Cache, CacheError, MemoryCache},
     contract::{Contract, ContractValue},
     contract_id::ContractId,

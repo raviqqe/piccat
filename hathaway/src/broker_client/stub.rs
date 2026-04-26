@@ -1,9 +1,7 @@
 //! A stub broker client.
 
-use super::{BrokerClient, BrokerClientError};
-use crate::{
-    Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Position, TickSet,
-};
+use super::{BrokerClient, BrokerClientError, ExternalOrder};
+use crate::{BrokerKind, Contract, ContractValue, Currency, Order, Position, TickSet};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::{
@@ -12,6 +10,7 @@ use core::{
 };
 use futures::{Stream, stream};
 use rust_decimal::Decimal;
+use serde_json::Value;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
@@ -49,6 +48,10 @@ impl StubBrokerClient {
 
 #[async_trait]
 impl BrokerClient for StubBrokerClient {
+    fn kind(&self) -> BrokerKind {
+        BrokerKind::Stub
+    }
+
     fn paper(&self) -> bool {
         false
     }
@@ -92,12 +95,13 @@ impl BrokerClient for StubBrokerClient {
         &self,
         order: &Order,
         _contract: &Contract,
-    ) -> Result<OrderFulfillment, BrokerClientError> {
-        self.submitted_orders.lock().await.push(order.clone());
+    ) -> Result<ExternalOrder, BrokerClientError> {
+        let mut orders = self.submitted_orders.lock().await;
+        orders.push(order.clone());
 
-        Ok(OrderFulfillment::new(match order.r#type() {
-            OrderType::Limit { price } => price,
-            OrderType::Market => Decimal::ZERO,
-        }))
+        Ok(ExternalOrder::new(
+            format!("stub-{}", orders.len()),
+            Value::Null,
+        ))
     }
 }

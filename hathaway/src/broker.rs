@@ -4,9 +4,9 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
-    Tick, TickType, broker_client::BrokerClient, contract_store::ContractStore,
-    job_processor::JobProcessor, price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
+    Contract, ContractId, ContractValue, Currency, MarketData, Order, Portfolio, Tick, TickType,
+    broker_client::BrokerClient, contract_store::ContractStore, job_processor::JobProcessor,
+    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore, trade_store::TradeStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -22,6 +22,7 @@ pub struct Broker {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+    trade_store: Arc<dyn TradeStore + Send + Sync>,
     job_processor: Arc<JobProcessor>,
     subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
 }
@@ -33,6 +34,7 @@ impl Broker {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+        trade_store: Arc<dyn TradeStore + Send + Sync>,
         job_processor: Arc<JobProcessor>,
     ) -> Self {
         Self {
@@ -40,6 +42,7 @@ impl Broker {
             contract_store,
             price_tick_store,
             size_tick_store,
+            trade_store,
             job_processor,
             subscriptions: Default::default(),
         }
@@ -242,11 +245,24 @@ impl Broker {
     }
 
     /// Submits an order.
-    pub async fn submit_order(&self, order: &Order) -> Result<OrderFulfillment, BrokerError> {
-        Ok(self
+    pub async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
+        let external_order = self
             .client
             .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
-            .await?)
+            .await?;
+
+        info!(
+            order_id = %order.id(),
+            external_id = external_order.id(),
+            metadata = %external_order.metadata(),
+            "order submitted",
+        );
+
+        self.trade_store
+            .create_external_order(order.id(), self.client.kind(), &external_order)
+            .await?;
+
+        Ok(())
     }
 }
 
@@ -299,17 +315,16 @@ fn apply_size_tick(data: MarketData, tick: &Tick<u64>) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ContractValue, Currency, OrderSide, OrderType, Position, TickSet, TimeInForce,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
+        ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position, TickSet,
+        TimeInForce, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient, job_processor::JobProcessor,
-        store::turso::create_test_database,
+        store::turso::create_test_database, trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
     use turso::Database;
-    use uuid::Uuid;
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -374,6 +389,7 @@ mod tests {
         Arc<StubBrokerClient>,
         Arc<TursoPriceTickStore>,
         Arc<TursoSizeTickStore>,
+        Arc<TursoTradeStore>,
     ) {
         let database = create_database_with_sample_contract().await;
         let client = Arc::new(StubBrokerClient::new(
@@ -383,6 +399,10 @@ mod tests {
         ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
 
         (
             Broker::new(
@@ -390,11 +410,13 @@ mod tests {
                 Arc::new(TursoContractStore::new(database)),
                 price_tick_store.clone(),
                 size_tick_store.clone(),
+                trade_store.clone(),
                 Arc::new(JobProcessor::new()),
             ),
             client,
             price_tick_store,
             size_tick_store,
+            trade_store,
         )
     }
 
@@ -416,7 +438,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_market_data_since_subscription_started() {
-        let (broker, _, price_tick_store, size_tick_store) = create_broker().await;
+        let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
         broker
             .subscribe_contracts(&[sample_contract().id()].into())
@@ -447,7 +469,7 @@ mod tests {
 
     #[tokio::test]
     async fn fall_back_to_subscription_time_for_ticks_before_subscription_started() {
-        let (broker, _, price_tick_store, size_tick_store) = create_broker().await;
+        let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
 
@@ -467,21 +489,23 @@ mod tests {
 
     #[tokio::test]
     async fn delegate_submit_order() {
-        let (broker, client, ..) = create_broker().await;
-
-        broker
-            .submit_order(&Order::restore(
-                Uuid::now_v7(),
-                sample_contract().id(),
-                OrderSide::Buy,
-                OrderType::Market,
-                Decimal::new(5, 0),
-                TimeInForce::FillOrKill,
+        let (broker, client, _, _, trade_store) = create_broker().await;
+        let order = trade_store
+            .create_order(
+                &OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(5, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                "delegating to broker client",
                 false,
-                Utc::now(),
-            ))
+            )
             .await
             .unwrap();
+
+        broker.submit_order(&order).await.unwrap();
 
         assert_eq!(client.submitted_orders().await.len(), 1);
     }
@@ -507,9 +531,10 @@ mod tests {
                 sample_positions(),
                 ticks,
             )),
-            Arc::new(TursoContractStore::new(database)),
+            Arc::new(TursoContractStore::new(database.clone())),
             price_store.clone(),
             size_store.clone(),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             Arc::new(JobProcessor::new()),
         );
 
@@ -550,7 +575,8 @@ mod tests {
             client.clone(),
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database)),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
             Arc::new(JobProcessor::new()),
         );
 
@@ -682,7 +708,8 @@ mod tests {
                 )),
                 contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database)),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
                 Arc::new(JobProcessor::new()),
             );
 
@@ -748,7 +775,8 @@ mod tests {
                 )),
                 contract_store.clone(),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database)),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoTradeStore::new(database, Arc::new(ClockTimer::new()))),
                 Arc::new(JobProcessor::new()),
             );
 

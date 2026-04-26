@@ -139,7 +139,7 @@ mod tests {
     use super::*;
     use crate::{
         ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
-        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
@@ -166,7 +166,7 @@ mod tests {
         let database = create_test_database().await;
         let contract_store = Arc::new(TursoContractStore::new(database.clone()));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let size_tick_store = Arc::new(TursoSizeTickStore::new(database));
+        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
 
         let mut contract_ids = BTreeSet::new();
         for value in positions.keys() {
@@ -179,6 +179,7 @@ mod tests {
             contract_store,
             price_tick_store.clone(),
             size_tick_store,
+            Arc::new(TursoTradeStore::new(database, timer.clone())),
             Arc::new(JobProcessor::new()),
         ));
 

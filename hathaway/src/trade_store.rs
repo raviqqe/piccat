@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresTradeStore;
 pub use self::turso::TursoTradeStore;
-use crate::{Order, OrderFulfillment, OrderValue, store::StoreError};
+use crate::{BrokerKind, ExternalOrder, Order, OrderFulfillment, OrderValue, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -17,6 +17,21 @@ use uuid::Uuid;
 /// A trade store.
 #[async_trait]
 pub trait TradeStore {
+    /// Records the external order assigned by a broker for an order.
+    // TODO Split an external order store.
+    async fn create_external_order(
+        &self,
+        order_id: Uuid,
+        broker: BrokerKind,
+        external_order: &ExternalOrder,
+    ) -> Result<(), StoreError>;
+
+    /// Returns the broker and external order recorded for an order.
+    async fn external_order(
+        &self,
+        order_id: Uuid,
+    ) -> Result<Option<(BrokerKind, ExternalOrder)>, StoreError>;
+
     /// Updates an order with its result.
     async fn update_order_result(
         &self,
