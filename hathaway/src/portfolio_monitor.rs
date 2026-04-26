@@ -9,7 +9,7 @@ use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
 
@@ -69,8 +69,7 @@ impl PortfolioMonitor {
 
         for (currency, &amount) in portfolio.cash() {
             self.cash.record(
-                // TODO Use `.try_into()`.
-                amount.to_f64().ok_or(Error::DecimalConversion(amount))?,
+                amount.try_into()?,
                 &[KeyValue::new("currency", currency.to_string())],
             );
         }
@@ -90,10 +89,7 @@ impl PortfolioMonitor {
                 .ok_or_else(|| StoreError::new(format!("contract {contract_id} not found")))?;
 
             self.position.record(
-                position
-                    .quantity()
-                    .to_f64()
-                    .ok_or(Error::DecimalConversion(position.quantity()))?,
+                position.quantity().try_into()?,
                 &[
                     KeyValue::new("contract_id", i64::from(contract_id.value())),
                     KeyValue::new("symbol", contract.symbol().to_owned()),
@@ -105,7 +101,7 @@ impl PortfolioMonitor {
 
         for (currency, amount) in self.total_values(&portfolio, &contracts).await? {
             self.total_value.record(
-                amount.to_f64().ok_or(Error::DecimalConversion(amount))?,
+                amount.try_into()?,
                 &[KeyValue::new("currency", currency.to_string())],
             );
         }

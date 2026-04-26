@@ -20,7 +20,7 @@ use opentelemetry::{
     KeyValue,
     metrics::{Counter, Meter},
 };
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
 use tracing::{error, info, warn};
@@ -218,9 +218,7 @@ impl ToolExecutor {
             KeyValue::new("exchange", contract.exchange().to_owned()),
             KeyValue::new("side", order.side().to_string()),
         ];
-        let quantity = order.quantity().to_f64().ok_or_else(|| {
-            ToolError::Execution(format!("invalid order quantity: {}", order.quantity()))
-        })?;
+        let quantity = order.quantity().try_into()?;
 
         self.orders.add(1, &attributes);
         self.order_quantity.add(quantity, &attributes);

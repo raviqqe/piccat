@@ -12,6 +12,8 @@ use serde::Serialize;
 pub enum ToolError {
     /// A broker error.
     Broker(String),
+    /// A decimal error.
+    Decimal(String),
     /// A tool execution error.
     Execution(String),
     /// A JSON deserialization error.
@@ -26,6 +28,7 @@ impl Display for ToolError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Broker(message)
+            | Self::Decimal(message)
             | Self::Execution(message)
             | Self::Json(message)
             | Self::Store(message) => write!(formatter, "{message}"),
@@ -45,6 +48,12 @@ impl From<BrokerError> for ToolError {
 impl From<StoreError> for ToolError {
     fn from(error: StoreError) -> Self {
         Self::Store(error.to_string())
+    }
+}
+
+impl From<rust_decimal::Error> for ToolError {
+    fn from(error: rust_decimal::Error) -> Self {
+        Self::Decimal(error.to_string())
     }
 }
 

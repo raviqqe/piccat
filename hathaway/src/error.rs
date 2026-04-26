@@ -11,7 +11,7 @@ use core::{
 use rust_decimal::Decimal;
 
 /// An error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Error {
     /// An AI client error.
     Ai(AiClientError),
@@ -19,8 +19,8 @@ pub enum Error {
     Broker(BrokerError),
     /// A cache error.
     Cache(CacheError),
-    /// A decimal conversion failure.
-    DecimalConversion(Decimal),
+    /// A decimal error.
+    Decimal(rust_decimal::Error),
     /// An insufficient cash reserve.
     InsufficientCashReserve {
         /// A predicted ratio.
@@ -69,9 +69,7 @@ impl Display for Error {
             Self::Ai(error) => write!(formatter, "AI: {error}"),
             Self::Broker(error) => write!(formatter, "broker: {error}"),
             Self::Cache(error) => write!(formatter, "cache: {error}"),
-            Self::DecimalConversion(value) => {
-                write!(formatter, "failed to convert decimal {value} to float")
-            }
+            Self::Decimal(error) => write!(formatter, "{error}"),
             Self::InsufficientCashReserve { ratio, min_ratio } => {
                 write!(
                     formatter,
@@ -122,6 +120,12 @@ impl From<BrokerError> for Error {
 impl From<CacheError> for Error {
     fn from(error: CacheError) -> Self {
         Self::Cache(error)
+    }
+}
+
+impl From<rust_decimal::Error> for Error {
+    fn from(error: rust_decimal::Error) -> Self {
+        Self::Decimal(error)
     }
 }
 
@@ -211,11 +215,18 @@ mod tests {
     }
 
     #[test]
-    fn display_decimal_conversion() {
+    fn display_decimal() {
         assert_eq!(
-            Error::DecimalConversion(Decimal::MAX).to_string(),
-            "failed to convert decimal 79228162514264337593543950335 to float",
+            Error::Decimal(rust_decimal::Error::ConversionTo("f64".into())).to_string(),
+            "Error while converting to f64",
         );
+    }
+
+    #[test]
+    fn convert_decimal_error() {
+        let error: Error = rust_decimal::Error::ConversionTo("f64".into()).into();
+
+        assert_eq!(error.to_string(), "Error while converting to f64");
     }
 
     #[test]
