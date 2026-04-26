@@ -39,6 +39,13 @@ impl Position {
         self.quantity * self.average_cost
     }
 
+    /// Returns a current value.
+    pub fn current_value(&self, current_price: Option<Decimal>) -> Decimal {
+        current_price
+            .map(|price| self.market_value(price))
+            .unwrap_or_else(|| self.cost_basis())
+    }
+
     /// Returns an unrealized profit or loss at a given price.
     pub fn unrealized_profit_and_loss(&self, price: Decimal) -> Decimal {
         self.market_value(price) - self.cost_basis()
@@ -71,6 +78,22 @@ mod tests {
         assert_eq!(
             create_position().market_value(Decimal::new(16000, 2)),
             Decimal::new(1_600_000, 2),
+        );
+    }
+
+    #[test]
+    fn compute_current_value_with_price() {
+        assert_eq!(
+            create_position().current_value(Some(Decimal::new(16000, 2))),
+            Decimal::new(1_600_000, 2),
+        );
+    }
+
+    #[test]
+    fn fall_back_to_cost_basis_without_price() {
+        assert_eq!(
+            create_position().current_value(None),
+            Decimal::new(1_500_000, 2),
         );
     }
 

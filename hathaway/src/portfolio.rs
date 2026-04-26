@@ -1,9 +1,13 @@
 //! A portfolio.
 
+mod error;
+
+pub use self::error::PortfolioError;
 use crate::{ContractId, Currency, Position};
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// A portfolio consisting of cash and held positions.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -34,6 +38,26 @@ impl Portfolio {
     /// Finds a position by its contract ID.
     pub fn position(&self, contract_id: ContractId) -> Option<&Position> {
         self.positions.get(&contract_id)
+    }
+
+    /// Returns a total value.
+    pub fn total_value(
+        &self,
+        position_currencies: &HashMap<ContractId, Currency>,
+        position_prices: &HashMap<ContractId, Decimal>,
+    ) -> Result<BTreeMap<Currency, Decimal>, PortfolioError> {
+        let mut values = self.cash.clone();
+
+        for (contract_id, position) in &self.positions {
+            let currency = position_currencies
+                .get(contract_id)
+                .ok_or(PortfolioError::PositionCurrencyMissing(*contract_id))?;
+
+            *values.entry(*currency).or_insert(Decimal::ZERO) +=
+                position.current_value(position_prices.get(contract_id).copied());
+        }
+
+        Ok(values)
     }
 }
 
@@ -92,5 +116,114 @@ mod tests {
         let deserialized: Portfolio = serde_json::from_str(&json).unwrap();
 
         assert_eq!(deserialized, portfolio);
+    }
+
+    mod total_value {
+        use super::*;
+
+        fn position_currencies() -> HashMap<ContractId, Currency> {
+            [
+                (AAPL_CONTRACT_ID, Currency::Usd),
+                (SPY_CONTRACT_ID, Currency::Usd),
+            ]
+            .into()
+        }
+
+        #[test]
+        fn sum_cash_and_market_values() {
+            assert_eq!(
+                create_portfolio().total_value(
+                    &position_currencies(),
+                    &[
+                        (AAPL_CONTRACT_ID, Decimal::new(20000, 2)),
+                        (SPY_CONTRACT_ID, Decimal::new(50000, 2)),
+                    ]
+                    .into(),
+                ),
+                Ok([(
+                    Currency::Usd,
+                    Decimal::new(50_000_00, 2)
+                        + Decimal::new(20000, 2) * Decimal::new(10, 0)
+                        + Decimal::new(50000, 2) * Decimal::new(20, 0),
+                )]
+                .into()),
+            );
+        }
+
+        #[test]
+        fn fall_back_to_cost_basis_without_price() {
+            assert_eq!(
+                create_portfolio().total_value(&position_currencies(), &Default::default()),
+                Ok([(
+                    Currency::Usd,
+                    Decimal::new(50_000_00, 2)
+                        + Decimal::new(15000, 2) * Decimal::new(10, 0)
+                        + Decimal::new(45000, 2) * Decimal::new(20, 0),
+                )]
+                .into()),
+            );
+        }
+
+        #[test]
+        fn fail_for_position_with_unknown_currency() {
+            assert_eq!(
+                create_portfolio().total_value(
+                    &[(AAPL_CONTRACT_ID, Currency::Usd)].into(),
+                    &Default::default(),
+                ),
+                Err(PortfolioError::PositionCurrencyMissing(SPY_CONTRACT_ID)),
+            );
+        }
+
+        #[test]
+        fn aggregate_per_currency() {
+            assert_eq!(
+                create_portfolio().total_value(
+                    &[
+                        (AAPL_CONTRACT_ID, Currency::Usd),
+                        (SPY_CONTRACT_ID, Currency::Jpy),
+                    ]
+                    .into(),
+                    &Default::default(),
+                ),
+                Ok([
+                    (
+                        Currency::Usd,
+                        Decimal::new(50_000_00, 2) + Decimal::new(15000, 2) * Decimal::new(10, 0),
+                    ),
+                    (Currency::Jpy, Decimal::new(45000, 2) * Decimal::new(20, 0)),
+                ]
+                .into()),
+            );
+        }
+
+        #[test]
+        fn include_cash_only_currencies() {
+            assert_eq!(
+                Portfolio::new(
+                    [
+                        (Currency::Usd, Decimal::new(10_000_00, 2)),
+                        (Currency::Jpy, Decimal::new(1_000_000, 0)),
+                    ]
+                    .into(),
+                    Default::default(),
+                )
+                .total_value(&Default::default(), &Default::default()),
+                Ok([
+                    (Currency::Usd, Decimal::new(10_000_00, 2)),
+                    (Currency::Jpy, Decimal::new(1_000_000, 0)),
+                ]
+                .into()),
+            );
+        }
+
+        #[test]
+        fn return_empty_for_empty_portfolio() {
+            assert_eq!(
+                Portfolio::new(Default::default(), Default::default())
+                    .total_value(&Default::default(), &Default::default()),
+                Ok(Default::default()),
+            );
+        }
     }
 }
