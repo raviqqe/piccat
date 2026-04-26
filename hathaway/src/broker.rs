@@ -233,7 +233,7 @@ impl Broker {
                         .map(Tick::time)
                         .chain(size_ticks.iter().map(Tick::time))
                         .max()
-                        .ok_or(BrokerError::NoTickFound(contract_id))?,
+                        .unwrap_or(since),
                 ),
                 apply_price_tick,
             ),
@@ -446,19 +446,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_market_data_for_ticks_before_subscription_started() {
+    async fn fall_back_to_subscription_time_for_ticks_before_subscription_started() {
         let (broker, _, price_tick_store, size_tick_store) = create_broker().await;
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
+
+        let before = Utc::now();
         broker
             .subscribe_contracts(&[sample_contract().id()].into())
             .await
             .unwrap();
+        let after = Utc::now();
 
-        assert_eq!(
-            broker.market_data(sample_contract().id()).await,
-            Err(BrokerError::NoTickFound(sample_contract().id())),
-        );
+        let data = broker.market_data(sample_contract().id()).await.unwrap();
+
+        assert_eq!(data.contract_id(), sample_contract().id());
+        assert!(data.timestamp() >= before);
+        assert!(data.timestamp() <= after);
     }
 
     #[tokio::test]

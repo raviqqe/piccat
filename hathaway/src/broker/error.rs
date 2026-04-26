@@ -19,8 +19,6 @@ pub enum BrokerError {
     ContractNotSubscribed(ContractId),
     /// A job processor error.
     JobProcessor(JobProcessorError),
-    /// No ticks found for a contract.
-    NoTickFound(ContractId),
     /// A store error.
     Store(String),
 }
@@ -42,9 +40,6 @@ impl Display for BrokerError {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
             Self::JobProcessor(error) => write!(formatter, "job processor: {error}"),
-            Self::NoTickFound(contract_id) => {
-                write!(formatter, "no tick found for contract {contract_id}")
-            }
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
     }
@@ -106,14 +101,6 @@ mod tests {
         assert_eq!(
             BrokerError::ContractNotSubscribed(ContractId::new(42)).to_string(),
             "contract 42 not subscribed",
-        );
-    }
-
-    #[test]
-    fn display_no_tick_found() {
-        assert_eq!(
-            BrokerError::NoTickFound(ContractId::new(42)).to_string(),
-            "no tick found for contract 42",
         );
     }
 }
