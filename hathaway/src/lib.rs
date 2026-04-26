@@ -58,7 +58,7 @@ pub use self::{
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,
-    portfolio::Portfolio,
+    portfolio::{Portfolio, PortfolioError},
     portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},

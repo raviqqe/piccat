@@ -399,10 +399,7 @@ impl ToolExecutor {
         position: &Position,
         market_data: &HashMap<ContractId, Decimal>,
     ) -> Decimal {
-        market_data
-            .get(&contract_id)
-            .map(|&price| position.market_value(price))
-            .unwrap_or_else(|| position.cost_basis())
+        position.current_value(market_data.get(&contract_id).copied())
     }
 
     fn reference_price(

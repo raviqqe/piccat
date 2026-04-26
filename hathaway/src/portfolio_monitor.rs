@@ -1,13 +1,15 @@
 //! A portfolio monitor.
 
-use crate::{Error, StoreError, broker::Broker, timer::Timer};
-use alloc::sync::Arc;
+use crate::{
+    Contract, ContractId, Currency, Error, Portfolio, StoreError, broker::Broker, timer::Timer,
+};
+use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
-use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::collections::HashMap;
 use tracing::info;
 
@@ -18,6 +20,7 @@ pub struct PortfolioMonitor {
     interval: Duration,
     cash: Gauge<f64>,
     position: Gauge<f64>,
+    total_value: Gauge<f64>,
 }
 
 impl PortfolioMonitor {
@@ -34,12 +37,26 @@ impl PortfolioMonitor {
             interval,
             cash: meter.f64_gauge("cash").build(),
             position: meter.f64_gauge("position").build(),
+            total_value: meter.f64_gauge("total_value").build(),
         }
     }
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
         info!("starting portfolio monitor");
+
+        self.broker
+            .subscribe_contracts(
+                &self
+                    .broker
+                    .portfolio()
+                    .await?
+                    .positions()
+                    .keys()
+                    .copied()
+                    .collect(),
+            )
+            .await?;
 
         loop {
             self.record().await?;
@@ -52,6 +69,7 @@ impl PortfolioMonitor {
 
         for (currency, &amount) in portfolio.cash() {
             self.cash.record(
+                // TODO Use `.try_into()`.
                 amount.to_f64().ok_or(Error::DecimalConversion(amount))?,
                 &[KeyValue::new("currency", currency.to_string())],
             );
@@ -85,7 +103,38 @@ impl PortfolioMonitor {
             );
         }
 
+        for (currency, amount) in self.total_values(&portfolio, &contracts).await? {
+            self.total_value.record(
+                amount.to_f64().ok_or(Error::DecimalConversion(amount))?,
+                &[KeyValue::new("currency", currency.to_string())],
+            );
+        }
+
         Ok(())
+    }
+
+    async fn total_values(
+        &self,
+        portfolio: &Portfolio,
+        contracts: &HashMap<ContractId, Contract>,
+    ) -> Result<BTreeMap<Currency, Decimal>, Error> {
+        let mut prices = HashMap::new();
+
+        for &contract_id in portfolio.positions().keys() {
+            let data = self.broker.market_data(contract_id).await?;
+
+            if let Some(price) = data.last().or(data.close()) {
+                prices.insert(contract_id, price);
+            }
+        }
+
+        Ok(portfolio.total_value(
+            &contracts
+                .iter()
+                .map(|(&contract_id, contract)| (contract_id, contract.currency()))
+                .collect(),
+            &prices,
+        )?)
     }
 }
 
@@ -93,11 +142,13 @@ impl PortfolioMonitor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, Position, TursoContractStore, TursoPriceTickStore,
-        TursoSizeTickStore, broker_client::StubBrokerClient, job_processor::JobProcessor,
+        ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
+        TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
+        broker_client::StubBrokerClient, job_processor::JobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
-    use alloc::collections::BTreeMap;
+    use alloc::collections::{BTreeMap, BTreeSet};
+    use chrono::Utc;
     use rust_decimal::Decimal;
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
@@ -117,23 +168,43 @@ mod tests {
         positions: BTreeMap<ContractValue, Position>,
     ) -> (PortfolioMonitor, Arc<StubTimer>) {
         let database = create_test_database().await;
-        let contract_store = TursoContractStore::new(database.clone());
+        let contract_store = Arc::new(TursoContractStore::new(database.clone()));
+        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let size_tick_store = Arc::new(TursoSizeTickStore::new(database));
 
+        let mut contract_ids = BTreeSet::new();
         for value in positions.keys() {
-            contract_store.create(value).await.unwrap();
+            contract_ids.insert(contract_store.create(value).await.unwrap().id());
         }
 
         let timer = Arc::new(StubTimer::new(vec![]));
+        let broker = Arc::new(Broker::new(
+            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
+            contract_store,
+            price_tick_store.clone(),
+            size_tick_store,
+            Arc::new(JobProcessor::new()),
+        ));
+
+        broker.subscribe_contracts(&contract_ids).await.unwrap();
+
+        for &contract_id in &contract_ids {
+            price_tick_store
+                .create(
+                    contract_id,
+                    &[Tick::new(
+                        TickType::Last,
+                        Decimal::new(15000, 2),
+                        Utc::now(),
+                    )],
+                )
+                .await
+                .unwrap();
+        }
 
         (
             PortfolioMonitor::new(
-                Arc::new(Broker::new(
-                    Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-                    Arc::new(contract_store),
-                    Arc::new(TursoPriceTickStore::new(database.clone())),
-                    Arc::new(TursoSizeTickStore::new(database)),
-                    Arc::new(JobProcessor::new()),
-                )),
+                broker,
                 timer.clone(),
                 Duration::from_secs(60),
                 &opentelemetry::global::meter("hathaway"),

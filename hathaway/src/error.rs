@@ -1,6 +1,9 @@
 //! Error types.
 
-use crate::{AiClientError, BrokerError, CacheError, JobProcessorError, SecretError, StoreError};
+use crate::{
+    AiClientError, BrokerError, CacheError, JobProcessorError, PortfolioError, SecretError,
+    StoreError,
+};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
@@ -29,6 +32,8 @@ pub enum Error {
     JobProcessor(JobProcessorError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
+    /// A portfolio error.
+    Portfolio(PortfolioError),
     /// A position size exceeding the maximum.
     PositionSizeExceeded {
         /// A predicted ratio.
@@ -77,6 +82,7 @@ impl Display for Error {
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
             }
+            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::PositionSizeExceeded { ratio, max_ratio } => {
                 write!(
                     formatter,
@@ -122,6 +128,12 @@ impl From<CacheError> for Error {
 impl From<JobProcessorError> for Error {
     fn from(error: JobProcessorError) -> Self {
         Self::JobProcessor(error)
+    }
+}
+
+impl From<PortfolioError> for Error {
+    fn from(error: PortfolioError) -> Self {
+        Self::Portfolio(error)
     }
 }
 
