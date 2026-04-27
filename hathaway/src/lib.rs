@@ -64,7 +64,7 @@ pub use self::{
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,
-    permanent_job_processor::{PermanentJobProcessor, PermanentJobProcessorError},
+    permanent_job_processor::{PermanentJobError, PermanentJobProcessor},
     portfolio::{Portfolio, PortfolioError},
     portfolio_monitor::PortfolioMonitor,
     position::Position,

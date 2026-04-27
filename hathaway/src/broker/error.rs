@@ -1,8 +1,7 @@
 //! A broker error.
 
 use crate::{
-    ContractId, ContractValue, PermanentJobProcessorError, StoreError,
-    broker_client::BrokerClientError,
+    ContractId, ContractValue, PermanentJobError, StoreError, broker_client::BrokerClientError,
 };
 use core::{
     error::Error,
@@ -18,8 +17,8 @@ pub enum BrokerError {
     ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
     ContractNotSubscribed(ContractId),
-    /// A permanent job processor error.
-    PermanentJobProcessor(PermanentJobProcessorError),
+    /// A permanent job error.
+    PermanentJob(PermanentJobError),
     /// A store error.
     Store(String),
 }
@@ -40,7 +39,7 @@ impl Display for BrokerError {
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
-            Self::PermanentJobProcessor(error) => {
+            Self::PermanentJob(error) => {
                 write!(formatter, "permanent job processor: {error}")
             }
             Self::Store(message) => write!(formatter, "store: {message}"),
@@ -54,9 +53,9 @@ impl From<BrokerClientError> for BrokerError {
     }
 }
 
-impl From<PermanentJobProcessorError> for BrokerError {
-    fn from(error: PermanentJobProcessorError) -> Self {
-        Self::PermanentJobProcessor(error)
+impl From<PermanentJobError> for BrokerError {
+    fn from(error: PermanentJobError) -> Self {
+        Self::PermanentJob(error)
     }
 }
 
