@@ -1,8 +1,8 @@
 //! Error types.
 
 use crate::{
-    AiClientError, BrokerError, CacheError, JobProcessorError, PortfolioError, SecretError,
-    StoreError,
+    AiClientError, BrokerError, CacheError, PermanentJobProcessorError, PortfolioError,
+    SecretError, StoreError,
 };
 use core::{
     error::Error as StdError,
@@ -28,8 +28,8 @@ pub enum Error {
         /// A minimum ratio.
         min_ratio: Decimal,
     },
-    /// A job processor failure.
-    JobProcessor(JobProcessorError),
+    /// A permanent job processor failure.
+    PermanentJobProcessor(PermanentJobProcessorError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
     /// A portfolio error.
@@ -76,7 +76,9 @@ impl Display for Error {
                     "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
-            Self::JobProcessor(error) => write!(formatter, "job processor: {error}"),
+            Self::PermanentJobProcessor(error) => {
+                write!(formatter, "permanent job processor: {error}")
+            }
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
             }
@@ -129,9 +131,9 @@ impl From<rust_decimal::Error> for Error {
     }
 }
 
-impl From<JobProcessorError> for Error {
-    fn from(error: JobProcessorError) -> Self {
-        Self::JobProcessor(error)
+impl From<PermanentJobProcessorError> for Error {
+    fn from(error: PermanentJobProcessorError) -> Self {
+        Self::PermanentJobProcessor(error)
     }
 }
 
@@ -237,28 +239,29 @@ mod tests {
     }
 
     #[test]
-    fn display_job_processor_completed() {
+    fn display_permanent_job_processor_completed() {
         assert_eq!(
-            Error::JobProcessor(JobProcessorError::Completed).to_string(),
-            "job processor: background job completed unexpectedly",
+            Error::PermanentJobProcessor(PermanentJobProcessorError::Completed).to_string(),
+            "permanent job processor: job completed unexpectedly",
         );
     }
 
     #[test]
-    fn display_job_processor_panic() {
+    fn display_permanent_job_processor_panic() {
         assert_eq!(
-            Error::JobProcessor(JobProcessorError::Panic("test panic".into())).to_string(),
-            "job processor: test panic",
+            Error::PermanentJobProcessor(PermanentJobProcessorError::Panic("test panic".into()))
+                .to_string(),
+            "permanent job processor: test panic",
         );
     }
 
     #[test]
-    fn convert_job_processor_error() {
-        let error: Error = JobProcessorError::Completed.into();
+    fn convert_permanent_job_processor_error() {
+        let error: Error = PermanentJobProcessorError::Completed.into();
 
         assert_eq!(
             error.to_string(),
-            "job processor: background job completed unexpectedly",
+            "permanent job processor: job completed unexpectedly",
         );
     }
 }

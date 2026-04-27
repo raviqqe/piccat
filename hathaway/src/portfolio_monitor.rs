@@ -140,7 +140,7 @@ mod tests {
     use crate::{
         ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
         TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
-        broker_client::StubBrokerClient, job_processor::JobProcessor,
+        broker_client::StubBrokerClient, permanent_job_processor::PermanentJobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
@@ -180,7 +180,7 @@ mod tests {
             price_tick_store.clone(),
             size_tick_store,
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         ));
 
         broker.subscribe_contracts(&contract_ids).await.unwrap();

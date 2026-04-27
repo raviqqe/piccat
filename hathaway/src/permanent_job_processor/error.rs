@@ -1,4 +1,4 @@
-//! A job processor error.
+//! A permanent job processor error.
 
 use core::{
     error::Error,
@@ -6,9 +6,9 @@ use core::{
 };
 use tokio::{sync::mpsc::error::SendError, task::JoinHandle};
 
-/// A job processor error.
+/// A permanent job processor error.
 #[derive(Debug, Eq, PartialEq)]
-pub enum JobProcessorError {
+pub enum PermanentJobProcessorError {
     /// A job completed unexpectedly.
     Completed,
     /// A job panic.
@@ -17,19 +17,19 @@ pub enum JobProcessorError {
     Send(String),
 }
 
-impl Display for JobProcessorError {
+impl Display for PermanentJobProcessorError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::Completed => write!(formatter, "background job completed unexpectedly"),
+            Self::Completed => write!(formatter, "job completed unexpectedly"),
             Self::Panic(message) => write!(formatter, "{message}"),
             Self::Send(error) => write!(formatter, "{error}"),
         }
     }
 }
 
-impl Error for JobProcessorError {}
+impl Error for PermanentJobProcessorError {}
 
-impl From<SendError<JoinHandle<()>>> for JobProcessorError {
+impl From<SendError<JoinHandle<()>>> for PermanentJobProcessorError {
     fn from(error: SendError<JoinHandle<()>>) -> Self {
         Self::Send(error.to_string())
     }
@@ -42,15 +42,15 @@ mod tests {
     #[test]
     fn display_completed() {
         assert_eq!(
-            JobProcessorError::Completed.to_string(),
-            "background job completed unexpectedly",
+            PermanentJobProcessorError::Completed.to_string(),
+            "job completed unexpectedly",
         );
     }
 
     #[test]
     fn display_panic() {
         assert_eq!(
-            JobProcessorError::Panic("test panic".into()).to_string(),
+            PermanentJobProcessorError::Panic("test panic".into()).to_string(),
             "test panic",
         );
     }

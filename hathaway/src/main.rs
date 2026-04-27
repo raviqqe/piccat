@@ -8,8 +8,8 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
-    JobProcessor, JsonAiClientAdapter, OpenaiClient, PortfolioMonitor, SecretStore, ToolExecutor,
-    ToolExecutorConfig, build_system_prompt, health_check,
+    JsonAiClientAdapter, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore,
+    ToolExecutor, ToolExecutorConfig, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -316,7 +316,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         _ => { hathaway::MemoryCache::new() }
     };
 
-    let job_processor = Arc::new(JobProcessor::new());
+    let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
 
     let broker = Arc::new(Broker::new(
         Arc::new(
@@ -332,7 +332,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         price_tick_store,
         size_tick_store,
         external_order_store,
-        job_processor.clone(),
+        permanent_job_processor.clone(),
     ));
 
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -377,7 +377,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     select! {
         result = agent.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
-        result = job_processor.run() => result?,
+        result = permanent_job_processor.run() => result?,
         result = portfolio_monitor.run() => result?,
     }
 

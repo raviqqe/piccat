@@ -260,7 +260,7 @@ impl ToolExecutor {
         );
 
         // TODO Add fulfillment metrics.
-        // TODO Use a job processor.
+        // TODO Use a transient job processor.
         spawn(Self::resolve_fulfillment(
             fulfillment,
             order.clone(),
@@ -307,7 +307,7 @@ impl ToolExecutor {
             ),
         }
 
-        // TODO Propagate this error to a job processor.
+        // TODO Propagate this error to a transient job processor.
         if let Err(error) = trade_store.update_order_result(order.id(), &result).await {
             error!(
                 order_id = %order.id(),
@@ -486,8 +486,8 @@ mod tests {
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
         PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database, timer::StubTimer,
-        tool::OrderResultListInput,
+        permanent_job_processor::PermanentJobProcessor, store::turso::create_test_database,
+        timer::StubTimer, tool::OrderResultListInput,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -582,7 +582,7 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store.clone(),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         ));
 
         broker
@@ -922,7 +922,7 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         ));
 
         broker
@@ -1000,7 +1000,7 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         ));
 
         broker
@@ -1134,7 +1134,7 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         ));
 
         broker
@@ -1295,7 +1295,7 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             )),
             timer.clone(),
             trade_store,
