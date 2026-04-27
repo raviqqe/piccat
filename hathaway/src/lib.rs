@@ -15,12 +15,12 @@ mod currency;
 mod error;
 mod external_order_store;
 pub mod health_check;
-mod job_processor;
 mod market_data;
 mod order;
 mod order_fulfillment;
 mod order_side;
 mod order_type;
+mod permanent_job_processor;
 mod portfolio;
 mod portfolio_monitor;
 mod position;
@@ -58,12 +58,12 @@ pub use self::{
     currency::{Currency, CurrencyError},
     error::Error,
     external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
-    job_processor::{JobProcessor, JobProcessorError},
     market_data::MarketData,
     order::{Order, OrderValue},
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,
+    permanent_job_processor::{PermanentJobProcessor, PermanentJobProcessorError},
     portfolio::{Portfolio, PortfolioError},
     portfolio_monitor::PortfolioMonitor,
     position::Position,

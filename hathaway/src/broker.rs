@@ -6,7 +6,7 @@ pub use self::error::BrokerError;
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
     Tick, TickType, broker_client::BrokerClient, contract_store::ContractStore,
-    external_order_store::ExternalOrderStore, job_processor::JobProcessor,
+    external_order_store::ExternalOrderStore, permanent_job_processor::PermanentJobProcessor,
     price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
@@ -25,7 +25,7 @@ pub struct Broker {
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
-    job_processor: Arc<JobProcessor>,
+    permanent_job_processor: Arc<PermanentJobProcessor>,
     subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
 }
 
@@ -37,7 +37,7 @@ impl Broker {
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
-        job_processor: Arc<JobProcessor>,
+        permanent_job_processor: Arc<PermanentJobProcessor>,
     ) -> Self {
         Self {
             client,
@@ -45,7 +45,7 @@ impl Broker {
             price_tick_store,
             size_tick_store,
             external_order_store,
-            job_processor,
+            permanent_job_processor,
             subscriptions: Default::default(),
         }
     }
@@ -104,7 +104,7 @@ impl Broker {
             let size_tick_store = self.size_tick_store.clone();
             let symbol = contract.symbol().to_owned();
 
-            self.job_processor.spawn(async move {
+            self.permanent_job_processor.spawn(async move {
                 while let Some(result) = stream.next().await {
                     let ticks = match result {
                         Ok(ticks) => ticks,
@@ -326,7 +326,8 @@ mod tests {
         ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position, TickSet,
         TimeInForce, TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore,
         TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job_processor::JobProcessor, store::turso::create_test_database, trade_store::TradeStore,
+        permanent_job_processor::PermanentJobProcessor, store::turso::create_test_database,
+        trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
@@ -417,7 +418,7 @@ mod tests {
                 price_tick_store.clone(),
                 size_tick_store.clone(),
                 Arc::new(TursoExternalOrderStore::new(database, timer)),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             ),
             client,
             price_tick_store,
@@ -552,7 +553,7 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer)),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             );
             let order = create_test_order(&trade_store).await;
 
@@ -577,7 +578,7 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer)),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             );
             let order = create_test_order(&trade_store).await;
 
@@ -616,7 +617,7 @@ mod tests {
                 database,
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         );
 
         broker
@@ -661,7 +662,7 @@ mod tests {
                 database,
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(JobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
         );
 
         let ids = [sample_contract().id()].into();
@@ -797,7 +798,7 @@ mod tests {
                     database,
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             );
 
             assert!(
@@ -867,7 +868,7 @@ mod tests {
                     database,
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(JobProcessor::new()),
+                Arc::new(PermanentJobProcessor::new()),
             );
 
             let contracts = broker

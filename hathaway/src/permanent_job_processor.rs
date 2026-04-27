@@ -1,8 +1,8 @@
-//! A job processor.
+//! A permanent job processor.
 
 mod error;
 
-pub use self::error::JobProcessorError;
+pub use self::error::PermanentJobProcessorError;
 use core::future::Future;
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::{
@@ -14,13 +14,13 @@ use tokio::{
     task::JoinHandle,
 };
 
-/// A job processor.
-pub struct JobProcessor {
+/// A permanent job processor.
+pub struct PermanentJobProcessor {
     sender: UnboundedSender<JoinHandle<()>>,
     receiver: Mutex<UnboundedReceiver<JoinHandle<()>>>,
 }
 
-impl JobProcessor {
+impl PermanentJobProcessor {
     /// Creates a job processor.
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -35,12 +35,12 @@ impl JobProcessor {
     pub fn spawn(
         &self,
         future: impl Future<Output = ()> + Send + 'static,
-    ) -> Result<(), JobProcessorError> {
+    ) -> Result<(), PermanentJobProcessorError> {
         Ok(self.sender.send(spawn(future))?)
     }
 
-    /// Waits until any job completes or panics.
-    pub async fn run(&self) -> Result<(), JobProcessorError> {
+    /// Waits for jobs.
+    pub async fn run(&self) -> Result<(), PermanentJobProcessorError> {
         let mut receiver = self.receiver.lock().await;
         let mut futures = FuturesUnordered::<JoinHandle<_>>::default();
 
@@ -49,10 +49,10 @@ impl JobProcessor {
                 Some(result) = futures.next() => {
                     return Err(match result {
                         Ok(()) => {
-                            JobProcessorError::Completed
+                            PermanentJobProcessorError::Completed
                         }
                         Err(error) => {
-                            JobProcessorError::Panic(error.to_string())
+                            PermanentJobProcessorError::Panic(error.to_string())
                         }
                     });
                 }
@@ -64,7 +64,7 @@ impl JobProcessor {
     }
 }
 
-impl Default for JobProcessor {
+impl Default for PermanentJobProcessor {
     fn default() -> Self {
         Self::new()
     }
@@ -78,42 +78,42 @@ mod tests {
 
     #[tokio::test]
     async fn detect_completed_job() {
-        let processor = JobProcessor::new();
+        let processor = PermanentJobProcessor::new();
         processor.spawn(async {}).unwrap();
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            JobProcessorError::Completed,
+            PermanentJobProcessorError::Completed,
         );
     }
 
     #[tokio::test]
     async fn detect_panic_job() {
-        let processor = JobProcessor::new();
+        let processor = PermanentJobProcessor::new();
         processor.spawn(async { panic!("test panic") }).unwrap();
 
         assert!(matches!(
             processor.run().await.unwrap_err(),
-            JobProcessorError::Panic(_),
+            PermanentJobProcessorError::Panic(_),
         ));
     }
 
     #[tokio::test]
     async fn detect_first_completed_among_multiple() {
-        let processor = JobProcessor::new();
+        let processor = PermanentJobProcessor::new();
         processor.spawn(futures::future::pending()).unwrap();
         processor.spawn(async {}).unwrap();
         processor.spawn(futures::future::pending()).unwrap();
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            JobProcessorError::Completed,
+            PermanentJobProcessorError::Completed,
         );
     }
 
     #[tokio::test]
     async fn detect_dynamically_added_job() {
-        let processor = Arc::new(JobProcessor::new());
+        let processor = Arc::new(PermanentJobProcessor::new());
         let spawner = processor.clone();
 
         let handle = spawn(async move { processor.run().await });
@@ -124,7 +124,7 @@ mod tests {
 
         assert_eq!(
             handle.await.unwrap().unwrap_err(),
-            JobProcessorError::Completed,
+            PermanentJobProcessorError::Completed,
         );
     }
 }
