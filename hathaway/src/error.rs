@@ -2,7 +2,7 @@
 
 use crate::{
     AiClientError, BrokerError, CacheError, PermanentJobProcessorError, PortfolioError,
-    SecretError, StoreError,
+    SecretError, StoreError, TransientJobError,
 };
 use core::{
     error::Error as StdError,
@@ -28,7 +28,7 @@ pub enum Error {
         /// A minimum ratio.
         min_ratio: Decimal,
     },
-    /// A permanent job processor failure.
+    /// A permanent job failure.
     PermanentJobProcessor(PermanentJobProcessorError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
@@ -59,6 +59,8 @@ pub enum Error {
     Secret(SecretError),
     /// A trade store error.
     Store(StoreError),
+    /// A transient job failure.
+    TransientJob(TransientJobError),
 }
 
 impl StdError for Error {}
@@ -77,7 +79,7 @@ impl Display for Error {
                 )
             }
             Self::PermanentJobProcessor(error) => {
-                write!(formatter, "permanent job processor: {error}")
+                write!(formatter, "permanent job: {error}")
             }
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
@@ -103,6 +105,9 @@ impl Display for Error {
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
             Self::Store(error) => write!(formatter, "store: {error}"),
+            Self::TransientJob(error) => {
+                write!(formatter, "transient job: {error}")
+            }
         }
     }
 }
@@ -152,6 +157,12 @@ impl From<SecretError> for Error {
 impl From<StoreError> for Error {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<TransientJobError> for Error {
+    fn from(error: TransientJobError) -> Self {
+        Self::TransientJob(error)
     }
 }
 
@@ -239,29 +250,44 @@ mod tests {
     }
 
     #[test]
-    fn display_permanent_job_processor_completed() {
+    fn display_permanent_job_completed() {
         assert_eq!(
             Error::PermanentJobProcessor(PermanentJobProcessorError::Completed).to_string(),
-            "permanent job processor: job completed unexpectedly",
+            "permanent job: job completed unexpectedly",
         );
     }
 
     #[test]
-    fn display_permanent_job_processor_panic() {
+    fn display_permanent_job_panic() {
         assert_eq!(
             Error::PermanentJobProcessor(PermanentJobProcessorError::Panic("test panic".into()))
                 .to_string(),
-            "permanent job processor: test panic",
+            "permanent job: test panic",
         );
     }
 
     #[test]
-    fn convert_permanent_job_processor_error() {
+    fn convert_permanent_job_error() {
         let error: Error = PermanentJobProcessorError::Completed.into();
 
         assert_eq!(
             error.to_string(),
-            "permanent job processor: job completed unexpectedly",
+            "permanent job: job completed unexpectedly",
         );
+    }
+
+    #[test]
+    fn display_transient_job_panic() {
+        assert_eq!(
+            Error::TransientJob(TransientJobError::Panic("test panic".into())).to_string(),
+            "transient job: test panic",
+        );
+    }
+
+    #[test]
+    fn convert_transient_job_error() {
+        let error: Error = TransientJobError::Panic("test panic".into()).into();
+
+        assert_eq!(error.to_string(), "transient job: test panic");
     }
 }

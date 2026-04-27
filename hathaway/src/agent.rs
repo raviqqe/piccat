@@ -69,6 +69,7 @@ mod tests {
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
         },
         tool_executor::ToolExecutorConfig,
+        transient_job_processor::TransientJobProcessor,
     };
     use alloc::{collections::BTreeMap, sync::Arc};
     use chrono::{DateTime, Utc};
@@ -221,6 +222,7 @@ mod tests {
             broker,
             Arc::new(StubTimer::new(vec![])),
             trade_store,
+            Arc::new(TransientJobProcessor::new()),
             executor_config,
             &opentelemetry::global::meter("hathaway"),
         );
