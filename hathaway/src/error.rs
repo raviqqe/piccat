@@ -1,8 +1,8 @@
 //! Error types.
 
 use crate::{
-    AiClientError, BrokerError, CacheError, PermanentJobProcessorError, PortfolioError,
-    SecretError, StoreError, TransientJobError,
+    AiClientError, BrokerError, CacheError, PermanentJobError, PortfolioError, SecretError,
+    StoreError, TransientJobError,
 };
 use core::{
     error::Error as StdError,
@@ -29,7 +29,7 @@ pub enum Error {
         min_ratio: Decimal,
     },
     /// A permanent job failure.
-    PermanentJobProcessor(PermanentJobProcessorError),
+    PermanentJob(PermanentJobError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
     /// A portfolio error.
@@ -78,7 +78,7 @@ impl Display for Error {
                     "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
-            Self::PermanentJobProcessor(error) => {
+            Self::PermanentJob(error) => {
                 write!(formatter, "permanent job: {error}")
             }
             Self::MissingMarketData(contract_id) => {
@@ -136,9 +136,9 @@ impl From<rust_decimal::Error> for Error {
     }
 }
 
-impl From<PermanentJobProcessorError> for Error {
-    fn from(error: PermanentJobProcessorError) -> Self {
-        Self::PermanentJobProcessor(error)
+impl From<PermanentJobError> for Error {
+    fn from(error: PermanentJobError) -> Self {
+        Self::PermanentJob(error)
     }
 }
 
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn display_permanent_job_completed() {
         assert_eq!(
-            Error::PermanentJobProcessor(PermanentJobProcessorError::Completed).to_string(),
+            Error::PermanentJob(PermanentJobError::Completed).to_string(),
             "permanent job: job completed unexpectedly",
         );
     }
@@ -260,15 +260,14 @@ mod tests {
     #[test]
     fn display_permanent_job_panic() {
         assert_eq!(
-            Error::PermanentJobProcessor(PermanentJobProcessorError::Panic("test panic".into()))
-                .to_string(),
+            Error::PermanentJob(PermanentJobError::Panic("test panic".into())).to_string(),
             "permanent job: test panic",
         );
     }
 
     #[test]
     fn convert_permanent_job_error() {
-        let error: Error = PermanentJobProcessorError::Completed.into();
+        let error: Error = PermanentJobError::Completed.into();
 
         assert_eq!(
             error.to_string(),

@@ -2,7 +2,7 @@
 
 mod error;
 
-pub use self::error::PermanentJobProcessorError;
+pub use self::error::PermanentJobError;
 use core::future::Future;
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::{
@@ -35,12 +35,12 @@ impl PermanentJobProcessor {
     pub fn spawn(
         &self,
         future: impl Future<Output = ()> + Send + 'static,
-    ) -> Result<(), PermanentJobProcessorError> {
+    ) -> Result<(), PermanentJobError> {
         Ok(self.sender.send(spawn(future))?)
     }
 
     /// Waits for jobs.
-    pub async fn run(&self) -> Result<(), PermanentJobProcessorError> {
+    pub async fn run(&self) -> Result<(), PermanentJobError> {
         let mut receiver = self.receiver.lock().await;
         let mut futures = FuturesUnordered::<JoinHandle<_>>::default();
 
@@ -49,10 +49,10 @@ impl PermanentJobProcessor {
                 Some(result) = futures.next() => {
                     return Err(match result {
                         Ok(()) => {
-                            PermanentJobProcessorError::Completed
+                            PermanentJobError::Completed
                         }
                         Err(error) => {
-                            PermanentJobProcessorError::Panic(error.to_string())
+                            PermanentJobError::Panic(error.to_string())
                         }
                     });
                 }
@@ -83,7 +83,7 @@ mod tests {
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            PermanentJobProcessorError::Completed,
+            PermanentJobError::Completed,
         );
     }
 
@@ -94,7 +94,7 @@ mod tests {
 
         assert!(matches!(
             processor.run().await.unwrap_err(),
-            PermanentJobProcessorError::Panic(_),
+            PermanentJobError::Panic(_),
         ));
     }
 
@@ -107,7 +107,7 @@ mod tests {
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            PermanentJobProcessorError::Completed,
+            PermanentJobError::Completed,
         );
     }
 
@@ -124,7 +124,7 @@ mod tests {
 
         assert_eq!(
             handle.await.unwrap().unwrap_err(),
-            PermanentJobProcessorError::Completed,
+            PermanentJobError::Completed,
         );
     }
 }
