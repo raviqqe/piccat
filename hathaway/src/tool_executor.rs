@@ -152,8 +152,6 @@ impl ToolExecutor {
     ) -> Result<Vec<OrderResultOutput>, ToolError> {
         info!(duration = ?input.duration, "querying recent order results");
 
-        // TODO Fetch the latest order results.
-
         let to = self.timer.now().await;
         let from = to
             .checked_sub_signed(chrono::Duration::from_std(input.duration).map_err(|error| {
@@ -178,8 +176,6 @@ impl ToolExecutor {
         input: &OrderResultInput,
     ) -> Result<Box<OrderResultOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
-
-        // TODO Fetch the latest order results.
 
         if let Some((order, result)) = self.trade_store.order_result(input.order_id).await? {
             Ok(OrderResultOutput { order, result }.into())
