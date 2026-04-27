@@ -39,6 +39,7 @@ mod timer;
 mod tool;
 mod tool_executor;
 mod trade_store;
+mod transient_job_processor;
 
 pub use self::{
     agent::Agent,
@@ -80,6 +81,7 @@ pub use self::{
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
     trade_store::{TradeStore, TursoTradeStore},
+    transient_job_processor::{TransientJobError, TransientJobProcessor},
 };
 
 #[cfg(feature = "postgres")]

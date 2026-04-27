@@ -7,6 +7,7 @@ use crate::{
     Contract, ContractId, MarketData, Order, OrderFulfillment, OrderSide, OrderType, OrderValue,
     Portfolio, Position,
     broker::{Broker, BrokerError},
+    store::StoreError,
     timer::Timer,
     tool::{
         ContractInput, MarketDataInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
@@ -14,6 +15,7 @@ use crate::{
         ToolOutput,
     },
     trade_store::TradeStore,
+    transient_job_processor::TransientJobProcessor,
 };
 use alloc::sync::Arc;
 use core::future::Future;
@@ -24,7 +26,7 @@ use opentelemetry::{
 };
 use rust_decimal::Decimal;
 use std::collections::HashMap;
-use tokio::{spawn, try_join};
+use tokio::try_join;
 use tracing::{error, info, warn};
 
 /// A tool executor.
@@ -32,6 +34,7 @@ pub struct ToolExecutor {
     broker: Arc<Broker>,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
+    transient_job_processor: Arc<TransientJobProcessor>,
     config: ToolExecutorConfig,
     tool_calls: Counter<u64>,
     tool_calls_succeeded: Counter<u64>,
@@ -50,6 +53,7 @@ impl ToolExecutor {
         broker: Arc<Broker>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        transient_job_processor: Arc<TransientJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
     ) -> Self {
@@ -57,6 +61,7 @@ impl ToolExecutor {
             broker,
             timer,
             trade_store,
+            transient_job_processor,
             config,
             tool_calls: meter.u64_counter("tool_calls").build(),
             tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
@@ -259,17 +264,17 @@ impl ToolExecutor {
             "order submission succeeded",
         );
 
-        // TODO Add fulfillment metrics.
-        // TODO Use a transient job processor.
-        spawn(Self::resolve_fulfillment(
-            fulfillment,
-            order.clone(),
-            attributes.into(),
-            quantity,
-            self.trade_store.clone(),
-            self.orders_failed.clone(),
-            self.order_quantity_failed.clone(),
-        ));
+        // TODO Refactor this.
+        self.transient_job_processor
+            .spawn(Self::resolve_fulfillment(
+                fulfillment,
+                order.clone(),
+                attributes.into(),
+                quantity,
+                self.trade_store.clone(),
+                self.orders_failed.clone(),
+                self.order_quantity_failed.clone(),
+            ))?;
 
         Ok(OrderResultOutput {
             order,
@@ -286,35 +291,32 @@ impl ToolExecutor {
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         orders_failed: Counter<u64>,
         order_quantity_failed: Counter<f64>,
-    ) {
+    ) -> Result<(), StoreError> {
         let result = fulfillment.await.map_err(|error| error.to_string());
 
-        if result.is_err() {
-            orders_failed.add(1, &attributes);
-            order_quantity_failed.add(quantity, &attributes);
-        }
-
         match &result {
-            Ok(fulfillment) => info!(
-                order_id = %order.id(),
-                price = %fulfillment.price(),
-                "order fulfillment succeeded",
-            ),
-            Err(error) => warn!(
-                order_id = %order.id(),
-                %error,
-                "order fulfillment failed",
-            ),
+            Ok(fulfillment) => {
+                // TODO Add fulfillment metrics.
+
+                info!(
+                    order_id = %order.id(),
+                    price = %fulfillment.price(),
+                    "order fulfillment succeeded",
+                )
+            }
+            Err(error) => {
+                orders_failed.add(1, &attributes);
+                order_quantity_failed.add(quantity, &attributes);
+
+                warn!(
+                    order_id = %order.id(),
+                    %error,
+                    "order fulfillment failed",
+                )
+            }
         }
 
-        // TODO Propagate this error to a transient job processor.
-        if let Err(error) = trade_store.update_order_result(order.id(), &result).await {
-            error!(
-                order_id = %order.id(),
-                %error,
-                "failed to update order result",
-            );
-        }
+        trade_store.update_order_result(order.id(), &result).await
     }
 
     async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
@@ -488,6 +490,7 @@ mod tests {
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
         permanent_job_processor::PermanentJobProcessor, store::turso::create_test_database,
         timer::StubTimer, tool::OrderResultListInput,
+        transient_job_processor::TransientJobProcessor,
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
@@ -594,6 +597,7 @@ mod tests {
             broker,
             timer,
             trade_store.clone(),
+            Arc::new(TransientJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -934,6 +938,7 @@ mod tests {
             broker,
             timer,
             trade_store,
+            Arc::new(TransientJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1012,6 +1017,7 @@ mod tests {
             broker,
             timer,
             trade_store,
+            Arc::new(TransientJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
                 50,
@@ -1146,6 +1152,7 @@ mod tests {
             broker,
             timer,
             trade_store,
+            Arc::new(TransientJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1299,6 +1306,7 @@ mod tests {
             )),
             timer.clone(),
             trade_store,
+            Arc::new(TransientJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,

@@ -1,6 +1,6 @@
 //! A tool error.
 
-use crate::{broker::BrokerError, store::StoreError};
+use crate::{broker::BrokerError, store::StoreError, transient_job_processor::TransientJobError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -20,6 +20,8 @@ pub enum ToolError {
     Json(String),
     /// A store error.
     Store(String),
+    /// A transient job error.
+    TransientJob(String),
     /// An unknown tool.
     UnknownTool(String),
 }
@@ -31,7 +33,8 @@ impl Display for ToolError {
             | Self::Decimal(message)
             | Self::Execution(message)
             | Self::Json(message)
-            | Self::Store(message) => write!(formatter, "{message}"),
+            | Self::Store(message)
+            | Self::TransientJob(message) => write!(formatter, "{message}"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
         }
     }
@@ -60,5 +63,11 @@ impl From<rust_decimal::Error> for ToolError {
 impl From<serde_json::Error> for ToolError {
     fn from(error: serde_json::Error) -> Self {
         Self::Json(error.to_string())
+    }
+}
+
+impl From<TransientJobError> for ToolError {
+    fn from(error: TransientJobError) -> Self {
+        Self::TransientJob(error.to_string())
     }
 }
