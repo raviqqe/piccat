@@ -12,12 +12,16 @@ pub use self::{
     error::BrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersBrokerClient,
 };
-use crate::{Contract, ContractValue, Currency, Order, Position, TickSet};
+use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, TickSet};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
-use core::pin::Pin;
+use core::{future::Future, pin::Pin};
 use futures::Stream;
 use rust_decimal::Decimal;
+
+/// A future of an order fulfillment.
+pub type OrderFulfillmentFuture =
+    Pin<Box<dyn Future<Output = Result<OrderFulfillment, BrokerClientError>> + Send>>;
 
 /// A broker client.
 #[async_trait]
@@ -53,5 +57,5 @@ pub trait BrokerClient {
         &self,
         order: &Order,
         contract: &Contract,
-    ) -> Result<ExternalOrder, BrokerClientError>;
+    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError>;
 }

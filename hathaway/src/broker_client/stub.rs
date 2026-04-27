@@ -1,8 +1,11 @@
 //! A stub broker client.
 
-use super::{BrokerClient, BrokerClientError, ExternalOrder};
-use crate::{BrokerKind, Contract, ContractValue, Currency, Order, Position, TickSet};
-use alloc::collections::BTreeMap;
+use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
+use crate::{
+    BrokerKind, Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Position,
+    TickSet,
+};
+use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
 use core::{
     pin::Pin,
@@ -19,6 +22,7 @@ pub struct StubBrokerClient {
     positions: BTreeMap<ContractValue, Position>,
     ticks: Vec<TickSet>,
     submitted_orders: Mutex<Vec<Order>>,
+    fulfillments: Mutex<VecDeque<Result<OrderFulfillment, BrokerClientError>>>,
     subscription_count: AtomicUsize,
 }
 
@@ -33,8 +37,18 @@ impl StubBrokerClient {
             positions,
             ticks,
             submitted_orders: Default::default(),
+            fulfillments: Default::default(),
             subscription_count: Default::default(),
         }
+    }
+
+    /// Queues a fulfillment to resolve the next order submission with.
+    pub fn enqueue_fulfillment(
+        mut self,
+        fulfillment: Result<OrderFulfillment, BrokerClientError>,
+    ) -> Self {
+        self.fulfillments.get_mut().push_back(fulfillment);
+        self
     }
 
     pub async fn submitted_orders(&self) -> Vec<Order> {
@@ -91,14 +105,29 @@ impl BrokerClient for StubBrokerClient {
         &self,
         order: &Order,
         _contract: &Contract,
-    ) -> Result<ExternalOrder, BrokerClientError> {
+    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
         let mut orders = self.submitted_orders.lock().await;
         orders.push(order.clone());
 
-        Ok(ExternalOrder::new(
-            format!("stub-{}", orders.len()),
-            BrokerKind::Stub,
-            Value::Null,
+        let fulfillment = self
+            .fulfillments
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(OrderFulfillment::new(match order.r#type() {
+                    OrderType::Limit { price } => price,
+                    OrderType::Market => Decimal::ZERO,
+                }))
+            });
+
+        Ok((
+            ExternalOrder::new(
+                format!("stub-{}", orders.len()),
+                BrokerKind::Stub,
+                Value::Null,
+            ),
+            Box::pin(async move { fulfillment }),
         ))
     }
 }

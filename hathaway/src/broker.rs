@@ -4,13 +4,14 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, ContractValue, Currency, MarketData, Order, Portfolio, Tick, TickType,
-    broker_client::BrokerClient, contract_store::ContractStore,
+    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
+    Tick, TickType, broker_client::BrokerClient, contract_store::ContractStore,
     external_order_store::ExternalOrderStore, job_processor::JobProcessor,
     price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
+use core::future::Future;
 use futures::{StreamExt, future::try_join_all};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -246,8 +247,14 @@ impl Broker {
     }
 
     /// Submits an order.
-    pub async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
-        let external_order = self
+    pub async fn submit_order(
+        &self,
+        order: &Order,
+    ) -> Result<
+        impl Future<Output = Result<OrderFulfillment, BrokerError>> + Send + 'static,
+        BrokerError,
+    > {
+        let (external_order, fulfillment) = self
             .client
             .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
             .await?;
@@ -264,7 +271,7 @@ impl Broker {
             .create(order.id(), &external_order)
             .await?;
 
-        Ok(())
+        Ok(async move { Ok(fulfillment.await?) })
     }
 }
 
@@ -487,27 +494,99 @@ mod tests {
         assert!(data.timestamp() <= after);
     }
 
-    #[tokio::test]
-    async fn delegate_submit_order() {
-        let (broker, client, _, _, trade_store) = create_broker().await;
-        let order = trade_store
-            .create_order(
-                &OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(5, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                "delegating to broker client",
-                false,
-            )
-            .await
-            .unwrap();
+    mod submit_order {
+        use super::*;
+        use crate::{OrderFulfillment, broker_client::BrokerClientError};
 
-        broker.submit_order(&order).await.unwrap();
+        async fn create_test_order(trade_store: &TursoTradeStore) -> Order {
+            trade_store
+                .create_order(
+                    &OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(15000, 2),
+                        },
+                        Decimal::new(5, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "delegating to broker client",
+                    false,
+                )
+                .await
+                .unwrap()
+        }
 
-        assert_eq!(client.submitted_orders().await.len(), 1);
+        #[tokio::test]
+        async fn delegate_to_broker_client() {
+            let (broker, client, _, _, trade_store) = create_broker().await;
+            let order = create_test_order(&trade_store).await;
+
+            broker.submit_order(&order).await.unwrap().await.unwrap();
+
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn resolve_fulfillment_at_limit_price_by_default() {
+            let (broker, _, _, _, trade_store) = create_broker().await;
+            let order = create_test_order(&trade_store).await;
+
+            assert_eq!(
+                broker.submit_order(&order).await.unwrap().await.unwrap(),
+                OrderFulfillment::new(Decimal::new(15000, 2)),
+            );
+        }
+
+        #[tokio::test]
+        async fn resolve_fulfillment_with_enqueued_value() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_fulfillment(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
+            );
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(JobProcessor::new()),
+            );
+            let order = create_test_order(&trade_store).await;
+
+            assert_eq!(
+                broker.submit_order(&order).await.unwrap().await.unwrap(),
+                OrderFulfillment::new(Decimal::new(15050, 2)),
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_fulfillment_failure() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_fulfillment(Err(BrokerClientError::new("rejected"))),
+            );
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(JobProcessor::new()),
+            );
+            let order = create_test_order(&trade_store).await;
+
+            assert!(matches!(
+                broker.submit_order(&order).await.unwrap().await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
     }
 
     #[tokio::test]

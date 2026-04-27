@@ -1,9 +1,9 @@
 //! A broker client for the Interactive Brokers TWS API.
 
-use super::{BrokerClient, BrokerClientError, ExternalOrder};
+use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
 use crate::{
-    BrokerKind, ContractValue, Currency, CurrencyError, OrderSide, OrderType, Position, Tick,
-    TickSet, TimeInForce,
+    BrokerKind, ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType,
+    Position, Tick, TickSet, TimeInForce,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -31,7 +31,6 @@ use ibapi::{
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
-use tokio::spawn;
 use tracing::{debug, info, warn};
 
 static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
@@ -57,12 +56,13 @@ const GENERIC_TICKS: [&str; 5] = [
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 
 macro_rules! handle_notice {
-    ($notice:expr, $context:literal) => {{
+    ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
         let notice = $notice;
+        let context = format!($format $(, $argument)*);
 
         if notice.is_error() {
             return Err(BrokerClientError::new(format!(
-                concat!($context, " error {}: {}"),
+                "{context} error {}: {}",
                 notice.code, notice.message,
             )));
         } else if notice.is_cancellation()
@@ -73,13 +73,13 @@ macro_rules! handle_notice {
             warn!(
                 code = notice.code,
                 message = notice.message.as_str(),
-                concat!($context, " warning"),
+                "{context} warning",
             );
         } else {
             info!(
                 code = notice.code,
                 message = notice.message.as_str(),
-                concat!($context, " notice"),
+                "{context} notice",
             );
         }
     }};
@@ -428,7 +428,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         order: &crate::Order,
         contract: &crate::Contract,
-    ) -> Result<ExternalOrder, BrokerClientError> {
+    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
         let quantity = order
@@ -437,7 +437,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .map_err(|error| BrokerClientError::new(format!("invalid quantity: {error}")))?;
 
         let order_id = self.client.next_order_id();
-        let mut subscription = self
+        let subscription = self
             .client
             .place_order(
                 order_id,
@@ -462,22 +462,20 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
-        let metadata = read_order_metadata(order_id, &mut subscription).await?;
-
-        // TODO Use a job processor.
-        spawn(log_place_order_events(order_id, subscription));
-
-        Ok(ExternalOrder::new(
-            order_id.to_string(),
-            BrokerKind::InteractiveBrokers,
-            metadata,
+        Ok((
+            ExternalOrder::new(
+                order_id.to_string(),
+                BrokerKind::InteractiveBrokers,
+                read_order_metadata(order_id, subscription.clone()).await?,
+            ),
+            Box::pin(wait_for_fulfillment(order_id, subscription)),
         ))
     }
 }
 
 async fn read_order_metadata(
     order_id: i32,
-    subscription: &mut Subscription<PlaceOrder>,
+    mut subscription: Subscription<PlaceOrder>,
 ) -> Result<Value, BrokerClientError> {
     loop {
         match subscription.next().await.ok_or_else(|| {
@@ -501,64 +499,59 @@ async fn read_order_metadata(
                     "status": data.order_state.status,
                 }));
             }
-            update => log_place_order_event(order_id, update),
+            PlaceOrder::Message(notice) => handle_notice!(notice, "order"),
+            PlaceOrder::OrderStatus(_)
+            | PlaceOrder::OpenOrder(_)
+            | PlaceOrder::CommissionReport(_)
+            | PlaceOrder::ExecutionData(_) => {}
         }
     }
 }
 
-async fn log_place_order_events(order_id: i32, mut subscription: Subscription<PlaceOrder>) {
-    while let Some(update) = subscription.next().await {
-        match update {
-            Ok(update) => log_place_order_event(order_id, update),
-            Err(error) => {
-                warn!(order_id, %error, "order subscription error");
-                break;
-            }
-        }
-    }
-}
-
-fn log_place_order_event(order_id: i32, update: PlaceOrder) {
-    match update {
-        PlaceOrder::OrderStatus(status) => {
-            debug!(
-                order_id,
-                perm_id = status.perm_id,
-                status = status.status.as_str(),
-                filled = status.filled,
-                "order status",
-            );
-        }
-        PlaceOrder::Message(notice) => {
-            if notice.is_error() {
-                warn!(
-                    order_id,
-                    code = notice.code,
-                    message = notice.message.as_str(),
-                    "order error",
-                );
-            } else if notice.is_cancellation() || notice.is_system_message() || notice.is_warning()
-            {
-                warn!(
-                    order_id,
-                    code = notice.code,
-                    message = notice.message.as_str(),
-                    "order warning",
-                );
-            } else {
+async fn wait_for_fulfillment(
+    order_id: i32,
+    mut subscription: Subscription<PlaceOrder>,
+) -> Result<OrderFulfillment, BrokerClientError> {
+    while let Some(result) = subscription.next().await {
+        match result? {
+            PlaceOrder::OrderStatus(status) => {
                 info!(
                     order_id,
-                    code = notice.code,
-                    message = notice.message.as_str(),
-                    "order notice",
+                    perm_id = status.perm_id,
+                    status = status.status,
+                    filled = status.filled,
+                    "order status",
+                );
+
+                match status.status.as_str() {
+                    "Filled" => {
+                        return Ok(OrderFulfillment::new(status.average_fill_price.try_into()?));
+                    }
+                    "Cancelled" | "ApiCancelled" | "Inactive" => {
+                        return Err(BrokerClientError::new(format!(
+                            "order {order_id} terminated as {}",
+                            status.status,
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+            PlaceOrder::Message(notice) => handle_notice!(notice, "order {order_id}"),
+            PlaceOrder::OpenOrder(data) => {
+                info!(
+                    order_id,
+                    perm_id = data.order.perm_id,
+                    state = ?data.order_state,
+                    "open order"
                 );
             }
+            PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
         }
-        PlaceOrder::OpenOrder(data) => {
-            info!(order_id, perm_id = data.order.perm_id, "open order");
-        }
-        PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
     }
+
+    Err(BrokerClientError::new(format!(
+        "order {order_id} subscription ended before fulfillment",
+    )))
 }
 
 impl From<OrderSide> for Action {
