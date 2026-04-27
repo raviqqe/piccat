@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "hathaway"
-version = "0.1.50"
+version = "0.1.51"
 dependencies = [
  "async-openai",
  "async-trait",
