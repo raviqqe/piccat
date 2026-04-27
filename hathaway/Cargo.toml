@@ -21,7 +21,7 @@ chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
 futures = "0.3.32"
-ibapi = "2.11.0"
+ibapi = "2.11.2"
 moka = { version = "0.12.15", features = ["future"] }
 opentelemetry = "0.31.0"
 opentelemetry-appender-tracing = { version = "0.31.1", optional = true }
