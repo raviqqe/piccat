@@ -527,7 +527,7 @@ async fn wait_for_fulfillment(
                     "Filled" => {
                         return Ok(OrderFulfillment::new(status.average_fill_price.try_into()?));
                     }
-                    "Cancelled" | "ApiCancelled" | "Inactive" => {
+                    "Cancelled" | "ApiCancelled" => {
                         return Err(BrokerClientError::new(format!(
                             "order {order_id} terminated as {}",
                             status.status,
@@ -549,6 +549,7 @@ async fn wait_for_fulfillment(
         }
     }
 
+    // TODO Show a final status.
     Err(BrokerClientError::new(format!(
         "order {order_id} subscription ended before fulfillment",
     )))
