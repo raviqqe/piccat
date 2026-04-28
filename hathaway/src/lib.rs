@@ -38,6 +38,7 @@ mod time_in_force;
 mod timer;
 mod tool;
 mod tool_executor;
+mod total_value_calculator;
 mod trade_store;
 mod transient_job_processor;
 
@@ -80,6 +81,7 @@ pub use self::{
     timer::{ClockTimer, Timer},
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
+    total_value_calculator::TotalValueCalculator,
     trade_store::{TradeStore, TursoTradeStore},
     transient_job_processor::{TransientJobError, TransientJobProcessor},
 };

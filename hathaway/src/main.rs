@@ -9,7 +9,8 @@ use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
     JsonAiClientAdapter, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore,
-    ToolExecutor, ToolExecutorConfig, TransientJobProcessor, build_system_prompt, health_check,
+    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
+    build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -338,8 +339,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let meter = opentelemetry::global::meter(SCOPE_NAME);
 
+    let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()).await?);
+
     let portfolio_monitor = PortfolioMonitor::new(
         broker.clone(),
+        total_value_calculator.clone(),
         timer.clone(),
         arguments.portfolio_monitor_interval.into(),
         &meter,
@@ -349,6 +353,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let executor = ToolExecutor::new(
         broker,
+        total_value_calculator,
         timer.clone(),
         trade_store,
         transient_job_processor.clone(),

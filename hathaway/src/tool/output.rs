@@ -1,7 +1,9 @@
 //! A tool output.
 
 use super::ToolError;
-use crate::{Contract, MarketData, Order, OrderFulfillment, Portfolio};
+use crate::{Contract, Currency, MarketData, Order, OrderFulfillment, Portfolio};
+use alloc::collections::BTreeMap;
+use rust_decimal::Decimal;
 use serde::Serialize;
 
 /// A tool output value.
@@ -17,6 +19,8 @@ pub enum ToolOutput {
     QueryOrderResultList(Result<Vec<OrderResultOutput>, ToolError>),
     /// An order result.
     QueryOrderResult(Result<Box<OrderResultOutput>, ToolError>),
+    /// Total values per currency.
+    QueryTotalValues(Result<BTreeMap<Currency, Decimal>, ToolError>),
     /// An order submission.
     SubmitOrder(Result<Box<OrderResultOutput>, ToolError>),
     /// A sleep.
@@ -34,6 +38,7 @@ impl ToolOutput {
             | Self::QueryMarketData(Err(error))
             | Self::QueryOrderResultList(Err(error))
             | Self::QueryOrderResult(Err(error))
+            | Self::QueryTotalValues(Err(error))
             | Self::SubmitOrder(Err(error))
             | Self::Sleep(Err(error))
             | Self::SubscribeContract(Err(error)) => Some(error),
@@ -42,6 +47,7 @@ impl ToolOutput {
             | Self::QueryMarketData(Ok(_))
             | Self::QueryOrderResultList(Ok(_))
             | Self::QueryOrderResult(Ok(_))
+            | Self::QueryTotalValues(Ok(_))
             | Self::SubmitOrder(Ok(_))
             | Self::Sleep(Ok(_))
             | Self::SubscribeContract(Ok(_)) => None,

@@ -1,7 +1,8 @@
 //! A broker error.
 
 use crate::{
-    ContractId, ContractValue, PermanentJobError, StoreError, broker_client::BrokerClientError,
+    ContractId, ContractValue, PermanentJobError, PortfolioError, StoreError,
+    broker_client::BrokerClientError,
 };
 use core::{
     error::Error,
@@ -19,6 +20,8 @@ pub enum BrokerError {
     ContractNotSubscribed(ContractId),
     /// A permanent job error.
     PermanentJob(PermanentJobError),
+    /// A portfolio error.
+    Portfolio(PortfolioError),
     /// A store error.
     Store(String),
 }
@@ -42,6 +45,7 @@ impl Display for BrokerError {
             Self::PermanentJob(error) => {
                 write!(formatter, "permanent job processor: {error}")
             }
+            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
     }
@@ -56,6 +60,12 @@ impl From<BrokerClientError> for BrokerError {
 impl From<PermanentJobError> for BrokerError {
     fn from(error: PermanentJobError) -> Self {
         Self::PermanentJob(error)
+    }
+}
+
+impl From<PortfolioError> for BrokerError {
+    fn from(error: PortfolioError) -> Self {
+        Self::Portfolio(error)
     }
 }
 
@@ -103,6 +113,15 @@ mod tests {
         assert_eq!(
             BrokerError::ContractNotSubscribed(ContractId::new(42)).to_string(),
             "contract 42 not subscribed",
+        );
+    }
+
+    #[test]
+    fn display_portfolio() {
+        assert_eq!(
+            BrokerError::Portfolio(PortfolioError::PositionCurrencyMissing(ContractId::new(7)))
+                .to_string(),
+            "portfolio: currency missing for position: 7",
         );
     }
 }

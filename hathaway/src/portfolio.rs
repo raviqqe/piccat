@@ -40,9 +40,10 @@ impl Portfolio {
         self.positions.get(&contract_id)
     }
 
-    /// Returns a total value.
-    pub fn total_value(
+    /// Returns total values.
+    pub fn total_values(
         &self,
+        // TODO Merge these parameters?
         position_currencies: &HashMap<ContractId, Currency>,
         position_prices: &HashMap<ContractId, Decimal>,
     ) -> Result<BTreeMap<Currency, Decimal>, PortfolioError> {
@@ -132,7 +133,7 @@ mod tests {
         #[test]
         fn sum_cash_and_market_values() {
             assert_eq!(
-                create_portfolio().total_value(
+                create_portfolio().total_values(
                     &position_currencies(),
                     &[
                         (AAPL_CONTRACT_ID, Decimal::new(20000, 2)),
@@ -153,7 +154,7 @@ mod tests {
         #[test]
         fn fall_back_to_cost_basis_without_price() {
             assert_eq!(
-                create_portfolio().total_value(&position_currencies(), &Default::default()),
+                create_portfolio().total_values(&position_currencies(), &Default::default()),
                 Ok([(
                     Currency::Usd,
                     Decimal::new(50_000_00, 2)
@@ -167,7 +168,7 @@ mod tests {
         #[test]
         fn fail_for_position_with_unknown_currency() {
             assert_eq!(
-                create_portfolio().total_value(
+                create_portfolio().total_values(
                     &[(AAPL_CONTRACT_ID, Currency::Usd)].into(),
                     &Default::default(),
                 ),
@@ -178,7 +179,7 @@ mod tests {
         #[test]
         fn aggregate_per_currency() {
             assert_eq!(
-                create_portfolio().total_value(
+                create_portfolio().total_values(
                     &[
                         (AAPL_CONTRACT_ID, Currency::Usd),
                         (SPY_CONTRACT_ID, Currency::Jpy),
@@ -208,7 +209,7 @@ mod tests {
                     .into(),
                     Default::default(),
                 )
-                .total_value(&Default::default(), &Default::default()),
+                .total_values(&Default::default(), &Default::default()),
                 Ok([
                     (Currency::Usd, Decimal::new(10_000_00, 2)),
                     (Currency::Jpy, Decimal::new(1_000_000, 0)),
@@ -221,7 +222,7 @@ mod tests {
         fn return_empty_for_empty_portfolio() {
             assert_eq!(
                 Portfolio::new(Default::default(), Default::default())
-                    .total_value(&Default::default(), &Default::default()),
+                    .total_values(&Default::default(), &Default::default()),
                 Ok(Default::default()),
             );
         }

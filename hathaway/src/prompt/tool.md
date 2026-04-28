@@ -5,6 +5,7 @@ You have access to the following tools to observe market state and take actions.
 ### Observation tools
 
 - **`query_portfolio`**: Retrieve the current portfolio including cash balances by currency and all open positions keyed by contract ID with their quantity and average cost. Live market value is not returned here; subscribe to any contract whose current price you need and call `query_market_data` separately.
+- **`query_total_values`**: Retrieve total portfolio values aggregated per currency. Each position is valued at its latest available market price, falling back to the cost basis when no price has been observed. Use this to size orders against current capital and to track portfolio growth over time.
 - **`query_contract`**: Look up a contract by symbol and currency in one of the available currencies listed below. Returns the contract ID to use in subsequent tool calls. Call this before `subscribe_contract` whenever you need a new symbol.
 - **`query_market_data`**: Retrieve the latest market data for a single contract by its ID. The contract must have been subscribed first with `subscribe_contract`. Selectively inspect contracts you care about rather than fetching all data upfront.
 - **`query_order_result`**: Check the result of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).

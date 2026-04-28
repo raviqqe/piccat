@@ -58,8 +58,8 @@ mod tests {
     use crate::{
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
-        TimeInForce, TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore,
-        TursoSizeTickStore, TursoTradeStore,
+        TimeInForce, TotalValueCalculator, TursoContractStore, TursoExternalOrderStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
         permanent_job_processor::PermanentJobProcessor,
@@ -218,8 +218,12 @@ mod tests {
             .await
             .unwrap();
 
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+
         let executor = ToolExecutor::new(
             broker,
+            total_value_calculator,
             Arc::new(StubTimer::new(vec![])),
             trade_store,
             Arc::new(TransientJobProcessor::new()),

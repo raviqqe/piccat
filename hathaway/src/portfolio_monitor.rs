@@ -1,21 +1,19 @@
 //! A portfolio monitor.
 
-use crate::{
-    Contract, ContractId, Currency, Error, Portfolio, StoreError, broker::Broker, timer::Timer,
-};
-use alloc::{collections::BTreeMap, sync::Arc};
+use crate::{Error, StoreError, TotalValueCalculator, broker::Broker, timer::Timer};
+use alloc::sync::Arc;
 use core::time::Duration;
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
-use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
 
 /// A portfolio monitor.
 pub struct PortfolioMonitor {
     broker: Arc<Broker>,
+    total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
     cash: Gauge<f64>,
@@ -27,12 +25,14 @@ impl PortfolioMonitor {
     /// Creates a portfolio monitor.
     pub fn new(
         broker: Arc<Broker>,
+        total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
         meter: &Meter,
     ) -> Self {
         Self {
             broker,
+            total_value_calculator,
             timer,
             interval,
             cash: meter.f64_gauge("cash").build(),
@@ -45,26 +45,13 @@ impl PortfolioMonitor {
     pub async fn run(&self) -> Result<(), Error> {
         info!("starting portfolio monitor");
 
-        self.broker
-            .subscribe_contracts(
-                &self
-                    .broker
-                    .portfolio()
-                    .await?
-                    .positions()
-                    .keys()
-                    .copied()
-                    .collect(),
-            )
-            .await?;
-
         loop {
-            self.record().await?;
+            self.report().await?;
             self.timer.sleep(self.interval).await;
         }
     }
 
-    async fn record(&self) -> Result<(), Error> {
+    async fn report(&self) -> Result<(), Error> {
         let portfolio = self.broker.portfolio().await?;
 
         for (currency, &amount) in portfolio.cash() {
@@ -99,7 +86,7 @@ impl PortfolioMonitor {
             );
         }
 
-        for (currency, amount) in self.total_values(&portfolio, &contracts).await? {
+        for (currency, amount) in self.total_value_calculator.total_values(&portfolio).await? {
             self.total_value.record(
                 amount.try_into()?,
                 &[KeyValue::new("currency", currency.to_string())],
@@ -107,30 +94,6 @@ impl PortfolioMonitor {
         }
 
         Ok(())
-    }
-
-    async fn total_values(
-        &self,
-        portfolio: &Portfolio,
-        contracts: &HashMap<ContractId, Contract>,
-    ) -> Result<BTreeMap<Currency, Decimal>, Error> {
-        let mut prices = HashMap::new();
-
-        for &contract_id in portfolio.positions().keys() {
-            let data = self.broker.market_data(contract_id).await?;
-
-            if let Some(price) = data.last().or(data.close()) {
-                prices.insert(contract_id, price);
-            }
-        }
-
-        Ok(portfolio.total_value(
-            &contracts
-                .iter()
-                .map(|(&contract_id, contract)| (contract_id, contract.currency()))
-                .collect(),
-            &prices,
-        )?)
     }
 }
 
@@ -183,7 +146,8 @@ mod tests {
             Arc::new(PermanentJobProcessor::new()),
         ));
 
-        broker.subscribe_contracts(&contract_ids).await.unwrap();
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
 
         for &contract_id in &contract_ids {
             price_tick_store
@@ -202,6 +166,7 @@ mod tests {
         (
             PortfolioMonitor::new(
                 broker,
+                total_value_calculator,
                 timer.clone(),
                 Duration::from_secs(60),
                 &opentelemetry::global::meter("hathaway"),
@@ -214,14 +179,14 @@ mod tests {
     async fn record_cash_and_positions() {
         let (monitor, _) = create_monitor(sample_cash(), sample_positions()).await;
 
-        monitor.record().await.unwrap();
+        monitor.report().await.unwrap();
     }
 
     #[tokio::test]
     async fn record_empty_portfolio() {
         let (monitor, _) = create_monitor(Default::default(), Default::default()).await;
 
-        monitor.record().await.unwrap();
+        monitor.report().await.unwrap();
     }
 
     #[tokio::test]
@@ -236,7 +201,7 @@ mod tests {
         )
         .await;
 
-        monitor.record().await.unwrap();
+        monitor.report().await.unwrap();
     }
 
     #[tokio::test]
@@ -257,14 +222,14 @@ mod tests {
         )
         .await;
 
-        monitor.record().await.unwrap();
+        monitor.report().await.unwrap();
     }
 
     #[tokio::test]
     async fn sleep_for_configured_interval() {
         let (monitor, timer) = create_monitor(sample_cash(), sample_positions()).await;
 
-        monitor.record().await.unwrap();
+        monitor.report().await.unwrap();
         monitor.timer.sleep(monitor.interval).await;
 
         assert_eq!(timer.sleep_durations().await, [Duration::from_secs(60)]);
