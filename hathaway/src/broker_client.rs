@@ -26,7 +26,7 @@ pub type OrderFulfillmentFuture =
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
-    /// Returns `true` if the account is a paper trading account.
+    /// Returns `true` if the account is a paper account.
     fn paper(&self) -> bool;
 
     /// Returns contracts.
