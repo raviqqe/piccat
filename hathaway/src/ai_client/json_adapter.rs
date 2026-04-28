@@ -90,6 +90,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
         ToolOutput::QueryOrderResultList(value) => serde_json::to_string(value),
         ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
+        ToolOutput::QueryTotalValues(value) => serde_json::to_string(value),
         ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
         ToolOutput::Sleep(value) => serde_json::to_string(value),
         ToolOutput::SubscribeContract(value) => serde_json::to_string(value),
@@ -107,6 +108,7 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "query_order_result" => Ok(ToolInput::QueryOrderResult(serde_json::from_str(
             arguments,
         )?)),
+        "query_total_values" => Ok(ToolInput::QueryTotalValues),
         "submit_order" => Ok(ToolInput::SubmitOrder(serde_json::from_str(arguments)?)),
         "sleep" => Ok(ToolInput::Sleep(serde_json::from_str(arguments)?)),
         "subscribe_contract" => Ok(ToolInput::SubscribeContract(serde_json::from_str(
@@ -367,6 +369,27 @@ mod tests {
         assert_eq!(
             deserialize_input("query_portfolio", "{}").unwrap(),
             ToolInput::QueryPortfolio
+        );
+    }
+
+    #[test]
+    fn deserialize_query_total_values_input() {
+        assert_eq!(
+            deserialize_input("query_total_values", "{}").unwrap(),
+            ToolInput::QueryTotalValues,
+        );
+    }
+
+    #[test]
+    fn serialize_query_total_values_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::QueryTotalValues(Ok([(
+                Currency::Usd,
+                rust_decimal::Decimal::new(123, 0),
+            )]
+            .into())))
+            .unwrap(),
+            r#"{"Ok":{"USD":"123"}}"#,
         );
     }
 

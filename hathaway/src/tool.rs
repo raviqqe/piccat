@@ -84,6 +84,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<OrderResultInput>()),
         },
         Tool {
+            name: "query_total_values",
+            description: "Query total portfolio values per currency, valuing each position at its \
+                          latest market price when available and falling back to the cost basis \
+                          otherwise.",
+            parameters: None,
+        },
+        Tool {
             name: "submit_order",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or a \
@@ -142,7 +149,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 9);
     }
 
     #[test]

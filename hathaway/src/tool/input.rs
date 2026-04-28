@@ -19,6 +19,8 @@ pub enum ToolInput {
     QueryOrderResultList(OrderResultListInput),
     /// Queries the result of an order.
     QueryOrderResult(OrderResultInput),
+    /// Queries total values per currency at the latest market prices.
+    QueryTotalValues,
     /// Submits a trade order.
     SubmitOrder(OrderSubmissionInput),
     /// Sleeps.
@@ -36,6 +38,7 @@ impl ToolInput {
             Self::QueryMarketData(_) => "query_market_data",
             Self::QueryOrderResultList(_) => "query_order_result_list",
             Self::QueryOrderResult(_) => "query_order_result",
+            Self::QueryTotalValues => "query_total_values",
             Self::SubmitOrder(_) => "submit_order",
             Self::Sleep(_) => "sleep",
             Self::SubscribeContract(_) => "subscribe_contract",
@@ -127,6 +130,7 @@ mod tests {
     #[test]
     fn query_tool_name() {
         assert_eq!(ToolInput::QueryPortfolio.name(), "query_portfolio");
+        assert_eq!(ToolInput::QueryTotalValues.name(), "query_total_values");
         assert_eq!(
             ToolInput::Sleep(SleepInput {
                 duration: Duration::ZERO

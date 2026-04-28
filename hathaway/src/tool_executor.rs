@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, MarketData, Order, OrderFulfillment, OrderSide, OrderType, OrderValue,
-    Portfolio, Position,
+    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, OrderSide, OrderType,
+    OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
     store::StoreError,
     timer::Timer,
@@ -17,7 +17,7 @@ use crate::{
     trade_store::TradeStore,
     transient_job_processor::TransientJobProcessor,
 };
-use alloc::sync::Arc;
+use alloc::{collections::BTreeMap, sync::Arc};
 use core::future::Future;
 use futures::future::try_join_all;
 use opentelemetry::{
@@ -68,6 +68,7 @@ impl Metrics {
 /// A tool executor.
 pub struct ToolExecutor {
     broker: Arc<Broker>,
+    total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
@@ -79,6 +80,7 @@ impl ToolExecutor {
     /// Creates a tool executor.
     pub fn new(
         broker: Arc<Broker>,
+        total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
@@ -87,6 +89,7 @@ impl ToolExecutor {
     ) -> Self {
         Self {
             broker,
+            total_value_calculator,
             timer,
             trade_store,
             transient_job_processor,
@@ -117,6 +120,7 @@ impl ToolExecutor {
             ToolInput::QueryOrderResult(value) => {
                 ToolOutput::QueryOrderResult(self.order_result(value).await)
             }
+            ToolInput::QueryTotalValues => ToolOutput::QueryTotalValues(self.total_values().await),
             ToolInput::SubmitOrder(value) => {
                 ToolOutput::SubmitOrder(self.submit_order(value).await)
             }
@@ -154,6 +158,15 @@ impl ToolExecutor {
         info!("querying portfolio");
 
         Ok(self.broker.portfolio().await?.into())
+    }
+
+    async fn total_values(&self) -> Result<BTreeMap<Currency, Decimal>, ToolError> {
+        info!("querying total values");
+
+        Ok(self
+            .total_value_calculator
+            .total_values(&self.broker.portfolio().await?)
+            .await?)
     }
 
     async fn contracts(&self, input: &ContractInput) -> Result<Vec<Contract>, ToolError> {
@@ -615,8 +628,12 @@ mod tests {
             .await
             .unwrap();
 
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+
         let executor = ToolExecutor::new(
             broker,
+            total_value_calculator,
             timer,
             trade_store.clone(),
             Arc::new(TransientJobProcessor::new()),
@@ -705,6 +722,28 @@ mod tests {
         assert_eq!(contracts.len(), 1);
         assert_eq!(contracts[0].symbol(), "MSFT");
         assert_eq!(contracts[0].currency(), Currency::Usd);
+    }
+
+    #[tokio::test]
+    async fn execute_query_total_values() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new("call-total".into(), ToolInput::QueryTotalValues);
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(output.id(), "call-total");
+
+        let ToolOutput::QueryTotalValues(Ok(values)) = output.value() else {
+            panic!("expected total values");
+        };
+        assert_eq!(
+            values,
+            &[(
+                Currency::Usd,
+                Decimal::new(100_000_00, 2) + Decimal::new(15100, 2) * Decimal::new(10, 0),
+            )]
+            .into(),
+        );
     }
 
     #[tokio::test]
@@ -956,8 +995,12 @@ mod tests {
             .await
             .unwrap();
 
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+
         let executor = ToolExecutor::new(
             broker,
+            total_value_calculator,
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
@@ -1035,8 +1078,12 @@ mod tests {
             .await
             .unwrap();
 
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+
         let executor = ToolExecutor::new(
             broker,
+            total_value_calculator,
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
@@ -1170,8 +1217,12 @@ mod tests {
             .await
             .unwrap();
 
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+
         let executor = ToolExecutor::new(
             broker,
+            total_value_calculator,
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
@@ -1313,19 +1364,23 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let executor = ToolExecutor::new(
-            Arc::new(Broker::new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
+        let broker = Arc::new(Broker::new(
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
             )),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+            Arc::new(PermanentJobProcessor::new()),
+        ));
+        let total_value_calculator =
+            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let executor = ToolExecutor::new(
+            broker,
+            total_value_calculator,
             timer.clone(),
             trade_store,
             Arc::new(TransientJobProcessor::new()),
