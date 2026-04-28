@@ -42,10 +42,11 @@ impl PermanentJobProcessor {
     /// Waits for jobs.
     pub async fn run(&self) -> Result<(), PermanentJobError> {
         let mut receiver = self.receiver.lock().await;
-        let mut futures = FuturesUnordered::<JoinHandle<_>>::default();
+        let mut futures = FuturesUnordered::default();
 
         loop {
             select! {
+                Some(handle) = receiver.recv() => futures.push(handle),
                 Some(result) = futures.next() => {
                     return Err(match result {
                         Ok(()) => {
@@ -56,9 +57,7 @@ impl PermanentJobProcessor {
                         }
                     });
                 }
-                Some(handle) = receiver.recv() => {
-                    futures.push(handle);
-                }
+
             }
         }
     }

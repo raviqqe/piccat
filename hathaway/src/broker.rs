@@ -249,10 +249,8 @@ impl Broker {
     pub async fn submit_order(
         &self,
         order: &Order,
-    ) -> Result<
-        impl Future<Output = Result<OrderFulfillment, BrokerError>> + Send + 'static,
-        BrokerError,
-    > {
+    ) -> Result<impl Future<Output = Result<OrderFulfillment, BrokerError>> + 'static, BrokerError>
+    {
         let (external_order, fulfillment) = self
             .client
             .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
