@@ -36,7 +36,7 @@ impl TransientJobProcessor {
     /// Spawns a job.
     pub fn spawn(
         &self,
-        future: impl Future<Output = Result<(), impl Error + 'static>> + Send + 'static,
+        future: impl Future<Output = Result<(), impl Error>> + Send + 'static,
     ) -> Result<(), TransientJobError> {
         Ok(self.sender.send(spawn(async move {
             future.await.map_err(|error| error.to_string())
@@ -46,10 +46,11 @@ impl TransientJobProcessor {
     /// Waits for jobs.
     pub async fn run(&self) -> Result<(), TransientJobError> {
         let mut receiver = self.receiver.lock().await;
-        let mut futures = FuturesUnordered::<Job>::default();
+        let mut futures = FuturesUnordered::default();
 
         loop {
             select! {
+                Some(handle) = receiver.recv() => futures.push(handle),
                 Some(result) = futures.next() => {
                     match result {
                         Ok(Ok(())) => {}
@@ -61,7 +62,6 @@ impl TransientJobProcessor {
                         }
                     }
                 }
-                Some(handle) = receiver.recv() => futures.push(handle),
             }
         }
     }
