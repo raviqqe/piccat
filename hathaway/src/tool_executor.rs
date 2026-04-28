@@ -29,6 +29,42 @@ use std::collections::HashMap;
 use tokio::try_join;
 use tracing::{error, info, warn};
 
+struct Metrics {
+    tool_calls: Counter<u64>,
+    tool_calls_succeeded: Counter<u64>,
+    tool_calls_failed: Counter<u64>,
+    orders: Counter<u64>,
+    orders_submitted: Counter<u64>,
+    orders_failed: Counter<u64>,
+    orders_fulfilled: Counter<u64>,
+    orders_cancelled: Counter<u64>,
+    order_quantity: Counter<f64>,
+    order_quantity_submitted: Counter<f64>,
+    order_quantity_failed: Counter<f64>,
+    order_quantity_fulfilled: Counter<f64>,
+    order_quantity_cancelled: Counter<f64>,
+}
+
+impl Metrics {
+    fn new(meter: &Meter) -> Self {
+        Self {
+            tool_calls: meter.u64_counter("tool_calls").build(),
+            tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
+            tool_calls_failed: meter.u64_counter("tool_calls.failed").build(),
+            orders: meter.u64_counter("orders").build(),
+            orders_submitted: meter.u64_counter("orders.submitted").build(),
+            orders_failed: meter.u64_counter("orders.failed").build(),
+            orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
+            orders_cancelled: meter.u64_counter("orders.cancelled").build(),
+            order_quantity: meter.f64_counter("order_quantity").build(),
+            order_quantity_submitted: meter.f64_counter("order_quantity.submitted").build(),
+            order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
+            order_quantity_fulfilled: meter.f64_counter("order_quantity.fulfilled").build(),
+            order_quantity_cancelled: meter.f64_counter("order_quantity.cancelled").build(),
+        }
+    }
+}
+
 /// A tool executor.
 pub struct ToolExecutor {
     broker: Arc<Broker>,
@@ -36,15 +72,7 @@ pub struct ToolExecutor {
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     config: ToolExecutorConfig,
-    tool_calls: Counter<u64>,
-    tool_calls_succeeded: Counter<u64>,
-    tool_calls_failed: Counter<u64>,
-    orders: Counter<u64>,
-    orders_submitted: Counter<u64>,
-    orders_failed: Counter<u64>,
-    order_quantity: Counter<f64>,
-    order_quantity_submitted: Counter<f64>,
-    order_quantity_failed: Counter<f64>,
+    metrics: Arc<Metrics>,
 }
 
 impl ToolExecutor {
@@ -63,15 +91,7 @@ impl ToolExecutor {
             trade_store,
             transient_job_processor,
             config,
-            tool_calls: meter.u64_counter("tool_calls").build(),
-            tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
-            tool_calls_failed: meter.u64_counter("tool_calls.failed").build(),
-            orders: meter.u64_counter("orders").build(),
-            orders_submitted: meter.u64_counter("orders.submitted").build(),
-            orders_failed: meter.u64_counter("orders.failed").build(),
-            order_quantity: meter.f64_counter("order_quantity").build(),
-            order_quantity_submitted: meter.f64_counter("order_quantity.submitted").build(),
-            order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
+            metrics: Arc::new(Metrics::new(meter)),
         }
     }
 
@@ -108,10 +128,10 @@ impl ToolExecutor {
 
         let attributes = [KeyValue::new("name", input.value().name())];
 
-        self.tool_calls.add(1, &attributes);
+        self.metrics.tool_calls.add(1, &attributes);
 
         if let Some(error) = output.error() {
-            self.tool_calls_failed.add(1, &attributes);
+            self.metrics.tool_calls_failed.add(1, &attributes);
             error!(
                 tool = input.value().name(),
                 id = input.id(),
@@ -119,7 +139,7 @@ impl ToolExecutor {
                 "tool failed",
             );
         } else {
-            self.tool_calls_succeeded.add(1, &attributes);
+            self.metrics.tool_calls_succeeded.add(1, &attributes);
             info!(
                 tool = input.value().name(),
                 id = input.id(),
@@ -227,8 +247,8 @@ impl ToolExecutor {
         ];
         let quantity = order.quantity().try_into()?;
 
-        self.orders.add(1, &attributes);
-        self.order_quantity.add(quantity, &attributes);
+        self.metrics.orders.add(1, &attributes);
+        self.metrics.order_quantity.add(quantity, &attributes);
 
         let fulfillment = match self.broker.submit_order(&order).await {
             Ok(future) => future,
@@ -237,8 +257,10 @@ impl ToolExecutor {
                     .update_order_result(order.id(), &Err(error.to_string()))
                     .await?;
 
-                self.orders_failed.add(1, &attributes);
-                self.order_quantity_failed.add(quantity, &attributes);
+                self.metrics.orders_failed.add(1, &attributes);
+                self.metrics
+                    .order_quantity_failed
+                    .add(quantity, &attributes);
 
                 warn!(
                     side = %order.side(),
@@ -253,8 +275,10 @@ impl ToolExecutor {
             }
         };
 
-        self.orders_submitted.add(1, &attributes);
-        self.order_quantity_submitted.add(quantity, &attributes);
+        self.metrics.orders_submitted.add(1, &attributes);
+        self.metrics
+            .order_quantity_submitted
+            .add(quantity, &attributes);
 
         info!(
             side = %order.side(),
@@ -264,16 +288,14 @@ impl ToolExecutor {
             "order submission succeeded",
         );
 
-        // TODO Refactor this.
         self.transient_job_processor
             .spawn(Self::resolve_fulfillment(
                 fulfillment,
                 order.clone(),
-                attributes.into(),
+                attributes,
                 quantity,
                 self.trade_store.clone(),
-                self.orders_failed.clone(),
-                self.order_quantity_failed.clone(),
+                self.metrics.clone(),
             ))?;
 
         Ok(OrderResultOutput {
@@ -283,20 +305,20 @@ impl ToolExecutor {
         .into())
     }
 
-    async fn resolve_fulfillment(
+    async fn resolve_fulfillment<const N: usize>(
         fulfillment: impl Future<Output = Result<OrderFulfillment, BrokerError>>,
         order: Order,
-        attributes: Vec<KeyValue>,
+        attributes: [KeyValue; N],
         quantity: f64,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
-        orders_failed: Counter<u64>,
-        order_quantity_failed: Counter<f64>,
+        metrics: Arc<Metrics>,
     ) -> Result<(), StoreError> {
         let result = fulfillment.await.map_err(|error| error.to_string());
 
         match &result {
             Ok(fulfillment) => {
-                // TODO Add fulfillment metrics.
+                metrics.orders_fulfilled.add(1, &attributes);
+                metrics.order_quantity_fulfilled.add(quantity, &attributes);
 
                 info!(
                     order_id = %order.id(),
@@ -305,8 +327,8 @@ impl ToolExecutor {
                 )
             }
             Err(error) => {
-                orders_failed.add(1, &attributes);
-                order_quantity_failed.add(quantity, &attributes);
+                metrics.orders_cancelled.add(1, &attributes);
+                metrics.order_quantity_cancelled.add(quantity, &attributes);
 
                 warn!(
                     order_id = %order.id(),
