@@ -512,6 +512,8 @@ async fn wait_for_fulfillment(
     order_id: i32,
     mut subscription: Subscription<PlaceOrder>,
 ) -> Result<OrderFulfillment, BrokerClientError> {
+    let mut last_status = None;
+
     while let Some(result) = subscription.next().await {
         match result? {
             PlaceOrder::OrderStatus(status) => {
@@ -529,11 +531,11 @@ async fn wait_for_fulfillment(
                     }
                     "Cancelled" | "ApiCancelled" => {
                         return Err(BrokerClientError::new(format!(
-                            "order {order_id} terminated as {}",
+                            "order {order_id} cancelled as {}",
                             status.status,
                         )));
                     }
-                    _ => {}
+                    _ => last_status = Some(status.status),
                 }
             }
             PlaceOrder::Message(notice) => handle_notice!(notice, "order {order_id}"),
@@ -541,7 +543,7 @@ async fn wait_for_fulfillment(
                 info!(
                     order_id,
                     perm_id = data.order.perm_id,
-                    state = ?data.order_state,
+                    status = data.order_state.status,
                     "open order"
                 );
             }
@@ -549,9 +551,9 @@ async fn wait_for_fulfillment(
         }
     }
 
-    // TODO Show a final status.
     Err(BrokerClientError::new(format!(
-        "order {order_id} subscription ended before fulfillment",
+        "order {order_id} subscription ended: {}",
+        last_status.unwrap_or_default()
     )))
 }
 
