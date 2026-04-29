@@ -10,38 +10,38 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolInput {
     /// Queries the current portfolio.
-    QueryPortfolio,
+    PortfolioQuery,
     /// Queries a contract by a symbol and a currency.
-    QueryContract(ContractInput),
+    ContractQuery(ContractInput),
     /// Queries market data for a contract.
-    QueryMarketData(MarketDataInput),
+    MarketDataQuery(MarketDataInput),
     /// Queries order results completed within a recent time window.
-    QueryOrderResultList(OrderResultListInput),
+    OrderResultListQuery(OrderResultListInput),
     /// Queries the result of an order.
-    QueryOrderResult(OrderResultInput),
+    OrderResultQuery(OrderResultInput),
     /// Queries total values per currency at the latest market prices.
-    QueryTotalValues,
+    TotalValueQuery,
     /// Submits a trade order.
-    SubmitOrder(OrderSubmissionInput),
+    OrderSubmissionCommand(OrderSubmissionInput),
     /// Sleeps.
-    Sleep(SleepInput),
+    SleepCommand(SleepInput),
     /// Subscribes to market data for a contract.
-    SubscribeContract(SubscribeContractInput),
+    ContractSubscriptionCommand(SubscribeContractInput),
 }
 
 impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::QueryPortfolio => "query_portfolio",
-            Self::QueryContract(_) => "query_contract",
-            Self::QueryMarketData(_) => "query_market_data",
-            Self::QueryOrderResultList(_) => "query_order_result_list",
-            Self::QueryOrderResult(_) => "query_order_result",
-            Self::QueryTotalValues => "query_total_values",
-            Self::SubmitOrder(_) => "submit_order",
-            Self::Sleep(_) => "sleep",
-            Self::SubscribeContract(_) => "subscribe_contract",
+            Self::PortfolioQuery => "portfolio_query",
+            Self::ContractQuery(_) => "contract_query",
+            Self::MarketDataQuery(_) => "market_data_query",
+            Self::OrderResultListQuery(_) => "order_result_list_query",
+            Self::OrderResultQuery(_) => "order_result_query",
+            Self::TotalValueQuery => "total_value_query",
+            Self::OrderSubmissionCommand(_) => "order_submission_command",
+            Self::SleepCommand(_) => "sleep_command",
+            Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
         }
     }
 }
@@ -129,21 +129,21 @@ mod tests {
 
     #[test]
     fn query_tool_name() {
-        assert_eq!(ToolInput::QueryPortfolio.name(), "query_portfolio");
-        assert_eq!(ToolInput::QueryTotalValues.name(), "query_total_values");
+        assert_eq!(ToolInput::PortfolioQuery.name(), "portfolio_query");
+        assert_eq!(ToolInput::TotalValueQuery.name(), "total_value_query");
         assert_eq!(
-            ToolInput::Sleep(SleepInput {
+            ToolInput::SleepCommand(SleepInput {
                 duration: Duration::ZERO
             })
             .name(),
-            "sleep"
+            "sleep_command"
         );
         assert_eq!(
-            ToolInput::QueryOrderResultList(OrderResultListInput {
+            ToolInput::OrderResultListQuery(OrderResultListInput {
                 duration: Duration::ZERO
             })
             .name(),
-            "query_order_result_list",
+            "order_result_list_query",
         );
     }
 }

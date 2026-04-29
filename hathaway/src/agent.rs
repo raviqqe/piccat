@@ -141,7 +141,7 @@ mod tests {
         order_type: OrderType,
         quantity: Decimal,
     ) -> ToolInput {
-        ToolInput::SubmitOrder(OrderSubmissionInput {
+        ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
             order: OrderValue::new(
                 ContractId::new(contract_id),
                 side,
@@ -154,7 +154,7 @@ mod tests {
     }
 
     fn sleep_input(seconds: u64) -> ToolCall<ToolInput> {
-        tool_input(ToolInput::Sleep(SleepInput {
+        tool_input(ToolInput::SleepCommand(SleepInput {
             duration: Duration::from_secs(seconds),
         }))
     }
@@ -278,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn execute_hold_cycle() {
         let (agent, client) = create_agent(vec![
-            Ok(ai_response(vec![tool_input(ToolInput::QueryPortfolio)])),
+            Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
             Ok(ai_response(vec![sleep_input(300)])),
         ])
         .await;
@@ -294,7 +294,7 @@ mod tests {
 
         assert!(matches!(
             outputs[0].value(),
-            ToolOutput::QueryPortfolio(Ok(_))
+            ToolOutput::PortfolioQuery(Ok(_))
         ));
 
         let response = agent.ai_client.send(&outputs).await.unwrap();
@@ -306,7 +306,7 @@ mod tests {
         )
         .await;
 
-        assert_eq!(*outputs[0].value(), ToolOutput::Sleep(Ok(())));
+        assert_eq!(*outputs[0].value(), ToolOutput::SleepCommand(Ok(())));
         assert!(client.submitted_orders().await.is_empty());
     }
 
@@ -333,7 +333,7 @@ mod tests {
         .await;
         yield_now().await;
 
-        let ToolOutput::SubmitOrder(Ok(output)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
             panic!("expected submission output");
         };
         assert_eq!(output.order.contract_id(), sample_contract().id());
@@ -365,7 +365,10 @@ mod tests {
         .await;
         yield_now().await;
 
-        assert!(matches!(outputs[0].value(), ToolOutput::SubmitOrder(Ok(_))));
+        assert!(matches!(
+            outputs[0].value(),
+            ToolOutput::OrderSubmissionCommand(Ok(_))
+        ));
 
         let submitted = client.submitted_orders().await;
 
@@ -417,7 +420,7 @@ mod tests {
         )
         .await;
 
-        let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("position size exceeded"));
@@ -462,14 +465,17 @@ mod tests {
         .await;
         yield_now().await;
 
-        assert!(matches!(outputs[0].value(), ToolOutput::SubmitOrder(Ok(_))));
+        assert!(matches!(
+            outputs[0].value(),
+            ToolOutput::OrderSubmissionCommand(Ok(_))
+        ));
         assert_eq!(client.submitted_orders().await.len(), 1);
     }
 
     #[tokio::test]
     async fn reject_order_with_short_rationale() {
         let (agent, client) = create_agent(vec![Ok(ai_response(vec![tool_input(
-            ToolInput::SubmitOrder(OrderSubmissionInput {
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
                 order: OrderValue::new(
                     ContractId::new(1),
                     OrderSide::Buy,
@@ -493,7 +499,7 @@ mod tests {
         )
         .await;
 
-        let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("rationale too short"));
@@ -503,8 +509,8 @@ mod tests {
     #[tokio::test]
     async fn execute_concurrent_tool_inputs() {
         let (agent, _) = create_agent(vec![Ok(ai_response(vec![
-            tool_input(ToolInput::QueryPortfolio),
-            tool_input(ToolInput::QueryMarketData(MarketDataInput {
+            tool_input(ToolInput::PortfolioQuery),
+            tool_input(ToolInput::MarketDataQuery(MarketDataInput {
                 contract_id: ContractId::new(1),
             })),
         ]))])
@@ -525,11 +531,11 @@ mod tests {
         assert_eq!(outputs.len(), 2);
         assert!(matches!(
             outputs[0].value(),
-            ToolOutput::QueryPortfolio(Ok(_))
+            ToolOutput::PortfolioQuery(Ok(_))
         ));
         assert!(matches!(
             outputs[1].value(),
-            ToolOutput::QueryMarketData(Ok(_))
+            ToolOutput::MarketDataQuery(Ok(_))
         ));
     }
 
@@ -570,7 +576,7 @@ mod tests {
         )
         .await;
 
-        let ToolOutput::SubmitOrder(Err(error)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("insufficient cash reserve"));
@@ -613,7 +619,7 @@ mod tests {
         .await;
 
         let ai_client = StubAiClient::new(vec![
-            Ok(ai_response(vec![tool_input(ToolInput::QueryPortfolio)])),
+            Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
             Ok(ai_response(vec![sleep_input(0)])),
         ]);
         let received_outputs = ai_client.received_outputs();
@@ -633,9 +639,9 @@ mod tests {
         assert_eq!(received[1].len(), 1);
         assert!(matches!(
             received[1][0].value(),
-            ToolOutput::QueryPortfolio(Ok(_))
+            ToolOutput::PortfolioQuery(Ok(_))
         ));
         assert_eq!(received[2].len(), 1);
-        assert_eq!(*received[2][0].value(), ToolOutput::Sleep(Ok(())));
+        assert_eq!(*received[2][0].value(), ToolOutput::SleepCommand(Ok(())));
     }
 }

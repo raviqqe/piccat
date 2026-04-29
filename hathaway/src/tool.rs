@@ -51,60 +51,60 @@ impl Tool {
 pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         Tool {
-            name: "query_portfolio",
+            name: "portfolio_query",
             description: "Query the current portfolio including cash balances by currency and \
                           all positions with contract ID, symbol, quantity, average cost, and \
                           current market value if available.",
             parameters: None,
         },
         Tool {
-            name: "query_contract",
+            name: "contract_query",
             description: "Query a contract by its symbol and currency. Returns the contract \
                           including its ID, symbol, currency, and exchange.",
             parameters: Some(json_schema::<ContractInput>()),
         },
         Tool {
-            name: "query_market_data",
+            name: "market_data_query",
             description: "Query the latest market data for a single contract including OHLCV, \
                           bid/ask, volatility, and week-range highs/lows.",
             parameters: Some(json_schema::<MarketDataInput>()),
         },
         Tool {
-            name: "query_order_result_list",
+            name: "order_result_list_query",
             description: "Query order results within the most recent look-back window. Returns \
                           each order's details along with its fill price or failure message, \
                           ordered from oldest to newest.",
             parameters: Some(json_schema::<OrderResultListInput>()),
         },
         Tool {
-            name: "query_order_result",
+            name: "order_result_query",
             description: "Query the result of a previously submitted order by its UUID. Returns \
                           the order details and its result: pending, fulfilled with fill price, \
                           or failed with error message.",
             parameters: Some(json_schema::<OrderResultInput>()),
         },
         Tool {
-            name: "query_total_values",
+            name: "total_value_query",
             description: "Query total portfolio values per currency, valuing each position at its \
                           latest market price when available and falling back to the cost basis \
                           otherwise.",
             parameters: None,
         },
         Tool {
-            name: "submit_order",
+            name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or a \
                           validation error message.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
-            name: "subscribe_contract",
+            name: "contract_subscription_command",
             description: "Subscribe to market data for a contract by its ID so that subsequent \
                           market data queries return up-to-date ticks.",
             parameters: Some(json_schema::<SubscribeContractInput>()),
         },
         Tool {
-            name: "sleep",
+            name: "sleep_command",
             description: "Pause before the next analysis cycle. Use shorter intervals during \
                           volatile markets or when monitoring active positions, and longer \
                           intervals during stable periods.",
