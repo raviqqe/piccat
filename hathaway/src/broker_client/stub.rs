@@ -104,7 +104,7 @@ impl BrokerClient for StubBrokerClient {
     async fn submit_order(
         &self,
         order: &Order,
-        _contract: &Contract,
+        contract: &Contract,
     ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
         let mut orders = self.submitted_orders.lock().await;
         orders.push(order.clone());
@@ -115,10 +115,14 @@ impl BrokerClient for StubBrokerClient {
             .await
             .pop_front()
             .unwrap_or_else(|| {
-                Ok(OrderFulfillment::new(match order.r#type() {
-                    OrderType::Limit { price } => price,
-                    OrderType::Market => Decimal::ZERO,
-                }))
+                Ok(OrderFulfillment::new(
+                    match order.r#type() {
+                        OrderType::Limit { price } => price,
+                        OrderType::Market => Decimal::ZERO,
+                    },
+                    Decimal::ZERO,
+                    contract.currency(),
+                ))
             });
 
         Ok((

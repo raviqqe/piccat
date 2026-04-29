@@ -54,6 +54,7 @@ const GENERIC_TICKS: [&str; 5] = [
     SHORT_TERM_VOLUME_TICK,
 ];
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
+const FILLED_ORDER_STATUS: &str = "Filled";
 
 macro_rules! handle_notice {
     ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
@@ -513,6 +514,8 @@ async fn wait_for_fulfillment(
     mut subscription: Subscription<PlaceOrder>,
 ) -> Result<OrderFulfillment, BrokerClientError> {
     let mut last_status = None;
+    let mut fill_price = None;
+    let mut commissions = vec![];
 
     while let Some(result) = subscription.next().await {
         match result? {
@@ -525,18 +528,11 @@ async fn wait_for_fulfillment(
                     "order status",
                 );
 
-                match status.status.as_str() {
-                    "Filled" => {
-                        return Ok(OrderFulfillment::new(status.average_fill_price.try_into()?));
-                    }
-                    "Cancelled" | "ApiCancelled" => {
-                        return Err(BrokerClientError::new(format!(
-                            "order {order_id} cancelled as {}",
-                            status.status,
-                        )));
-                    }
-                    _ => last_status = Some(status.status),
+                if status.status == FILLED_ORDER_STATUS {
+                    fill_price = Some(status.average_fill_price);
                 }
+
+                last_status = Some(status.status);
             }
             PlaceOrder::Message(notice) => handle_notice!(notice, "order {order_id}"),
             PlaceOrder::OpenOrder(data) => {
@@ -547,14 +543,52 @@ async fn wait_for_fulfillment(
                     "open order"
                 );
             }
-            PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
+            PlaceOrder::ExecutionData(data) => {
+                info!(
+                    execution_id = data.execution.execution_id,
+                    order_id = data.execution.order_id,
+                    "execution data received"
+                );
+            }
+            PlaceOrder::CommissionReport(report) => {
+                info!(
+                    commission = report.commission,
+                    commission_currency = report.currency,
+                    execution_id = report.execution_id,
+                    "commission report received"
+                );
+
+                commissions.push((
+                    Decimal::try_from(report.commission)?,
+                    report.currency.parse()?,
+                ));
+            }
         }
     }
 
-    Err(BrokerClientError::new(format!(
-        "order {order_id} subscription ended: {}",
-        last_status.unwrap_or_default()
-    )))
+    if let Some((_, currency)) = commissions.first()
+        && !commissions.iter().all(|(_, other)| other == currency)
+    {
+        Err(BrokerClientError::new(format!(
+            "commissions in mixed currencies for order {order_id}",
+        )))
+    } else if let Some(price) = fill_price
+        && last_status.as_deref() == Some(FILLED_ORDER_STATUS)
+    {
+        Ok(OrderFulfillment::new(
+            price.try_into()?,
+            commissions.iter().map(|(commission, _)| *commission).sum(),
+            commissions
+                .first()
+                .map(|(_, currency)| *currency)
+                .unwrap_or(Currency::Usd),
+        ))
+    } else {
+        Err(BrokerClientError::new(format!(
+            "order {order_id} failed: {}",
+            last_status.unwrap_or_default()
+        )))
+    }
 }
 
 impl From<OrderSide> for Action {

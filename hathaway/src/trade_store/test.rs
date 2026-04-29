@@ -119,7 +119,11 @@ macro_rules! trade_store_tests {
             store
                 .update_order_result(
                     order.id(),
-                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
                 )
                 .await
                 .unwrap();
@@ -200,7 +204,11 @@ macro_rules! trade_store_tests {
             store
                 .update_order_result(
                     order.id(),
-                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
                 )
                 .await
                 .unwrap();
@@ -275,7 +283,11 @@ macro_rules! trade_store_tests {
             store
                 .update_order_result(
                     order.id(),
-                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
                 )
                 .await
                 .unwrap();
@@ -285,7 +297,12 @@ macro_rules! trade_store_tests {
             assert!(results.iter().any(|(other, result)| {
                 other.id() == order.id()
                     && other.time_in_force() == TimeInForce::ImmediateOrCancel
-                    && result == &Ok(OrderFulfillment::new(Decimal::new(15050, 2)))
+                    && result
+                        == &Ok(OrderFulfillment::new(
+                            Decimal::new(15050, 2),
+                            Decimal::new(125, 2),
+                            Currency::Usd,
+                        ))
             }));
         }
 
@@ -395,7 +412,11 @@ macro_rules! trade_store_tests {
             store
                 .update_order_result(
                     order.id(),
-                    &Ok(OrderFulfillment::new(Decimal::new(15050, 2))),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
                 )
                 .await
                 .unwrap();
@@ -404,7 +425,11 @@ macro_rules! trade_store_tests {
 
             assert_eq!(
                 result,
-                Some(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
+                Some(Ok(OrderFulfillment::new(
+                    Decimal::new(15050, 2),
+                    Decimal::new(125, 2),
+                    Currency::Usd,
+                ))),
             );
         }
 
