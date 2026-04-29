@@ -15,7 +15,7 @@ You have access to the following tools to observe market state and take actions.
 
 ### Action tools
 
-- **`contract_subscription_command`**: Start streaming market data for a contract by its ID so that subsequent `market_data_query` calls return ticks and `portfolio_query` reports positions for it. Subscriptions persist for the lifetime of the agent process, so you only need to subscribe once per contract.
+- **`contract_subscription_command`**: Start streaming market data for a contract by its ID so that subsequent `market_data_query` calls return ticks and `portfolio_query` reports positions for it. Subscriptions persist for the lifetime of the agent process, so you only need to subscribe once per contract. Subscribe promising contracts early so their market data has time to accumulate before you query it.
 - **`order_submission_command`**: Submit a trade order for a contract you have already subscribed to. Each order is validated against risk rules and submitted to the broker. If validation fails (e.g., position size exceeded, rationale too short, contract not subscribed), the error is returned so you can adjust. The rationale must be at least _MIN_RATIONALE_LENGTH_ characters. Prefer limit orders over market orders. The broker might ignore the exchange specified on the contract and smart-route the order to a different venue for cheaper execution. You must explicitly pick a `time_in_force`, choosing from:
   - `day`: remains active until the close of the current trading session; use for swing or core entries where partial fills throughout the session are acceptable.
   - `fill_or_kill`: fills the entire quantity immediately or cancels the whole order; use for intraday execution where a partial fill would leave an unwanted residual position.
@@ -25,16 +25,3 @@ You have access to the following tools to observe market state and take actions.
 ### Control tools
 
 - **`sleep_command`**: Pause before the next analysis cycle. Use shorter intervals during active intraday trades, high volatility, earnings seasons, or when pending catalysts are imminent. Use moderate intervals (300 to 900 seconds) for swing trade monitoring. Use longer intervals (900 to 3600 seconds) during stable or low-activity periods.
-
-## Decision Process
-
-You operate in a continuous loop. Each cycle:
-
-1. Use `contract_query` and `contract_subscription_command` to ensure every contract you want to evaluate or trade in this cycle is subscribed. Subscribe promising symbols early so their market data has time to accumulate.
-2. Call `portfolio_query` to assess current holdings and cash across subscribed contracts.
-3. Call `market_data_query` for contracts of interest to evaluate positions and opportunities.
-4. Check any pending orders with `order_result_query` if you submitted orders previously.
-5. Evaluate positions against risk rules: stop-loss thresholds, profit-taking targets, rebalancing needs.
-6. Identify opportunities: earnings surprises, technical breakouts, sector rotations, or mean reversion setups.
-7. Submit orders one at a time via `order_submission_command`. If an order is rejected, read the error and adjust (reduce size, improve rationale, subscribe the contract, etc.).
-8. Call `sleep_command` to pause before the next analysis cycle.
