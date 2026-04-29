@@ -9,8 +9,8 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ContractInput, MarketDataInput, OrderResultInput, OrderResultListInput,
-        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolInput,
+        ContractInput, ContractResolutionInput, MarketDataInput, OrderResultInput,
+        OrderResultListInput, OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -62,6 +62,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             description: "Query a contract by its symbol and currency. Returns the contract \
                           including its ID, symbol, currency, and exchange.",
             parameters: Some(json_schema::<ContractInput>()),
+        },
+        Tool {
+            name: "contract_resolution_query",
+            description: "Resolve a contract ID to its full contract information including symbol, \
+                          currency, and exchange. Use this to recover contract details for IDs \
+                          obtained from previous tool outputs such as portfolios or orders.",
+            parameters: Some(json_schema::<ContractResolutionInput>()),
         },
         Tool {
             name: "market_data_query",
@@ -149,7 +156,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 10);
     }
 
     #[test]

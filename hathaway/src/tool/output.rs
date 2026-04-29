@@ -13,6 +13,8 @@ pub enum ToolOutput {
     PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// Contracts.
     ContractQuery(Result<Vec<Contract>, ToolError>),
+    /// A contract resolved by ID.
+    ContractResolutionQuery(Result<Box<Contract>, ToolError>),
     /// Market data.
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
     /// An order result list.
@@ -35,6 +37,7 @@ impl ToolOutput {
         match self {
             Self::PortfolioQuery(Err(error))
             | Self::ContractQuery(Err(error))
+            | Self::ContractResolutionQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
             | Self::OrderResultListQuery(Err(error))
             | Self::OrderResultQuery(Err(error))
@@ -44,6 +47,7 @@ impl ToolOutput {
             | Self::ContractSubscriptionCommand(Err(error)) => Some(error),
             Self::PortfolioQuery(Ok(_))
             | Self::ContractQuery(Ok(_))
+            | Self::ContractResolutionQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
             | Self::OrderResultListQuery(Ok(_))
             | Self::OrderResultQuery(Ok(_))
