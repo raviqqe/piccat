@@ -13,6 +13,8 @@ pub enum ToolInput {
     PortfolioQuery,
     /// Queries a contract by a symbol and a currency.
     ContractQuery(ContractInput),
+    /// Queries a contract by an ID.
+    ContractResolutionQuery(ContractResolutionInput),
     /// Queries market data for a contract.
     MarketDataQuery(MarketDataInput),
     /// Queries order results completed within a recent time window.
@@ -35,6 +37,7 @@ impl ToolInput {
         match self {
             Self::PortfolioQuery => "portfolio_query",
             Self::ContractQuery(_) => "contract_query",
+            Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::OrderResultListQuery(_) => "order_result_list_query",
             Self::OrderResultQuery(_) => "order_result_query",
@@ -53,6 +56,13 @@ pub struct ContractInput {
     pub symbol: String,
     /// A currency.
     pub currency: Currency,
+}
+
+/// A contract resolution input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ContractResolutionInput {
+    /// A contract ID to resolve.
+    pub contract_id: ContractId,
 }
 
 /// A market data input.
@@ -144,6 +154,13 @@ mod tests {
             })
             .name(),
             "order_result_list_query",
+        );
+        assert_eq!(
+            ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "contract_resolution_query",
         );
     }
 }

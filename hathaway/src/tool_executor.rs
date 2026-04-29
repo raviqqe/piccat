@@ -10,9 +10,9 @@ use crate::{
     store::StoreError,
     timer::Timer,
     tool::{
-        ContractInput, MarketDataInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
-        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput,
-        ToolOutput,
+        ContractInput, ContractResolutionInput, MarketDataInput, OrderResultInput,
+        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput,
+        SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
     transient_job_processor::TransientJobProcessor,
@@ -111,6 +111,9 @@ impl ToolExecutor {
             ToolInput::ContractQuery(value) => {
                 ToolOutput::ContractQuery(self.contracts(value).await)
             }
+            ToolInput::ContractResolutionQuery(value) => {
+                ToolOutput::ContractResolutionQuery(self.contract(value).await)
+            }
             ToolInput::MarketDataQuery(value) => {
                 ToolOutput::MarketDataQuery(self.market_data(value).await)
             }
@@ -176,6 +179,12 @@ impl ToolExecutor {
             .broker
             .contracts(&input.symbol, input.currency, None)
             .await?)
+    }
+
+    async fn contract(&self, input: &ContractResolutionInput) -> Result<Box<Contract>, ToolError> {
+        info!(contract_id = %input.contract_id, "resolving contract");
+
+        Ok(self.broker.get_contract(input.contract_id).await?.into())
     }
 
     async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
@@ -724,6 +733,46 @@ mod tests {
         assert_eq!(contracts.len(), 1);
         assert_eq!(contracts[0].symbol(), "MSFT");
         assert_eq!(contracts[0].currency(), Currency::Usd);
+    }
+
+    #[tokio::test]
+    async fn execute_contract_resolution_query() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-resolve".into(),
+            ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                contract_id: sample_contract().id(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(output.id(), "call-resolve");
+
+        let ToolOutput::ContractResolutionQuery(Ok(contract)) = output.value() else {
+            panic!("expected contract");
+        };
+        assert_eq!(contract.id(), sample_contract().id());
+        assert_eq!(contract.symbol(), "AAPL");
+        assert_eq!(contract.currency(), Currency::Usd);
+    }
+
+    #[tokio::test]
+    async fn execute_contract_resolution_query_for_unknown_id() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-resolve-unknown".into(),
+            ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                contract_id: ContractId::new(999),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::ContractResolutionQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("not found"));
     }
 
     #[tokio::test]

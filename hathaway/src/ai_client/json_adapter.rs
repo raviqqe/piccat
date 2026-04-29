@@ -87,6 +87,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
         ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractQuery(value) => serde_json::to_string(value),
+        ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
@@ -101,6 +102,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
     match name {
         "portfolio_query" => Ok(ToolInput::PortfolioQuery),
         "contract_query" => Ok(ToolInput::ContractQuery(serde_json::from_str(arguments)?)),
+        "contract_resolution_query" => Ok(ToolInput::ContractResolutionQuery(
+            serde_json::from_str(arguments)?,
+        )),
         "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
         "order_result_list_query" => Ok(ToolInput::OrderResultListQuery(serde_json::from_str(
             arguments,
@@ -126,8 +130,8 @@ mod tests {
     use crate::{
         ContractId, Currency, JsonToolInput,
         tool::{
-            ContractInput, MarketDataInput, OrderResultListInput, SleepInput,
-            SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
+            ContractInput, ContractResolutionInput, MarketDataInput, OrderResultListInput,
+            SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
@@ -416,6 +420,16 @@ mod tests {
             ToolInput::ContractQuery(ContractInput {
                 symbol: "AAPL".into(),
                 currency: Currency::Usd,
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_contract_resolution_query_input() {
+        assert_eq!(
+            deserialize_input("contract_resolution_query", r#"{"contract_id": 42}"#).unwrap(),
+            ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                contract_id: ContractId::new(42),
             }),
         );
     }
