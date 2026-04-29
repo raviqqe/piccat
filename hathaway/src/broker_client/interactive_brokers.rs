@@ -349,6 +349,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
             .await?;
         let mut cash = BTreeMap::new();
+        let mut skipped_tags = vec![];
 
         while let Some(result) = subscription.next().await.transpose()? {
             match result {
@@ -366,15 +367,17 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         summary.value.parse::<Decimal>()?
                 }
                 AccountSummaryResult::Summary(summary) => {
-                    warn!(
-                        account = summary.account,
-                        currency = summary.currency,
-                        tag = summary.tag,
-                        "account summary entry skipped"
-                    );
+                    skipped_tags.push(summary.tag);
                 }
                 AccountSummaryResult::End => break,
             }
+        }
+
+        if !skipped_tags.is_empty() {
+            warn!(
+                tags = skipped_tags.join(","),
+                "account summary entries skipped"
+            );
         }
 
         Ok(cash)
