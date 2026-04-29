@@ -66,4 +66,17 @@ mod tests {
 
         assert!(prompt.starts_with("You are a custom trading agent."));
     }
+
+    #[test]
+    fn mention_every_registered_tool() {
+        let prompt = build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50);
+
+        for tool in &*crate::tool::TOOLS {
+            assert!(
+                prompt.contains(tool.name()),
+                "tool `{}` is missing from the system prompt",
+                tool.name(),
+            );
+        }
+    }
 }
