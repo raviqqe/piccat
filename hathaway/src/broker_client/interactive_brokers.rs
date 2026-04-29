@@ -565,18 +565,24 @@ async fn wait_for_analysis(
 ) -> Result<OrderAnalysis, BrokerClientError> {
     while let Some(order) = subscription.next().await.transpose()? {
         match order {
-            PlaceOrder::OpenOrder(data) if !data.order_state.reject_reason.is_empty() => {
-                return Err(BrokerClientError::new(data.order_state.reject_reason));
-            }
-            PlaceOrder::OpenOrder(data) if let Some(commission) = data.order_state.commission => {
-                return Ok(OrderAnalysis::new(
-                    Decimal::try_from(commission)?,
-                    data.order_state.commission_currency.parse()?,
-                ));
+            PlaceOrder::OpenOrder(data) => {
+                return if data.order_state.reject_reason.is_empty() {
+                    Ok(OrderAnalysis::new(
+                        Decimal::try_from(
+                            data.order_state
+                                .commission
+                                .or(data.order_state.maximum_commission)
+                                .or(data.order_state.minimum_commission)
+                                .unwrap_or_default(),
+                        )?,
+                        data.order_state.commission_currency.parse()?,
+                    ))
+                } else {
+                    Err(BrokerClientError::new(data.order_state.reject_reason))
+                };
             }
             PlaceOrder::Message(notice) => handle_notice!(notice, "what-if order {order_id}"),
-            PlaceOrder::OpenOrder(_)
-            | PlaceOrder::OrderStatus(_)
+            PlaceOrder::OrderStatus(_)
             | PlaceOrder::ExecutionData(_)
             | PlaceOrder::CommissionReport(_) => {}
         }
