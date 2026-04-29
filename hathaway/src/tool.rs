@@ -98,6 +98,14 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: None,
         },
         Tool {
+            name: "order_analysis_query",
+            description: "Simulate a trade order without placing it. The order is validated \
+                          against the same risk rules as a real submission and sent to the broker \
+                          as a what-if request. Returns the simulated commission and its currency \
+                          immediately on success, or a rejection reason on failure.",
+            parameters: Some(json_schema::<OrderSubmissionInput>()),
+        },
+        Tool {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or a \
@@ -156,7 +164,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 10);
+        assert_eq!(tools.len(), 11);
     }
 
     #[test]

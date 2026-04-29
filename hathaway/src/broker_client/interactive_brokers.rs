@@ -2,8 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
 use crate::{
-    BrokerKind, ContractValue, Currency, CurrencyError, OrderFulfillment, OrderSide, OrderType,
-    Position, Tick, TickSet, TimeInForce,
+    BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderFulfillment, OrderSide,
+    OrderType, OrderValue, Position, Tick, TickSet, TimeInForce,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -118,6 +118,35 @@ impl InteractiveBrokersBrokerClient {
         Ok(Self {
             client,
             account_id: account_id.into(),
+        })
+    }
+
+    fn build_order(
+        &self,
+        side: OrderSide,
+        r#type: OrderType,
+        quantity: Decimal,
+        time_in_force: TimeInForce,
+        what_if: bool,
+    ) -> Result<Order, BrokerClientError> {
+        let quantity = quantity
+            .try_into()
+            .map_err(|error| BrokerClientError::new(format!("invalid quantity: {error}")))?;
+
+        Ok(Order {
+            account: self.account_id.clone(),
+            tif: time_in_force.into(),
+            what_if,
+            ..match r#type {
+                OrderType::Limit { price } => limit_order(
+                    side.into(),
+                    quantity,
+                    price.try_into().map_err(|error| {
+                        BrokerClientError::new(format!("invalid limit price: {error}"))
+                    })?,
+                ),
+                OrderType::Market => market_order(side.into(), quantity),
+            }
         })
     }
 
@@ -432,34 +461,19 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
-        let quantity = order
-            .quantity()
-            .try_into()
-            .map_err(|error| BrokerClientError::new(format!("invalid quantity: {error}")))?;
-
         let order_id = self.client.next_order_id();
         let subscription = self
             .client
             .place_order(
                 order_id,
-                // We ignore exchanges specified in orders for smart routing by IB.
-                &Contract::stock(contract.symbol())
-                    .in_currency(contract.currency().to_string())
-                    .build(),
-                &Order {
-                    account: self.account_id.clone(),
-                    tif: order.time_in_force().into(),
-                    ..match order.r#type() {
-                        OrderType::Limit { price } => limit_order(
-                            order.side().into(),
-                            quantity,
-                            price.try_into().map_err(|error| {
-                                BrokerClientError::new(format!("invalid limit price: {error}"))
-                            })?,
-                        ),
-                        OrderType::Market => market_order(order.side().into(), quantity),
-                    }
-                },
+                &build_contract(contract),
+                &self.build_order(
+                    order.side(),
+                    order.r#type(),
+                    order.quantity(),
+                    order.time_in_force(),
+                    false,
+                )?,
             )
             .await?;
 
@@ -472,6 +486,39 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             Box::pin(wait_for_fulfillment(order_id, subscription)),
         ))
     }
+
+    async fn analyze_order(
+        &self,
+        order: &OrderValue,
+        contract: &crate::Contract,
+    ) -> Result<OrderAnalysis, BrokerClientError> {
+        debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
+
+        let order_id = self.client.next_order_id();
+        let subscription = self
+            .client
+            .place_order(
+                order_id,
+                &build_contract(contract),
+                &self.build_order(
+                    order.side(),
+                    order.r#type(),
+                    order.quantity(),
+                    order.time_in_force(),
+                    true,
+                )?,
+            )
+            .await?;
+
+        wait_for_analysis(order_id, subscription).await
+    }
+}
+
+fn build_contract(contract: &crate::Contract) -> Contract {
+    // We ignore exchanges specified in orders for smart routing by IB.
+    Contract::stock(contract.symbol())
+        .in_currency(contract.currency().to_string())
+        .build()
 }
 
 async fn read_order_metadata(
@@ -509,6 +556,34 @@ async fn read_order_metadata(
     }
 }
 
+async fn wait_for_analysis(
+    order_id: i32,
+    mut subscription: Subscription<PlaceOrder>,
+) -> Result<OrderAnalysis, BrokerClientError> {
+    while let Some(order) = subscription.next().await.transpose()? {
+        match order {
+            PlaceOrder::OpenOrder(data) if !data.order_state.reject_reason.is_empty() => {
+                return Err(BrokerClientError::new(data.order_state.reject_reason));
+            }
+            PlaceOrder::OpenOrder(data) if let Some(commission) = data.order_state.commission => {
+                return Ok(OrderAnalysis::new(
+                    Decimal::try_from(commission)?,
+                    data.order_state.commission_currency.parse()?,
+                ));
+            }
+            PlaceOrder::Message(notice) => handle_notice!(notice, "what-if order {order_id}"),
+            PlaceOrder::OpenOrder(_)
+            | PlaceOrder::OrderStatus(_)
+            | PlaceOrder::ExecutionData(_)
+            | PlaceOrder::CommissionReport(_) => {}
+        }
+    }
+
+    Err(BrokerClientError::new(format!(
+        "what-if order {order_id} subscription closed",
+    )))
+}
+
 async fn wait_for_fulfillment(
     order_id: i32,
     mut subscription: Subscription<PlaceOrder>,
@@ -517,8 +592,8 @@ async fn wait_for_fulfillment(
     let mut fill_price = None;
     let mut commissions = vec![];
 
-    while let Some(result) = subscription.next().await {
-        match result? {
+    while let Some(order) = subscription.next().await.transpose()? {
+        match order {
             PlaceOrder::OrderStatus(status) => {
                 info!(
                     order_id,
