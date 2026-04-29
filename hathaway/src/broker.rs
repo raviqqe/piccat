@@ -532,7 +532,7 @@ mod tests {
 
             assert_eq!(
                 broker.submit_order(&order).await.unwrap().await.unwrap(),
-                OrderFulfillment::new(Decimal::new(15000, 2)),
+                OrderFulfillment::new(Decimal::new(15000, 2), Decimal::ZERO, Currency::Usd),
             );
         }
 
@@ -542,7 +542,11 @@ mod tests {
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
                 StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_fulfillment(Ok(OrderFulfillment::new(Decimal::new(15050, 2)))),
+                    .enqueue_fulfillment(Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    ))),
             );
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
             let broker = Broker::new(
@@ -557,7 +561,7 @@ mod tests {
 
             assert_eq!(
                 broker.submit_order(&order).await.unwrap().await.unwrap(),
-                OrderFulfillment::new(Decimal::new(15050, 2)),
+                OrderFulfillment::new(Decimal::new(15050, 2), Decimal::new(125, 2), Currency::Usd,),
             );
         }
 

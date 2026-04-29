@@ -47,9 +47,16 @@ impl TradeStore for TursoTradeStore {
             Ok(fulfillment) => {
                 connection
                     .execute(
-                        "insert into order_fulfillments (order_id, price, created_at) \
-                         values (?1, ?2, ?3)",
-                        (order_id.to_string(), fulfillment.price().to_string(), now),
+                        "insert into order_fulfillments \
+                             (order_id, price, commission, commission_currency, created_at) \
+                         values (?1, ?2, ?3, ?4, ?5)",
+                        (
+                            order_id.to_string(),
+                            fulfillment.price().to_string(),
+                            fulfillment.commission().to_string(),
+                            fulfillment.commission_currency().to_string(),
+                            now,
+                        ),
                     )
                     .await?;
             }
@@ -113,6 +120,9 @@ impl TradeStore for TursoTradeStore {
                      orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
+                     order_fulfillments.commission as fulfillment_commission, \
+                     order_fulfillments.commission_currency \
+                         as fulfillment_commission_currency, \
                      order_failures.message as failure_message \
                  from orders \
                  left join limit_orders on limit_orders.order_id = orders.id \
@@ -153,6 +163,9 @@ impl TradeStore for TursoTradeStore {
                      orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
+                     order_fulfillments.commission as fulfillment_commission, \
+                     order_fulfillments.commission_currency \
+                         as fulfillment_commission_currency, \
                      order_failures.message as failure_message \
                  from orders \
                  left join limit_orders on limit_orders.order_id = orders.id \
@@ -255,8 +268,15 @@ fn order_from_row(row: &Row) -> Result<Order, StoreError> {
 fn order_result_from_row(
     row: &Row,
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
-    match (optional_text_column(row, 8)?, optional_text_column(row, 9)?) {
-        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(price.parse()?)))),
+    match (
+        optional_text_column(row, 8)?,
+        optional_text_column(row, 11)?,
+    ) {
+        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(
+            price.parse()?,
+            text_column(row, 9)?.parse()?,
+            text_column(row, 10)?.parse()?,
+        )))),
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),
         (Some(_), Some(_)) => Err(StoreError::new("both order fulfillment and failure found")),

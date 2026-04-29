@@ -40,11 +40,14 @@ impl TradeStore for PostgresTradeStore {
                 debug!(%order_id, "creating order fulfillment");
 
                 sqlx::query(
-                    "insert into order_fulfillments (order_id, price, created_at)
-                     values ($1, $2, $3)",
+                    "insert into order_fulfillments \
+                         (order_id, price, commission, commission_currency, created_at) \
+                     values ($1, $2, $3, $4::currency, $5)",
                 )
                 .bind(order_id)
                 .bind(fulfillment.price())
+                .bind(fulfillment.commission())
+                .bind(fulfillment.commission_currency().to_string())
                 .bind(now)
                 .execute(&self.pool)
                 .await?;
@@ -110,6 +113,9 @@ impl TradeStore for PostgresTradeStore {
                  orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
+                 order_fulfillments.commission as fulfillment_commission, \
+                 order_fulfillments.commission_currency::text \
+                     as fulfillment_commission_currency, \
                  order_failures.message as failure_message \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
@@ -148,6 +154,9 @@ impl TradeStore for PostgresTradeStore {
                  orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
+                 order_fulfillments.commission as fulfillment_commission, \
+                 order_fulfillments.commission_currency::text \
+                     as fulfillment_commission_currency, \
                  order_failures.message as failure_message \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
@@ -229,7 +238,17 @@ fn order_result_from_row(
         row.try_get("fulfillment_price")?,
         row.try_get("failure_message")?,
     ) {
-        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(price)))),
+        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(
+            price,
+            // TODO Remove the default.
+            row.try_get::<Option<Decimal>, _>("fulfillment_commission")?
+                .unwrap_or_default(),
+            // TODO Remove the default.
+            row.try_get::<Option<String>, _>("fulfillment_commission_currency")?
+                .as_deref()
+                .unwrap_or("USD")
+                .parse()?,
+        )))),
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),
         (Some(_), Some(_)) => Err(StoreError::new("both order fulfillment and failure found")),

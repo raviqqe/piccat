@@ -336,6 +336,8 @@ impl ToolExecutor {
                 info!(
                     order_id = %order.id(),
                     price = %fulfillment.price(),
+                    commission = %fulfillment.commission(),
+                    commission_currency = %fulfillment.commission_currency(),
                     "order fulfillment succeeded",
                 )
             }
@@ -905,8 +907,13 @@ mod tests {
     async fn update_order_result_on_fulfillment() {
         let (executor, store, _) = create_executor_with_client(
             vec![Utc::now(); 3],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                .enqueue_fulfillment(Ok(OrderFulfillment::new(Decimal::new(150_25, 2)))),
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_fulfillment(
+                Ok(OrderFulfillment::new(
+                    Decimal::new(150_25, 2),
+                    Decimal::new(1_25, 2),
+                    Currency::Usd,
+                )),
+            ),
         )
         .await;
 
@@ -918,7 +925,11 @@ mod tests {
 
         assert_eq!(
             wait_for_order_result(&store, status.order.id()).await,
-            Ok(OrderFulfillment::new(Decimal::new(150_25, 2))),
+            Ok(OrderFulfillment::new(
+                Decimal::new(150_25, 2),
+                Decimal::new(1_25, 2),
+                Currency::Usd,
+            )),
         );
     }
 
