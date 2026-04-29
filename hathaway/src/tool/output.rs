@@ -1,7 +1,7 @@
 //! A tool output.
 
 use super::ToolError;
-use crate::{Contract, Currency, MarketData, Order, OrderFulfillment, Portfolio};
+use crate::{Contract, Currency, MarketData, Order, OrderAnalysis, OrderFulfillment, Portfolio};
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -23,6 +23,8 @@ pub enum ToolOutput {
     OrderResultQuery(Result<Box<OrderResultOutput>, ToolError>),
     /// Total values per currency.
     TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
+    /// An order analysis.
+    OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order submission.
     OrderSubmissionCommand(Result<Box<OrderResultOutput>, ToolError>),
     /// A sleep.
@@ -42,6 +44,7 @@ impl ToolOutput {
             | Self::OrderResultListQuery(Err(error))
             | Self::OrderResultQuery(Err(error))
             | Self::TotalValueQuery(Err(error))
+            | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderSubmissionCommand(Err(error))
             | Self::SleepCommand(Err(error))
             | Self::ContractSubscriptionCommand(Err(error)) => Some(error),
@@ -52,6 +55,7 @@ impl ToolOutput {
             | Self::OrderResultListQuery(Ok(_))
             | Self::OrderResultQuery(Ok(_))
             | Self::TotalValueQuery(Ok(_))
+            | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderSubmissionCommand(Ok(_))
             | Self::SleepCommand(Ok(_))
             | Self::ContractSubscriptionCommand(Ok(_)) => None,

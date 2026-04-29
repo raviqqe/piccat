@@ -11,6 +11,7 @@ You have access to the following tools to observe market state and take actions.
 - **`market_data_query`**: Retrieve the latest market data for a single contract by its ID. The contract must have been subscribed first with `contract_subscription_command`. Selectively inspect contracts you care about rather than fetching all data upfront.
 - **`order_result_query`**: Check the result of a previously submitted order by its UUID. Returns whether the order is pending, fulfilled (with fill price), or failed (with error message).
 - **`order_result_list_query`**: Review order results (orders that were fulfilled or failed) within a recent look-back window. Use this to audit recent trading activity, assess fills and failures in aggregate, and inform subsequent decisions without juggling individual UUIDs.
+- **`order_analysis_query`**: Simulate a trade order without placing it. The order is validated against the same risk rules as a real submission and sent to the broker as a what-if request. Returns the simulated commission and its currency immediately on success, or the broker's rejection reason on failure. The rationale must meet the same length requirement as `order_submission_command`. Use this whenever you want to confirm broker-side feasibility or commission cost before issuing a real order.
 
 ### Action tools
 

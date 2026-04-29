@@ -92,6 +92,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
         ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderSubmissionCommand(value) => serde_json::to_string(value),
         ToolOutput::SleepCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
@@ -113,6 +114,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
             arguments,
         )?)),
         "total_value_query" => Ok(ToolInput::TotalValueQuery),
+        "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "order_submission_command" => Ok(ToolInput::OrderSubmissionCommand(serde_json::from_str(
             arguments,
         )?)),

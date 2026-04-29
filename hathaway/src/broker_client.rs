@@ -12,7 +12,10 @@ pub use self::{
     error::BrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersBrokerClient,
 };
-use crate::{Contract, ContractValue, Currency, Order, OrderFulfillment, Position, TickSet};
+use crate::{
+    Contract, ContractValue, Currency, Order, OrderAnalysis, OrderFulfillment, OrderValue,
+    Position, TickSet,
+};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::{future::Future, pin::Pin};
@@ -58,4 +61,11 @@ pub trait BrokerClient {
         order: &Order,
         contract: &Contract,
     ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError>;
+
+    /// Analyzes an order.
+    async fn analyze_order(
+        &self,
+        order: &OrderValue,
+        contract: &Contract,
+    ) -> Result<OrderAnalysis, BrokerClientError>;
 }

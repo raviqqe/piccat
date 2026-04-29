@@ -17,6 +17,7 @@ mod external_order_store;
 pub mod health_check;
 mod market_data;
 mod order;
+mod order_analysis;
 mod order_fulfillment;
 mod order_side;
 mod order_type;
@@ -62,6 +63,7 @@ pub use self::{
     external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
     market_data::MarketData,
     order::{Order, OrderValue},
+    order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,

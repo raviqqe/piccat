@@ -23,6 +23,8 @@ pub enum ToolInput {
     OrderResultQuery(OrderResultInput),
     /// Queries total values per currency at the latest market prices.
     TotalValueQuery,
+    /// Analyzes a trade order without submitting it to the broker.
+    OrderAnalysisQuery(OrderSubmissionInput),
     /// Submits a trade order.
     OrderSubmissionCommand(OrderSubmissionInput),
     /// Sleeps.
@@ -42,6 +44,7 @@ impl ToolInput {
             Self::OrderResultListQuery(_) => "order_result_list_query",
             Self::OrderResultQuery(_) => "order_result_query",
             Self::TotalValueQuery => "total_value_query",
+            Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderSubmissionCommand(_) => "order_submission_command",
             Self::SleepCommand(_) => "sleep_command",
             Self::ContractSubscriptionCommand(_) => "contract_subscription_command",

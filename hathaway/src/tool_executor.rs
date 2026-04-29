@@ -4,8 +4,8 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, Order, OrderFulfillment, OrderSide, OrderType,
-    OrderValue, Portfolio, Position, TotalValueCalculator,
+    Contract, ContractId, Currency, MarketData, Order, OrderAnalysis, OrderFulfillment, OrderSide,
+    OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
     store::StoreError,
     timer::Timer,
@@ -124,6 +124,9 @@ impl ToolExecutor {
                 ToolOutput::OrderResultQuery(self.order_result(value).await)
             }
             ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
+            ToolInput::OrderAnalysisQuery(value) => {
+                ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
+            }
             ToolInput::OrderSubmissionCommand(value) => {
                 ToolOutput::OrderSubmissionCommand(self.submit_order(value).await)
             }
@@ -234,6 +237,23 @@ impl ToolExecutor {
         }
     }
 
+    async fn analyze_order(
+        &self,
+        input: &OrderSubmissionInput,
+    ) -> Result<Box<OrderAnalysis>, ToolError> {
+        info!(
+            contract_id = %input.order.contract_id(),
+            side = %input.order.side(),
+            type = %input.order.r#type(),
+            quantity = %input.order.quantity(),
+            "analyzing order",
+        );
+
+        self.validate_order(input).await?;
+
+        Ok(self.broker.analyze_order(&input.order).await?.into())
+    }
+
     async fn submit_order(
         &self,
         input: &OrderSubmissionInput,
@@ -241,20 +261,12 @@ impl ToolExecutor {
         info!(
             contract_id = %input.order.contract_id(),
             side = %input.order.side(),
-            r#type = %input.order.r#type(),
+            type = %input.order.r#type(),
             quantity = %input.order.quantity(),
             "submitting order",
         );
 
-        if input.rationale.chars().count() < self.config.min_rationale_length() {
-            return Err(ToolError::Execution(format!(
-                "rationale too short ({} characters, minimum {})",
-                input.rationale.chars().count(),
-                self.config.min_rationale_length(),
-            )));
-        }
-
-        self.validate_order(&input.order).await?;
+        self.validate_order(input).await?;
 
         let order = self
             .trade_store
@@ -365,7 +377,17 @@ impl ToolExecutor {
         trade_store.update_order_result(order.id(), &result).await
     }
 
-    async fn validate_order(&self, order: &OrderValue) -> Result<(), ToolError> {
+    async fn validate_order(&self, input: &OrderSubmissionInput) -> Result<(), ToolError> {
+        if input.rationale.chars().count() < self.config.min_rationale_length() {
+            return Err(ToolError::Execution(format!(
+                "rationale too short ({} characters, minimum {})",
+                input.rationale.chars().count(),
+                self.config.min_rationale_length(),
+            )));
+        }
+
+        let order = &input.order;
+
         if order.quantity() < Decimal::ZERO {
             return Err(ToolError::Execution(format!(
                 "negative order quantity: {}",
@@ -931,6 +953,26 @@ mod tests {
         )
     }
 
+    fn analyze_limit_order_input() -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-analyze".into(),
+            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
+                order: OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: "A sufficiently long rationale that satisfies the minimum length \
+                            enforced by the tool executor configuration."
+                    .into(),
+            }),
+        )
+    }
+
     #[tokio::test]
     async fn execute_order_submission_command() {
         let (executor, _, external_order_store) = create_executor(vec![Utc::now(); 2]).await;
@@ -1472,6 +1514,131 @@ mod tests {
 
         assert_eq!(*output.value(), ToolOutput::SleepCommand(Ok(())));
         assert_eq!(timer.sleep_durations().await, [Duration::from_secs(300)]);
+    }
+
+    #[tokio::test]
+    async fn execute_order_analysis_query() {
+        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+
+        let output = executor.execute(&analyze_limit_order_input()).await;
+
+        let ToolOutput::OrderAnalysisQuery(Ok(analysis)) = output.value() else {
+            panic!("expected analysis success");
+        };
+        assert_eq!(analysis.commission(), Decimal::ZERO);
+        assert_eq!(analysis.commission_currency(), Currency::Usd);
+    }
+
+    #[tokio::test]
+    async fn execute_order_analysis_query_with_enqueued_value() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![Utc::now(); 2],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd))),
+        )
+        .await;
+
+        let output = executor.execute(&analyze_limit_order_input()).await;
+
+        let ToolOutput::OrderAnalysisQuery(Ok(analysis)) = output.value() else {
+            panic!("expected analysis success");
+        };
+        assert_eq!(
+            **analysis,
+            OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_persistence_for_order_analysis_query() {
+        let (executor, store, _) = create_executor(vec![Utc::now(); 2]).await;
+
+        let output = executor.execute(&analyze_limit_order_input()).await;
+
+        assert!(matches!(
+            output.value(),
+            ToolOutput::OrderAnalysisQuery(Ok(_)),
+        ));
+        assert!(
+            store
+                .orders(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_order_analysis_query_with_short_rationale() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-analyze-short".into(),
+            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
+                order: OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: "Too short".into(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::OrderAnalysisQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("rationale too short"));
+    }
+
+    #[tokio::test]
+    async fn reject_order_analysis_for_unsubscribed_contract() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-analyze-unsubscribed".into(),
+            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
+                order: OrderValue::new(
+                    ContractId::new(999),
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: "A sufficiently long rationale that satisfies the minimum length \
+                            enforced by the tool executor configuration."
+                    .into(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+        let ToolOutput::OrderAnalysisQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("not subscribed"));
+    }
+
+    #[tokio::test]
+    async fn propagate_order_analysis_failure() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![Utc::now(); 2],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_analysis(Err(
+                crate::broker_client::BrokerClientError::new("margin exceeded"),
+            )),
+        )
+        .await;
+
+        let output = executor.execute(&analyze_limit_order_input()).await;
+
+        let ToolOutput::OrderAnalysisQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("margin exceeded"));
     }
 
     mod position_value {

@@ -2,8 +2,8 @@
 
 use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
 use crate::{
-    BrokerKind, Contract, ContractValue, Currency, Order, OrderFulfillment, OrderType, Position,
-    TickSet,
+    BrokerKind, Contract, ContractValue, Currency, Order, OrderAnalysis, OrderFulfillment,
+    OrderType, OrderValue, Position, TickSet,
 };
 use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
@@ -22,7 +22,9 @@ pub struct StubBrokerClient {
     positions: BTreeMap<ContractValue, Position>,
     ticks: Vec<TickSet>,
     submitted_orders: Mutex<Vec<Order>>,
+    analyzed_orders: Mutex<Vec<OrderValue>>,
     fulfillments: Mutex<VecDeque<Result<OrderFulfillment, BrokerClientError>>>,
+    analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
     subscription_count: AtomicUsize,
 }
 
@@ -37,7 +39,9 @@ impl StubBrokerClient {
             positions,
             ticks,
             submitted_orders: Default::default(),
+            analyzed_orders: Default::default(),
             fulfillments: Default::default(),
+            analyses: Default::default(),
             subscription_count: Default::default(),
         }
     }
@@ -51,8 +55,18 @@ impl StubBrokerClient {
         self
     }
 
+    /// Queues an analysis to resolve the next order analysis with.
+    pub fn enqueue_analysis(mut self, analysis: Result<OrderAnalysis, BrokerClientError>) -> Self {
+        self.analyses.get_mut().push_back(analysis);
+        self
+    }
+
     pub async fn submitted_orders(&self) -> Vec<Order> {
         self.submitted_orders.lock().await.clone()
+    }
+
+    pub async fn analyzed_orders(&self) -> Vec<OrderValue> {
+        self.analyzed_orders.lock().await.clone()
     }
 
     pub fn subscription_count(&self) -> usize {
@@ -114,16 +128,7 @@ impl BrokerClient for StubBrokerClient {
             .lock()
             .await
             .pop_front()
-            .unwrap_or_else(|| {
-                Ok(OrderFulfillment::new(
-                    match order.r#type() {
-                        OrderType::Limit { price } => price,
-                        OrderType::Market => Decimal::ZERO,
-                    },
-                    Decimal::ZERO,
-                    contract.currency(),
-                ))
-            });
+            .unwrap_or_else(|| Ok(default_fulfillment(order.r#type(), contract.currency())));
 
         Ok((
             ExternalOrder::new(
@@ -134,4 +139,29 @@ impl BrokerClient for StubBrokerClient {
             Box::pin(async move { fulfillment }),
         ))
     }
+
+    async fn analyze_order(
+        &self,
+        order: &OrderValue,
+        contract: &Contract,
+    ) -> Result<OrderAnalysis, BrokerClientError> {
+        self.analyzed_orders.lock().await.push(order.clone());
+
+        self.analyses
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or_else(|| Ok(OrderAnalysis::new(Decimal::ZERO, contract.currency())))
+    }
+}
+
+fn default_fulfillment(r#type: OrderType, currency: Currency) -> OrderFulfillment {
+    OrderFulfillment::new(
+        match r#type {
+            OrderType::Limit { price } => price,
+            OrderType::Market => Decimal::ZERO,
+        },
+        Decimal::ZERO,
+        currency,
+    )
 }

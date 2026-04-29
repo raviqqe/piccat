@@ -4,10 +4,11 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderFulfillment, Portfolio,
-    Tick, TickType, broker_client::BrokerClient, contract_store::ContractStore,
-    external_order_store::ExternalOrderStore, permanent_job_processor::PermanentJobProcessor,
-    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
+    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderAnalysis,
+    OrderFulfillment, OrderValue, Portfolio, Tick, TickType, broker_client::BrokerClient,
+    contract_store::ContractStore, external_order_store::ExternalOrderStore,
+    permanent_job_processor::PermanentJobProcessor, price_tick_store::PriceTickStore,
+    size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -269,6 +270,14 @@ impl Broker {
             .await?;
 
         Ok(async move { Ok(fulfillment.await?) })
+    }
+
+    /// Analyzes an order.
+    pub async fn analyze_order(&self, order: &OrderValue) -> Result<OrderAnalysis, BrokerError> {
+        Ok(self
+            .client
+            .analyze_order(order, &self.contract_store.get(order.contract_id()).await?)
+            .await?)
     }
 }
 
@@ -586,6 +595,88 @@ mod tests {
 
             assert!(matches!(
                 broker.submit_order(&order).await.unwrap().await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+    }
+
+    mod analyze_order {
+        use super::*;
+        use crate::{OrderAnalysis, broker_client::BrokerClientError};
+
+        fn sample_order_value() -> OrderValue {
+            OrderValue::new(
+                sample_contract().id(),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::new(15000, 2),
+                },
+                Decimal::new(5, 0),
+                TimeInForce::FillOrKill,
+            )
+        }
+
+        #[tokio::test]
+        async fn delegate_to_broker_client() {
+            let (broker, client, ..) = create_broker().await;
+
+            broker.analyze_order(&sample_order_value()).await.unwrap();
+
+            assert_eq!(client.analyzed_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn resolve_with_zero_commission_by_default() {
+            let (broker, ..) = create_broker().await;
+
+            assert_eq!(
+                broker.analyze_order(&sample_order_value()).await.unwrap(),
+                OrderAnalysis::new(Decimal::ZERO, Currency::Usd),
+            );
+        }
+
+        #[tokio::test]
+        async fn resolve_with_enqueued_value() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(125, 2), Currency::Usd))),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(PermanentJobProcessor::new()),
+            );
+
+            assert_eq!(
+                broker.analyze_order(&sample_order_value()).await.unwrap(),
+                OrderAnalysis::new(Decimal::new(125, 2), Currency::Usd),
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_failure() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_analysis(Err(BrokerClientError::new("rejected: insufficient funds"))),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(PermanentJobProcessor::new()),
+            );
+
+            assert!(matches!(
+                broker.analyze_order(&sample_order_value()).await,
                 Err(BrokerError::Client(_)),
             ));
         }
