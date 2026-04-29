@@ -85,35 +85,37 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
-        ToolOutput::QueryPortfolio(value) => serde_json::to_string(value),
-        ToolOutput::QueryContract(value) => serde_json::to_string(value),
-        ToolOutput::QueryMarketData(value) => serde_json::to_string(value),
-        ToolOutput::QueryOrderResultList(value) => serde_json::to_string(value),
-        ToolOutput::QueryOrderResult(value) => serde_json::to_string(value),
-        ToolOutput::QueryTotalValues(value) => serde_json::to_string(value),
-        ToolOutput::SubmitOrder(value) => serde_json::to_string(value),
-        ToolOutput::Sleep(value) => serde_json::to_string(value),
-        ToolOutput::SubscribeContract(value) => serde_json::to_string(value),
+        ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
+        ToolOutput::ContractQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
+        ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderSubmissionCommand(value) => serde_json::to_string(value),
+        ToolOutput::SleepCommand(value) => serde_json::to_string(value),
+        ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
     }
 }
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
-        "query_portfolio" => Ok(ToolInput::QueryPortfolio),
-        "query_contract" => Ok(ToolInput::QueryContract(serde_json::from_str(arguments)?)),
-        "query_market_data" => Ok(ToolInput::QueryMarketData(serde_json::from_str(arguments)?)),
-        "query_order_result_list" => Ok(ToolInput::QueryOrderResultList(serde_json::from_str(
+        "portfolio_query" => Ok(ToolInput::PortfolioQuery),
+        "contract_query" => Ok(ToolInput::ContractQuery(serde_json::from_str(arguments)?)),
+        "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "order_result_list_query" => Ok(ToolInput::OrderResultListQuery(serde_json::from_str(
             arguments,
         )?)),
-        "query_order_result" => Ok(ToolInput::QueryOrderResult(serde_json::from_str(
+        "order_result_query" => Ok(ToolInput::OrderResultQuery(serde_json::from_str(
             arguments,
         )?)),
-        "query_total_values" => Ok(ToolInput::QueryTotalValues),
-        "submit_order" => Ok(ToolInput::SubmitOrder(serde_json::from_str(arguments)?)),
-        "sleep" => Ok(ToolInput::Sleep(serde_json::from_str(arguments)?)),
-        "subscribe_contract" => Ok(ToolInput::SubscribeContract(serde_json::from_str(
+        "total_value_query" => Ok(ToolInput::TotalValueQuery),
+        "order_submission_command" => Ok(ToolInput::OrderSubmissionCommand(serde_json::from_str(
             arguments,
         )?)),
+        "sleep_command" => Ok(ToolInput::SleepCommand(serde_json::from_str(arguments)?)),
+        "contract_subscription_command" => Ok(ToolInput::ContractSubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         _ => Err(ToolError::UnknownTool(name.into())),
     }
 }
@@ -182,10 +184,10 @@ mod tests {
     #[tokio::test]
     async fn convert_json_inputs_to_typed() {
         let response = create_adapter(vec![Ok(json_response(vec![
-            JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
+            JsonToolInput::new("id-1".into(), "portfolio_query".into(), "{}".into()),
             JsonToolInput::new(
                 "id-2".into(),
-                "sleep".into(),
+                "sleep_command".into(),
                 r#"{"duration":{"secs":60,"nanos":0}}"#.into(),
             ),
         ]))])
@@ -195,10 +197,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(response.inputs().len(), 2);
-        assert_eq!(*response.inputs()[0].value(), ToolInput::QueryPortfolio);
+        assert_eq!(*response.inputs()[0].value(), ToolInput::PortfolioQuery);
         assert_eq!(
             *response.inputs()[1].value(),
-            ToolInput::Sleep(SleepInput {
+            ToolInput::SleepCommand(SleepInput {
                 duration: Duration::from_secs(60)
             })
         );
@@ -209,7 +211,10 @@ mod tests {
         assert!(
             create_adapter(vec![Ok(json_response(vec![]))])
                 .0
-                .send(&[ToolCall::new("id-1".into(), ToolOutput::Sleep(Ok(())))])
+                .send(&[ToolCall::new(
+                    "id-1".into(),
+                    ToolOutput::SleepCommand(Ok(()))
+                )])
                 .await
                 .is_ok()
         );
@@ -221,7 +226,7 @@ mod tests {
             "hello world".into(),
             vec![JsonToolInput::new(
                 "id-1".into(),
-                "query_portfolio".into(),
+                "portfolio_query".into(),
                 "{}".into(),
             )],
         ))])
@@ -268,7 +273,7 @@ mod tests {
         let (adapter, outputs) = create_adapter(vec![
             Ok(json_response(vec![JsonToolInput::new(
                 "id-1".into(),
-                "query_market_data".into(),
+                "market_data_query".into(),
                 "invalid".into(),
             )])),
             Ok(json_response(vec![])),
@@ -292,7 +297,7 @@ mod tests {
     async fn return_valid_inputs_when_some_are_malformed() {
         let (adapter, outputs) = create_adapter(vec![
             Ok(json_response(vec![
-                JsonToolInput::new("id-1".into(), "query_portfolio".into(), "{}".into()),
+                JsonToolInput::new("id-1".into(), "portfolio_query".into(), "{}".into()),
                 JsonToolInput::new("id-2".into(), "nonexistent".into(), "{}".into()),
             ])),
             Ok(json_response(vec![])),
@@ -306,7 +311,7 @@ mod tests {
         adapter
             .send(&[ToolCall::new(
                 "id-1".into(),
-                ToolOutput::QueryPortfolio(Err(ToolError::Execution("failed".into()))),
+                ToolOutput::PortfolioQuery(Err(ToolError::Execution("failed".into()))),
             )])
             .await
             .unwrap();
@@ -346,17 +351,17 @@ mod tests {
     }
 
     #[test]
-    fn serialize_sleep_success() {
+    fn serialize_sleep_command_success() {
         assert_eq!(
-            serialize_output(&ToolOutput::Sleep(Ok(()))).unwrap(),
+            serialize_output(&ToolOutput::SleepCommand(Ok(()))).unwrap(),
             "{\"Ok\":null}"
         );
     }
 
     #[test]
-    fn serialize_sleep_error() {
+    fn serialize_sleep_command_error() {
         assert_eq!(
-            serialize_output(&ToolOutput::Sleep(Err(ToolError::Execution(
+            serialize_output(&ToolOutput::SleepCommand(Err(ToolError::Execution(
                 "timeout".into(),
             ))))
             .unwrap(),
@@ -365,25 +370,25 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_query_portfolio_input() {
+    fn deserialize_portfolio_query_input() {
         assert_eq!(
-            deserialize_input("query_portfolio", "{}").unwrap(),
-            ToolInput::QueryPortfolio
+            deserialize_input("portfolio_query", "{}").unwrap(),
+            ToolInput::PortfolioQuery
         );
     }
 
     #[test]
-    fn deserialize_query_total_values_input() {
+    fn deserialize_total_value_query_input() {
         assert_eq!(
-            deserialize_input("query_total_values", "{}").unwrap(),
-            ToolInput::QueryTotalValues,
+            deserialize_input("total_value_query", "{}").unwrap(),
+            ToolInput::TotalValueQuery,
         );
     }
 
     #[test]
-    fn serialize_query_total_values_success() {
+    fn serialize_total_value_query_success() {
         assert_eq!(
-            serialize_output(&ToolOutput::QueryTotalValues(Ok([(
+            serialize_output(&ToolOutput::TotalValueQuery(Ok([(
                 Currency::Usd,
                 rust_decimal::Decimal::new(123, 0),
             )]
@@ -394,21 +399,21 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_query_market_data_input() {
+    fn deserialize_market_data_query_input() {
         assert_eq!(
-            deserialize_input("query_market_data", r#"{"contract_id": 42}"#).unwrap(),
-            ToolInput::QueryMarketData(MarketDataInput {
+            deserialize_input("market_data_query", r#"{"contract_id": 42}"#).unwrap(),
+            ToolInput::MarketDataQuery(MarketDataInput {
                 contract_id: ContractId::new(42)
             })
         );
     }
 
     #[test]
-    fn deserialize_query_contract_input() {
+    fn deserialize_contract_query_input() {
         assert_eq!(
-            deserialize_input("query_contract", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
+            deserialize_input("contract_query", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
                 .unwrap(),
-            ToolInput::QueryContract(ContractInput {
+            ToolInput::ContractQuery(ContractInput {
                 symbol: "AAPL".into(),
                 currency: Currency::Usd,
             }),
@@ -416,34 +421,38 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_subscribe_contract_input() {
+    fn deserialize_contract_subscription_command_input() {
         assert_eq!(
-            deserialize_input("subscribe_contract", r#"{"contract_id": 7}"#).unwrap(),
-            ToolInput::SubscribeContract(SubscribeContractInput {
+            deserialize_input("contract_subscription_command", r#"{"contract_id": 7}"#).unwrap(),
+            ToolInput::ContractSubscriptionCommand(SubscribeContractInput {
                 contract_id: ContractId::new(7),
             }),
         );
     }
 
     #[test]
-    fn deserialize_sleep_input() {
+    fn deserialize_sleep_command_input() {
         assert_eq!(
-            deserialize_input("sleep", r#"{"duration": {"secs": 300, "nanos": 0}}"#).unwrap(),
-            ToolInput::Sleep(SleepInput {
+            deserialize_input(
+                "sleep_command",
+                r#"{"duration": {"secs": 300, "nanos": 0}}"#
+            )
+            .unwrap(),
+            ToolInput::SleepCommand(SleepInput {
                 duration: Duration::from_secs(300)
             })
         );
     }
 
     #[test]
-    fn deserialize_query_order_result_list_input() {
+    fn deserialize_order_result_list_query_input() {
         assert_eq!(
             deserialize_input(
-                "query_order_result_list",
+                "order_result_list_query",
                 r#"{"duration": {"secs": 3600, "nanos": 0}}"#,
             )
             .unwrap(),
-            ToolInput::QueryOrderResultList(OrderResultListInput {
+            ToolInput::OrderResultListQuery(OrderResultListInput {
                 duration: Duration::from_secs(3_600),
             }),
         );
@@ -456,6 +465,6 @@ mod tests {
 
     #[test]
     fn fail_to_deserialize_invalid_arguments() {
-        assert!(deserialize_input("query_market_data", "invalid").is_err());
+        assert!(deserialize_input("market_data_query", "invalid").is_err());
     }
 }

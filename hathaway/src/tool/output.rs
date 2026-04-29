@@ -10,47 +10,47 @@ use serde::Serialize;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolOutput {
     /// A portfolio.
-    QueryPortfolio(Result<Box<Portfolio>, ToolError>),
+    PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// Contracts.
-    QueryContract(Result<Vec<Contract>, ToolError>),
+    ContractQuery(Result<Vec<Contract>, ToolError>),
     /// Market data.
-    QueryMarketData(Result<Box<MarketData>, ToolError>),
+    MarketDataQuery(Result<Box<MarketData>, ToolError>),
     /// An order result list.
-    QueryOrderResultList(Result<Vec<OrderResultOutput>, ToolError>),
+    OrderResultListQuery(Result<Vec<OrderResultOutput>, ToolError>),
     /// An order result.
-    QueryOrderResult(Result<Box<OrderResultOutput>, ToolError>),
+    OrderResultQuery(Result<Box<OrderResultOutput>, ToolError>),
     /// Total values per currency.
-    QueryTotalValues(Result<BTreeMap<Currency, Decimal>, ToolError>),
+    TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
     /// An order submission.
-    SubmitOrder(Result<Box<OrderResultOutput>, ToolError>),
+    OrderSubmissionCommand(Result<Box<OrderResultOutput>, ToolError>),
     /// A sleep.
-    Sleep(Result<(), ToolError>),
+    SleepCommand(Result<(), ToolError>),
     /// A contract subscription.
-    SubscribeContract(Result<(), ToolError>),
+    ContractSubscriptionCommand(Result<(), ToolError>),
 }
 
 impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::QueryPortfolio(Err(error))
-            | Self::QueryContract(Err(error))
-            | Self::QueryMarketData(Err(error))
-            | Self::QueryOrderResultList(Err(error))
-            | Self::QueryOrderResult(Err(error))
-            | Self::QueryTotalValues(Err(error))
-            | Self::SubmitOrder(Err(error))
-            | Self::Sleep(Err(error))
-            | Self::SubscribeContract(Err(error)) => Some(error),
-            Self::QueryPortfolio(Ok(_))
-            | Self::QueryContract(Ok(_))
-            | Self::QueryMarketData(Ok(_))
-            | Self::QueryOrderResultList(Ok(_))
-            | Self::QueryOrderResult(Ok(_))
-            | Self::QueryTotalValues(Ok(_))
-            | Self::SubmitOrder(Ok(_))
-            | Self::Sleep(Ok(_))
-            | Self::SubscribeContract(Ok(_)) => None,
+            Self::PortfolioQuery(Err(error))
+            | Self::ContractQuery(Err(error))
+            | Self::MarketDataQuery(Err(error))
+            | Self::OrderResultListQuery(Err(error))
+            | Self::OrderResultQuery(Err(error))
+            | Self::TotalValueQuery(Err(error))
+            | Self::OrderSubmissionCommand(Err(error))
+            | Self::SleepCommand(Err(error))
+            | Self::ContractSubscriptionCommand(Err(error)) => Some(error),
+            Self::PortfolioQuery(Ok(_))
+            | Self::ContractQuery(Ok(_))
+            | Self::MarketDataQuery(Ok(_))
+            | Self::OrderResultListQuery(Ok(_))
+            | Self::OrderResultQuery(Ok(_))
+            | Self::TotalValueQuery(Ok(_))
+            | Self::OrderSubmissionCommand(Ok(_))
+            | Self::SleepCommand(Ok(_))
+            | Self::ContractSubscriptionCommand(Ok(_)) => None,
         }
     }
 }
@@ -72,13 +72,13 @@ mod tests {
     #[test]
     fn return_error_on_failure() {
         assert_eq!(
-            ToolOutput::Sleep(Err(ToolError::Execution("fail".into()))).error(),
+            ToolOutput::SleepCommand(Err(ToolError::Execution("fail".into()))).error(),
             Some(&ToolError::Execution("fail".into())),
         );
     }
 
     #[test]
     fn return_none_on_success() {
-        assert_eq!(ToolOutput::Sleep(Ok(())).error(), None);
+        assert_eq!(ToolOutput::SleepCommand(Ok(())).error(), None);
     }
 }
