@@ -339,7 +339,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let meter = opentelemetry::global::meter(SCOPE_NAME);
 
-    let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()).await?);
+    let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
     let portfolio_monitor = PortfolioMonitor::new(
         broker.clone(),

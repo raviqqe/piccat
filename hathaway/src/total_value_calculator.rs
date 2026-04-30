@@ -15,20 +15,8 @@ pub struct TotalValueCalculator {
 
 impl TotalValueCalculator {
     /// Creates a calculator.
-    pub async fn new(broker: Arc<Broker>) -> Result<Self, BrokerError> {
-        broker
-            .subscribe_contracts(
-                &broker
-                    .portfolio()
-                    .await?
-                    .positions()
-                    .keys()
-                    .copied()
-                    .collect(),
-            )
-            .await?;
-
-        Ok(Self { broker })
+    pub const fn new(broker: Arc<Broker>) -> Self {
+        Self { broker }
     }
 
     /// Returns total values per currency.
@@ -36,6 +24,10 @@ impl TotalValueCalculator {
         &self,
         portfolio: &Portfolio,
     ) -> Result<BTreeMap<Currency, Decimal>, BrokerError> {
+        self.broker
+            .subscribe_contracts(&portfolio.positions().keys().copied().collect())
+            .await?;
+
         let position_currencies = self
             .broker
             .list_contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
@@ -121,13 +113,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_positions_on_construction() {
+    async fn subscribe_positions_on_total_values() {
         let (broker, _) =
             create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
         let portfolio = broker.portfolio().await.unwrap();
         let contract_id = *portfolio.positions().keys().next().unwrap();
+        let calculator = TotalValueCalculator::new(broker.clone());
 
-        TotalValueCalculator::new(broker.clone()).await.unwrap();
+        assert!(!broker.is_subscribed(contract_id).await);
+
+        calculator.total_values(&portfolio).await.unwrap();
 
         assert!(broker.is_subscribed(contract_id).await);
     }
@@ -136,7 +131,7 @@ mod tests {
     async fn fall_back_to_cost_basis_without_market_data() {
         let (broker, _) =
             create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
-        let calculator = TotalValueCalculator::new(broker.clone()).await.unwrap();
+        let calculator = TotalValueCalculator::new(broker.clone());
         let portfolio = broker.portfolio().await.unwrap();
 
         assert_eq!(
@@ -153,7 +148,7 @@ mod tests {
     async fn use_latest_market_price_when_available() {
         let (broker, price_tick_store) =
             create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
-        let calculator = TotalValueCalculator::new(broker.clone()).await.unwrap();
+        let calculator = TotalValueCalculator::new(broker.clone());
 
         let portfolio = broker.portfolio().await.unwrap();
         let contract_id = *portfolio.positions().keys().next().unwrap();
@@ -184,7 +179,7 @@ mod tests {
     async fn return_cash_only_for_empty_positions() {
         let (broker, _) =
             create_broker(&[sample_aapl_contract()], sample_cash(), Default::default()).await;
-        let calculator = TotalValueCalculator::new(broker.clone()).await.unwrap();
+        let calculator = TotalValueCalculator::new(broker.clone());
         let portfolio = broker.portfolio().await.unwrap();
 
         assert_eq!(
@@ -215,7 +210,7 @@ mod tests {
             .into(),
         )
         .await;
-        let calculator = TotalValueCalculator::new(broker.clone()).await.unwrap();
+        let calculator = TotalValueCalculator::new(broker.clone());
         let portfolio = broker.portfolio().await.unwrap();
 
         assert_eq!(
