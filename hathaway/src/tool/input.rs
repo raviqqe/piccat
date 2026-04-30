@@ -27,6 +27,8 @@ pub enum ToolInput {
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Submits a trade order.
     OrderSubmissionCommand(OrderSubmissionInput),
+    /// Cancels a previously submitted trade order.
+    OrderCancellationCommand(OrderCancellationInput),
     /// Sleeps.
     SleepCommand(SleepInput),
     /// Subscribes to market data for a contract.
@@ -46,6 +48,7 @@ impl ToolInput {
             Self::TotalValueQuery => "total_value_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderSubmissionCommand(_) => "order_submission_command",
+            Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::SleepCommand(_) => "sleep_command",
             Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
         }
@@ -96,6 +99,13 @@ pub struct OrderSubmissionInput {
     pub order: OrderValue,
     /// A 2-4 sentence rationale for this trade.
     pub rationale: String,
+}
+
+/// An order cancellation input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct OrderCancellationInput {
+    /// A UUID of an order to cancel.
+    pub order_id: Uuid,
 }
 
 /// A sleep input.
@@ -164,6 +174,13 @@ mod tests {
             })
             .name(),
             "contract_resolution_query",
+        );
+        assert_eq!(
+            ToolInput::OrderCancellationCommand(OrderCancellationInput {
+                order_id: Uuid::nil(),
+            })
+            .name(),
+            "order_cancellation_command",
         );
     }
 }

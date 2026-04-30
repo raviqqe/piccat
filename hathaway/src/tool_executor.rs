@@ -10,9 +10,9 @@ use crate::{
     store::StoreError,
     timer::Timer,
     tool::{
-        ContractInput, ContractResolutionInput, MarketDataInput, OrderResultInput,
-        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput,
-        SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        ContractInput, ContractResolutionInput, MarketDataInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
+        SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
     transient_job_processor::TransientJobProcessor,
@@ -129,6 +129,9 @@ impl ToolExecutor {
             }
             ToolInput::OrderSubmissionCommand(value) => {
                 ToolOutput::OrderSubmissionCommand(self.submit_order(value).await)
+            }
+            ToolInput::OrderCancellationCommand(value) => {
+                ToolOutput::OrderCancellationCommand(self.cancel_order(value).await)
             }
             ToolInput::SleepCommand(value) => ToolOutput::SleepCommand(self.sleep(value).await),
             ToolInput::ContractSubscriptionCommand(value) => {
@@ -337,6 +340,27 @@ impl ToolExecutor {
             result: None,
         }
         .into())
+    }
+
+    async fn cancel_order(&self, input: &OrderCancellationInput) -> Result<(), ToolError> {
+        info!(order_id = %input.order_id, "cancelling order");
+
+        let (_, result) = self
+            .trade_store
+            .order_result(input.order_id)
+            .await?
+            .ok_or_else(|| ToolError::Execution(format!("order {} not found", input.order_id)))?;
+
+        if result.is_some() {
+            return Err(ToolError::Execution(format!(
+                "order {} already completed",
+                input.order_id,
+            )));
+        }
+
+        self.broker.cancel_order(input.order_id).await?;
+
+        Ok(())
     }
 
     async fn resolve_fulfillment<const N: usize>(
@@ -1450,6 +1474,79 @@ mod tests {
             panic!("expected sell success");
         };
         assert_eq!(status.order.side(), OrderSide::Sell);
+    }
+
+    fn cancel_order_input(order_id: uuid::Uuid) -> ToolCall<ToolInput> {
+        ToolCall::new(
+            format!("call-cancel-{order_id}"),
+            ToolInput::OrderCancellationCommand(OrderCancellationInput { order_id }),
+        )
+    }
+
+    #[tokio::test]
+    async fn execute_order_cancellation_command() {
+        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+
+        let ToolOutput::OrderSubmissionCommand(Ok(submission)) = executor
+            .execute(&submit_limit_order_input())
+            .await
+            .value()
+            .clone()
+        else {
+            panic!("expected submit success");
+        };
+
+        let output = executor
+            .execute(&cancel_order_input(submission.order.id()))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::OrderCancellationCommand(Ok(())),
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_order_cancellation_for_unknown_order() {
+        let (executor, _, _) = create_executor(vec![]).await;
+
+        let output = executor
+            .execute(&cancel_order_input(
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
+            ))
+            .await;
+
+        let ToolOutput::OrderCancellationCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("not found"));
+    }
+
+    #[tokio::test]
+    async fn reject_order_cancellation_for_completed_order() {
+        let (executor, store, _) = create_executor(vec![Utc::now(); 3]).await;
+
+        let ToolOutput::OrderSubmissionCommand(Ok(submission)) = executor
+            .execute(&submit_limit_order_input())
+            .await
+            .value()
+            .clone()
+        else {
+            panic!("expected submit success");
+        };
+        store
+            .update_order_result(submission.order.id(), &Err("already done".into()))
+            .await
+            .unwrap();
+
+        let output = executor
+            .execute(&cancel_order_input(submission.order.id()))
+            .await;
+
+        let ToolOutput::OrderCancellationCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("already completed"));
     }
 
     #[tokio::test]

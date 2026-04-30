@@ -62,6 +62,9 @@ pub trait BrokerClient {
         contract: &Contract,
     ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError>;
 
+    /// Cancels an order.
+    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError>;
+
     /// Analyzes an order.
     async fn analyze_order(
         &self,

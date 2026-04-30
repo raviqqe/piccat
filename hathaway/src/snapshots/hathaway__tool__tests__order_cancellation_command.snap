@@ -1,0 +1,21 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An order cancellation input.",
+  "properties": {
+    "order_id": {
+      "description": "A UUID of an order to cancel.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "order_id"
+  ],
+  "title": "OrderCancellationInput",
+  "type": "object"
+}
