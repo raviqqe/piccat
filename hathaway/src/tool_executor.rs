@@ -30,9 +30,9 @@ use tokio::try_join;
 use tracing::{error, info, warn};
 
 struct Metrics {
-    tool_calls: Counter<u64>,
-    tool_calls_succeeded: Counter<u64>,
-    tool_calls_failed: Counter<u64>,
+    tools: Counter<u64>,
+    tools_succeeded: Counter<u64>,
+    tools_failed: Counter<u64>,
     orders: Counter<u64>,
     orders_submitted: Counter<u64>,
     orders_failed: Counter<u64>,
@@ -48,9 +48,9 @@ struct Metrics {
 impl Metrics {
     fn new(meter: &Meter) -> Self {
         Self {
-            tool_calls: meter.u64_counter("tool_calls").build(),
-            tool_calls_succeeded: meter.u64_counter("tool_calls.succeeded").build(),
-            tool_calls_failed: meter.u64_counter("tool_calls.failed").build(),
+            tools: meter.u64_counter("tools").build(),
+            tools_succeeded: meter.u64_counter("tools.succeeded").build(),
+            tools_failed: meter.u64_counter("tools.failed").build(),
             orders: meter.u64_counter("orders").build(),
             orders_submitted: meter.u64_counter("orders.submitted").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
@@ -141,10 +141,10 @@ impl ToolExecutor {
 
         let attributes = [KeyValue::new("name", input.value().name())];
 
-        self.metrics.tool_calls.add(1, &attributes);
+        self.metrics.tools.add(1, &attributes);
 
         if let Some(error) = output.error() {
-            self.metrics.tool_calls_failed.add(1, &attributes);
+            self.metrics.tools_failed.add(1, &attributes);
             error!(
                 tool = input.value().name(),
                 id = input.id(),
@@ -152,7 +152,7 @@ impl ToolExecutor {
                 "tool failed",
             );
         } else {
-            self.metrics.tool_calls_succeeded.add(1, &attributes);
+            self.metrics.tools_succeeded.add(1, &attributes);
             info!(
                 tool = input.value().name(),
                 id = input.id(),
