@@ -566,16 +566,29 @@ async fn wait_for_analysis(
     while let Some(order) = subscription.next().await.transpose()? {
         match order {
             PlaceOrder::OpenOrder(data) => {
+                let commission = data
+                    .order_state
+                    .commission
+                    .or(data.order_state.maximum_commission)
+                    .or(data.order_state.minimum_commission)
+                    .unwrap_or_default();
+
+                info!(
+                    commission,
+                    commission_currency = data.order_state.commission_currency,
+                    order_id,
+                    reject_reason = data.order_state.reject_reason,
+                    "open what-if order"
+                );
+
                 return if data.order_state.reject_reason.is_empty() {
                     Ok(OrderAnalysis::new(
-                        Decimal::try_from(
-                            data.order_state
-                                .commission
-                                .or(data.order_state.maximum_commission)
-                                .or(data.order_state.minimum_commission)
-                                .unwrap_or_default(),
-                        )?,
-                        data.order_state.commission_currency.parse()?,
+                        Decimal::try_from(commission)?,
+                        if data.order_state.commission_currency.is_empty() {
+                            Default::default()
+                        } else {
+                            data.order_state.commission_currency.parse()?
+                        },
                     ))
                 } else {
                     Err(BrokerClientError::new(data.order_state.reject_reason))
@@ -665,7 +678,7 @@ async fn wait_for_fulfillment(
             commissions
                 .first()
                 .map(|(_, currency)| *currency)
-                .unwrap_or(Currency::Usd),
+                .unwrap_or_default(),
         ))
     } else {
         Err(BrokerClientError::new(format!(

@@ -10,7 +10,18 @@ use serde::{Deserialize, Serialize};
 
 /// A currency.
 #[derive(
-    Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Deserialize,
+    Eq,
+    Hash,
+    JsonSchema,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    Serialize,
 )]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Currency {
@@ -21,6 +32,7 @@ pub enum Currency {
     /// Japanese yen.
     Jpy,
     /// US dollar.
+    #[default]
     Usd,
 }
 
