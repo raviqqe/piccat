@@ -9,8 +9,9 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ContractInput, ContractResolutionInput, MarketDataInput, OrderResultInput,
-        OrderResultListInput, OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolInput,
+        ContractInput, ContractResolutionInput, MarketDataInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput,
+        SubscribeContractInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -113,6 +114,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
+            name: "order_cancellation_command",
+            description: "Cancel a previously submitted trade order by its UUID. The cancellation \
+                          request is sent to the broker; the order is marked as failed once the \
+                          broker confirms. Fails if the order is unknown or already completed.",
+            parameters: Some(json_schema::<OrderCancellationInput>()),
+        },
+        Tool {
             name: "contract_subscription_command",
             description: "Subscribe to market data for a contract by its ID so that subsequent \
                           market data queries return up-to-date ticks.",
@@ -164,7 +172,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
     }
 
     #[test]

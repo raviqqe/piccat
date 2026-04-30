@@ -490,6 +490,21 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
+    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
+        debug!(external_id, "cancelling order");
+
+        self.client
+            .cancel_order(
+                external_id.parse().map_err(|error| {
+                    BrokerClientError::new(format!("invalid order id: {error}"))
+                })?,
+                "",
+            )
+            .await?;
+
+        Ok(())
+    }
+
     async fn analyze_order(
         &self,
         order: &OrderValue,

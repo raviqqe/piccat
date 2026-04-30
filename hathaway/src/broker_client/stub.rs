@@ -22,9 +22,11 @@ pub struct StubBrokerClient {
     positions: BTreeMap<ContractValue, Position>,
     ticks: Vec<TickSet>,
     submitted_orders: Mutex<Vec<Order>>,
+    cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
     fulfillments: Mutex<VecDeque<Result<OrderFulfillment, BrokerClientError>>>,
     analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
+    cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     subscription_count: AtomicUsize,
 }
 
@@ -39,9 +41,11 @@ impl StubBrokerClient {
             positions,
             ticks,
             submitted_orders: Default::default(),
+            cancelled_orders: Default::default(),
             analyzed_orders: Default::default(),
             fulfillments: Default::default(),
             analyses: Default::default(),
+            cancellations: Default::default(),
             subscription_count: Default::default(),
         }
     }
@@ -61,8 +65,18 @@ impl StubBrokerClient {
         self
     }
 
+    /// Queues a cancellation result for the next cancel request.
+    pub fn enqueue_cancellation(mut self, result: Result<(), BrokerClientError>) -> Self {
+        self.cancellations.get_mut().push_back(result);
+        self
+    }
+
     pub async fn submitted_orders(&self) -> Vec<Order> {
         self.submitted_orders.lock().await.clone()
+    }
+
+    pub async fn cancelled_orders(&self) -> Vec<String> {
+        self.cancelled_orders.lock().await.clone()
     }
 
     pub async fn analyzed_orders(&self) -> Vec<OrderValue> {
@@ -138,6 +152,16 @@ impl BrokerClient for StubBrokerClient {
             ),
             Box::pin(async move { fulfillment }),
         ))
+    }
+
+    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
+        self.cancelled_orders.lock().await.push(external_id.into());
+
+        self.cancellations
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or(Ok(()))
     }
 
     async fn analyze_order(

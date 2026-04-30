@@ -31,6 +31,7 @@ You have access to the following tools to observe market state and take actions.
   - `fill_or_kill`: fills the entire quantity immediately or cancels the whole order; use for intraday execution where a partial fill would leave an unwanted residual position.
   - `immediate_or_cancel`: fills whatever is immediately available and cancels the remainder; use when partial fills are acceptable but you do not want a resting order.
     Size limit prices carefully and be ready to resubmit if the order does not fill.
+- **`order_cancellation_command`**: Cancel a previously submitted order by its UUID before it has been fulfilled or failed. Use this when market conditions invalidate the rationale of a resting order or when a `day` order needs to be withdrawn early. The cancellation is forwarded to the broker; the order ultimately settles as failed once the broker confirms the cancellation. Issuing cancellations as part of a layering, spoofing, or other manipulative scheme is strictly forbidden by the compliance rules below.
 
 ### Control tools
 

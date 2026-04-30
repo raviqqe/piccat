@@ -8,6 +8,7 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use uuid::Uuid;
 
 /// A broker error.
 #[derive(Debug, Eq, PartialEq)]
@@ -18,6 +19,8 @@ pub enum BrokerError {
     ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
     ContractNotSubscribed(ContractId),
+    /// An order not found.
+    OrderNotFound(Uuid),
     /// A permanent job error.
     PermanentJob(PermanentJobError),
     /// A portfolio error.
@@ -41,6 +44,9 @@ impl Display for BrokerError {
             ),
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
+            }
+            Self::OrderNotFound(order_id) => {
+                write!(formatter, "order {order_id} not found at broker")
             }
             Self::PermanentJob(error) => {
                 write!(formatter, "permanent job processor: {error}")
@@ -113,6 +119,16 @@ mod tests {
         assert_eq!(
             BrokerError::ContractNotSubscribed(ContractId::new(42)).to_string(),
             "contract 42 not subscribed",
+        );
+    }
+
+    #[test]
+    fn display_order_not_found() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderNotFound(id).to_string(),
+            format!("order {id} not found at broker"),
         );
     }
 

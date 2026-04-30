@@ -27,6 +27,8 @@ pub enum ToolOutput {
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order submission.
     OrderSubmissionCommand(Result<Box<OrderResultOutput>, ToolError>),
+    /// An order cancellation.
+    OrderCancellationCommand(Result<(), ToolError>),
     /// A sleep.
     SleepCommand(Result<(), ToolError>),
     /// A contract subscription.
@@ -46,6 +48,7 @@ impl ToolOutput {
             | Self::TotalValueQuery(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderSubmissionCommand(Err(error))
+            | Self::OrderCancellationCommand(Err(error))
             | Self::SleepCommand(Err(error))
             | Self::ContractSubscriptionCommand(Err(error)) => Some(error),
             Self::PortfolioQuery(Ok(_))
@@ -57,6 +60,7 @@ impl ToolOutput {
             | Self::TotalValueQuery(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderSubmissionCommand(Ok(_))
+            | Self::OrderCancellationCommand(Ok(_))
             | Self::SleepCommand(Ok(_))
             | Self::ContractSubscriptionCommand(Ok(_)) => None,
         }

@@ -18,6 +18,7 @@ use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::{sync::Mutex, try_join};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 /// A broker.
 pub struct Broker {
@@ -270,6 +271,26 @@ impl Broker {
             .await?;
 
         Ok(async move { Ok(fulfillment.await?) })
+    }
+
+    /// Cancels an order.
+    pub async fn cancel_order(&self, order_id: Uuid) -> Result<(), BrokerError> {
+        let external_order = self
+            .external_order_store
+            .get(order_id)
+            .await?
+            .ok_or(BrokerError::OrderNotFound(order_id))?;
+
+        info!(
+            %order_id,
+            broker = %external_order.broker(),
+            external_id = external_order.id(),
+            "cancelling order",
+        );
+
+        self.client.cancel_order(external_order.id()).await?;
+
+        Ok(())
     }
 
     /// Analyzes an order.
@@ -677,6 +698,80 @@ mod tests {
 
             assert!(matches!(
                 broker.analyze_order(&sample_order_value()).await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+    }
+
+    mod cancel_order {
+        use super::*;
+        use crate::broker_client::BrokerClientError;
+
+        async fn submit_test_order(broker: &Broker, trade_store: &TursoTradeStore) -> Order {
+            let order = trade_store
+                .create_order(
+                    &OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(15000, 2),
+                        },
+                        Decimal::new(5, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "preparing for cancellation",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            broker.submit_order(&order).await.unwrap().await.unwrap();
+
+            order
+        }
+
+        #[tokio::test]
+        async fn delegate_to_broker_client() {
+            let (broker, client, _, _, trade_store) = create_broker().await;
+            let order = submit_test_order(&broker, &trade_store).await;
+
+            broker.cancel_order(order.id()).await.unwrap();
+
+            assert_eq!(client.cancelled_orders().await, vec!["stub-1".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn fail_for_unknown_order() {
+            let (broker, ..) = create_broker().await;
+            let order_id = Uuid::now_v7();
+
+            assert_eq!(
+                broker.cancel_order(order_id).await,
+                Err(BrokerError::OrderNotFound(order_id)),
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_client_failure() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_cancellation(Err(BrokerClientError::new("rejected"))),
+            );
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(PermanentJobProcessor::new()),
+            );
+            let order = submit_test_order(&broker, &trade_store).await;
+
+            assert!(matches!(
+                broker.cancel_order(order.id()).await,
                 Err(BrokerError::Client(_)),
             ));
         }
