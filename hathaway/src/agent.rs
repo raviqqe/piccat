@@ -218,8 +218,7 @@ mod tests {
             .await
             .unwrap();
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let executor = ToolExecutor::new(
             broker,

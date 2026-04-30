@@ -146,8 +146,7 @@ mod tests {
             Arc::new(PermanentJobProcessor::new()),
         ));
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         for &contract_id in &contract_ids {
             price_tick_store

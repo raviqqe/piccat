@@ -685,8 +685,7 @@ mod tests {
             .await
             .unwrap();
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let executor = ToolExecutor::new(
             broker,
@@ -1121,8 +1120,7 @@ mod tests {
             .await
             .unwrap();
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let executor = ToolExecutor::new(
             broker,
@@ -1204,8 +1202,7 @@ mod tests {
             .await
             .unwrap();
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let executor = ToolExecutor::new(
             broker,
@@ -1349,8 +1346,7 @@ mod tests {
             .await
             .unwrap();
 
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let executor = ToolExecutor::new(
             broker,
@@ -1584,8 +1580,7 @@ mod tests {
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
         ));
-        let total_value_calculator =
-            Arc::new(TotalValueCalculator::new(broker.clone()).await.unwrap());
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let executor = ToolExecutor::new(
             broker,
             total_value_calculator,
