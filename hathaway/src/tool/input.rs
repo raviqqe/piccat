@@ -1,6 +1,7 @@
 //! A tool input.
 
-use crate::{ContractId, Currency, OrderValue};
+use crate::{ContractId, Currency, OrderValue, TickType};
+use alloc::collections::BTreeSet;
 use core::time::Duration;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,6 +18,8 @@ pub enum ToolInput {
     ContractResolutionQuery(ContractResolutionInput),
     /// Queries market data for a contract.
     MarketDataQuery(MarketDataInput),
+    /// Queries market data history for a contract within a recent time window.
+    MarketDataHistoryQuery(MarketDataHistoryInput),
     /// Queries order results completed within a recent time window.
     OrderResultListQuery(OrderResultListInput),
     /// Queries the result of an order.
@@ -43,6 +46,7 @@ impl ToolInput {
             Self::ContractQuery(_) => "contract_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataQuery(_) => "market_data_query",
+            Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::OrderResultListQuery(_) => "order_result_list_query",
             Self::OrderResultQuery(_) => "order_result_query",
             Self::TotalValueQuery => "total_value_query",
@@ -76,6 +80,19 @@ pub struct ContractResolutionInput {
 pub struct MarketDataInput {
     /// A contract ID to fetch market data for.
     pub contract_id: ContractId,
+}
+
+/// A market data history input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDataHistoryInput {
+    /// A contract ID to fetch market data history for.
+    pub contract_id: ContractId,
+    /// A look-back window measured from the current time.
+    pub duration: Duration,
+    /// Tick types to include as price ticks in the output.
+    pub price_tick_types: BTreeSet<TickType>,
+    /// Tick types to include as size ticks in the output.
+    pub size_tick_types: BTreeSet<TickType>,
 }
 
 /// An order result list input.

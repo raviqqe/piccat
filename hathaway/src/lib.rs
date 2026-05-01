@@ -16,6 +16,7 @@ mod error;
 mod external_order_store;
 pub mod health_check;
 mod market_data;
+mod market_data_history;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
@@ -62,6 +63,7 @@ pub use self::{
     error::Error,
     external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
     market_data::MarketData,
+    market_data_history::MarketDataHistory,
     order::{Order, OrderValue},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
@@ -78,7 +80,7 @@ pub use self::{
     store::{StoreError, turso::run_turso_migrations},
     tick::Tick,
     tick_set::TickSet,
-    tick_type::TickType,
+    tick_type::{TickType, TickTypeError},
     time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},

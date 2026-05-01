@@ -1,7 +1,10 @@
 //! A tool output.
 
 use super::ToolError;
-use crate::{Contract, Currency, MarketData, Order, OrderAnalysis, OrderFulfillment, Portfolio};
+use crate::{
+    Contract, Currency, MarketData, MarketDataHistory, Order, OrderAnalysis, OrderFulfillment,
+    Portfolio,
+};
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -17,6 +20,8 @@ pub enum ToolOutput {
     ContractResolutionQuery(Result<Box<Contract>, ToolError>),
     /// Market data.
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
+    /// A market data history.
+    MarketDataHistoryQuery(Result<Box<MarketDataHistory>, ToolError>),
     /// An order result list.
     OrderResultListQuery(Result<Vec<OrderResultOutput>, ToolError>),
     /// An order result.
@@ -43,6 +48,7 @@ impl ToolOutput {
             | Self::ContractQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
+            | Self::MarketDataHistoryQuery(Err(error))
             | Self::OrderResultListQuery(Err(error))
             | Self::OrderResultQuery(Err(error))
             | Self::TotalValueQuery(Err(error))
@@ -55,6 +61,7 @@ impl ToolOutput {
             | Self::ContractQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
+            | Self::MarketDataHistoryQuery(Ok(_))
             | Self::OrderResultListQuery(Ok(_))
             | Self::OrderResultQuery(Ok(_))
             | Self::TotalValueQuery(Ok(_))

@@ -1,7 +1,8 @@
 //! A store error.
 
 use crate::{
-    broker_kind::BrokerKindError, currency::CurrencyError, time_in_force::TimeInForceError,
+    broker_kind::BrokerKindError, currency::CurrencyError, tick_type::TickTypeError,
+    time_in_force::TimeInForceError,
 };
 use core::{
     error::Error,
@@ -62,6 +63,12 @@ impl From<TryFromIntError> for StoreError {
 impl From<CurrencyError> for StoreError {
     fn from(error: CurrencyError) -> Self {
         Self::new(format!("invalid currency in database: {error}"))
+    }
+}
+
+impl From<TickTypeError> for StoreError {
+    fn from(error: TickTypeError) -> Self {
+        Self::new(format!("invalid tick type in database: {error}"))
     }
 }
 

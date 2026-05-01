@@ -183,6 +183,207 @@ macro_rules! price_tick_store_tests {
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].value(), Decimal::new(200, 0));
         }
+
+        #[tokio::test]
+        async fn return_history_in_chronological_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(200, 0), time(2)),
+                        Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
+                        Tick::new(TickType::Close, Decimal::new(300, 0), time(3)),
+                    ],
+                )
+                .await
+                .unwrap();
+
+            let result = store
+                .history(contract_id, time(0), &[TickType::Close])
+                .await
+                .unwrap();
+
+            assert_eq!(result.len(), 3);
+            assert_eq!(result[0].value(), Decimal::new(100, 0));
+            assert_eq!(result[1].value(), Decimal::new(200, 0));
+            assert_eq!(result[2].value(), Decimal::new(300, 0));
+        }
+
+        #[tokio::test]
+        async fn exclude_history_before_since() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
+                        Tick::new(TickType::Close, Decimal::new(200, 0), time(3)),
+                    ],
+                )
+                .await
+                .unwrap();
+
+            let result = store
+                .history(contract_id, time(2), &[TickType::Close])
+                .await
+                .unwrap();
+
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].value(), Decimal::new(200, 0));
+        }
+
+        #[tokio::test]
+        async fn filter_history_by_contract() {
+            let (contract_store, store) = $create_stores;
+            let first = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+            let second = contract_store
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    first,
+                    &[Tick::new(TickType::Close, Decimal::new(150, 0), time(1))],
+                )
+                .await
+                .unwrap();
+            store
+                .create(
+                    second,
+                    &[Tick::new(TickType::Close, Decimal::new(200, 0), time(1))],
+                )
+                .await
+                .unwrap();
+
+            let result = store
+                .history(first, time(0), &[TickType::Close])
+                .await
+                .unwrap();
+
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].value(), Decimal::new(150, 0));
+        }
+
+        #[tokio::test]
+        async fn filter_history_by_tick_type() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[
+                        Tick::new(TickType::Close, Decimal::new(100, 0), time(1)),
+                        Tick::new(TickType::Open, Decimal::new(200, 0), time(2)),
+                        Tick::new(TickType::Close, Decimal::new(300, 0), time(3)),
+                    ],
+                )
+                .await
+                .unwrap();
+
+            let result = store
+                .history(contract_id, time(0), &[TickType::Close])
+                .await
+                .unwrap();
+
+            assert_eq!(result.len(), 2);
+            assert!(result.iter().all(|tick| tick.r#type() == TickType::Close),);
+        }
+
+        #[tokio::test]
+        async fn return_empty_history_for_no_tick_types() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[Tick::new(TickType::Close, Decimal::new(100, 0), time(1))],
+                )
+                .await
+                .unwrap();
+
+            assert!(
+                store
+                    .history(contract_id, time(0), &[])
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_history_for_unknown_contract() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            assert!(
+                store
+                    .history(contract_id, time(0), &[TickType::Close])
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
     };
 }
 

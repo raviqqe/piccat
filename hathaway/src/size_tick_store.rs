@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresSizeTickStore;
 pub use self::turso::TursoSizeTickStore;
-use crate::{ContractId, Tick, store::StoreError};
+use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
@@ -24,5 +24,13 @@ pub trait SizeTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
+    ) -> Result<Vec<Tick<u64>>, StoreError>;
+
+    /// Returns a tick history.
+    async fn history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        types: &[TickType],
     ) -> Result<Vec<Tick<u64>>, StoreError>;
 }

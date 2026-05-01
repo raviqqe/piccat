@@ -4,15 +4,16 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, Order, OrderAnalysis, OrderFulfillment, OrderSide,
-    OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
+    Contract, ContractId, Currency, MarketData, MarketDataHistory, Order, OrderAnalysis,
+    OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
     store::StoreError,
     timer::Timer,
     tool::{
-        ContractInput, ContractResolutionInput, MarketDataInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
-        SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
+        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput,
+        ToolOutput,
     },
     trade_store::TradeStore,
     transient_job_processor::TransientJobProcessor,
@@ -117,6 +118,9 @@ impl ToolExecutor {
             ToolInput::MarketDataQuery(value) => {
                 ToolOutput::MarketDataQuery(self.market_data(value).await)
             }
+            ToolInput::MarketDataHistoryQuery(value) => {
+                ToolOutput::MarketDataHistoryQuery(self.market_data_history(value).await)
+            }
             ToolInput::OrderResultListQuery(value) => {
                 ToolOutput::OrderResultListQuery(self.order_results(value).await)
             }
@@ -199,18 +203,45 @@ impl ToolExecutor {
         Ok(self.broker.market_data(input.contract_id).await?.into())
     }
 
+    async fn market_data_history(
+        &self,
+        input: &MarketDataHistoryInput,
+    ) -> Result<Box<MarketDataHistory>, ToolError> {
+        info!(
+            contract_id = %input.contract_id,
+            duration = input.duration.as_secs(),
+            "querying market data history",
+        );
+
+        Ok(self
+            .broker
+            .market_data_history(
+                input.contract_id,
+                self.timer
+                    .now()
+                    .await
+                    .checked_sub_signed(chrono::Duration::from_std(input.duration)?)
+                    .ok_or(ToolError::LookBackOverflow)?,
+                &input.price_tick_types.iter().copied().collect::<Vec<_>>(),
+                &input.size_tick_types.iter().copied().collect::<Vec<_>>(),
+            )
+            .await?
+            .into())
+    }
+
     async fn order_results(
         &self,
         input: &OrderResultListInput,
     ) -> Result<Vec<OrderResultOutput>, ToolError> {
-        info!(duration = ?input.duration, "querying recent order results");
+        info!(
+            duration = input.duration.as_secs(),
+            "querying recent order results"
+        );
 
         let to = self.timer.now().await;
         let from = to
-            .checked_sub_signed(chrono::Duration::from_std(input.duration).map_err(|error| {
-                ToolError::Execution(format!("invalid look-back duration: {error}"))
-            })?)
-            .ok_or_else(|| ToolError::Execution("look-back duration overflow".into()))?;
+            .checked_sub_signed(chrono::Duration::from_std(input.duration)?)
+            .ok_or(ToolError::LookBackOverflow)?;
 
         Ok(self
             .trade_store
@@ -565,7 +596,7 @@ impl ToolExecutor {
     }
 
     async fn sleep(&self, input: &SleepInput) -> Result<(), ToolError> {
-        info!(duration = ?input.duration, "sleeping");
+        info!(duration = input.duration.as_secs(), "sleeping");
 
         self.timer.sleep(input.duration).await;
 
@@ -584,7 +615,7 @@ mod tests {
         timer::StubTimer, tool::OrderResultListInput,
         transient_job_processor::TransientJobProcessor,
     };
-    use alloc::collections::BTreeMap;
+    use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::{DateTime, Utc};
     use core::time::Duration;
     use rust_decimal::Decimal;
@@ -863,6 +894,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn execute_market_data_history_query() {
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let input = ToolCall::new(
+            "call-history".into(),
+            ToolInput::MarketDataHistoryQuery(crate::tool::MarketDataHistoryInput {
+                contract_id: ContractId::new(1),
+                duration: Duration::from_secs(3_600),
+                price_tick_types: [crate::TickType::Close].into(),
+                size_tick_types: BTreeSet::new(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(output.id(), "call-history");
+
+        let ToolOutput::MarketDataHistoryQuery(Ok(history)) = output.value() else {
+            panic!("expected market data history");
+        };
+        assert_eq!(history.contract_id(), ContractId::new(1));
+    }
+
+    #[tokio::test]
+    async fn reject_market_data_history_query_duration_overflow() {
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let input = ToolCall::new(
+            "call-history-overflow".into(),
+            ToolInput::MarketDataHistoryQuery(crate::tool::MarketDataHistoryInput {
+                contract_id: ContractId::new(1),
+                duration: Duration::MAX,
+                price_tick_types: [crate::TickType::Close].into(),
+                size_tick_types: BTreeSet::new(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::MarketDataHistoryQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::OutOfRange(_)));
+    }
+
+    #[tokio::test]
     async fn execute_order_result_query_not_found() {
         let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
@@ -953,7 +1028,7 @@ mod tests {
         let ToolOutput::OrderResultListQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(error.to_string().contains("look-back duration"));
+        assert!(matches!(error, ToolError::OutOfRange(_)));
     }
 
     fn submit_limit_order_input() -> ToolCall<ToolInput> {

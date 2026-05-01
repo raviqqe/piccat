@@ -4,11 +4,11 @@ mod error;
 
 pub use self::error::BrokerError;
 use crate::{
-    Contract, ContractId, ContractValue, Currency, MarketData, Order, OrderAnalysis,
-    OrderFulfillment, OrderValue, Portfolio, Tick, TickType, broker_client::BrokerClient,
-    contract_store::ContractStore, external_order_store::ExternalOrderStore,
-    permanent_job_processor::PermanentJobProcessor, price_tick_store::PriceTickStore,
-    size_tick_store::SizeTickStore,
+    Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, Order,
+    OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
+    broker_client::BrokerClient, contract_store::ContractStore,
+    external_order_store::ExternalOrderStore, permanent_job_processor::PermanentJobProcessor,
+    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -244,6 +244,38 @@ impl Broker {
                 apply_price_tick,
             ),
             apply_size_tick,
+        ))
+    }
+
+    /// Returns a market data history.
+    pub async fn market_data_history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        price_tick_types: &[TickType],
+        size_tick_types: &[TickType],
+    ) -> Result<MarketDataHistory, BrokerError> {
+        let since = self
+            .subscriptions
+            .lock()
+            .await
+            .get(&contract_id)
+            .copied()
+            .ok_or(BrokerError::ContractNotSubscribed(contract_id))?
+            .max(since);
+
+        let (price_ticks, size_ticks) = try_join!(
+            self.price_tick_store
+                .history(contract_id, since, price_tick_types),
+            self.size_tick_store
+                .history(contract_id, since, size_tick_types),
+        )?;
+
+        Ok(MarketDataHistory::new(
+            contract_id,
+            since,
+            price_ticks,
+            size_ticks,
         ))
     }
 
@@ -520,6 +552,213 @@ mod tests {
         assert_eq!(data.contract_id(), sample_contract().id());
         assert!(data.timestamp() >= before);
         assert!(data.timestamp() <= after);
+    }
+
+    mod market_data_history {
+        use super::*;
+
+        const ALL_PRICE_TICK_TYPES: &[TickType] = &[
+            TickType::Open,
+            TickType::High,
+            TickType::Low,
+            TickType::Close,
+            TickType::Last,
+        ];
+        const ALL_SIZE_TICK_TYPES: &[TickType] = &[TickType::Last, TickType::Volume];
+
+        #[tokio::test]
+        async fn return_ticks_recorded_after_subscription() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let history = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    DateTime::<Utc>::MIN_UTC,
+                    ALL_PRICE_TICK_TYPES,
+                    ALL_SIZE_TICK_TYPES,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(history.contract_id(), sample_contract().id());
+            assert_eq!(
+                history.price_ticks().len(),
+                sample_price_ticks(Utc::now()).len(),
+            );
+            assert_eq!(
+                history.size_ticks().len(),
+                sample_size_ticks(Utc::now()).len(),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_for_unsubscribed_contract() {
+            let (broker, ..) = create_broker().await;
+
+            assert_eq!(
+                broker
+                    .market_data_history(
+                        sample_contract().id(),
+                        DateTime::<Utc>::MIN_UTC,
+                        ALL_PRICE_TICK_TYPES,
+                        ALL_SIZE_TICK_TYPES,
+                    )
+                    .await,
+                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_ticks_recorded_before_subscription() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            let history = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    DateTime::<Utc>::MIN_UTC,
+                    ALL_PRICE_TICK_TYPES,
+                    ALL_SIZE_TICK_TYPES,
+                )
+                .await
+                .unwrap();
+
+            assert!(history.price_ticks().is_empty());
+            assert!(history.size_ticks().is_empty());
+        }
+
+        #[tokio::test]
+        async fn skip_ticks_before_caller_provided_since() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let history = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    Utc::now() + chrono::Duration::days(1),
+                    ALL_PRICE_TICK_TYPES,
+                    ALL_SIZE_TICK_TYPES,
+                )
+                .await
+                .unwrap();
+
+            assert!(history.price_ticks().is_empty());
+            assert!(history.size_ticks().is_empty());
+        }
+
+        #[tokio::test]
+        async fn return_only_requested_price_tick_types() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let history = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    DateTime::<Utc>::MIN_UTC,
+                    &[TickType::Close],
+                    &[],
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(history.price_ticks().len(), 1);
+            assert_eq!(history.price_ticks()[0].r#type(), TickType::Close);
+            assert!(history.size_ticks().is_empty());
+        }
+
+        #[tokio::test]
+        async fn return_only_requested_size_tick_types() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let history = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    DateTime::<Utc>::MIN_UTC,
+                    &[],
+                    &[TickType::Volume],
+                )
+                .await
+                .unwrap();
+
+            assert!(history.price_ticks().is_empty());
+            assert_eq!(history.size_ticks().len(), 1);
+            assert_eq!(history.size_ticks()[0].r#type(), TickType::Volume);
+        }
+
+        #[tokio::test]
+        async fn distinguish_price_and_size_at_shared_tick_type() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let only_size = broker
+                .market_data_history(
+                    sample_contract().id(),
+                    DateTime::<Utc>::MIN_UTC,
+                    &[],
+                    &[TickType::Last],
+                )
+                .await
+                .unwrap();
+
+            assert!(only_size.price_ticks().is_empty());
+            assert!(
+                only_size
+                    .size_ticks()
+                    .iter()
+                    .all(|tick| tick.r#type() == TickType::Last),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_for_no_tick_types() {
+            let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+
+            let history = broker
+                .market_data_history(sample_contract().id(), DateTime::<Utc>::MIN_UTC, &[], &[])
+                .await
+                .unwrap();
+
+            assert!(history.price_ticks().is_empty());
+            assert!(history.size_ticks().is_empty());
+        }
     }
 
     mod submit_order {
