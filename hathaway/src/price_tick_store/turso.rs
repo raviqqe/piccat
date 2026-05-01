@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use rust_decimal::Decimal;
 use turso::{
-    Database,
+    Database, Value, params_from_iter,
     transaction::{Transaction, TransactionBehavior},
 };
 
@@ -80,8 +80,60 @@ impl PriceTickStore for TursoPriceTickStore {
 
         while let Some(row) = rows.next().await? {
             ticks.push(Tick::new(
-                TickType::from_str(&text_column(&row, 0)?)
-                    .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
+                TickType::from_str(&text_column(&row, 0)?)?,
+                text_column(&row, 1)?.parse()?,
+                parse_timestamp(&text_column(&row, 2)?)?,
+            ));
+        }
+
+        Ok(ticks)
+    }
+
+    async fn history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        types: &[TickType],
+    ) -> Result<Vec<Tick<Decimal>>, StoreError> {
+        if types.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let placeholders = (3..3 + types.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut rows = self
+            .database
+            .connect()?
+            .query(
+                &format!(
+                    "select type, value, created_at \
+                     from price_ticks \
+                     where contract_id = ?1 and created_at >= ?2 and type in ({placeholders}) \
+                     order by created_at"
+                ),
+                params_from_iter(
+                    [
+                        Value::Integer(contract_id.value().into()),
+                        Value::Text(format_timestamp(since)),
+                    ]
+                    .into_iter()
+                    .chain(
+                        types
+                            .iter()
+                            .copied()
+                            .map(|r#type| Value::Text(r#type.to_string())),
+                    ),
+                ),
+            )
+            .await?;
+
+        let mut ticks = vec![];
+
+        while let Some(row) = rows.next().await? {
+            ticks.push(Tick::new(
+                TickType::from_str(&text_column(&row, 0)?)?,
                 text_column(&row, 1)?.parse()?,
                 parse_timestamp(&text_column(&row, 2)?)?,
             ));

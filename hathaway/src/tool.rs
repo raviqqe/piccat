@@ -9,9 +9,9 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ContractInput, ContractResolutionInput, MarketDataInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput,
-        SubscribeContractInput, ToolInput,
+        ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderSubmissionInput,
+        SleepInput, SubscribeContractInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -76,6 +76,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             description: "Query the latest market data for a single contract including OHLCV, \
                           bid/ask, volatility, and week-range highs/lows.",
             parameters: Some(json_schema::<MarketDataInput>()),
+        },
+        Tool {
+            name: "market_data_history_query",
+            description: "Query the price and size tick history for a single contract within a \
+                          recent look-back window. Returns the raw ticks ordered from oldest to \
+                          newest, clamped to when the contract was last subscribed.",
+            parameters: Some(json_schema::<MarketDataHistoryInput>()),
         },
         Tool {
             name: "order_result_list_query",
@@ -172,7 +179,7 @@ mod tests {
     fn build_definitions() {
         let tools = &*TOOLS;
 
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 13);
     }
 
     #[test]

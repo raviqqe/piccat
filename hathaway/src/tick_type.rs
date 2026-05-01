@@ -1,13 +1,19 @@
 //! A tick type.
 
+mod error;
+
+pub use self::error::TickTypeError;
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A tick type.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TickType {
     /// An ask price or size.
@@ -80,7 +86,7 @@ impl Display for TickType {
 }
 
 impl FromStr for TickType {
-    type Err = String;
+    type Err = TickTypeError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
@@ -104,7 +110,7 @@ impl FromStr for TickType {
             "twenty_six_week_high" => Ok(Self::TwentySixWeekHigh),
             "twenty_six_week_low" => Ok(Self::TwentySixWeekLow),
             "volume" => Ok(Self::Volume),
-            _ => Err(value.into()),
+            _ => Err(TickTypeError::Parse),
         }
     }
 }
@@ -135,7 +141,7 @@ mod tests {
 
     #[test]
     fn parse_invalid() {
-        assert_eq!("unknown".parse::<TickType>(), Err("unknown".into()),);
+        assert_eq!("unknown".parse::<TickType>(), Err(TickTypeError::Parse));
     }
 
     #[test]

@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresPriceTickStore;
 pub use self::turso::TursoPriceTickStore;
-use crate::{ContractId, Tick, store::StoreError};
+use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -29,5 +29,13 @@ pub trait PriceTickStore {
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
+    ) -> Result<Vec<Tick<Decimal>>, StoreError>;
+
+    /// Returns a tick history.
+    async fn history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        types: &[TickType],
     ) -> Result<Vec<Tick<Decimal>>, StoreError>;
 }

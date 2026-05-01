@@ -18,6 +18,10 @@ pub enum ToolError {
     Execution(String),
     /// A JSON deserialization error.
     Json(String),
+    /// A look-back duration overflowed when subtracted from the current time.
+    LookBackOverflow,
+    /// An out-of-range value error.
+    OutOfRange(String),
     /// A store error.
     Store(String),
     /// A transient job error.
@@ -33,8 +37,10 @@ impl Display for ToolError {
             | Self::Decimal(message)
             | Self::Execution(message)
             | Self::Json(message)
+            | Self::OutOfRange(message)
             | Self::Store(message)
             | Self::TransientJob(message) => write!(formatter, "{message}"),
+            Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
         }
     }
@@ -51,6 +57,12 @@ impl From<BrokerError> for ToolError {
 impl From<StoreError> for ToolError {
     fn from(error: StoreError) -> Self {
         Self::Store(error.to_string())
+    }
+}
+
+impl From<chrono::OutOfRangeError> for ToolError {
+    fn from(error: chrono::OutOfRangeError) -> Self {
+        Self::OutOfRange(error.to_string())
     }
 }
 

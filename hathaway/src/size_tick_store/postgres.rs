@@ -60,8 +60,39 @@ impl SizeTickStore for PostgresSizeTickStore {
         .into_iter()
         .map(|row| {
             Ok(Tick::new(
-                TickType::from_str(row.get::<&str, _>("type"))
-                    .map_err(|value| StoreError::new(format!("invalid tick type: {value}")))?,
+                TickType::from_str(row.get::<&str, _>("type"))?,
+                u64::try_from(row.get::<i64, _>("value"))?,
+                row.get::<DateTime<Utc>, _>("created_at"),
+            ))
+        })
+        .collect()
+    }
+
+    async fn history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        types: &[TickType],
+    ) -> Result<Vec<Tick<u64>>, StoreError> {
+        if types.is_empty() {
+            return Ok(vec![]);
+        }
+
+        sqlx::query(
+            "select type::text, value, created_at \
+             from size_ticks \
+             where contract_id = $1 and created_at >= $2 and type::text = any($3) \
+             order by created_at",
+        )
+        .bind(contract_id.value() as i32)
+        .bind(since)
+        .bind(types.iter().map(TickType::to_string).collect::<Vec<_>>())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(Tick::new(
+                TickType::from_str(row.get::<&str, _>("type"))?,
                 u64::try_from(row.get::<i64, _>("value"))?,
                 row.get::<DateTime<Utc>, _>("created_at"),
             ))

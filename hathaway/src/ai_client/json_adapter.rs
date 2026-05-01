@@ -89,6 +89,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::ContractQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
         ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
@@ -108,6 +109,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
             serde_json::from_str(arguments)?,
         )),
         "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "market_data_history_query" => Ok(ToolInput::MarketDataHistoryQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "order_result_list_query" => Ok(ToolInput::OrderResultListQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -138,8 +142,9 @@ mod tests {
     use crate::{
         ContractId, Currency, JsonToolInput,
         tool::{
-            ContractInput, ContractResolutionInput, MarketDataInput, OrderResultListInput,
-            SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput, ToolOutput,
+            ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+            OrderResultListInput, SleepInput, SubscribeContractInput, ToolCall, ToolError,
+            ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
@@ -417,6 +422,28 @@ mod tests {
             ToolInput::MarketDataQuery(MarketDataInput {
                 contract_id: ContractId::new(42)
             })
+        );
+    }
+
+    #[test]
+    fn deserialize_market_data_history_query_input() {
+        assert_eq!(
+            deserialize_input(
+                "market_data_history_query",
+                r#"{
+                    "contract_id": 42,
+                    "duration": {"secs": 3600, "nanos": 0},
+                    "price_tick_types": ["last"],
+                    "size_tick_types": ["volume"]
+                }"#,
+            )
+            .unwrap(),
+            ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
+                contract_id: ContractId::new(42),
+                duration: Duration::from_secs(3_600),
+                price_tick_types: [crate::TickType::Last].into(),
+                size_tick_types: [crate::TickType::Volume].into(),
+            }),
         );
     }
 
