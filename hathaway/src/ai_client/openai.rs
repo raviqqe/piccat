@@ -9,7 +9,7 @@ use async_openai::{
     types::responses::{
         CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, FunctionCallOutput,
         FunctionCallOutputItemParam, FunctionTool, InputItem, InputParam, OutputItem,
-        OutputMessageContent, Response, Tool,
+        OutputMessageContent, Response, Tool, Truncation,
     },
 };
 use async_trait::async_trait;
@@ -167,6 +167,7 @@ impl JsonAiClient for OpenaiClient {
                 previous_response_id: previous_response_id.clone(),
                 temperature: self.temperature,
                 tools: Some(self.tools.clone()),
+                truncation: Some(Truncation::Auto),
                 ..Default::default()
             })
             .await?;
