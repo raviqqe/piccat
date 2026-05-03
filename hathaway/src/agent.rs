@@ -220,7 +220,7 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             Arc::new(StubTimer::new(vec![])),

@@ -14,7 +14,7 @@ pub struct ValkeyCache {
 
 impl ValkeyCache {
     /// Connects to a Valkey or Redis-compatible server.
-    pub async fn new(url: &str) -> Result<Self, CacheError> {
+    pub async fn try_new(url: &str) -> Result<Self, CacheError> {
         Ok(Self {
             connection: ConnectionManager::new(Client::open(url)?).await?,
         })
