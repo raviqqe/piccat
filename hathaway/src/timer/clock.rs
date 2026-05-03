@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use core::time::Duration;
 use tokio::time::sleep;
 
-/// A timer backed by the system clock.
+/// A timer by the system clock.
 pub struct ClockTimer {}
 
 impl ClockTimer {

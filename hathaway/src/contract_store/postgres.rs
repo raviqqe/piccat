@@ -5,7 +5,7 @@ use crate::{Contract, ContractId, ContractValue, store::StoreError};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 
-/// A contract store backed by PostgreSQL.
+/// A contract store by PostgreSQL.
 pub struct PostgresContractStore {
     pool: PgPool,
 }

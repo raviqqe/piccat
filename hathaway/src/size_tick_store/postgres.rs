@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use sqlx::{PgPool, Row};
 
-/// A size tick store backed by PostgreSQL.
+/// A size tick store by PostgreSQL.
 pub struct PostgresSizeTickStore {
     pool: PgPool,
 }

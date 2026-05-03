@@ -20,7 +20,7 @@ use turso::{
 };
 use uuid::Uuid;
 
-/// A trade store backed by Turso.
+/// A trade store by Turso.
 pub struct TursoTradeStore {
     database: Database,
     timer: Arc<dyn Timer + Send + Sync>,

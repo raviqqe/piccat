@@ -16,7 +16,7 @@ use std::env;
 use tracing::debug;
 use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 
-/// A secret store backed by AWS Secrets Manager.
+/// A secret store by AWS Secrets Manager.
 #[derive(Debug)]
 pub struct AwsSecretStore {
     client: Client,

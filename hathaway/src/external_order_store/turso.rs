@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use turso::Database;
 use uuid::Uuid;
 
-/// An external order store backed by Turso.
+/// An external order store by Turso.
 pub struct TursoExternalOrderStore {
     database: Database,
     timer: Arc<dyn Timer + Send + Sync>,
