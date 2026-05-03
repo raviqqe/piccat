@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use core::time::Duration;
 use moka::future::Cache as MokaCache;
 
-/// An in-memory cache backed by Moka.
+/// An in-memory cache by Moka.
 pub struct MemoryCache {
     entries: MokaCache<String, String>,
 }

@@ -8,7 +8,7 @@ use core::str::FromStr;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
 
-/// A price tick store backed by PostgreSQL.
+/// A price tick store by PostgreSQL.
 pub struct PostgresPriceTickStore {
     pool: PgPool,
 }

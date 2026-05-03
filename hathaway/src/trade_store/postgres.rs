@@ -13,7 +13,7 @@ use sqlx::{PgPool, Row, postgres::PgRow};
 use tracing::debug;
 use uuid::Uuid;
 
-/// A trade store backed by PostgreSQL.
+/// A trade store by PostgreSQL.
 pub struct PostgresTradeStore {
     pool: PgPool,
     timer: Arc<dyn Timer + Send + Sync>,

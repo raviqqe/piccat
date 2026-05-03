@@ -9,7 +9,7 @@ use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
 
-/// An external order store backed by PostgreSQL.
+/// An external order store by PostgreSQL.
 pub struct PostgresExternalOrderStore {
     pool: PgPool,
     timer: Arc<dyn Timer + Send + Sync>,

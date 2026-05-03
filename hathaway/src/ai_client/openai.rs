@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use tokio::sync::Mutex;
 use tracing::debug;
 
-/// An AI client backed by the OpenAI Responses API.
+/// An AI client by the OpenAI Responses API.
 pub struct OpenaiClient {
     client: Client<OpenAIConfig>,
     model: String,

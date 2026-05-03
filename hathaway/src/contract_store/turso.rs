@@ -14,7 +14,7 @@ use turso::{
     transaction::{Transaction, TransactionBehavior},
 };
 
-/// A contract store backed by Turso.
+/// A contract store by Turso.
 pub struct TursoContractStore {
     database: Database,
 }

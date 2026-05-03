@@ -7,7 +7,7 @@ use core::time::Duration;
 use redis::{AsyncCommands, Client, RedisError, aio::ConnectionManager};
 use tracing::debug;
 
-/// A cache backed by a Valkey or Redis-compatible server.
+/// A Valkey cache.
 pub struct ValkeyCache {
     connection: ConnectionManager,
 }

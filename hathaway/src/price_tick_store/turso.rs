@@ -17,7 +17,7 @@ use turso::{
     transaction::{Transaction, TransactionBehavior},
 };
 
-/// A price tick store backed by Turso.
+/// A price tick store by Turso.
 pub struct TursoPriceTickStore {
     database: Database,
 }

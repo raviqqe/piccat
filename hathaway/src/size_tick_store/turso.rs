@@ -16,7 +16,7 @@ use turso::{
     transaction::{Transaction, TransactionBehavior},
 };
 
-/// A size tick store backed by Turso.
+/// A size tick store by Turso.
 pub struct TursoSizeTickStore {
     database: Database,
 }
