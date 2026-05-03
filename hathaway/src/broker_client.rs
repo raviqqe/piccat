@@ -26,6 +26,13 @@ use rust_decimal::Decimal;
 pub type OrderFulfillmentFuture =
     Pin<Box<dyn Future<Output = Result<OrderFulfillment, BrokerClientError>> + Send>>;
 
+/// An order result entry.
+pub type OrderResultEntry = (String, Result<OrderFulfillment, String>);
+
+/// A stream of order results.
+pub type OrderResultStream =
+    Pin<Box<dyn Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send>>;
+
 /// A broker client.
 #[async_trait]
 pub trait BrokerClient {
@@ -61,6 +68,9 @@ pub trait BrokerClient {
         order: &Order,
         contract: &Contract,
     ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError>;
+
+    /// Returns order results.
+    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError>;
 
     /// Cancels an order.
     async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError>;

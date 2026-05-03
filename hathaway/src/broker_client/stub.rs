@@ -4,6 +4,7 @@ use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFutu
 use crate::{
     BrokerKind, Contract, ContractValue, Currency, Order, OrderAnalysis, OrderFulfillment,
     OrderType, OrderValue, Position, TickSet,
+    broker_client::{OrderResultEntry, OrderResultStream},
 };
 use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
@@ -27,6 +28,7 @@ pub struct StubBrokerClient {
     fulfillments: Mutex<VecDeque<Result<OrderFulfillment, BrokerClientError>>>,
     analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
+    order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
     subscription_count: AtomicUsize,
 }
 
@@ -46,6 +48,7 @@ impl StubBrokerClient {
             fulfillments: Default::default(),
             analyses: Default::default(),
             cancellations: Default::default(),
+            order_results: Default::default(),
             subscription_count: Default::default(),
         }
     }
@@ -68,6 +71,16 @@ impl StubBrokerClient {
     /// Queues a cancellation result for the next cancel request.
     pub fn enqueue_cancellation(mut self, result: Result<(), BrokerClientError>) -> Self {
         self.cancellations.get_mut().push_back(result);
+        self
+    }
+
+    /// Queues a result to surface from the next call to
+    /// [`BrokerClient::order_results`].
+    pub fn enqueue_order_result(
+        mut self,
+        result: Result<OrderResultEntry, BrokerClientError>,
+    ) -> Self {
+        self.order_results.get_mut().push_back(result);
         self
     }
 
@@ -127,6 +140,12 @@ impl BrokerClient for StubBrokerClient {
         Ok(Box::pin(stream::iter(
             self.ticks.clone().into_iter().map(Ok),
         )))
+    }
+
+    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
+        let results = core::mem::take(&mut *self.order_results.lock().await);
+
+        Ok(Box::pin(stream::iter(results)))
     }
 
     async fn submit_order(

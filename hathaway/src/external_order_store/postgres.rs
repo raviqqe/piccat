@@ -71,6 +71,20 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
         })
         .transpose()
     }
+
+    async fn resolve_id(&self, external_id: &str) -> Result<Option<Uuid>, StoreError> {
+        debug!(external_id, "looking up external order id");
+
+        sqlx::query(
+            "select order_id from external_orders where external_id = $1 \
+             order by created_at desc limit 1",
+        )
+        .bind(external_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|row| Ok(row.try_get("order_id")?))
+        .transpose()
+    }
 }
 
 #[cfg(all(test, feature = "postgres-test"))]
