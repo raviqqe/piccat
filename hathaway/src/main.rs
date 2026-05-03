@@ -34,7 +34,7 @@ use opentelemetry_sdk::{
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
-use sqlx::{PgPool, postgres::PgConnectOptions};
+use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
 use tokio::select;
 use tracing::{error, info};
 #[cfg(feature = "otel")]
@@ -278,7 +278,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             })
             .await?;
 
-            sqlx::migrate!("migrations/postgres").run(&pool).await?;
+            match sqlx::migrate!("migrations/postgres").run(&pool).await {
+                Ok(()) | Err(MigrateError::VersionMissing(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
 
             (
                 Arc::new(PostgresContractStore::new(pool.clone())),
