@@ -24,7 +24,7 @@ pub struct Order {
 
 impl Order {
     /// Restores an order from persistent storage.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub const fn restore(
         id: Uuid,
         contract_id: ContractId,

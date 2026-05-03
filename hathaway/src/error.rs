@@ -258,9 +258,9 @@ mod tests {
     }
 
     #[test]
-    fn display_permanent_job_panic() {
+    fn display_permanent_job_join() {
         assert_eq!(
-            Error::PermanentJob(PermanentJobError::Panic("test panic".into())).to_string(),
+            Error::PermanentJob(PermanentJobError::Join("test panic".into())).to_string(),
             "permanent job: test panic",
         );
     }
@@ -276,16 +276,16 @@ mod tests {
     }
 
     #[test]
-    fn display_transient_job_panic() {
+    fn display_transient_job_join() {
         assert_eq!(
-            Error::TransientJob(TransientJobError::Panic("test panic".into())).to_string(),
+            Error::TransientJob(TransientJobError::Join("test panic".into())).to_string(),
             "transient job: test panic",
         );
     }
 
     #[test]
     fn convert_transient_job_error() {
-        let error: Error = TransientJobError::Panic("test panic".into()).into();
+        let error: Error = TransientJobError::Join("test panic".into()).into();
 
         assert_eq!(error.to_string(), "transient job: test panic");
     }

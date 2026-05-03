@@ -4,15 +4,20 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
-use tokio::{sync::mpsc::error::SendError, task::JoinHandle};
+use tokio::{
+    sync::mpsc::error::SendError,
+    task::{JoinError, JoinHandle},
+};
 
 /// A permanent job error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum PermanentJobError {
     /// A job completed unexpectedly.
     Completed,
-    /// A job panic.
-    Panic(String),
+    /// A job error.
+    Job(String),
+    /// A join error.
+    Join(String),
     /// A channel send failure.
     Send(String),
 }
@@ -21,16 +26,26 @@ impl Display for PermanentJobError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Completed => write!(formatter, "job completed unexpectedly"),
-            Self::Panic(message) => write!(formatter, "{message}"),
-            Self::Send(error) => write!(formatter, "{error}"),
+            Self::Join(error) => {
+                write!(formatter, "{error}")
+            }
+            Self::Job(message) | Self::Send(message) => {
+                write!(formatter, "{message}")
+            }
         }
     }
 }
 
 impl Error for PermanentJobError {}
 
-impl From<SendError<JoinHandle<()>>> for PermanentJobError {
-    fn from(error: SendError<JoinHandle<()>>) -> Self {
+impl From<JoinError> for PermanentJobError {
+    fn from(error: JoinError) -> Self {
+        Self::Join(error.to_string())
+    }
+}
+
+impl From<SendError<JoinHandle<Result<(), String>>>> for PermanentJobError {
+    fn from(error: SendError<JoinHandle<Result<(), String>>>) -> Self {
         Self::Send(error.to_string())
     }
 }
@@ -48,9 +63,14 @@ mod tests {
     }
 
     #[test]
-    fn display_panic() {
+    fn display_failed() {
+        assert_eq!(PermanentJobError::Job("boom".into()).to_string(), "boom",);
+    }
+
+    #[test]
+    fn display_join() {
         assert_eq!(
-            PermanentJobError::Panic("test panic".into()).to_string(),
+            PermanentJobError::Join("test panic".into()).to_string(),
             "test panic",
         );
     }

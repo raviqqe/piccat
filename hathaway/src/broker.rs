@@ -103,44 +103,20 @@ impl Broker {
                 continue;
             }
 
-            let contract = self.contract_store.get(contract_id).await?;
-            let mut stream = self.client.subscribe_market_data(&contract).await?;
+            let mut stream = self
+                .client
+                .subscribe_market_data(&self.contract_store.get(contract_id).await?)
+                .await?;
             let price_tick_store = self.price_tick_store.clone();
             let size_tick_store = self.size_tick_store.clone();
-            let symbol = contract.symbol().to_owned();
 
             self.permanent_job_processor.spawn(async move {
-                while let Some(result) = stream.next().await {
-                    let ticks = match result {
-                        Ok(ticks) => ticks,
-                        Err(error) => {
-                            warn!(
-                                %error,
-                                symbol = symbol.as_str(),
-                                "market data tick error",
-                            );
-                            continue;
-                        }
-                    };
-
-                    if let Err(error) = price_tick_store.create(contract_id, ticks.prices()).await {
-                        warn!(
-                            %error,
-                            symbol = symbol.as_str(),
-                            "failed to persist price ticks",
-                        );
-                    }
-
-                    if let Err(error) = size_tick_store.create(contract_id, ticks.sizes()).await {
-                        warn!(
-                            %error,
-                            symbol = symbol.as_str(),
-                            "failed to persist size ticks",
-                        );
-                    }
+                while let Some(ticks) = stream.next().await.transpose()? {
+                    price_tick_store.create(contract_id, ticks.prices()).await?;
+                    size_tick_store.create(contract_id, ticks.sizes()).await?;
                 }
 
-                info!(symbol = symbol.as_str(), "market data subscription ended");
+                Ok::<_, BrokerError>(())
             })?;
 
             subscriptions.insert(contract_id, Utc::now());
@@ -312,7 +288,7 @@ impl Broker {
     pub async fn order_results(
         &self,
     ) -> Result<
-        impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>>,
+        impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>> + 'static,
         BrokerError,
     > {
         Ok(Box::pin(stream::unfold(

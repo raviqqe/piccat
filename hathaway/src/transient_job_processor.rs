@@ -52,14 +52,8 @@ impl TransientJobProcessor {
             select! {
                 Some(handle) = receiver.recv() => futures.push(handle),
                 Some(result) = futures.next() => {
-                    match result {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) => {
-                            return Err(TransientJobError::Failed(error));
-                        }
-                        Err(error) => {
-                            return Err(TransientJobError::Panic(error.to_string()));
-                        }
+                    if let Err(error) = result? {
+                        return Err(TransientJobError::Job(error));
                     }
                 }
             }
@@ -118,18 +112,18 @@ mod tests {
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            TransientJobError::Failed("boom".into()),
+            TransientJobError::Job("boom".into()),
         );
     }
 
     #[tokio::test]
-    async fn detect_panic_job() {
+    async fn detect_join_error() {
         let processor = TransientJobProcessor::new();
         processor.spawn(panicking_job()).unwrap();
 
         assert!(matches!(
             processor.run().await.unwrap_err(),
-            TransientJobError::Panic(_),
+            TransientJobError::Join(_),
         ));
     }
 
@@ -154,7 +148,7 @@ mod tests {
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            TransientJobError::Failed("boom".into()),
+            TransientJobError::Job("boom".into()),
         );
     }
 
@@ -171,7 +165,7 @@ mod tests {
 
         assert_eq!(
             handle.await.unwrap().unwrap_err(),
-            TransientJobError::Failed("boom".into()),
+            TransientJobError::Job("boom".into()),
         );
     }
 }
