@@ -108,18 +108,26 @@ impl ToolExecutor {
         );
 
         let output = match input.value() {
-            ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(self.portfolio().await),
             ToolInput::ContractQuery(value) => {
                 ToolOutput::ContractQuery(self.contracts(value).await)
             }
             ToolInput::ContractResolutionQuery(value) => {
                 ToolOutput::ContractResolutionQuery(self.contract(value).await)
             }
-            ToolInput::MarketDataQuery(value) => {
-                ToolOutput::MarketDataQuery(self.market_data(value).await)
+            ToolInput::ContractSubscriptionCommand(value) => {
+                ToolOutput::ContractSubscriptionCommand(self.subscribe_contract(value).await)
             }
             ToolInput::MarketDataHistoryQuery(value) => {
                 ToolOutput::MarketDataHistoryQuery(self.market_data_history(value).await)
+            }
+            ToolInput::MarketDataQuery(value) => {
+                ToolOutput::MarketDataQuery(self.market_data(value).await)
+            }
+            ToolInput::OrderAnalysisQuery(value) => {
+                ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
+            }
+            ToolInput::OrderCancellationCommand(value) => {
+                ToolOutput::OrderCancellationCommand(self.cancel_order(value).await)
             }
             ToolInput::OrderResultListQuery(value) => {
                 ToolOutput::OrderResultListQuery(self.order_results(value).await)
@@ -127,20 +135,12 @@ impl ToolExecutor {
             ToolInput::OrderResultQuery(value) => {
                 ToolOutput::OrderResultQuery(self.order_result(value).await)
             }
-            ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
-            ToolInput::OrderAnalysisQuery(value) => {
-                ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
-            }
             ToolInput::OrderSubmissionCommand(value) => {
                 ToolOutput::OrderSubmissionCommand(self.submit_order(value).await)
             }
-            ToolInput::OrderCancellationCommand(value) => {
-                ToolOutput::OrderCancellationCommand(self.cancel_order(value).await)
-            }
+            ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(self.portfolio().await),
             ToolInput::SleepCommand(value) => ToolOutput::SleepCommand(self.sleep(value).await),
-            ToolInput::ContractSubscriptionCommand(value) => {
-                ToolOutput::ContractSubscriptionCommand(self.subscribe_contract(value).await)
-            }
+            ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
         };
 
         let attributes = [KeyValue::new("name", input.value().name())];
@@ -167,21 +167,6 @@ impl ToolExecutor {
         ToolCall::new(input.id().into(), output)
     }
 
-    async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
-        info!("querying portfolio");
-
-        Ok(self.broker.portfolio().await?.into())
-    }
-
-    async fn total_values(&self) -> Result<BTreeMap<Currency, Decimal>, ToolError> {
-        info!("querying total values");
-
-        Ok(self
-            .total_value_calculator
-            .total_values(&self.broker.portfolio().await?)
-            .await?)
-    }
-
     async fn contracts(&self, input: &ContractInput) -> Result<Vec<Contract>, ToolError> {
         info!(symbol = %input.symbol, currency = %input.currency, "querying contracts");
 
@@ -197,10 +182,14 @@ impl ToolExecutor {
         Ok(self.broker.get_contract(input.contract_id).await?.into())
     }
 
-    async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
-        info!(contract_id = %input.contract_id, "querying market data");
+    async fn subscribe_contract(&self, input: &SubscribeContractInput) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "subscribing to contract");
 
-        Ok(self.broker.market_data(input.contract_id).await?.into())
+        self.broker
+            .subscribe_contracts(&[input.contract_id].into())
+            .await?;
+
+        Ok(())
     }
 
     async fn market_data_history(
@@ -227,6 +216,50 @@ impl ToolExecutor {
             )
             .await?
             .into())
+    }
+
+    async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
+        info!(contract_id = %input.contract_id, "querying market data");
+
+        Ok(self.broker.market_data(input.contract_id).await?.into())
+    }
+
+    async fn analyze_order(
+        &self,
+        input: &OrderSubmissionInput,
+    ) -> Result<Box<OrderAnalysis>, ToolError> {
+        info!(
+            contract_id = %input.order.contract_id(),
+            side = %input.order.side(),
+            type = %input.order.r#type(),
+            quantity = %input.order.quantity(),
+            "analyzing order",
+        );
+
+        self.validate_order(input).await?;
+
+        Ok(self.broker.analyze_order(&input.order).await?.into())
+    }
+
+    async fn cancel_order(&self, input: &OrderCancellationInput) -> Result<(), ToolError> {
+        info!(order_id = %input.order_id, "cancelling order");
+
+        let (_, result) = self
+            .trade_store
+            .order_result(input.order_id)
+            .await?
+            .ok_or_else(|| ToolError::Execution(format!("order {} not found", input.order_id)))?;
+
+        if result.is_some() {
+            return Err(ToolError::Execution(format!(
+                "order {} already completed",
+                input.order_id,
+            )));
+        }
+
+        self.broker.cancel_order(input.order_id).await?;
+
+        Ok(())
     }
 
     async fn order_results(
@@ -269,23 +302,6 @@ impl ToolExecutor {
                 input.order_id
             )))
         }
-    }
-
-    async fn analyze_order(
-        &self,
-        input: &OrderSubmissionInput,
-    ) -> Result<Box<OrderAnalysis>, ToolError> {
-        info!(
-            contract_id = %input.order.contract_id(),
-            side = %input.order.side(),
-            type = %input.order.r#type(),
-            quantity = %input.order.quantity(),
-            "analyzing order",
-        );
-
-        self.validate_order(input).await?;
-
-        Ok(self.broker.analyze_order(&input.order).await?.into())
     }
 
     async fn submit_order(
@@ -373,25 +389,27 @@ impl ToolExecutor {
         .into())
     }
 
-    async fn cancel_order(&self, input: &OrderCancellationInput) -> Result<(), ToolError> {
-        info!(order_id = %input.order_id, "cancelling order");
+    async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
+        info!("querying portfolio");
 
-        let (_, result) = self
-            .trade_store
-            .order_result(input.order_id)
-            .await?
-            .ok_or_else(|| ToolError::Execution(format!("order {} not found", input.order_id)))?;
+        Ok(self.broker.portfolio().await?.into())
+    }
 
-        if result.is_some() {
-            return Err(ToolError::Execution(format!(
-                "order {} already completed",
-                input.order_id,
-            )));
-        }
+    async fn sleep(&self, input: &SleepInput) -> Result<(), ToolError> {
+        info!(duration = input.duration.as_secs(), "sleeping");
 
-        self.broker.cancel_order(input.order_id).await?;
+        self.timer.sleep(input.duration).await;
 
         Ok(())
+    }
+
+    async fn total_values(&self) -> Result<BTreeMap<Currency, Decimal>, ToolError> {
+        info!("querying total values");
+
+        Ok(self
+            .total_value_calculator
+            .total_values(&self.broker.portfolio().await?)
+            .await?)
     }
 
     async fn resolve_fulfillment<const N: usize>(
@@ -583,24 +601,6 @@ impl ToolExecutor {
                 ToolError::Execution(format!("market data missing for {}", order.contract_id()))
             })?,
         })
-    }
-
-    async fn subscribe_contract(&self, input: &SubscribeContractInput) -> Result<(), ToolError> {
-        info!(contract_id = %input.contract_id, "subscribing to contract");
-
-        self.broker
-            .subscribe_contracts(&[input.contract_id].into())
-            .await?;
-
-        Ok(())
-    }
-
-    async fn sleep(&self, input: &SleepInput) -> Result<(), ToolError> {
-        info!(duration = input.duration.as_secs(), "sleeping");
-
-        self.timer.sleep(input.duration).await;
-
-        Ok(())
     }
 }
 

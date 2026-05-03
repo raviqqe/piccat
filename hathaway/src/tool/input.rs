@@ -10,51 +10,51 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolInput {
-    /// Queries the current portfolio.
-    PortfolioQuery,
     /// Queries a contract by a symbol and a currency.
     ContractQuery(ContractInput),
     /// Queries a contract by an ID.
     ContractResolutionQuery(ContractResolutionInput),
-    /// Queries market data for a contract.
-    MarketDataQuery(MarketDataInput),
+    /// Subscribes to market data for a contract.
+    ContractSubscriptionCommand(SubscribeContractInput),
     /// Queries market data history for a contract within a recent time window.
     MarketDataHistoryQuery(MarketDataHistoryInput),
+    /// Queries market data for a contract.
+    MarketDataQuery(MarketDataInput),
+    /// Analyzes a trade order without submitting it to the broker.
+    OrderAnalysisQuery(OrderSubmissionInput),
+    /// Cancels a previously submitted trade order.
+    OrderCancellationCommand(OrderCancellationInput),
     /// Queries order results completed within a recent time window.
     OrderResultListQuery(OrderResultListInput),
     /// Queries the result of an order.
     OrderResultQuery(OrderResultInput),
-    /// Queries total values per currency at the latest market prices.
-    TotalValueQuery,
-    /// Analyzes a trade order without submitting it to the broker.
-    OrderAnalysisQuery(OrderSubmissionInput),
     /// Submits a trade order.
     OrderSubmissionCommand(OrderSubmissionInput),
-    /// Cancels a previously submitted trade order.
-    OrderCancellationCommand(OrderCancellationInput),
+    /// Queries the current portfolio.
+    PortfolioQuery,
     /// Sleeps.
     SleepCommand(SleepInput),
-    /// Subscribes to market data for a contract.
-    ContractSubscriptionCommand(SubscribeContractInput),
+    /// Queries total values per currency at the latest market prices.
+    TotalValueQuery,
 }
 
 impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::PortfolioQuery => "portfolio_query",
             Self::ContractQuery(_) => "contract_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
-            Self::MarketDataQuery(_) => "market_data_query",
+            Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
+            Self::MarketDataQuery(_) => "market_data_query",
+            Self::OrderAnalysisQuery(_) => "order_analysis_query",
+            Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",
             Self::OrderResultQuery(_) => "order_result_query",
-            Self::TotalValueQuery => "total_value_query",
-            Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderSubmissionCommand(_) => "order_submission_command",
-            Self::OrderCancellationCommand(_) => "order_cancellation_command",
+            Self::PortfolioQuery => "portfolio_query",
             Self::SleepCommand(_) => "sleep_command",
-            Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
+            Self::TotalValueQuery => "total_value_query",
         }
     }
 }
@@ -75,10 +75,10 @@ pub struct ContractResolutionInput {
     pub contract_id: ContractId,
 }
 
-/// A market data input.
+/// A contract subscription input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct MarketDataInput {
-    /// A contract ID to fetch market data for.
+pub struct SubscribeContractInput {
+    /// A contract ID to subscribe to.
     pub contract_id: ContractId,
 }
 
@@ -93,6 +93,20 @@ pub struct MarketDataHistoryInput {
     pub price_tick_types: BTreeSet<TickType>,
     /// Tick types to include as size ticks in the output.
     pub size_tick_types: BTreeSet<TickType>,
+}
+
+/// A market data input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDataInput {
+    /// A contract ID to fetch market data for.
+    pub contract_id: ContractId,
+}
+
+/// An order cancellation input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct OrderCancellationInput {
+    /// A UUID of an order to cancel.
+    pub order_id: Uuid,
 }
 
 /// An order result list input.
@@ -118,25 +132,11 @@ pub struct OrderSubmissionInput {
     pub rationale: String,
 }
 
-/// An order cancellation input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct OrderCancellationInput {
-    /// A UUID of an order to cancel.
-    pub order_id: Uuid,
-}
-
 /// A sleep input.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SleepInput {
     /// A duration to sleep.
     pub duration: Duration,
-}
-
-/// A contract subscription input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubscribeContractInput {
-    /// A contract ID to subscribe to.
-    pub contract_id: ContractId,
 }
 
 #[cfg(test)]

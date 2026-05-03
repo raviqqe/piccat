@@ -52,13 +52,6 @@ impl Tool {
 pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         Tool {
-            name: "portfolio_query",
-            description: "Query the current portfolio including cash balances by currency and \
-                          all positions with contract ID, symbol, quantity, average cost, and \
-                          current market value if available.",
-            parameters: None,
-        },
-        Tool {
             name: "contract_query",
             description: "Query a contract by its symbol and currency. Returns the contract \
                           including its ID, symbol, currency, and exchange.",
@@ -72,10 +65,10 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<ContractResolutionInput>()),
         },
         Tool {
-            name: "market_data_query",
-            description: "Query the latest market data for a single contract including OHLCV, \
-                          bid/ask, volatility, and week-range highs/lows.",
-            parameters: Some(json_schema::<MarketDataInput>()),
+            name: "contract_subscription_command",
+            description: "Subscribe to market data for a contract by its ID so that subsequent \
+                          market data queries return up-to-date ticks.",
+            parameters: Some(json_schema::<SubscribeContractInput>()),
         },
         Tool {
             name: "market_data_history_query",
@@ -83,6 +76,27 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                           recent look-back window. Returns the raw ticks ordered from oldest to \
                           newest, clamped to when the contract was last subscribed.",
             parameters: Some(json_schema::<MarketDataHistoryInput>()),
+        },
+        Tool {
+            name: "market_data_query",
+            description: "Query the latest market data for a single contract including OHLCV, \
+                          bid/ask, volatility, and week-range highs/lows.",
+            parameters: Some(json_schema::<MarketDataInput>()),
+        },
+        Tool {
+            name: "order_analysis_query",
+            description: "Simulate a trade order without placing it. The order is validated \
+                          against the same risk rules as a real submission and sent to the broker \
+                          as a what-if request. Returns the simulated commission and its currency \
+                          immediately on success, or a rejection reason on failure.",
+            parameters: Some(json_schema::<OrderSubmissionInput>()),
+        },
+        Tool {
+            name: "order_cancellation_command",
+            description: "Cancel a previously submitted trade order by its UUID. The cancellation \
+                          request is sent to the broker; the order is marked as failed once the \
+                          broker confirms. Fails if the order is unknown or already completed.",
+            parameters: Some(json_schema::<OrderCancellationInput>()),
         },
         Tool {
             name: "order_result_list_query",
@@ -99,21 +113,6 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<OrderResultInput>()),
         },
         Tool {
-            name: "total_value_query",
-            description: "Query total portfolio values per currency, valuing each position at its \
-                          latest market price when available and falling back to the cost basis \
-                          otherwise.",
-            parameters: None,
-        },
-        Tool {
-            name: "order_analysis_query",
-            description: "Simulate a trade order without placing it. The order is validated \
-                          against the same risk rules as a real submission and sent to the broker \
-                          as a what-if request. Returns the simulated commission and its currency \
-                          immediately on success, or a rejection reason on failure.",
-            parameters: Some(json_schema::<OrderSubmissionInput>()),
-        },
-        Tool {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or a \
@@ -121,17 +120,11 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
-            name: "order_cancellation_command",
-            description: "Cancel a previously submitted trade order by its UUID. The cancellation \
-                          request is sent to the broker; the order is marked as failed once the \
-                          broker confirms. Fails if the order is unknown or already completed.",
-            parameters: Some(json_schema::<OrderCancellationInput>()),
-        },
-        Tool {
-            name: "contract_subscription_command",
-            description: "Subscribe to market data for a contract by its ID so that subsequent \
-                          market data queries return up-to-date ticks.",
-            parameters: Some(json_schema::<SubscribeContractInput>()),
+            name: "portfolio_query",
+            description: "Query the current portfolio including cash balances by currency and \
+                          all positions with contract ID, symbol, quantity, average cost, and \
+                          current market value if available.",
+            parameters: None,
         },
         Tool {
             name: "sleep_command",
@@ -139,6 +132,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                           volatile markets or when monitoring active positions, and longer \
                           intervals during stable periods.",
             parameters: Some(json_schema::<SleepInput>()),
+        },
+        Tool {
+            name: "total_value_query",
+            description: "Query total portfolio values per currency, valuing each position at its \
+                          latest market price when available and falling back to the cost basis \
+                          otherwise.",
+            parameters: None,
         },
     ]
 });
