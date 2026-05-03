@@ -85,53 +85,53 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
-        ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
-        ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
-        ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
-        ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderSubmissionCommand(value) => serde_json::to_string(value),
-        ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
+        ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
         ToolOutput::SleepCommand(value) => serde_json::to_string(value),
-        ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
+        ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
     }
 }
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
-        "portfolio_query" => Ok(ToolInput::PortfolioQuery),
         "contract_query" => Ok(ToolInput::ContractQuery(serde_json::from_str(arguments)?)),
         "contract_resolution_query" => Ok(ToolInput::ContractResolutionQuery(
             serde_json::from_str(arguments)?,
         )),
-        "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "contract_subscription_command" => Ok(ToolInput::ContractSubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "market_data_history_query" => Ok(ToolInput::MarketDataHistoryQuery(serde_json::from_str(
             arguments,
         )?)),
+        "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
+            arguments,
+        )?)),
+        "order_cancellation_command" => Ok(ToolInput::OrderCancellationCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "order_result_list_query" => Ok(ToolInput::OrderResultListQuery(serde_json::from_str(
             arguments,
         )?)),
         "order_result_query" => Ok(ToolInput::OrderResultQuery(serde_json::from_str(
             arguments,
         )?)),
-        "total_value_query" => Ok(ToolInput::TotalValueQuery),
-        "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
-            arguments,
-        )?)),
         "order_submission_command" => Ok(ToolInput::OrderSubmissionCommand(serde_json::from_str(
             arguments,
         )?)),
-        "order_cancellation_command" => Ok(ToolInput::OrderCancellationCommand(
-            serde_json::from_str(arguments)?,
-        )),
+        "portfolio_query" => Ok(ToolInput::PortfolioQuery),
         "sleep_command" => Ok(ToolInput::SleepCommand(serde_json::from_str(arguments)?)),
-        "contract_subscription_command" => Ok(ToolInput::ContractSubscriptionCommand(
-            serde_json::from_str(arguments)?,
-        )),
+        "total_value_query" => Ok(ToolInput::TotalValueQuery),
         _ => Err(ToolError::UnknownTool(name.into())),
     }
 }

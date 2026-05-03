@@ -12,64 +12,64 @@ use serde::Serialize;
 /// A tool output value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ToolOutput {
-    /// A portfolio.
-    PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// Contracts.
     ContractQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
     ContractResolutionQuery(Result<Box<Contract>, ToolError>),
-    /// Market data.
-    MarketDataQuery(Result<Box<MarketData>, ToolError>),
+    /// A contract subscription.
+    ContractSubscriptionCommand(Result<(), ToolError>),
     /// A market data history.
     MarketDataHistoryQuery(Result<Box<MarketDataHistory>, ToolError>),
+    /// Market data.
+    MarketDataQuery(Result<Box<MarketData>, ToolError>),
+    /// An order analysis.
+    OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
+    /// An order cancellation.
+    OrderCancellationCommand(Result<(), ToolError>),
     /// An order result list.
     OrderResultListQuery(Result<Vec<OrderResultOutput>, ToolError>),
     /// An order result.
     OrderResultQuery(Result<Box<OrderResultOutput>, ToolError>),
-    /// Total values per currency.
-    TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
-    /// An order analysis.
-    OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order submission.
     OrderSubmissionCommand(Result<Box<OrderResultOutput>, ToolError>),
-    /// An order cancellation.
-    OrderCancellationCommand(Result<(), ToolError>),
+    /// A portfolio.
+    PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// A sleep.
     SleepCommand(Result<(), ToolError>),
-    /// A contract subscription.
-    ContractSubscriptionCommand(Result<(), ToolError>),
+    /// Total values per currency.
+    TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
 }
 
 impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::PortfolioQuery(Err(error))
-            | Self::ContractQuery(Err(error))
+            Self::ContractQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
-            | Self::MarketDataQuery(Err(error))
+            | Self::ContractSubscriptionCommand(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
+            | Self::MarketDataQuery(Err(error))
+            | Self::OrderAnalysisQuery(Err(error))
+            | Self::OrderCancellationCommand(Err(error))
             | Self::OrderResultListQuery(Err(error))
             | Self::OrderResultQuery(Err(error))
-            | Self::TotalValueQuery(Err(error))
-            | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderSubmissionCommand(Err(error))
-            | Self::OrderCancellationCommand(Err(error))
+            | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
-            | Self::ContractSubscriptionCommand(Err(error)) => Some(error),
-            Self::PortfolioQuery(Ok(_))
-            | Self::ContractQuery(Ok(_))
+            | Self::TotalValueQuery(Err(error)) => Some(error),
+            Self::ContractQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
-            | Self::MarketDataQuery(Ok(_))
+            | Self::ContractSubscriptionCommand(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
+            | Self::MarketDataQuery(Ok(_))
+            | Self::OrderAnalysisQuery(Ok(_))
+            | Self::OrderCancellationCommand(Ok(_))
             | Self::OrderResultListQuery(Ok(_))
             | Self::OrderResultQuery(Ok(_))
-            | Self::TotalValueQuery(Ok(_))
-            | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderSubmissionCommand(Ok(_))
-            | Self::OrderCancellationCommand(Ok(_))
+            | Self::PortfolioQuery(Ok(_))
             | Self::SleepCommand(Ok(_))
-            | Self::ContractSubscriptionCommand(Ok(_)) => None,
+            | Self::TotalValueQuery(Ok(_)) => None,
         }
     }
 }
