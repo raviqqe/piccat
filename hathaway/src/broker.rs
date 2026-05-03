@@ -12,7 +12,7 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
-use core::{future::Future, time::Duration};
+use core::time::Duration;
 use futures::{Stream, StreamExt, future::try_join_all, stream};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -259,12 +259,8 @@ impl Broker {
     }
 
     /// Submits an order.
-    pub async fn submit_order(
-        &self,
-        order: &Order,
-    ) -> Result<impl Future<Output = Result<OrderFulfillment, BrokerError>> + 'static, BrokerError>
-    {
-        let (external_order, fulfillment) = self
+    pub async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
+        let external_order = self
             .client
             .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
             .await?;
@@ -281,7 +277,7 @@ impl Broker {
             .create(order.id(), &external_order)
             .await?;
 
-        Ok(async move { Ok(fulfillment.await?) })
+        Ok(())
     }
 
     /// Returns order results.
@@ -786,7 +782,7 @@ mod tests {
 
     mod submit_order {
         use super::*;
-        use crate::{OrderFulfillment, broker_client::BrokerClientError};
+        use crate::{ExternalOrderStore, broker_client::BrokerClientError};
 
         async fn create_test_order(trade_store: &TursoTradeStore) -> Order {
             trade_store
@@ -812,58 +808,53 @@ mod tests {
             let (broker, client, _, _, trade_store) = create_broker().await;
             let order = create_test_order(&trade_store).await;
 
-            broker.submit_order(&order).await.unwrap().await.unwrap();
+            broker.submit_order(&order).await.unwrap();
 
             assert_eq!(client.submitted_orders().await.len(), 1);
         }
 
         #[tokio::test]
-        async fn resolve_fulfillment_at_limit_price_by_default() {
-            let (broker, _, _, _, trade_store) = create_broker().await;
-            let order = create_test_order(&trade_store).await;
-
-            assert_eq!(
-                broker.submit_order(&order).await.unwrap().await.unwrap(),
-                OrderFulfillment::new(Decimal::new(15000, 2), Decimal::ZERO, Currency::Usd),
-            );
-        }
-
-        #[tokio::test]
-        async fn resolve_fulfillment_with_enqueued_value() {
+        async fn persist_external_order() {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_fulfillment(Ok(OrderFulfillment::new(
-                        Decimal::new(15050, 2),
-                        Decimal::new(125, 2),
-                        Currency::Usd,
-                    ))),
-            );
+            let client = Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            ));
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let external_order_store =
+                Arc::new(TursoExternalOrderStore::new(database.clone(), timer));
             let broker = Broker::new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(database, timer)),
+                Arc::new(TursoSizeTickStore::new(database)),
+                external_order_store.clone(),
                 Arc::new(PermanentJobProcessor::new()),
             );
             let order = create_test_order(&trade_store).await;
 
+            broker.submit_order(&order).await.unwrap();
+
             assert_eq!(
-                broker.submit_order(&order).await.unwrap().await.unwrap(),
-                OrderFulfillment::new(Decimal::new(15050, 2), Decimal::new(125, 2), Currency::Usd,),
+                external_order_store
+                    .get(order.id())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .id(),
+                "stub-1",
             );
         }
 
         #[tokio::test]
-        async fn propagate_fulfillment_failure() {
+        async fn propagate_submission_failure() {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
                 StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_fulfillment(Err(BrokerClientError::new("rejected"))),
+                    .enqueue_submission(Err(BrokerClientError::new("rejected"))),
             );
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
             let broker = Broker::new(
@@ -877,7 +868,7 @@ mod tests {
             let order = create_test_order(&trade_store).await;
 
             assert!(matches!(
-                broker.submit_order(&order).await.unwrap().await,
+                broker.submit_order(&order).await,
                 Err(BrokerError::Client(_)),
             ));
         }
@@ -987,7 +978,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            broker.submit_order(&order).await.unwrap().await.unwrap();
+            broker.submit_order(&order).await.unwrap();
 
             order
         }

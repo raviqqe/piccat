@@ -6,6 +6,7 @@ use core::{
     fmt::{self, Display, Formatter},
 };
 use serde::Serialize;
+use uuid::Uuid;
 
 /// A tool error.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -26,6 +27,8 @@ pub enum ToolError {
     Store(String),
     /// A transient job error.
     TransientJob(String),
+    /// An unknown order.
+    UnknownOrder(Uuid),
     /// An unknown tool.
     UnknownTool(String),
 }
@@ -41,6 +44,7 @@ impl Display for ToolError {
             | Self::Store(message)
             | Self::TransientJob(message) => write!(formatter, "{message}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
+            Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
         }
     }

@@ -3,10 +3,10 @@
 mod order_result;
 
 use self::order_result::convert_order_updates;
-use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
+use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
-    BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderFulfillment, OrderSide,
-    OrderType, OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
+    BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
+    OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -32,7 +32,7 @@ use ibapi::{
     subscriptions::Subscription,
 };
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::sync::LazyLock;
 use tracing::{debug, info, warn};
 
@@ -58,6 +58,8 @@ const GENERIC_TICKS: [&str; 5] = [
 ];
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 const FILLED_ORDER_STATUS: &str = "Filled";
+const SUBMITTED_ORDER_STATUSES: &[&str] =
+    &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
 
 macro_rules! handle_notice {
     ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
@@ -472,11 +474,11 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         order: &crate::Order,
         contract: &crate::Contract,
-    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
+    ) -> Result<ExternalOrder, BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
         let order_id = self.client.next_order_id();
-        let subscription = self
+        let mut subscription = self
             .client
             .place_order(
                 order_id,
@@ -491,14 +493,67 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             )
             .await?;
 
-        Ok((
-            ExternalOrder::new(
+        let mut metadata = None;
+        let mut status = None;
+
+        while let Some(order) = subscription.next().await.transpose()? {
+            match order {
+                PlaceOrder::OpenOrder(order) => {
+                    info!(
+                        order_id = order.order_id,
+                        status = order.order_state.status,
+                        "order submission open",
+                    );
+
+                    status = Some(order.order_state.status.clone());
+                    metadata = Some(json!({
+                        "perm_id": order.order.perm_id,
+                        "parent_id": order.order.parent_id,
+                        "client_id": order.order.client_id,
+                        "status": order.order_state.status,
+                    }));
+                }
+                PlaceOrder::OrderStatus(order) => {
+                    info!(
+                        filled = order.filled,
+                        order_id = order.order_id,
+                        perm_id = order.perm_id,
+                        status = order.status,
+                        "order submission status",
+                    );
+
+                    status = Some(order.status.clone());
+                    metadata = Some(json!({
+                        "perm_id": order.perm_id,
+                        "parent_id": order.parent_id,
+                        "client_id": order.client_id,
+                        "status": order.status,
+                    }));
+                }
+                PlaceOrder::Message(notice) => handle_notice!(notice, "order submission"),
+                PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
+            }
+        }
+
+        if status
+            .as_deref()
+            .map(|status| SUBMITTED_ORDER_STATUSES.contains(&status))
+            .unwrap_or_default()
+        {
+            Ok(ExternalOrder::new(
                 order_id.to_string(),
                 BrokerKind::InteractiveBrokers,
-                read_order_metadata(order_id, subscription.clone()).await?,
-            ),
-            Box::pin(wait_for_fulfillment(order_id, subscription)),
-        ))
+                metadata.ok_or_else(|| {
+                    BrokerClientError::new(format!("metadata missing for order {}", order.id()))
+                })?,
+            ))
+        } else {
+            Err(BrokerClientError::new(format!(
+                "submission failed for order {}: {}",
+                order.id(),
+                status.unwrap_or_default()
+            )))
+        }
     }
 
     async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
@@ -550,41 +605,6 @@ fn build_contract(contract: &crate::Contract) -> Contract {
         .build()
 }
 
-async fn read_order_metadata(
-    order_id: i32,
-    mut subscription: Subscription<PlaceOrder>,
-) -> Result<Value, BrokerClientError> {
-    loop {
-        match subscription.next().await.ok_or_else(|| {
-            BrokerClientError::new(format!(
-                "order {order_id} subscription closed before assignment of a permanent ID",
-            ))
-        })?? {
-            PlaceOrder::OrderStatus(status) if status.perm_id != 0 => {
-                return Ok(json!({
-                    "perm_id": status.perm_id,
-                    "parent_id": status.parent_id,
-                    "client_id": status.client_id,
-                    "status": status.status,
-                }));
-            }
-            PlaceOrder::OpenOrder(data) if data.order.perm_id != 0 => {
-                return Ok(json!({
-                    "perm_id": data.order.perm_id,
-                    "parent_id": data.order.parent_id,
-                    "client_id": data.order.client_id,
-                    "status": data.order_state.status,
-                }));
-            }
-            PlaceOrder::Message(notice) => handle_notice!(notice, "order"),
-            PlaceOrder::OrderStatus(_)
-            | PlaceOrder::OpenOrder(_)
-            | PlaceOrder::CommissionReport(_)
-            | PlaceOrder::ExecutionData(_) => {}
-        }
-    }
-}
-
 async fn wait_for_analysis(
     order_id: i32,
     mut subscription: Subscription<PlaceOrder>,
@@ -630,88 +650,6 @@ async fn wait_for_analysis(
     Err(BrokerClientError::new(format!(
         "what-if order {order_id} subscription closed",
     )))
-}
-
-async fn wait_for_fulfillment(
-    order_id: i32,
-    mut subscription: Subscription<PlaceOrder>,
-) -> Result<OrderFulfillment, BrokerClientError> {
-    let mut last_status = None;
-    let mut fill_price = None;
-    let mut commissions = vec![];
-
-    while let Some(order) = subscription.next().await.transpose()? {
-        match order {
-            PlaceOrder::OrderStatus(status) => {
-                info!(
-                    order_id,
-                    perm_id = status.perm_id,
-                    status = status.status,
-                    filled = status.filled,
-                    "order status",
-                );
-
-                if status.status == FILLED_ORDER_STATUS {
-                    fill_price = Some(status.average_fill_price);
-                }
-
-                last_status = Some(status.status);
-            }
-            PlaceOrder::Message(notice) => handle_notice!(notice, "order {order_id}"),
-            PlaceOrder::OpenOrder(data) => {
-                info!(
-                    order_id,
-                    perm_id = data.order.perm_id,
-                    status = data.order_state.status,
-                    "open order"
-                );
-            }
-            PlaceOrder::ExecutionData(data) => {
-                info!(
-                    execution_id = data.execution.execution_id,
-                    order_id = data.execution.order_id,
-                    "execution data received"
-                );
-            }
-            PlaceOrder::CommissionReport(report) => {
-                info!(
-                    commission = report.commission,
-                    commission_currency = report.currency,
-                    execution_id = report.execution_id,
-                    "commission report received"
-                );
-
-                commissions.push((
-                    Decimal::try_from(report.commission)?,
-                    report.currency.parse()?,
-                ));
-            }
-        }
-    }
-
-    if let Some((_, currency)) = commissions.first()
-        && !commissions.iter().all(|(_, other)| other == currency)
-    {
-        Err(BrokerClientError::new(format!(
-            "commissions in mixed currencies for order {order_id}",
-        )))
-    } else if let Some(price) = fill_price
-        && last_status.as_deref() == Some(FILLED_ORDER_STATUS)
-    {
-        Ok(OrderFulfillment::new(
-            price.try_into()?,
-            commissions.iter().map(|(commission, _)| *commission).sum(),
-            commissions
-                .first()
-                .map(|(_, currency)| *currency)
-                .unwrap_or_default(),
-        ))
-    } else {
-        Err(BrokerClientError::new(format!(
-            "order {order_id} failed: {}",
-            last_status.unwrap_or_default()
-        )))
-    }
 }
 
 impl From<OrderSide> for Action {

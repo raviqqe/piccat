@@ -18,13 +18,9 @@ use crate::{
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
-use core::{future::Future, pin::Pin};
+use core::pin::Pin;
 use futures::Stream;
 use rust_decimal::Decimal;
-
-/// A future of an order fulfillment.
-pub type OrderFulfillmentFuture =
-    Pin<Box<dyn Future<Output = Result<OrderFulfillment, BrokerClientError>> + Send>>;
 
 /// An order result entry.
 pub type OrderResultEntry = (String, Result<OrderFulfillment, String>);
@@ -67,7 +63,7 @@ pub trait BrokerClient {
         &self,
         order: &Order,
         contract: &Contract,
-    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError>;
+    ) -> Result<ExternalOrder, BrokerClientError>;
 
     /// Returns order results.
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError>;

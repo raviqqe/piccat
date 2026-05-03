@@ -4,11 +4,10 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, Order, OrderAnalysis,
-    OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
+    Contract, ContractId, Currency, MarketData, MarketDataHistory, OrderAnalysis, OrderFulfillment,
+    OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
     permanent_job_processor::PermanentJobProcessor,
-    store::StoreError,
     timer::Timer,
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
@@ -17,10 +16,8 @@ use crate::{
         ToolOutput,
     },
     trade_store::TradeStore,
-    transient_job_processor::TransientJobProcessor,
 };
 use alloc::{collections::BTreeMap, sync::Arc};
-use core::future::Future;
 use futures::{Stream, StreamExt, future::try_join_all, pin_mut};
 use opentelemetry::{
     KeyValue,
@@ -74,27 +71,28 @@ pub struct ToolExecutor {
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
-    transient_job_processor: Arc<TransientJobProcessor>,
     config: ToolExecutorConfig,
     metrics: Arc<Metrics>,
 }
 
 impl ToolExecutor {
     /// Creates a tool executor.
-    #[expect(clippy::too_many_arguments)]
     pub async fn try_new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
-        transient_job_processor: Arc<TransientJobProcessor>,
         permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
     ) -> Result<Self, BrokerError> {
+        let metrics = Arc::new(Metrics::new(meter));
+
         permanent_job_processor.spawn(Self::process_order_results(
             broker.order_results().await?,
+            broker.clone(),
             trade_store.clone(),
+            metrics.clone(),
         ))?;
 
         Ok(Self {
@@ -102,19 +100,57 @@ impl ToolExecutor {
             total_value_calculator,
             timer,
             trade_store,
-            transient_job_processor,
             config,
-            metrics: Arc::new(Metrics::new(meter)),
+            metrics,
         })
     }
 
     async fn process_order_results(
         stream: impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>>,
+        broker: Arc<Broker>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        metrics: Arc<Metrics>,
     ) -> Result<(), ToolError> {
         pin_mut!(stream);
 
         while let Some((order_id, result)) = stream.next().await.transpose()? {
+            let (order, _) = trade_store
+                .order_result(order_id)
+                .await?
+                .ok_or(ToolError::UnknownOrder(order_id))?;
+            let contract = broker.get_contract(order.contract_id()).await?;
+            let quantity = order.quantity().try_into()?;
+            let attributes = [
+                KeyValue::new("symbol", contract.symbol().to_owned()),
+                KeyValue::new("exchange", contract.exchange().to_owned()),
+                KeyValue::new("side", order.side().to_string()),
+            ];
+
+            match &result {
+                Ok(fulfillment) => {
+                    metrics.orders_fulfilled.add(1, &attributes);
+                    metrics.order_quantity_fulfilled.add(quantity, &attributes);
+
+                    info!(
+                        order_id = %order.id(),
+                        price = %fulfillment.price(),
+                        commission = %fulfillment.commission(),
+                        commission_currency = %fulfillment.commission_currency(),
+                        "order fulfillment succeeded",
+                    );
+                }
+                Err(error) => {
+                    metrics.orders_cancelled.add(1, &attributes);
+                    metrics.order_quantity_cancelled.add(quantity, &attributes);
+
+                    warn!(
+                        order_id = %order.id(),
+                        %error,
+                        "order fulfillment failed",
+                    );
+                }
+            }
+
             trade_store.update_order_result(order_id, &result).await?;
         }
 
@@ -356,30 +392,27 @@ impl ToolExecutor {
         self.metrics.orders.add(1, &attributes);
         self.metrics.order_quantity.add(quantity, &attributes);
 
-        let fulfillment = match self.broker.submit_order(&order).await {
-            Ok(future) => future,
-            Err(error) => {
-                self.trade_store
-                    .update_order_result(order.id(), &Err(error.to_string()))
-                    .await?;
+        if let Err(error) = self.broker.submit_order(&order).await {
+            self.trade_store
+                .update_order_result(order.id(), &Err(error.to_string()))
+                .await?;
 
-                self.metrics.orders_failed.add(1, &attributes);
-                self.metrics
-                    .order_quantity_failed
-                    .add(quantity, &attributes);
+            self.metrics.orders_failed.add(1, &attributes);
+            self.metrics
+                .order_quantity_failed
+                .add(quantity, &attributes);
 
-                warn!(
-                    side = %order.side(),
-                    type = %order.r#type(),
-                    quantity = %order.quantity(),
-                    contract_id = %order.contract_id(),
-                    %error,
-                    "order submission failed",
-                );
+            warn!(
+                side = %order.side(),
+                type = %order.r#type(),
+                quantity = %order.quantity(),
+                contract_id = %order.contract_id(),
+                %error,
+                "order submission failed",
+            );
 
-                return Err(error.into());
-            }
-        };
+            return Err(error.into());
+        }
 
         self.metrics.orders_submitted.add(1, &attributes);
         self.metrics
@@ -393,16 +426,6 @@ impl ToolExecutor {
             contract_id = %order.contract_id(),
             "order submission succeeded",
         );
-
-        self.transient_job_processor
-            .spawn(Self::resolve_fulfillment(
-                fulfillment,
-                order.clone(),
-                attributes,
-                quantity,
-                self.trade_store.clone(),
-                self.metrics.clone(),
-            ))?;
 
         Ok(OrderResultOutput {
             order,
@@ -432,44 +455,6 @@ impl ToolExecutor {
             .total_value_calculator
             .total_values(&self.broker.portfolio().await?)
             .await?)
-    }
-
-    async fn resolve_fulfillment<const N: usize>(
-        fulfillment: impl Future<Output = Result<OrderFulfillment, BrokerError>>,
-        order: Order,
-        attributes: [KeyValue; N],
-        quantity: f64,
-        trade_store: Arc<dyn TradeStore + Send + Sync>,
-        metrics: Arc<Metrics>,
-    ) -> Result<(), StoreError> {
-        let result = fulfillment.await.map_err(|error| error.to_string());
-
-        match &result {
-            Ok(fulfillment) => {
-                metrics.orders_fulfilled.add(1, &attributes);
-                metrics.order_quantity_fulfilled.add(quantity, &attributes);
-
-                info!(
-                    order_id = %order.id(),
-                    price = %fulfillment.price(),
-                    commission = %fulfillment.commission(),
-                    commission_currency = %fulfillment.commission_currency(),
-                    "order fulfillment succeeded",
-                )
-            }
-            Err(error) => {
-                metrics.orders_cancelled.add(1, &attributes);
-                metrics.order_quantity_cancelled.add(quantity, &attributes);
-
-                warn!(
-                    order_id = %order.id(),
-                    %error,
-                    "order fulfillment failed",
-                )
-            }
-        }
-
-        trade_store.update_order_result(order.id(), &result).await
     }
 
     async fn validate_order(&self, input: &OrderSubmissionInput) -> Result<(), ToolError> {
@@ -635,7 +620,6 @@ mod tests {
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
         permanent_job_processor::PermanentJobProcessor, store::turso::create_test_database,
         timer::StubTimer, tool::OrderResultListInput,
-        transient_job_processor::TransientJobProcessor,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::{DateTime, Utc};
@@ -745,7 +729,6 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store.clone(),
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1118,36 +1101,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_order_result_on_fulfillment() {
-        let (executor, store, _) = create_executor_with_client(
-            vec![Utc::now(); 3],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_fulfillment(
-                Ok(OrderFulfillment::new(
-                    Decimal::new(150_25, 2),
-                    Decimal::new(1_25, 2),
-                    Currency::Usd,
-                )),
-            ),
-        )
-        .await;
-
-        let output = executor.execute(&submit_limit_order_input()).await;
-
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
-            panic!("expected submit order success");
-        };
-
-        assert_eq!(
-            wait_for_order_result(&store, status.order.id()).await,
-            Ok(OrderFulfillment::new(
-                Decimal::new(150_25, 2),
-                Decimal::new(1_25, 2),
-                Currency::Usd,
-            )),
-        );
-    }
-
-    #[tokio::test]
     async fn persist_order_result_from_broker_stream() {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
@@ -1201,7 +1154,6 @@ mod tests {
             Arc::new(TotalValueCalculator::new(broker)),
             timer,
             trade_store.clone(),
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1221,10 +1173,78 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_order_result_on_fulfillment_failure() {
+    async fn persist_order_failure_from_broker_stream() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
+
+        let order = trade_store
+            .create_order(
+                &OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                "registering an order to test the failure path of the broker order result stream",
+                false,
+            )
+            .await
+            .unwrap();
+        external_order_store
+            .create(
+                order.id(),
+                &ExternalOrder::new("ext-failure".into(), BrokerKind::Stub, Default::default()),
+            )
+            .await
+            .unwrap();
+
+        let broker = Arc::new(Broker::new(
+            Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Ok(("ext-failure".into(), Err("cancelled".into())))),
+            ),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
+            external_order_store,
+            Arc::new(PermanentJobProcessor::new()),
+        ));
+
+        let _executor = ToolExecutor::try_new(
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
+            timer,
+            trade_store.clone(),
+            Arc::new(PermanentJobProcessor::new()),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            wait_for_order_result(&trade_store, order.id()).await,
+            Err("cancelled".into()),
+        );
+    }
+
+    #[tokio::test]
+    async fn update_order_result_on_submission_failure() {
+        let from = Utc::now();
         let (executor, store, _) = create_executor_with_client(
-            vec![Utc::now(); 3],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_fulfillment(
+            vec![from; 3],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_submission(
                 Err(crate::broker_client::BrokerClientError::new("rejected")),
             ),
         )
@@ -1232,13 +1252,24 @@ mod tests {
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
-            panic!("expected submit order success");
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
+            panic!("expected submission failure");
         };
+        assert!(error.to_string().contains("rejected"));
 
-        let result = wait_for_order_result(&store, status.order.id()).await;
-        let error = result.expect_err("expected fulfillment failure");
-        assert!(error.contains("rejected"), "unexpected error: {error}");
+        let results = store
+            .order_results(from - chrono::Duration::seconds(1), Utc::now())
+            .await
+            .unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert!(
+            results[0]
+                .1
+                .as_ref()
+                .expect_err("expected failure result")
+                .contains("rejected"),
+        );
     }
 
     #[tokio::test]
@@ -1300,7 +1331,6 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1385,7 +1415,6 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
@@ -1532,7 +1561,6 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1768,7 +1796,6 @@ mod tests {
             total_value_calculator,
             timer.clone(),
             trade_store,
-            Arc::new(TransientJobProcessor::new()),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),

@@ -9,8 +9,7 @@ use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
     JsonAiClientAdapter, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore,
-    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, health_check,
+    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -318,7 +317,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
-    let transient_job_processor = Arc::new(TransientJobProcessor::new());
 
     let broker = Arc::new(Broker::new(
         Arc::new(
@@ -356,7 +354,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         total_value_calculator,
         timer.clone(),
         trade_store,
-        transient_job_processor.clone(),
         permanent_job_processor.clone(),
         ToolExecutorConfig::new(
             currencies.clone(),
@@ -387,7 +384,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = agent.run() => result?,
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
-        result = transient_job_processor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 

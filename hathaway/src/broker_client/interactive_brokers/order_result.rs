@@ -32,7 +32,7 @@ impl OrderUpdateHandler {
                     order_id = status.order_id,
                     perm_id = status.perm_id,
                     status = status.status,
-                    "order status",
+                    "order update status",
                 );
 
                 if TERMINAL_TERMINAL_ORDER_STATUSES.contains(&&*status.status) {

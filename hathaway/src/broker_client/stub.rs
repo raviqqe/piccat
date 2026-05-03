@@ -1,9 +1,9 @@
 //! A stub broker client.
 
-use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
+use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
-    BrokerKind, Contract, ContractValue, Currency, Order, OrderAnalysis, OrderFulfillment,
-    OrderType, OrderValue, Position, TickSet,
+    BrokerKind, Contract, ContractValue, Currency, Order, OrderAnalysis, OrderValue, Position,
+    TickSet,
     broker_client::{OrderResultEntry, OrderResultStream},
 };
 use alloc::collections::{BTreeMap, VecDeque};
@@ -25,7 +25,7 @@ pub struct StubBrokerClient {
     submitted_orders: Mutex<Vec<Order>>,
     cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
-    fulfillments: Mutex<VecDeque<Result<OrderFulfillment, BrokerClientError>>>,
+    submissions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
@@ -45,7 +45,7 @@ impl StubBrokerClient {
             submitted_orders: Default::default(),
             cancelled_orders: Default::default(),
             analyzed_orders: Default::default(),
-            fulfillments: Default::default(),
+            submissions: Default::default(),
             analyses: Default::default(),
             cancellations: Default::default(),
             order_results: Default::default(),
@@ -53,12 +53,9 @@ impl StubBrokerClient {
         }
     }
 
-    /// Queues a fulfillment to resolve the next order submission with.
-    pub fn enqueue_fulfillment(
-        mut self,
-        fulfillment: Result<OrderFulfillment, BrokerClientError>,
-    ) -> Self {
-        self.fulfillments.get_mut().push_back(fulfillment);
+    /// Queues a result to surface from the next order submission.
+    pub fn enqueue_submission(mut self, result: Result<(), BrokerClientError>) -> Self {
+        self.submissions.get_mut().push_back(result);
         self
     }
 
@@ -151,25 +148,21 @@ impl BrokerClient for StubBrokerClient {
     async fn submit_order(
         &self,
         order: &Order,
-        contract: &Contract,
-    ) -> Result<(ExternalOrder, OrderFulfillmentFuture), BrokerClientError> {
+        _contract: &Contract,
+    ) -> Result<ExternalOrder, BrokerClientError> {
         let mut orders = self.submitted_orders.lock().await;
         orders.push(order.clone());
 
-        let fulfillment = self
-            .fulfillments
+        self.submissions
             .lock()
             .await
             .pop_front()
-            .unwrap_or_else(|| Ok(default_fulfillment(order.r#type(), contract.currency())));
+            .unwrap_or(Ok(()))?;
 
-        Ok((
-            ExternalOrder::new(
-                format!("stub-{}", orders.len()),
-                BrokerKind::Stub,
-                Value::Null,
-            ),
-            Box::pin(async move { fulfillment }),
+        Ok(ExternalOrder::new(
+            format!("stub-{}", orders.len()),
+            BrokerKind::Stub,
+            Value::Null,
         ))
     }
 
@@ -196,15 +189,4 @@ impl BrokerClient for StubBrokerClient {
             .pop_front()
             .unwrap_or_else(|| Ok(OrderAnalysis::new(Decimal::ZERO, contract.currency())))
     }
-}
-
-fn default_fulfillment(r#type: OrderType, currency: Currency) -> OrderFulfillment {
-    OrderFulfillment::new(
-        match r#type {
-            OrderType::Limit { price } => price,
-            OrderType::Market => Decimal::ZERO,
-        },
-        Decimal::ZERO,
-        currency,
-    )
 }
