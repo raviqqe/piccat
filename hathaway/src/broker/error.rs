@@ -19,6 +19,8 @@ pub enum BrokerError {
     ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
     ContractNotSubscribed(ContractId),
+    /// An external order not found.
+    ExternalOrderNotFound(String),
     /// An order not found.
     OrderNotFound(Uuid),
     /// A permanent job error.
@@ -45,8 +47,11 @@ impl Display for BrokerError {
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
-            Self::OrderNotFound(order_id) => {
-                write!(formatter, "order {order_id} not found at broker")
+            Self::ExternalOrderNotFound(id) => {
+                write!(formatter, "external order {id} not found")
+            }
+            Self::OrderNotFound(id) => {
+                write!(formatter, "order {id} not found")
             }
             Self::PermanentJob(error) => {
                 write!(formatter, "permanent job processor: {error}")
@@ -128,7 +133,15 @@ mod tests {
 
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
-            format!("order {id} not found at broker"),
+            format!("order {id} not found"),
+        );
+    }
+
+    #[test]
+    fn display_external_order_not_found() {
+        assert_eq!(
+            BrokerError::ExternalOrderNotFound("ext-1".into()).to_string(),
+            "external order ext-1 not found",
         );
     }
 

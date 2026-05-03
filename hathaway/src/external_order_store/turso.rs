@@ -73,6 +73,26 @@ impl ExternalOrderStore for TursoExternalOrderStore {
             None
         })
     }
+
+    async fn resolve_id(&self, external_id: &str) -> Result<Option<Uuid>, StoreError> {
+        let connection = self.database.connect()?;
+        let mut rows = connection
+            .query(
+                "select order_id from external_orders where external_id = ?1 \
+                 order by created_at desc limit 1",
+                [external_id.to_owned()],
+            )
+            .await?;
+
+        rows.next()
+            .await?
+            .map(|row| {
+                text_column(&row, 0)?
+                    .parse::<Uuid>()
+                    .map_err(|error| StoreError::new(format!("invalid order id: {error}")))
+            })
+            .transpose()
+    }
 }
 
 #[cfg(test)]

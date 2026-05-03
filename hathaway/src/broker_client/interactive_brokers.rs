@@ -1,9 +1,12 @@
 //! A broker client for the Interactive Brokers TWS API.
 
+mod order_result;
+
+use self::order_result::convert_order_updates;
 use super::{BrokerClient, BrokerClientError, ExternalOrder, OrderFulfillmentFuture};
 use crate::{
     BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderFulfillment, OrderSide,
-    OrderType, OrderValue, Position, Tick, TickSet, TimeInForce,
+    OrderType, OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -455,6 +458,14 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                     .await?,
             )),
         ))
+    }
+
+    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
+        debug!("subscribing to order updates");
+
+        Ok(Box::pin(convert_order_updates(
+            self.client.order_update_stream().await?,
+        )))
     }
 
     async fn submit_order(

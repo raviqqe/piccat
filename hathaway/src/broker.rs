@@ -12,13 +12,16 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
-use core::future::Future;
-use futures::{StreamExt, future::try_join_all};
+use core::{future::Future, time::Duration};
+use futures::{Stream, StreamExt, future::try_join_all, stream};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
-use tokio::{sync::Mutex, try_join};
+use tokio::{sync::Mutex, time::sleep, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
+
+const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
+const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
 
 /// A broker.
 pub struct Broker {
@@ -303,6 +306,50 @@ impl Broker {
             .await?;
 
         Ok(async move { Ok(fulfillment.await?) })
+    }
+
+    /// Returns order results.
+    pub async fn order_results(
+        &self,
+    ) -> Result<
+        impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>>,
+        BrokerError,
+    > {
+        Ok(Box::pin(stream::unfold(
+            (
+                self.client.order_results().await?,
+                self.external_order_store.clone(),
+            ),
+            |(mut subscription, external_order_store)| async move {
+                Some((
+                    match subscription.next().await? {
+                        Ok((external_id, fulfillment)) => {
+                            let mut retries = 0;
+
+                            loop {
+                                match external_order_store.resolve_id(&external_id).await {
+                                    Ok(Some(id)) => break Ok((id, fulfillment)),
+                                    Ok(None) => {
+                                        retries += 1;
+
+                                        if retries >= MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
+                                            break Err(BrokerError::ExternalOrderNotFound(
+                                                external_id,
+                                            ));
+                                        }
+
+                                        sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await
+                                    }
+                                    Err(error) => break Err(error.into()),
+                                }
+                            }
+                        }
+                        Err(error) => Err(error.into()),
+                    },
+                    (subscription, external_order_store),
+                ))
+            },
+        )))
     }
 
     /// Cancels an order.
@@ -1011,6 +1058,159 @@ mod tests {
 
             assert!(matches!(
                 broker.cancel_order(order.id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+    }
+
+    mod order_results {
+        use super::*;
+        use crate::{
+            BrokerKind, ExternalOrder, ExternalOrderStore, broker_client::BrokerClientError,
+        };
+
+        async fn create_broker_with_client(
+            client: Arc<StubBrokerClient>,
+        ) -> (Broker, Arc<TursoTradeStore>, Arc<TursoExternalOrderStore>) {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let external_order_store =
+                Arc::new(TursoExternalOrderStore::new(database.clone(), timer));
+
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database)),
+                external_order_store.clone(),
+                Arc::new(PermanentJobProcessor::new()),
+            );
+
+            (broker, trade_store, external_order_store)
+        }
+
+        async fn register_external_order(
+            trade_store: &TursoTradeStore,
+            external_order_store: &TursoExternalOrderStore,
+            external_id: &str,
+        ) -> Uuid {
+            let order = trade_store
+                .create_order(
+                    &OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(1, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "registering for external order lookup",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            external_order_store
+                .create(
+                    order.id(),
+                    &ExternalOrder::new(
+                        external_id.into(),
+                        BrokerKind::Stub,
+                        serde_json::Value::Null,
+                    ),
+                )
+                .await
+                .unwrap();
+
+            order.id()
+        }
+
+        #[tokio::test]
+        async fn return_empty_stream_by_default() {
+            let (broker, ..) = create_broker().await;
+
+            assert!(broker.order_results().await.unwrap().next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn resolve_external_id_to_internal_id() {
+            let fulfillment = OrderFulfillment::new(
+                Decimal::new(150_25, 2),
+                Decimal::new(1_25, 2),
+                Currency::Usd,
+            );
+            let (broker, trade_store, external_order_store) = create_broker_with_client(Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Ok(("ext-1".into(), Ok(fulfillment.clone())))),
+            ))
+            .await;
+            let order_id =
+                register_external_order(&trade_store, &external_order_store, "ext-1").await;
+
+            let mut stream = broker.order_results().await.unwrap();
+
+            assert_eq!(
+                stream.next().await.unwrap().unwrap(),
+                (order_id, Ok(fulfillment)),
+            );
+            assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn resolve_failure_result() {
+            let (broker, trade_store, external_order_store) = create_broker_with_client(Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Ok(("ext-2".into(), Err("rejected".into())))),
+            ))
+            .await;
+            let order_id =
+                register_external_order(&trade_store, &external_order_store, "ext-2").await;
+
+            assert_eq!(
+                broker
+                    .order_results()
+                    .await
+                    .unwrap()
+                    .next()
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                (order_id, Err("rejected".into())),
+            );
+        }
+
+        #[tokio::test]
+        async fn retry_until_external_id_resolves() {
+            let fulfillment = OrderFulfillment::new(
+                Decimal::new(150_25, 2),
+                Decimal::new(1_25, 2),
+                Currency::Usd,
+            );
+            let (broker, trade_store, external_order_store) = create_broker_with_client(Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Ok(("delayed".into(), Ok(fulfillment.clone())))),
+            ))
+            .await;
+            let mut stream = broker.order_results().await.unwrap();
+
+            let (item, order_id) = tokio::join!(stream.next(), async {
+                sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL / 2).await;
+                register_external_order(&trade_store, &external_order_store, "delayed").await
+            });
+
+            assert_eq!(item.unwrap().unwrap(), (order_id, Ok(fulfillment)));
+        }
+
+        #[tokio::test]
+        async fn propagate_client_error() {
+            let (broker, ..) = create_broker_with_client(Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Err(BrokerClientError::new("connection lost"))),
+            ))
+            .await;
+
+            assert!(matches!(
+                broker.order_results().await.unwrap().next().await.unwrap(),
                 Err(BrokerError::Client(_)),
             ));
         }

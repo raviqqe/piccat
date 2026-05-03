@@ -53,6 +53,56 @@ macro_rules! external_order_store_tests {
 
             assert_eq!(store.get(Uuid::now_v7()).await.unwrap(), None);
         }
+
+        #[tokio::test]
+        async fn resolve_internal_id_by_external_id() {
+            let (contract_store, trade_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = trade_store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "intraday momentum",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            store
+                .create(
+                    order.id(),
+                    &ExternalOrder::new(
+                        "ext-2".into(),
+                        BrokerKind::InteractiveBrokers,
+                        json!({}),
+                    ),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(store.resolve_id("ext-2").await.unwrap(), Some(order.id()));
+        }
+
+        #[tokio::test]
+        async fn return_none_when_resolving_unknown_external_id() {
+            let (_contract_store, _trade_store, store) = $create_stores;
+
+            assert!(store.resolve_id("missing").await.unwrap().is_none());
+        }
     };
 }
 
