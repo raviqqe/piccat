@@ -7,6 +7,7 @@ use crate::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, Order, OrderAnalysis,
     OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
+    permanent_job_processor::PermanentJobProcessor,
     store::StoreError,
     timer::Timer,
     tool::{
@@ -20,7 +21,7 @@ use crate::{
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::future::Future;
-use futures::future::try_join_all;
+use futures::{Stream, StreamExt, future::try_join_all, pin_mut};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Meter},
@@ -29,6 +30,7 @@ use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tokio::try_join;
 use tracing::{error, info, warn};
+use uuid::Uuid;
 
 struct Metrics {
     tools: Counter<u64>,
@@ -79,16 +81,23 @@ pub struct ToolExecutor {
 
 impl ToolExecutor {
     /// Creates a tool executor.
-    pub fn new(
+    #[expect(clippy::too_many_arguments)]
+    pub async fn new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
+        permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, BrokerError> {
+        permanent_job_processor.spawn(Self::process_order_results(
+            broker.order_results().await?,
+            trade_store.clone(),
+        ))?;
+
+        Ok(Self {
             broker,
             total_value_calculator,
             timer,
@@ -96,7 +105,20 @@ impl ToolExecutor {
             transient_job_processor,
             config,
             metrics: Arc::new(Metrics::new(meter)),
+        })
+    }
+
+    async fn process_order_results(
+        stream: impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>>,
+        trade_store: Arc<dyn TradeStore + Send + Sync>,
+    ) -> Result<(), ToolError> {
+        pin_mut!(stream);
+
+        while let Some((order_id, result)) = stream.next().await.transpose()? {
+            trade_store.update_order_result(order_id, &result).await?;
         }
+
+        Ok(())
     }
 
     /// Executes a tool.
@@ -724,6 +746,7 @@ mod tests {
             timer,
             trade_store.clone(),
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -731,7 +754,9 @@ mod tests {
                 Decimal::new(5, 2),
             ),
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -1123,6 +1148,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn persist_order_result_from_broker_stream() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
+
+        let order = trade_store
+            .create_order(
+                &OrderValue::new(
+                    sample_contract().id(),
+                    OrderSide::Buy,
+                    OrderType::Market,
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                "registering an order to test the broker order result stream consumer",
+                false,
+            )
+            .await
+            .unwrap();
+        external_order_store
+            .create(
+                order.id(),
+                &ExternalOrder::new("ext-stream".into(), BrokerKind::Stub, Default::default()),
+            )
+            .await
+            .unwrap();
+
+        let fulfillment = OrderFulfillment::new(
+            Decimal::new(150_25, 2),
+            Decimal::new(1_25, 2),
+            Currency::Usd,
+        );
+        let broker = Arc::new(Broker::new(
+            Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_order_result(Ok(("ext-stream".into(), Ok(fulfillment.clone())))),
+            ),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database)),
+            external_order_store,
+            Arc::new(PermanentJobProcessor::new()),
+        ));
+
+        let _executor = ToolExecutor::new(
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
+            timer,
+            trade_store.clone(),
+            Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            wait_for_order_result(&trade_store, order.id()).await,
+            Ok(fulfillment),
+        );
+    }
+
+    #[tokio::test]
     async fn update_order_result_on_fulfillment_failure() {
         let (executor, store, _) = create_executor_with_client(
             vec![Utc::now(); 3],
@@ -1203,6 +1301,7 @@ mod tests {
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1210,7 +1309,9 @@ mod tests {
                 Decimal::new(5, 2),
             ),
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -1285,6 +1386,7 @@ mod tests {
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
                 50,
@@ -1292,7 +1394,9 @@ mod tests {
                 min_cash_reserve_ratio,
             ),
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
 
         for contract_id in [sample_contract().id(), jpy_contract().id()] {
             price_tick_store
@@ -1429,6 +1533,7 @@ mod tests {
             timer,
             trade_store,
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1436,7 +1541,9 @@ mod tests {
                 Decimal::new(5, 2),
             ),
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
 
         let output = executor
             .execute(&ToolCall::new(
@@ -1662,6 +1769,7 @@ mod tests {
             timer.clone(),
             trade_store,
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
@@ -1669,7 +1777,9 @@ mod tests {
                 Decimal::new(5, 2),
             ),
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
         let input = ToolCall::new(
             "call-6".into(),
             ToolInput::SleepCommand(SleepInput {

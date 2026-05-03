@@ -357,6 +357,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         timer.clone(),
         trade_store,
         transient_job_processor.clone(),
+        permanent_job_processor.clone(),
         ToolExecutorConfig::new(
             currencies.clone(),
             arguments.min_rationale_length,
@@ -364,7 +365,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.min_cash_reserve,
         ),
         &meter,
-    );
+    )
+    .await?;
 
     let agent = Agent::new(
         executor,

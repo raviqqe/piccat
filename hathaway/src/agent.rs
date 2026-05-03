@@ -226,9 +226,12 @@ mod tests {
             Arc::new(StubTimer::new(vec![])),
             trade_store,
             Arc::new(TransientJobProcessor::new()),
+            Arc::new(PermanentJobProcessor::new()),
             executor_config,
             &opentelemetry::global::meter("hathaway"),
-        );
+        )
+        .await
+        .unwrap();
 
         for (contract_id, tick) in price_ticks {
             price_tick_store

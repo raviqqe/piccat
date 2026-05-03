@@ -4,15 +4,18 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
-use tokio::{sync::mpsc::error::SendError, task::JoinHandle};
+use tokio::{
+    sync::mpsc::error::SendError,
+    task::{JoinError, JoinHandle},
+};
 
 /// A transient job error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum TransientJobError {
-    /// A job failure.
-    Failed(String),
-    /// A job panic.
-    Panic(String),
+    /// A job error.
+    Job(String),
+    /// A join error.
+    Join(String),
     /// A channel send failure.
     Send(String),
 }
@@ -20,7 +23,7 @@ pub enum TransientJobError {
 impl Display for TransientJobError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::Failed(message) | Self::Panic(message) | Self::Send(message) => {
+            Self::Job(message) | Self::Join(message) | Self::Send(message) => {
                 write!(formatter, "{message}")
             }
         }
@@ -28,6 +31,12 @@ impl Display for TransientJobError {
 }
 
 impl Error for TransientJobError {}
+
+impl From<JoinError> for TransientJobError {
+    fn from(error: JoinError) -> Self {
+        Self::Join(error.to_string())
+    }
+}
 
 impl From<SendError<JoinHandle<Result<(), String>>>> for TransientJobError {
     fn from(error: SendError<JoinHandle<Result<(), String>>>) -> Self {
@@ -42,15 +51,15 @@ mod tests {
     #[test]
     fn display_failed() {
         assert_eq!(
-            TransientJobError::Failed("store: timeout".into()).to_string(),
+            TransientJobError::Job("store: timeout".into()).to_string(),
             "store: timeout",
         );
     }
 
     #[test]
-    fn display_panic() {
+    fn display_join() {
         assert_eq!(
-            TransientJobError::Panic("test panic".into()).to_string(),
+            TransientJobError::Join("test panic".into()).to_string(),
             "test panic",
         );
     }
