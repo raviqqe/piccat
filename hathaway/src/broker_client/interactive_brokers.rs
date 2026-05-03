@@ -97,7 +97,7 @@ pub struct InteractiveBrokersBrokerClient {
 
 impl InteractiveBrokersBrokerClient {
     /// Creates a broker client.
-    pub async fn new(
+    pub async fn try_new(
         address: &str,
         client_id: i32,
         account_id: &str,
@@ -858,7 +858,7 @@ mod tests {
         const ACCOUNT_ID: &str = "DU0000000";
 
         async fn create_client(client_id: i32) -> InteractiveBrokersBrokerClient {
-            InteractiveBrokersBrokerClient::new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID, false)
+            InteractiveBrokersBrokerClient::try_new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID, false)
                 .await
                 .unwrap()
         }

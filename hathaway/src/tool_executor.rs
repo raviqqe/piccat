@@ -82,7 +82,7 @@ pub struct ToolExecutor {
 impl ToolExecutor {
     /// Creates a tool executor.
     #[expect(clippy::too_many_arguments)]
-    pub async fn new(
+    pub async fn try_new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
@@ -740,7 +740,7 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             timer,
@@ -1196,7 +1196,7 @@ mod tests {
             Arc::new(PermanentJobProcessor::new()),
         ));
 
-        let _executor = ToolExecutor::new(
+        let _executor = ToolExecutor::try_new(
             broker.clone(),
             Arc::new(TotalValueCalculator::new(broker)),
             timer,
@@ -1295,7 +1295,7 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             timer,
@@ -1380,7 +1380,7 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             timer,
@@ -1527,7 +1527,7 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             timer,
@@ -1763,7 +1763,7 @@ mod tests {
             Arc::new(PermanentJobProcessor::new()),
         ));
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = ToolExecutor::new(
+        let executor = ToolExecutor::try_new(
             broker,
             total_value_calculator,
             timer.clone(),

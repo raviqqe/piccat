@@ -24,7 +24,7 @@ pub struct AwsSecretStore {
 
 impl AwsSecretStore {
     /// Creates a store.
-    pub async fn new() -> Result<Self, SecretError> {
+    pub async fn try_new() -> Result<Self, SecretError> {
         Ok(Self {
             client: Client::new(
                 &aws_config::defaults(aws_config::BehaviorVersion::latest())
@@ -103,7 +103,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_store() {
-        AwsSecretStore::new().await.unwrap();
+        AwsSecretStore::try_new().await.unwrap();
     }
 
     mod resolve {

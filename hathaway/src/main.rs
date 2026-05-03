@@ -260,7 +260,7 @@ fn initialize_telemetry(
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let secret_store = cfg_select! {
-        feature = "aws" => { hathaway::AwsSecretStore::new().await? }
+        feature = "aws" => { hathaway::AwsSecretStore::try_new().await? }
         _ => { hathaway::EnvironmentSecretStore::new() }
     };
 
@@ -313,7 +313,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let _cache = cfg_select! {
-        feature = "valkey" => { hathaway::ValkeyCache::new(&arguments.valkey_url).await? }
+        feature = "valkey" => { hathaway::ValkeyCache::try_new(&arguments.valkey_url).await? }
         _ => { hathaway::MemoryCache::new() }
     };
 
@@ -322,7 +322,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let broker = Arc::new(Broker::new(
         Arc::new(
-            InteractiveBrokersBrokerClient::new(
+            InteractiveBrokersBrokerClient::try_new(
                 &arguments.ib_gateway_address,
                 arguments.ib_client_id,
                 &secret_store.get("ib_account_id").await?,
@@ -351,7 +351,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
-    let executor = ToolExecutor::new(
+    let executor = ToolExecutor::try_new(
         broker,
         total_value_calculator,
         timer.clone(),
