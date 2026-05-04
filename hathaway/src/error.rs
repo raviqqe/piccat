@@ -1,8 +1,7 @@
 //! Error types.
 
 use crate::{
-    AiClientError, BrokerError, CacheError, PermanentJobError, PortfolioError, SecretError,
-    StoreError, TransientJobError,
+    AiClientError, BrokerError, CacheError, JobError, PortfolioError, SecretError, StoreError,
 };
 use core::{
     error::Error as StdError,
@@ -28,8 +27,8 @@ pub enum Error {
         /// A minimum ratio.
         min_ratio: Decimal,
     },
-    /// A permanent job failure.
-    PermanentJob(PermanentJobError),
+    /// A job failure.
+    Job(JobError),
     /// Missing market data for a symbol.
     MissingMarketData(String),
     /// A portfolio error.
@@ -59,8 +58,6 @@ pub enum Error {
     Secret(SecretError),
     /// A trade store error.
     Store(StoreError),
-    /// A transient job failure.
-    TransientJob(TransientJobError),
 }
 
 impl StdError for Error {}
@@ -78,9 +75,7 @@ impl Display for Error {
                     "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
                 )
             }
-            Self::PermanentJob(error) => {
-                write!(formatter, "permanent job: {error}")
-            }
+            Self::Job(error) => write!(formatter, "job: {error}"),
             Self::MissingMarketData(contract_id) => {
                 write!(formatter, "missing market data for {contract_id}")
             }
@@ -105,9 +100,6 @@ impl Display for Error {
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
             Self::Store(error) => write!(formatter, "store: {error}"),
-            Self::TransientJob(error) => {
-                write!(formatter, "transient job: {error}")
-            }
         }
     }
 }
@@ -136,9 +128,9 @@ impl From<rust_decimal::Error> for Error {
     }
 }
 
-impl From<PermanentJobError> for Error {
-    fn from(error: PermanentJobError) -> Self {
-        Self::PermanentJob(error)
+impl From<JobError> for Error {
+    fn from(error: JobError) -> Self {
+        Self::Job(error)
     }
 }
 
@@ -157,12 +149,6 @@ impl From<SecretError> for Error {
 impl From<StoreError> for Error {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
-    }
-}
-
-impl From<TransientJobError> for Error {
-    fn from(error: TransientJobError) -> Self {
-        Self::TransientJob(error)
     }
 }
 
@@ -250,43 +236,25 @@ mod tests {
     }
 
     #[test]
-    fn display_permanent_job_completed() {
+    fn display_job_completed() {
         assert_eq!(
-            Error::PermanentJob(PermanentJobError::Completed).to_string(),
-            "permanent job: job completed unexpectedly",
+            Error::Job(JobError::Completed).to_string(),
+            "job: job completed unexpectedly",
         );
     }
 
     #[test]
-    fn display_permanent_job_join() {
+    fn display_job_join() {
         assert_eq!(
-            Error::PermanentJob(PermanentJobError::Join("test panic".into())).to_string(),
-            "permanent job: test panic",
+            Error::Job(JobError::Join("test panic".into())).to_string(),
+            "job: test panic",
         );
     }
 
     #[test]
-    fn convert_permanent_job_error() {
-        let error: Error = PermanentJobError::Completed.into();
+    fn convert_job_error() {
+        let error: Error = JobError::Completed.into();
 
-        assert_eq!(
-            error.to_string(),
-            "permanent job: job completed unexpectedly",
-        );
-    }
-
-    #[test]
-    fn display_transient_job_join() {
-        assert_eq!(
-            Error::TransientJob(TransientJobError::Join("test panic".into())).to_string(),
-            "transient job: test panic",
-        );
-    }
-
-    #[test]
-    fn convert_transient_job_error() {
-        let error: Error = TransientJobError::Join("test panic".into()).into();
-
-        assert_eq!(error.to_string(), "transient job: test panic");
+        assert_eq!(error.to_string(), "job: job completed unexpectedly");
     }
 }

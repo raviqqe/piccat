@@ -62,7 +62,7 @@ mod tests {
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
-        permanent_job_processor::PermanentJobProcessor,
+        job::PermanentJobProcessor,
         store::turso::create_test_database,
         timer::StubTimer,
         tool::{

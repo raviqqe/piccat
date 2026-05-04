@@ -103,7 +103,7 @@ mod tests {
     use crate::{
         ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
         TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
-        broker_client::StubBrokerClient, permanent_job_processor::PermanentJobProcessor,
+        broker_client::StubBrokerClient, job::PermanentJobProcessor,
         store::turso::create_test_database, timer::StubTimer,
     };
     use alloc::collections::{BTreeMap, BTreeSet};

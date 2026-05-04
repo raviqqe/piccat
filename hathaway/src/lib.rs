@@ -15,6 +15,7 @@ mod currency;
 mod error;
 mod external_order_store;
 pub mod health_check;
+mod job;
 mod market_data;
 mod market_data_history;
 mod order;
@@ -22,7 +23,6 @@ mod order_analysis;
 mod order_fulfillment;
 mod order_side;
 mod order_type;
-mod permanent_job_processor;
 mod portfolio;
 mod portfolio_monitor;
 mod position;
@@ -42,7 +42,6 @@ mod tool;
 mod tool_executor;
 mod total_value_calculator;
 mod trade_store;
-mod transient_job_processor;
 
 pub use self::{
     agent::Agent,
@@ -62,6 +61,7 @@ pub use self::{
     currency::{Currency, CurrencyError},
     error::Error,
     external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
+    job::{JobError, PermanentJobProcessor, TransientJobProcessor},
     market_data::MarketData,
     market_data_history::MarketDataHistory,
     order::{Order, OrderValue},
@@ -69,7 +69,6 @@ pub use self::{
     order_fulfillment::OrderFulfillment,
     order_side::OrderSide,
     order_type::OrderType,
-    permanent_job_processor::{PermanentJobError, PermanentJobProcessor},
     portfolio::{Portfolio, PortfolioError},
     portfolio_monitor::PortfolioMonitor,
     position::Position,
@@ -87,7 +86,6 @@ pub use self::{
     tool_executor::{ToolExecutor, ToolExecutorConfig},
     total_value_calculator::TotalValueCalculator,
     trade_store::{TradeStore, TursoTradeStore},
-    transient_job_processor::{TransientJobError, TransientJobProcessor},
 };
 
 #[cfg(feature = "postgres")]

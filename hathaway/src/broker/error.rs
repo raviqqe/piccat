@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{
-    ContractId, ContractValue, PermanentJobError, PortfolioError, StoreError,
+    ContractId, ContractValue, JobError, PortfolioError, StoreError,
     broker_client::BrokerClientError,
 };
 use core::{
@@ -21,10 +21,10 @@ pub enum BrokerError {
     ContractNotSubscribed(ContractId),
     /// An external order not found.
     ExternalOrderNotFound(String),
+    /// A job error.
+    Job(JobError),
     /// An order not found.
     OrderNotFound(Uuid),
-    /// A permanent job error.
-    PermanentJob(PermanentJobError),
     /// A portfolio error.
     Portfolio(PortfolioError),
     /// A store error.
@@ -50,11 +50,9 @@ impl Display for BrokerError {
             Self::ExternalOrderNotFound(id) => {
                 write!(formatter, "external order {id} not found")
             }
+            Self::Job(error) => write!(formatter, "job: {error}"),
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
-            }
-            Self::PermanentJob(error) => {
-                write!(formatter, "permanent job processor: {error}")
             }
             Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
@@ -68,9 +66,9 @@ impl From<BrokerClientError> for BrokerError {
     }
 }
 
-impl From<PermanentJobError> for BrokerError {
-    fn from(error: PermanentJobError) -> Self {
-        Self::PermanentJob(error)
+impl From<JobError> for BrokerError {
+    fn from(error: JobError) -> Self {
+        Self::Job(error)
     }
 }
 
