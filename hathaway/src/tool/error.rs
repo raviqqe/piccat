@@ -1,6 +1,6 @@
 //! A tool error.
 
-use crate::{broker::BrokerError, store::StoreError, transient_job_processor::TransientJobError};
+use crate::{JobError, broker::BrokerError, store::StoreError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -17,6 +17,8 @@ pub enum ToolError {
     Decimal(String),
     /// A tool execution error.
     Execution(String),
+    /// A job error.
+    Job(String),
     /// A JSON deserialization error.
     Json(String),
     /// A look-back duration overflowed when subtracted from the current time.
@@ -25,8 +27,6 @@ pub enum ToolError {
     OutOfRange(String),
     /// A store error.
     Store(String),
-    /// A transient job error.
-    TransientJob(String),
     /// An unknown order.
     UnknownOrder(Uuid),
     /// An unknown tool.
@@ -39,10 +39,10 @@ impl Display for ToolError {
             Self::Broker(message)
             | Self::Decimal(message)
             | Self::Execution(message)
+            | Self::Job(message)
             | Self::Json(message)
             | Self::OutOfRange(message)
-            | Self::Store(message)
-            | Self::TransientJob(message) => write!(formatter, "{message}"),
+            | Self::Store(message) => write!(formatter, "{message}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
             Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
@@ -82,8 +82,8 @@ impl From<serde_json::Error> for ToolError {
     }
 }
 
-impl From<TransientJobError> for ToolError {
-    fn from(error: TransientJobError) -> Self {
-        Self::TransientJob(error.to_string())
+impl From<JobError> for ToolError {
+    fn from(error: JobError) -> Self {
+        Self::Job(error.to_string())
     }
 }

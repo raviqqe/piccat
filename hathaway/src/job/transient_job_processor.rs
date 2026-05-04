@@ -1,8 +1,6 @@
-//! A permanent job processor.
+//! A transient job processor.
 
-mod error;
-
-pub use self::error::PermanentJobError;
+use super::JobError;
 use core::{error::Error, future::Future};
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::{
@@ -14,13 +12,15 @@ use tokio::{
     task::JoinHandle,
 };
 
-/// A permanent job processor.
-pub struct PermanentJobProcessor {
-    sender: UnboundedSender<JoinHandle<Result<(), String>>>,
-    receiver: Mutex<UnboundedReceiver<JoinHandle<Result<(), String>>>>,
+type Job = JoinHandle<Result<(), String>>;
+
+/// A transient job processor.
+pub struct TransientJobProcessor {
+    sender: UnboundedSender<Job>,
+    receiver: Mutex<UnboundedReceiver<Job>>,
 }
 
-impl PermanentJobProcessor {
+impl TransientJobProcessor {
     /// Creates a job processor.
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -35,14 +35,14 @@ impl PermanentJobProcessor {
     pub fn spawn(
         &self,
         future: impl Future<Output = Result<(), impl Error>> + Send + 'static,
-    ) -> Result<(), PermanentJobError> {
+    ) -> Result<(), JobError> {
         Ok(self.sender.send(spawn(async move {
             future.await.map_err(|error| error.to_string())
         }))?)
     }
 
     /// Waits for jobs.
-    pub async fn run(&self) -> Result<(), PermanentJobError> {
+    pub async fn run(&self) -> Result<(), JobError> {
         let mut receiver = self.receiver.lock().await;
         let mut futures = FuturesUnordered::default();
 
@@ -50,17 +50,16 @@ impl PermanentJobProcessor {
             select! {
                 Some(handle) = receiver.recv() => futures.push(handle),
                 Some(result) = futures.next() => {
-                    return Err(match result? {
-                        Ok(()) => PermanentJobError::Completed,
-                        Err(error) => PermanentJobError::Job(error.to_string()),
-                    });
+                    if let Err(error) = result? {
+                        return Err(JobError::Job(error));
+                    }
                 }
             }
         }
     }
 }
 
-impl Default for PermanentJobProcessor {
+impl Default for TransientJobProcessor {
     fn default() -> Self {
         Self::new()
     }
@@ -73,8 +72,9 @@ mod tests {
     use core::{
         convert::Infallible,
         fmt::{self, Display, Formatter},
+        time::Duration,
     };
-    use tokio::task::yield_now;
+    use tokio::{task::yield_now, time::timeout};
 
     #[derive(Debug)]
     struct TestError(&'static str);
@@ -104,65 +104,66 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn detect_completed_job() {
-        let processor = PermanentJobProcessor::new();
-        processor.spawn(ok_job()).unwrap();
-
-        assert_eq!(
-            processor.run().await.unwrap_err(),
-            PermanentJobError::Completed,
-        );
-    }
-
-    #[tokio::test]
     async fn detect_failed_job() {
-        let processor = PermanentJobProcessor::new();
+        let processor = TransientJobProcessor::new();
         processor.spawn(failing_job()).unwrap();
 
         assert_eq!(
             processor.run().await.unwrap_err(),
-            PermanentJobError::Job("boom".into()),
+            JobError::Job("boom".into()),
         );
     }
 
     #[tokio::test]
     async fn detect_join_error() {
-        let processor = PermanentJobProcessor::new();
+        let processor = TransientJobProcessor::new();
         processor.spawn(panicking_job()).unwrap();
 
         assert!(matches!(
             processor.run().await.unwrap_err(),
-            PermanentJobError::Join(_),
+            JobError::Join(_),
         ));
     }
 
     #[tokio::test]
-    async fn detect_first_completed_among_multiple() {
-        let processor = PermanentJobProcessor::new();
-        processor.spawn(pending_job()).unwrap();
+    async fn ignore_completed_job() {
+        let processor = TransientJobProcessor::new();
         processor.spawn(ok_job()).unwrap();
-        processor.spawn(pending_job()).unwrap();
 
-        assert_eq!(
-            processor.run().await.unwrap_err(),
-            PermanentJobError::Completed,
+        assert!(
+            timeout(Duration::from_millis(100), processor.run())
+                .await
+                .is_err()
         );
     }
 
     #[tokio::test]
-    async fn detect_dynamically_added_job() {
-        let processor = Arc::new(PermanentJobProcessor::new());
+    async fn detect_first_failure_among_pending() {
+        let processor = TransientJobProcessor::new();
+        processor.spawn(pending_job()).unwrap();
+        processor.spawn(failing_job()).unwrap();
+        processor.spawn(pending_job()).unwrap();
+
+        assert_eq!(
+            processor.run().await.unwrap_err(),
+            JobError::Job("boom".into()),
+        );
+    }
+
+    #[tokio::test]
+    async fn detect_dynamically_added_failed_job() {
+        let processor = Arc::new(TransientJobProcessor::new());
         let spawner = processor.clone();
 
         let handle = spawn(async move { processor.run().await });
 
         yield_now().await;
 
-        spawner.spawn(ok_job()).unwrap();
+        spawner.spawn(failing_job()).unwrap();
 
         assert_eq!(
             handle.await.unwrap().unwrap_err(),
-            PermanentJobError::Completed,
+            JobError::Job("boom".into()),
         );
     }
 }

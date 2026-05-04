@@ -7,7 +7,7 @@ use crate::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, OrderAnalysis, OrderFulfillment,
     OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
-    permanent_job_processor::PermanentJobProcessor,
+    job::PermanentJobProcessor,
     timer::Timer,
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
@@ -618,8 +618,8 @@ mod tests {
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
         PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        permanent_job_processor::PermanentJobProcessor, store::turso::create_test_database,
-        timer::StubTimer, tool::OrderResultListInput,
+        job::PermanentJobProcessor, store::turso::create_test_database, timer::StubTimer,
+        tool::OrderResultListInput,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::{DateTime, Utc};
