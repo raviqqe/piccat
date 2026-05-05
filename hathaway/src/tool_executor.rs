@@ -403,10 +403,11 @@ impl ToolExecutor {
                 .add(quantity, &attributes);
 
             warn!(
+                contract_id = %order.contract_id(),
+                order_id = %order.id(),
+                quantity = %order.quantity(),
                 side = %order.side(),
                 type = %order.r#type(),
-                quantity = %order.quantity(),
-                contract_id = %order.contract_id(),
                 %error,
                 "order submission failed",
             );
@@ -420,10 +421,11 @@ impl ToolExecutor {
             .add(quantity, &attributes);
 
         info!(
+            contract_id = %order.contract_id(),
+            order_id = %order.id(),
+            quantity = %order.quantity(),
             side = %order.side(),
             type = %order.r#type(),
-            quantity = %order.quantity(),
-            contract_id = %order.contract_id(),
             "order submission succeeded",
         );
 
