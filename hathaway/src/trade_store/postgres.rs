@@ -39,6 +39,16 @@ impl TradeStore for PostgresTradeStore {
             Ok(fulfillment) => {
                 debug!(%order_id, "inserting order fulfillment");
 
+                let existing = sqlx::query(
+                    "select price, commission, \
+                            commission_currency::text as commission_currency, created_at \
+                     from order_fulfillments \
+                     where order_id = $1",
+                )
+                .bind(order_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
                 sqlx::query(
                     "insert into order_fulfillments \
                          (order_id, price, commission, commission_currency, created_at) \
@@ -56,9 +66,30 @@ impl TradeStore for PostgresTradeStore {
                 .bind(now)
                 .execute(&self.pool)
                 .await?;
+
+                if let Some(row) = existing {
+                    warn!(
+                        %order_id,
+                        price = %row.try_get::<Decimal, _>("price")?,
+                        commission = %row.try_get::<Decimal, _>("commission")?,
+                        commission_currency =
+                            row.try_get::<String, _>("commission_currency")?,
+                        created_at = %row.try_get::<DateTime<Utc>, _>("created_at")?,
+                        "duplicate order fulfillment inserted",
+                    );
+                }
             }
             Err(message) => {
                 debug!(%order_id, "inserting order failure");
+
+                let existing = sqlx::query(
+                    "select message, created_at \
+                     from order_failures \
+                     where order_id = $1",
+                )
+                .bind(order_id)
+                .fetch_optional(&self.pool)
+                .await?;
 
                 sqlx::query(
                     "insert into order_failures (order_id, message, created_at) \
@@ -72,6 +103,15 @@ impl TradeStore for PostgresTradeStore {
                 .bind(now)
                 .execute(&self.pool)
                 .await?;
+
+                if let Some(row) = existing {
+                    warn!(
+                        %order_id,
+                        message = row.try_get::<String, _>("message")?,
+                        created_at = %row.try_get::<DateTime<Utc>, _>("created_at")?,
+                        "duplicate order failure inserted",
+                    );
+                }
             }
         }
 
