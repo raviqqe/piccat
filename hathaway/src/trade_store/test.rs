@@ -349,6 +349,111 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn update_order_fulfillment_replaces_existing() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "strong earnings momentum",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            store
+                .update_order_result(
+                    order.id(),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15050, 2),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
+                )
+                .await
+                .unwrap();
+            store
+                .update_order_result(
+                    order.id(),
+                    &Ok(OrderFulfillment::new(
+                        Decimal::new(15100, 2),
+                        Decimal::new(150, 2),
+                        Currency::Usd,
+                    )),
+                )
+                .await
+                .unwrap();
+
+            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(
+                result,
+                Some(Ok(OrderFulfillment::new(
+                    Decimal::new(15100, 2),
+                    Decimal::new(150, 2),
+                    Currency::Usd,
+                ))),
+            );
+        }
+
+        #[tokio::test]
+        async fn update_order_failure_replaces_existing() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "strong earnings momentum",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            store
+                .update_order_result(order.id(), &Err("transient outage".into()))
+                .await
+                .unwrap();
+            store
+                .update_order_result(order.id(), &Err("insufficient funds".into()))
+                .await
+                .unwrap();
+
+            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(result, Some(Err("insufficient funds".into())));
+        }
+
+        #[tokio::test]
         async fn query_order_result_pending() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store

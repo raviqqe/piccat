@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row, postgres::PgRow};
-use tracing::debug;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 /// A trade store by PostgreSQL.
@@ -37,12 +37,17 @@ impl TradeStore for PostgresTradeStore {
 
         match result {
             Ok(fulfillment) => {
-                debug!(%order_id, "creating order fulfillment");
+                debug!(%order_id, "inserting order fulfillment");
 
                 sqlx::query(
                     "insert into order_fulfillments \
                          (order_id, price, commission, commission_currency, created_at) \
-                     values ($1, $2, $3, $4::currency, $5)",
+                     values ($1, $2, $3, $4::currency, $5) \
+                     on conflict (order_id) do update set \
+                         price = excluded.price, \
+                         commission = excluded.commission, \
+                         commission_currency = excluded.commission_currency, \
+                         created_at = excluded.created_at",
                 )
                 .bind(order_id)
                 .bind(fulfillment.price())
@@ -53,11 +58,14 @@ impl TradeStore for PostgresTradeStore {
                 .await?;
             }
             Err(message) => {
-                debug!(%order_id, "creating order failure");
+                debug!(%order_id, "inserting order failure");
 
                 sqlx::query(
-                    "insert into order_failures (order_id, message, created_at)
-                     values ($1, $2, $3)",
+                    "insert into order_failures (order_id, message, created_at) \
+                     values ($1, $2, $3) \
+                     on conflict (order_id) do update set \
+                         message = excluded.message, \
+                         created_at = excluded.created_at",
                 )
                 .bind(order_id)
                 .bind(message)
@@ -238,20 +246,25 @@ fn order_result_from_row(
         row.try_get("fulfillment_price")?,
         row.try_get("failure_message")?,
     ) {
-        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(
-            price,
-            // TODO Remove the default.
-            row.try_get::<Option<Decimal>, _>("fulfillment_commission")?
-                .unwrap_or_default(),
-            // TODO Remove the default.
-            row.try_get::<Option<String>, _>("fulfillment_commission_currency")?
-                .as_deref()
-                .unwrap_or("USD")
-                .parse()?,
-        )))),
+        (Some(price), failure) => {
+            if let Some(error) = failure {
+                warn!("both order fulfillment and failure found: {error}");
+            }
+
+            Ok(Some(Ok(OrderFulfillment::new(
+                price,
+                // TODO Remove the default.
+                row.try_get::<Option<Decimal>, _>("fulfillment_commission")?
+                    .unwrap_or_default(),
+                // TODO Remove the default.
+                row.try_get::<Option<String>, _>("fulfillment_commission_currency")?
+                    .as_deref()
+                    .unwrap_or("USD")
+                    .parse()?,
+            ))))
+        }
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),
-        (Some(_), Some(_)) => Err(StoreError::new("both order fulfillment and failure found")),
     }
 }
 
@@ -294,7 +307,7 @@ mod tests {
     });
 
     #[tokio::test]
-    async fn query_order_result_with_conflicting_records_fails() {
+    async fn query_order_result_with_conflicting_records_returns_fulfillment() {
         let pool = create_pool().await;
         let contract_id = PostgresContractStore::new(pool.clone())
             .create(&ContractValue::new(
@@ -323,11 +336,14 @@ mod tests {
             .unwrap();
 
         sqlx::query(
-            "insert into order_fulfillments (order_id, price, created_at) \
-             values ($1, $2, now())",
+            "insert into order_fulfillments \
+                 (order_id, price, commission, commission_currency, created_at) \
+             values ($1, $2, $3, $4::currency, now())",
         )
         .bind(order.id())
         .bind(Decimal::new(15050, 2))
+        .bind(Decimal::new(125, 2))
+        .bind(Currency::Usd.to_string())
         .execute(&store.pool)
         .await
         .unwrap();
@@ -341,6 +357,15 @@ mod tests {
         .await
         .unwrap();
 
-        assert!(store.order_result(order.id()).await.is_err());
+        let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+        assert_eq!(
+            result,
+            Some(Ok(OrderFulfillment::new(
+                Decimal::new(15050, 2),
+                Decimal::new(125, 2),
+                Currency::Usd,
+            ))),
+        );
     }
 }

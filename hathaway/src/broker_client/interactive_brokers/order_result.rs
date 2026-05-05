@@ -36,6 +36,7 @@ impl OrderUpdateHandler {
                 );
 
                 if TERMINAL_TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
+                    // TODO Check removal.
                     self.executions.retain(|_, &mut id| id != status.order_id);
 
                     Some((

@@ -49,7 +49,12 @@ impl TradeStore for TursoTradeStore {
                     .execute(
                         "insert into order_fulfillments \
                              (order_id, price, commission, commission_currency, created_at) \
-                         values (?1, ?2, ?3, ?4, ?5)",
+                         values (?1, ?2, ?3, ?4, ?5) \
+                         on conflict (order_id) do update set \
+                             price = excluded.price, \
+                             commission = excluded.commission, \
+                             commission_currency = excluded.commission_currency, \
+                             created_at = excluded.created_at",
                         (
                             order_id.to_string(),
                             fulfillment.price().to_string(),
@@ -64,7 +69,10 @@ impl TradeStore for TursoTradeStore {
                 connection
                     .execute(
                         "insert into order_failures (order_id, message, created_at) \
-                         values (?1, ?2, ?3)",
+                         values (?1, ?2, ?3) \
+                         on conflict (order_id) do update set \
+                             message = excluded.message, \
+                             created_at = excluded.created_at",
                         (order_id.to_string(), message.clone(), now),
                     )
                     .await?;
