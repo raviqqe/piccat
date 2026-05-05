@@ -121,6 +121,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(125, 2),
                         Currency::Usd,
                     )),
@@ -206,6 +207,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(125, 2),
                         Currency::Usd,
                     )),
@@ -285,6 +287,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(125, 2),
                         Currency::Usd,
                     )),
@@ -300,6 +303,7 @@ macro_rules! trade_store_tests {
                     && result
                         == &Ok(OrderFulfillment::new(
                             Decimal::new(15050, 2),
+                            Decimal::new(10, 0),
                             Decimal::new(125, 2),
                             Currency::Usd,
                         ))
@@ -381,6 +385,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(125, 2),
                         Currency::Usd,
                     )),
@@ -392,6 +397,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15100, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(150, 2),
                         Currency::Usd,
                     )),
@@ -405,6 +411,7 @@ macro_rules! trade_store_tests {
                 result,
                 Some(Ok(OrderFulfillment::new(
                     Decimal::new(15100, 2),
+                    Decimal::new(10, 0),
                     Decimal::new(150, 2),
                     Currency::Usd,
                 ))),
@@ -519,6 +526,7 @@ macro_rules! trade_store_tests {
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
+                        Decimal::new(10, 0),
                         Decimal::new(125, 2),
                         Currency::Usd,
                     )),
@@ -532,6 +540,7 @@ macro_rules! trade_store_tests {
                 result,
                 Some(Ok(OrderFulfillment::new(
                     Decimal::new(15050, 2),
+                    Decimal::new(10, 0),
                     Decimal::new(125, 2),
                     Currency::Usd,
                 ))),

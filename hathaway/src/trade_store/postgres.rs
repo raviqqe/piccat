@@ -40,7 +40,7 @@ impl TradeStore for PostgresTradeStore {
                 debug!(%order_id, "inserting order fulfillment");
 
                 let existing = sqlx::query(
-                    "select price, commission, \
+                    "select price, quantity, commission, \
                             commission_currency::text as commission_currency, created_at \
                      from order_fulfillments \
                      where order_id = $1",
@@ -51,16 +51,19 @@ impl TradeStore for PostgresTradeStore {
 
                 sqlx::query(
                     "insert into order_fulfillments \
-                         (order_id, price, commission, commission_currency, created_at) \
-                     values ($1, $2, $3, $4::currency, $5) \
+                         (order_id, price, quantity, commission, commission_currency, \
+                          created_at) \
+                     values ($1, $2, $3, $4, $5::currency, $6) \
                      on conflict (order_id) do update set \
                          price = excluded.price, \
+                         quantity = excluded.quantity, \
                          commission = excluded.commission, \
                          commission_currency = excluded.commission_currency, \
                          created_at = excluded.created_at",
                 )
                 .bind(order_id)
                 .bind(fulfillment.price())
+                .bind(fulfillment.quantity())
                 .bind(fulfillment.commission())
                 .bind(fulfillment.commission_currency().to_string())
                 .bind(now)
@@ -71,6 +74,7 @@ impl TradeStore for PostgresTradeStore {
                     warn!(
                         %order_id,
                         price = %row.try_get::<Decimal, _>("price")?,
+                        quantity = %row.try_get::<Decimal, _>("quantity")?,
                         commission = %row.try_get::<Decimal, _>("commission")?,
                         commission_currency =
                             row.try_get::<String, _>("commission_currency")?,
@@ -161,6 +165,7 @@ impl TradeStore for PostgresTradeStore {
                  orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
+                 order_fulfillments.quantity as fulfillment_quantity, \
                  order_fulfillments.commission as fulfillment_commission, \
                  order_fulfillments.commission_currency::text \
                      as fulfillment_commission_currency, \
@@ -202,6 +207,7 @@ impl TradeStore for PostgresTradeStore {
                  orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
+                 order_fulfillments.quantity as fulfillment_quantity, \
                  order_fulfillments.commission as fulfillment_commission, \
                  order_fulfillments.commission_currency::text \
                      as fulfillment_commission_currency, \
@@ -293,6 +299,9 @@ fn order_result_from_row(
 
             Ok(Some(Ok(OrderFulfillment::new(
                 price,
+                // TODO Remove the default once legacy rows are backfilled.
+                row.try_get::<Option<Decimal>, _>("fulfillment_quantity")?
+                    .unwrap_or_default(),
                 // TODO Remove the default.
                 row.try_get::<Option<Decimal>, _>("fulfillment_commission")?
                     .unwrap_or_default(),
@@ -377,11 +386,12 @@ mod tests {
 
         sqlx::query(
             "insert into order_fulfillments \
-                 (order_id, price, commission, commission_currency, created_at) \
-             values ($1, $2, $3, $4::currency, now())",
+                 (order_id, price, quantity, commission, commission_currency, created_at) \
+             values ($1, $2, $3, $4, $5::currency, now())",
         )
         .bind(order.id())
         .bind(Decimal::new(15050, 2))
+        .bind(Decimal::new(10, 0))
         .bind(Decimal::new(125, 2))
         .bind(Currency::Usd.to_string())
         .execute(&store.pool)
@@ -403,6 +413,7 @@ mod tests {
             result,
             Some(Ok(OrderFulfillment::new(
                 Decimal::new(15050, 2),
+                Decimal::new(10, 0),
                 Decimal::new(125, 2),
                 Currency::Usd,
             ))),
