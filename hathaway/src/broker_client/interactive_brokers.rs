@@ -8,7 +8,7 @@ use crate::{
     BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
     OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
 };
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use chrono::Utc;
 use core::{
@@ -358,7 +358,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
             .await?;
         let mut cash = BTreeMap::new();
-        let mut skipped_tags = vec![];
+        let mut skipped_tags = BTreeSet::default();
 
         while let Some(result) = subscription.next().await.transpose()? {
             match result {
@@ -376,15 +376,15 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         summary.value.parse::<Decimal>()?
                 }
                 AccountSummaryResult::Summary(summary) => {
-                    skipped_tags.push(summary.tag);
+                    skipped_tags.insert(summary.tag);
                 }
                 AccountSummaryResult::End => break,
             }
         }
 
         if !skipped_tags.is_empty() {
-            warn!(
-                tags = skipped_tags.join(","),
+            debug!(
+                tags = skipped_tags.into_iter().collect::<Vec<_>>().join(","),
                 "account summary entries skipped"
             );
         }
@@ -538,11 +538,11 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                 PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
             }
 
-            // Break a loop as soon as an order ends up in a submission success or failure state.
-            // The TWS API does not stop the subscription stream even after cancellation on some
-            // occasions.
-            if status.as_deref().map_or(false, |status| {
-                SUBMITTED_ORDER_STATUSES.contains(&status) || FILLED_ORDER_STATUS.contains(&status)
+            // Break a loop as soon as an order ends up in a submission success or failure
+            // state. The TWS API does not stop the subscription stream even after
+            // cancellation on some occasions.
+            if status.as_deref().is_some_and(|status| {
+                SUBMITTED_ORDER_STATUSES.contains(&status) || FILLED_ORDER_STATUS.contains(status)
             }) {
                 break;
             }
