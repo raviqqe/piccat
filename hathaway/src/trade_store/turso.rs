@@ -48,16 +48,19 @@ impl TradeStore for TursoTradeStore {
                 connection
                     .execute(
                         "insert into order_fulfillments \
-                             (order_id, price, commission, commission_currency, created_at) \
-                         values (?1, ?2, ?3, ?4, ?5) \
+                             (order_id, price, quantity, commission, commission_currency, \
+                              created_at) \
+                         values (?1, ?2, ?3, ?4, ?5, ?6) \
                          on conflict (order_id) do update set \
                              price = excluded.price, \
+                             quantity = excluded.quantity, \
                              commission = excluded.commission, \
                              commission_currency = excluded.commission_currency, \
                              created_at = excluded.created_at",
                         (
                             order_id.to_string(),
                             fulfillment.price().to_string(),
+                            fulfillment.quantity().to_string(),
                             fulfillment.commission().to_string(),
                             fulfillment.commission_currency().to_string(),
                             now,
@@ -128,6 +131,7 @@ impl TradeStore for TursoTradeStore {
                      orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
+                     order_fulfillments.quantity as fulfillment_quantity, \
                      order_fulfillments.commission as fulfillment_commission, \
                      order_fulfillments.commission_currency \
                          as fulfillment_commission_currency, \
@@ -171,6 +175,7 @@ impl TradeStore for TursoTradeStore {
                      orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
+                     order_fulfillments.quantity as fulfillment_quantity, \
                      order_fulfillments.commission as fulfillment_commission, \
                      order_fulfillments.commission_currency \
                          as fulfillment_commission_currency, \
@@ -278,12 +283,17 @@ fn order_result_from_row(
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
     match (
         optional_text_column(row, 8)?,
-        optional_text_column(row, 11)?,
+        optional_text_column(row, 12)?,
     ) {
         (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(
             price.parse()?,
-            text_column(row, 9)?.parse()?,
+            // TODO Remove the default once legacy rows are backfilled.
+            optional_text_column(row, 9)?
+                .map(|quantity| quantity.parse())
+                .transpose()?
+                .unwrap_or_default(),
             text_column(row, 10)?.parse()?,
+            text_column(row, 11)?.parse()?,
         )))),
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),

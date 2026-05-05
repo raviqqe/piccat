@@ -44,8 +44,8 @@ impl OrderUpdateHandler {
                         if status.status == FILLED_ORDER_STATUS {
                             Ok(Self::finalize_fulfillment(
                                 status.order_id,
-                                // TODO Include a filled quantity.
                                 status.average_fill_price.try_into()?,
+                                status.filled.try_into()?,
                                 self.commissions
                                     .remove(&status.order_id)
                                     .unwrap_or_default(),
@@ -113,6 +113,7 @@ impl OrderUpdateHandler {
     fn finalize_fulfillment(
         order_id: i32,
         price: Decimal,
+        quantity: Decimal,
         commissions: Vec<(Decimal, Currency)>,
     ) -> Result<OrderFulfillment, BrokerClientError> {
         if let Some((_, currency)) = commissions.first()
@@ -125,6 +126,7 @@ impl OrderUpdateHandler {
 
         Ok(OrderFulfillment::new(
             price,
+            quantity,
             commissions.iter().map(|(price, _)| *price).sum(),
             commissions
                 .first()
@@ -204,11 +206,17 @@ mod tests {
         })
     }
 
-    fn status_update(order_id: i32, status: &str, average_fill_price: f64) -> OrderUpdate {
+    fn status_update(
+        order_id: i32,
+        status: &str,
+        average_fill_price: f64,
+        filled: f64,
+    ) -> OrderUpdate {
         OrderUpdate::OrderStatus(OrderStatus {
             order_id,
             status: status.into(),
             average_fill_price,
+            filled,
             ..Default::default()
         })
     }
@@ -217,7 +225,7 @@ mod tests {
     fn skip_non_terminal_status() {
         assert!(
             OrderUpdateHandler::default()
-                .handle(status_update(1, "Submitted", 0.0))
+                .handle(status_update(1, "Submitted", 0.0, 0.0))
                 .unwrap()
                 .is_none()
         );
@@ -242,13 +250,14 @@ mod tests {
 
         assert_eq!(
             tracker
-                .handle(status_update(7, FILLED_ORDER_STATUS, 150.25))
+                .handle(status_update(7, FILLED_ORDER_STATUS, 150.25, 4.0))
                 .unwrap()
                 .unwrap(),
             (
                 "7".into(),
                 Ok(OrderFulfillment::new(
                     Decimal::new(15025, 2),
+                    Decimal::new(4, 0),
                     Decimal::new(125, 2),
                     Currency::Usd,
                 )),
@@ -260,13 +269,14 @@ mod tests {
     fn emit_filled_result_without_commission() {
         assert_eq!(
             OrderUpdateHandler::default()
-                .handle(status_update(8, FILLED_ORDER_STATUS, 100.0))
+                .handle(status_update(8, FILLED_ORDER_STATUS, 100.0, 2.0))
                 .unwrap()
                 .unwrap(),
             (
                 "8".into(),
                 Ok(OrderFulfillment::new(
                     Decimal::new(100, 0),
+                    Decimal::new(2, 0),
                     Decimal::ZERO,
                     Currency::default(),
                 )),
@@ -277,7 +287,7 @@ mod tests {
     #[test]
     fn emit_failure_for_cancelled_status() {
         let (external_id, fulfillment) = OrderUpdateHandler::default()
-            .handle(status_update(9, "Cancelled", 0.0))
+            .handle(status_update(9, "Cancelled", 0.0, 0.0))
             .unwrap()
             .unwrap();
 
@@ -299,7 +309,7 @@ mod tests {
             .unwrap();
 
         let error = tracker
-            .handle(status_update(10, FILLED_ORDER_STATUS, 100.0))
+            .handle(status_update(10, FILLED_ORDER_STATUS, 100.0, 1.0))
             .unwrap_err();
 
         assert!(error.to_string().contains("mixed currencies"));
@@ -314,7 +324,7 @@ mod tests {
             .handle(commission_update("exec-r", 1.0, "USD"))
             .unwrap();
         tracker
-            .handle(status_update(11, FILLED_ORDER_STATUS, 50.0))
+            .handle(status_update(11, FILLED_ORDER_STATUS, 50.0, 1.0))
             .unwrap();
 
         assert!(tracker.commissions.is_empty());
@@ -328,7 +338,7 @@ mod tests {
         tracker.handle(execution_update(12, "exec-x")).unwrap();
         tracker.handle(execution_update(13, "exec-y")).unwrap();
         tracker
-            .handle(status_update(12, FILLED_ORDER_STATUS, 100.0))
+            .handle(status_update(12, FILLED_ORDER_STATUS, 100.0, 1.0))
             .unwrap();
 
         assert_eq!(tracker.executions.get("exec-y"), Some(&13));

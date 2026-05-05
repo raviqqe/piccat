@@ -119,7 +119,6 @@ impl ToolExecutor {
                 .await?
                 .ok_or(ToolError::UnknownOrder(order_id))?;
             let contract = broker.get_contract(order.contract_id()).await?;
-            let quantity = order.quantity().try_into()?;
             let attributes = [
                 KeyValue::new("symbol", contract.symbol().to_owned()),
                 KeyValue::new("exchange", contract.exchange().to_owned()),
@@ -129,11 +128,14 @@ impl ToolExecutor {
             match &result {
                 Ok(fulfillment) => {
                     metrics.orders_fulfilled.add(1, &attributes);
-                    metrics.order_quantity_fulfilled.add(quantity, &attributes);
+                    metrics
+                        .order_quantity_fulfilled
+                        .add(fulfillment.quantity().try_into()?, &attributes);
 
                     info!(
                         order_id = %order.id(),
                         price = %fulfillment.price(),
+                        quantity = %fulfillment.quantity(),
                         commission = %fulfillment.commission(),
                         commission_currency = %fulfillment.commission_currency(),
                         "order fulfillment succeeded",
@@ -141,7 +143,9 @@ impl ToolExecutor {
                 }
                 Err(error) => {
                     metrics.orders_cancelled.add(1, &attributes);
-                    metrics.order_quantity_cancelled.add(quantity, &attributes);
+                    metrics
+                        .order_quantity_cancelled
+                        .add(order.quantity().try_into()?, &attributes);
 
                     warn!(
                         order_id = %order.id(),
@@ -1152,6 +1156,7 @@ mod tests {
 
         let fulfillment = OrderFulfillment::new(
             Decimal::new(150_25, 2),
+            Decimal::new(1, 0),
             Decimal::new(1_25, 2),
             Currency::Usd,
         );

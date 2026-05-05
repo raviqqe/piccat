@@ -316,6 +316,7 @@ impl Broker {
                                 }
                             }
                         }
+                        // TODO Handle cancellation after partial fill.
                         Err(error) => Err(error.into()),
                     },
                     (subscription, external_order_store),
@@ -1102,6 +1103,7 @@ mod tests {
         async fn resolve_external_id_to_internal_id() {
             let fulfillment = OrderFulfillment::new(
                 Decimal::new(150_25, 2),
+                Decimal::new(1, 0),
                 Decimal::new(1_25, 2),
                 Currency::Usd,
             );
@@ -1149,6 +1151,7 @@ mod tests {
         async fn retry_until_external_id_resolves() {
             let fulfillment = OrderFulfillment::new(
                 Decimal::new(150_25, 2),
+                Decimal::new(1, 0),
                 Decimal::new(1_25, 2),
                 Currency::Usd,
             );
