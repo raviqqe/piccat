@@ -1,18 +1,15 @@
-use super::FILLED_ORDER_STATUS;
 use crate::{
     Currency, OrderFulfillment,
-    broker_client::{BrokerClientError, OrderResultEntry},
+    broker_client::{
+        BrokerClientError, OrderResultEntry,
+        interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_TERMINAL_ORDER_STATUSES},
+    },
 };
 use futures::{Stream, stream};
 use ibapi::{messages::Notice, orders::OrderUpdate, subscriptions::Subscription};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::{error, info, warn};
-
-// Note that the "Inactive" state is NOT a terminal state.
-// See https://www.interactivebrokers.com/campus/ibkr-api-page/twsapi-doc/#order-status.
-const TERMINAL_TERMINAL_ORDER_STATUSES: &[&str] =
-    &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
 
 #[derive(Default)]
 struct OrderUpdateHandler {
@@ -36,7 +33,7 @@ impl OrderUpdateHandler {
                 );
 
                 if TERMINAL_TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
-                    // TODO Check removal.
+                    // TODO Wait for executions.
                     self.executions.retain(|_, &mut id| id != status.order_id);
 
                     Some((
