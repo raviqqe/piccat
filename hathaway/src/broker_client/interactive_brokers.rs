@@ -60,6 +60,10 @@ const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 const FILLED_ORDER_STATUS: &str = "Filled";
 const SUBMITTED_ORDER_STATUSES: &[&str] =
     &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
+// Note that the "Inactive" state is NOT a terminal state.
+// See https://www.interactivebrokers.com/campus/ibkr-api-page/twsapi-doc/#order-status.
+const TERMINAL_TERMINAL_ORDER_STATUSES: &[&str] =
+    &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
 
 macro_rules! handle_notice {
     ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
@@ -532,6 +536,15 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                 }
                 PlaceOrder::Message(notice) => handle_notice!(notice, "order submission"),
                 PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
+            }
+
+            // Break a loop as soon as an order ends up in a submission success or failure state.
+            // The TWS API does not stop the subscription stream even after cancellation on some
+            // occasions.
+            if status.as_deref().map_or(false, |status| {
+                SUBMITTED_ORDER_STATUSES.contains(&status) || FILLED_ORDER_STATUS.contains(&status)
+            }) {
+                break;
             }
         }
 
