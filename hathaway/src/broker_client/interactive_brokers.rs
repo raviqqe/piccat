@@ -173,7 +173,7 @@ impl InteractiveBrokersBrokerClient {
                 match $type.try_into() {
                     Ok(tick_type) => tick_type,
                     Err(TickTypeError::Unsupported(tick_type)) => {
-                        warn!(?tick_type, "skipping unsupported tick type");
+                        debug!(?tick_type, "skipping unsupported tick type");
                         return Ok(Default::default());
                     }
                 }
