@@ -491,7 +491,7 @@ impl ToolExecutor {
                 "currency {currency} disallowed"
             )));
         } else if order.side() == OrderSide::Sell {
-            return Ok(());
+            return Self::validate_sell_quantity(&self.broker.portfolio().await?, order);
         }
 
         // TODO Cache these computation.
@@ -543,6 +543,22 @@ impl ToolExecutor {
 
         self.validate_position_ratio(&portfolio, &market_data, order, order_value, total_value)?;
         self.validate_cash_ratio(cash, order_value, total_value)?;
+
+        Ok(())
+    }
+
+    fn validate_sell_quantity(portfolio: &Portfolio, order: &OrderValue) -> Result<(), ToolError> {
+        let position_quantity = portfolio
+            .position(order.contract_id())
+            .map(Position::quantity)
+            .unwrap_or(Decimal::ZERO);
+
+        if order.quantity() > position_quantity {
+            return Err(ToolError::Execution(format!(
+                "sell quantity exceeding position: {} > {position_quantity}",
+                order.quantity(),
+            )));
+        }
 
         Ok(())
     }
@@ -1655,31 +1671,124 @@ mod tests {
         assert!(error.to_string().contains("not subscribed"));
     }
 
-    #[tokio::test]
-    async fn skip_validation_for_sell_order() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
-        let input = ToolCall::new(
+    fn sell_order_input(quantity: Decimal) -> ToolCall<ToolInput> {
+        ToolCall::new(
             "call-sell".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
                 order: OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Sell,
                     OrderType::Market,
-                    Decimal::new(1, 0),
+                    quantity,
                     TimeInForce::FillOrKill,
                 ),
                 rationale: "A sufficiently long rationale that satisfies the minimum length \
                             enforced by the tool executor configuration."
                     .into(),
             }),
-        );
+        )
+    }
 
-        let output = executor.execute(&input).await;
+    #[tokio::test]
+    async fn execute_sell_order_within_position() {
+        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+
+        let output = executor
+            .execute(&sell_order_input(Decimal::new(1, 0)))
+            .await;
 
         let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
             panic!("expected sell success");
         };
         assert_eq!(status.order.side(), OrderSide::Sell);
+    }
+
+    #[tokio::test]
+    async fn execute_sell_order_for_full_position() {
+        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+
+        let output = executor
+            .execute(&sell_order_input(Decimal::new(10, 0)))
+            .await;
+
+        assert!(matches!(
+            output.value(),
+            ToolOutput::OrderSubmissionCommand(Ok(_)),
+        ));
+    }
+
+    #[tokio::test]
+    async fn reject_sell_order_exceeding_position() {
+        let (executor, _, _) = create_executor(vec![]).await;
+
+        let output = executor
+            .execute(&sell_order_input(Decimal::new(11, 0)))
+            .await;
+
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("sell quantity exceeding position")
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_sell_order_without_position() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let broker = Arc::new(Broker::new(
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                Default::default(),
+                vec![],
+            )),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+            Arc::new(PermanentJobProcessor::new()),
+        ));
+
+        broker
+            .subscribe_contracts(&[sample_contract().id()].into())
+            .await
+            .unwrap();
+
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+
+        let executor = ToolExecutor::try_new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            Arc::new(PermanentJobProcessor::new()),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await
+        .unwrap();
+
+        let output = executor
+            .execute(&sell_order_input(Decimal::new(1, 0)))
+            .await;
+
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("sell quantity exceeding position")
+        );
     }
 
     fn cancel_order_input(order_id: uuid::Uuid) -> ToolCall<ToolInput> {
@@ -1971,6 +2080,75 @@ mod tests {
                     &HashMap::new(),
                 ),
                 Decimal::new(700_00, 2),
+            );
+        }
+    }
+
+    mod validate_sell_quantity {
+        use super::*;
+
+        fn sell_order(quantity: Decimal) -> OrderValue {
+            OrderValue::new(
+                sample_contract().id(),
+                OrderSide::Sell,
+                OrderType::Market,
+                quantity,
+                TimeInForce::FillOrKill,
+            )
+        }
+
+        fn portfolio_with_position(quantity: Decimal) -> Portfolio {
+            Portfolio::new(
+                sample_cash(),
+                [(
+                    sample_contract().id(),
+                    Position::new(quantity, Decimal::new(150_00, 2)),
+                )]
+                .into(),
+            )
+        }
+
+        #[test]
+        fn accept_quantity_below_position() {
+            assert!(
+                ToolExecutor::validate_sell_quantity(
+                    &portfolio_with_position(Decimal::new(10, 0)),
+                    &sell_order(Decimal::new(1, 0)),
+                )
+                .is_ok()
+            );
+        }
+
+        #[test]
+        fn accept_quantity_equal_to_position() {
+            assert!(
+                ToolExecutor::validate_sell_quantity(
+                    &portfolio_with_position(Decimal::new(10, 0)),
+                    &sell_order(Decimal::new(10, 0)),
+                )
+                .is_ok()
+            );
+        }
+
+        #[test]
+        fn reject_quantity_above_position() {
+            assert!(
+                ToolExecutor::validate_sell_quantity(
+                    &portfolio_with_position(Decimal::new(10, 0)),
+                    &sell_order(Decimal::new(11, 0)),
+                )
+                .is_err()
+            );
+        }
+
+        #[test]
+        fn reject_quantity_without_position() {
+            assert!(
+                ToolExecutor::validate_sell_quantity(
+                    &Portfolio::new(sample_cash(), Default::default()),
+                    &sell_order(Decimal::new(1, 0)),
+                )
+                .is_err()
             );
         }
     }
