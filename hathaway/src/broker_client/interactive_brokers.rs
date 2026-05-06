@@ -5,16 +5,20 @@ mod order_result;
 use self::order_result::convert_order_updates;
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
-    BrokerKind, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
+    BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
     OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
 };
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use async_trait::async_trait;
 use chrono::Utc;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
     pin::Pin,
+    time::Duration,
 };
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
@@ -62,8 +66,8 @@ const SUBMITTED_ORDER_STATUSES: &[&str] =
     &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
 // Note that the "Inactive" state is NOT a terminal state.
 // See https://www.interactivebrokers.com/campus/ibkr-api-page/twsapi-doc/#order-status.
-const TERMINAL_TERMINAL_ORDER_STATUSES: &[&str] =
-    &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
+const TERMINAL_ORDER_STATUSES: &[&str] = &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
+const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
 macro_rules! handle_notice {
     ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
@@ -99,6 +103,7 @@ macro_rules! handle_notice {
 pub struct InteractiveBrokersBrokerClient {
     client: Client,
     account_id: String,
+    cache: Arc<dyn Cache + Send + Sync>,
 }
 
 impl InteractiveBrokersBrokerClient {
@@ -108,6 +113,7 @@ impl InteractiveBrokersBrokerClient {
         client_id: i32,
         account_id: &str,
         nagle: bool,
+        cache: Arc<dyn Cache + Send + Sync>,
     ) -> Result<Self, BrokerClientError> {
         let client = Client::connect_with_options(
             address,
@@ -127,6 +133,7 @@ impl InteractiveBrokersBrokerClient {
         Ok(Self {
             client,
             account_id: account_id.into(),
+            cache,
         })
     }
 
@@ -471,6 +478,9 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
         Ok(Box::pin(convert_order_updates(
             self.client.order_update_stream().await?,
+            self.cache.clone(),
+            ORDER_UPDATE_STATE_TTL,
+            self.account_id.clone(),
         )))
     }
 
@@ -800,8 +810,7 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
-        use crate::ContractId;
-        use core::time::Duration;
+        use crate::{ContractId, MemoryCache};
         use futures::StreamExt;
         use tokio::time::timeout;
 
@@ -809,9 +818,15 @@ mod tests {
         const ACCOUNT_ID: &str = "DU0000000";
 
         async fn create_client(client_id: i32) -> InteractiveBrokersBrokerClient {
-            InteractiveBrokersBrokerClient::try_new(GATEWAY_ADDRESS, client_id, ACCOUNT_ID, false)
-                .await
-                .unwrap()
+            InteractiveBrokersBrokerClient::try_new(
+                GATEWAY_ADDRESS,
+                client_id,
+                ACCOUNT_ID,
+                false,
+                Arc::new(MemoryCache::new()),
+            )
+            .await
+            .unwrap()
         }
 
         #[tokio::test]

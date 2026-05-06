@@ -1,10 +1,10 @@
 //! A broker client error.
 
-use crate::currency::CurrencyError;
+use crate::{CacheError, currency::CurrencyError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
-    num::TryFromIntError,
+    num::{ParseIntError, TryFromIntError},
 };
 use rust_decimal::Error as DecimalError;
 use tokio::time::error::Elapsed;
@@ -40,6 +40,12 @@ impl From<Elapsed> for BrokerClientError {
     }
 }
 
+impl From<ParseIntError> for BrokerClientError {
+    fn from(error: ParseIntError) -> Self {
+        Self::new(error)
+    }
+}
+
 impl From<TryFromIntError> for BrokerClientError {
     fn from(error: TryFromIntError) -> Self {
         Self::new(error)
@@ -48,6 +54,18 @@ impl From<TryFromIntError> for BrokerClientError {
 
 impl From<CurrencyError> for BrokerClientError {
     fn from(error: CurrencyError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<CacheError> for BrokerClientError {
+    fn from(error: CacheError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<serde_json::Error> for BrokerClientError {
+    fn from(error: serde_json::Error) -> Self {
         Self::new(error)
     }
 }

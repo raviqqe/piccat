@@ -7,7 +7,7 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, Broker, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
+    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
     JsonAiClientAdapter, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt, health_check,
 };
@@ -314,9 +314,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let _cache = cfg_select! {
-        feature = "valkey" => { hathaway::ValkeyCache::try_new(&arguments.valkey_url).await? }
-        _ => { hathaway::MemoryCache::new() }
+    let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
+        feature = "valkey" => { Arc::new(hathaway::ValkeyCache::try_new(&arguments.valkey_url).await?) }
+        _ => { Arc::new(hathaway::MemoryCache::new()) }
     };
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
@@ -328,6 +328,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 arguments.ib_client_id,
                 &secret_store.get("ib_account_id").await?,
                 arguments.ib_nagle,
+                cache,
             )
             .await?,
         ),
