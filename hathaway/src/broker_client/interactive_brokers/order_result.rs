@@ -1,25 +1,38 @@
 use crate::{
-    Currency, OrderFulfillment,
+    Cache, Currency, OrderFulfillment,
     broker_client::{
         BrokerClientError, OrderResultEntry,
-        interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_TERMINAL_ORDER_STATUSES},
+        interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
     },
 };
+use alloc::sync::Arc;
+use core::time::Duration;
 use futures::{Stream, stream};
 use ibapi::{messages::Notice, orders::OrderUpdate, subscriptions::Subscription};
 use rust_decimal::Decimal;
-use std::collections::HashMap;
 use tracing::{error, info, warn};
 
-#[derive(Default)]
+const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
+const EXECUTION_KEY_KIND: &str = "execution";
+const COMMISSION_KEY_KIND: &str = "commission";
+
 struct OrderUpdateHandler {
-    commissions: HashMap<i32, Vec<(Decimal, Currency)>>,
-    executions: HashMap<String, i32>,
+    cache: Arc<dyn Cache + Send + Sync>,
+    ttl: Duration,
+    account_id: String,
 }
 
 impl OrderUpdateHandler {
-    fn handle(
-        &mut self,
+    const fn new(cache: Arc<dyn Cache + Send + Sync>, ttl: Duration, account_id: String) -> Self {
+        Self {
+            cache,
+            ttl,
+            account_id,
+        }
+    }
+
+    async fn handle(
+        &self,
         update: OrderUpdate,
     ) -> Result<Option<OrderResultEntry>, BrokerClientError> {
         Ok(match update {
@@ -32,10 +45,7 @@ impl OrderUpdateHandler {
                     "order update status",
                 );
 
-                if TERMINAL_TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
-                    // TODO Wait for executions.
-                    self.executions.retain(|_, &mut id| id != status.order_id);
-
+                if TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
                     Some((
                         status.order_id.to_string(),
                         if status.status == FILLED_ORDER_STATUS {
@@ -43,9 +53,7 @@ impl OrderUpdateHandler {
                                 status.order_id,
                                 status.average_fill_price.try_into()?,
                                 status.filled.try_into()?,
-                                self.commissions
-                                    .remove(&status.order_id)
-                                    .unwrap_or_default(),
+                                self.commissions(status.order_id).await?,
                             )?)
                         } else {
                             Err(format!("order cancelled: {}", status.status))
@@ -62,8 +70,13 @@ impl OrderUpdateHandler {
                     "execution data received"
                 );
 
-                self.executions
-                    .insert(data.execution.execution_id, data.execution.order_id);
+                self.cache
+                    .set(
+                        &self.execution_key(&data.execution.execution_id),
+                        &data.execution.order_id.to_string(),
+                        Some(self.ttl),
+                    )
+                    .await?;
 
                 None
             }
@@ -75,11 +88,30 @@ impl OrderUpdateHandler {
                     "commission report received"
                 );
 
-                if let Some(&order_id) = self.executions.get(&report.execution_id) {
-                    self.commissions
-                        .entry(order_id)
-                        .or_default()
-                        .push((report.commission.try_into()?, report.currency.parse()?));
+                if let Some(value) = self
+                    .cache
+                    .get(&self.execution_key(&report.execution_id))
+                    .await?
+                {
+                    let order_id = value.parse::<i32>()?;
+
+                    self.cache
+                        .set(
+                            &self.commission_key(order_id),
+                            &serde_json::to_string(
+                                &self
+                                    .commissions(order_id)
+                                    .await?
+                                    .into_iter()
+                                    .chain([(
+                                        report.commission.try_into()?,
+                                        report.currency.parse()?,
+                                    )])
+                                    .collect::<Vec<_>>(),
+                            )?,
+                            Some(self.ttl),
+                        )
+                        .await?;
                 } else {
                     warn!(
                         execution_id = report.execution_id,
@@ -105,6 +137,37 @@ impl OrderUpdateHandler {
                 None
             }
         })
+    }
+
+    async fn commissions(
+        &self,
+        order_id: i32,
+    ) -> Result<Vec<(Decimal, Currency)>, BrokerClientError> {
+        Ok(
+            if let Some(value) = self.cache.get(&self.commission_key(order_id)).await? {
+                serde_json::from_str(&value)?
+            } else {
+                Default::default()
+            },
+        )
+    }
+
+    fn execution_key(&self, execution_id: &str) -> String {
+        key(
+            KEY_NAMESPACE,
+            &self.account_id,
+            EXECUTION_KEY_KIND,
+            execution_id,
+        )
+    }
+
+    fn commission_key(&self, order_id: i32) -> String {
+        key(
+            KEY_NAMESPACE,
+            &self.account_id,
+            COMMISSION_KEY_KIND,
+            &order_id.to_string(),
+        )
     }
 
     fn finalize_fulfillment(
@@ -155,24 +218,34 @@ impl OrderUpdateHandler {
     }
 }
 
+fn key(namespace: &[&str], account_id: &str, kind: &str, id: &str) -> String {
+    [namespace, &[account_id, kind, id]].concat().join(":")
+}
+
 pub fn convert_order_updates(
     subscription: Subscription<OrderUpdate>,
+    cache: Arc<dyn Cache + Send + Sync>,
+    ttl: Duration,
+    account_id: String,
 ) -> impl Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send {
     stream::unfold(
-        (subscription, OrderUpdateHandler::default()),
-        |(mut subscription, mut tracker)| async move {
+        (
+            subscription,
+            OrderUpdateHandler::new(cache, ttl, account_id),
+        ),
+        |(mut subscription, handler)| async move {
             Some((
                 loop {
                     match subscription.next().await? {
                         Ok(update) => {
-                            if let Some(result) = tracker.handle(update).transpose() {
+                            if let Some(result) = handler.handle(update).await.transpose() {
                                 break result;
                             }
                         }
                         Err(error) => break Err(error.into()),
                     }
                 },
-                (subscription, tracker),
+                (subscription, handler),
             ))
         },
     )
@@ -181,7 +254,19 @@ pub fn convert_order_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MemoryCache;
     use ibapi::orders::{CommissionReport, Execution, ExecutionData, OrderStatus};
+
+    const TEST_TTL: Duration = Duration::from_secs(60);
+    const TEST_ACCOUNT_ID: &str = "DU0000000";
+
+    fn create_handler() -> OrderUpdateHandler {
+        OrderUpdateHandler::new(
+            Arc::new(MemoryCache::new()),
+            TEST_TTL,
+            TEST_ACCOUNT_ID.into(),
+        )
+    }
 
     fn execution_update(order_id: i32, execution_id: &str) -> OrderUpdate {
         OrderUpdate::ExecutionData(ExecutionData {
@@ -218,36 +303,40 @@ mod tests {
         })
     }
 
-    #[test]
-    fn skip_non_terminal_status() {
+    #[tokio::test]
+    async fn skip_non_terminal_status() {
         assert!(
-            OrderUpdateHandler::default()
+            create_handler()
                 .handle(status_update(1, "Submitted", 0.0, 0.0))
+                .await
                 .unwrap()
                 .is_none()
         );
     }
 
-    #[test]
-    fn emit_filled_result_with_commission() {
-        let mut tracker = OrderUpdateHandler::default();
+    #[tokio::test]
+    async fn emit_filled_result_with_commission() {
+        let handler = create_handler();
 
         assert!(
-            tracker
+            handler
                 .handle(execution_update(7, "exec-1"))
+                .await
                 .unwrap()
                 .is_none()
         );
         assert!(
-            tracker
+            handler
                 .handle(commission_update("exec-1", 1.25, "USD"))
+                .await
                 .unwrap()
                 .is_none()
         );
 
         assert_eq!(
-            tracker
+            handler
                 .handle(status_update(7, FILLED_ORDER_STATUS, 150.25, 4.0))
+                .await
                 .unwrap()
                 .unwrap(),
             (
@@ -262,11 +351,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn emit_filled_result_without_commission() {
+    #[tokio::test]
+    async fn emit_filled_result_without_commission() {
         assert_eq!(
-            OrderUpdateHandler::default()
+            create_handler()
                 .handle(status_update(8, FILLED_ORDER_STATUS, 100.0, 2.0))
+                .await
                 .unwrap()
                 .unwrap(),
             (
@@ -281,10 +371,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn emit_failure_for_cancelled_status() {
-        let (external_id, fulfillment) = OrderUpdateHandler::default()
+    #[tokio::test]
+    async fn emit_failure_for_cancelled_status() {
+        let (external_id, fulfillment) = create_handler()
             .handle(status_update(9, "Cancelled", 0.0, 0.0))
+            .await
             .unwrap()
             .unwrap();
 
@@ -292,66 +383,164 @@ mod tests {
         assert!(matches!(fulfillment, Err(message) if message.contains("Cancelled")));
     }
 
-    #[test]
-    fn reject_mixed_currency_commissions() {
-        let mut tracker = OrderUpdateHandler::default();
+    #[tokio::test]
+    async fn reject_mixed_currency_commissions() {
+        let handler = create_handler();
 
-        tracker.handle(execution_update(10, "exec-a")).unwrap();
-        tracker
+        handler
+            .handle(execution_update(10, "exec-a"))
+            .await
+            .unwrap();
+        handler
             .handle(commission_update("exec-a", 1.0, "USD"))
+            .await
             .unwrap();
-        tracker.handle(execution_update(10, "exec-b")).unwrap();
-        tracker
+        handler
+            .handle(execution_update(10, "exec-b"))
+            .await
+            .unwrap();
+        handler
             .handle(commission_update("exec-b", 1.0, "EUR"))
+            .await
             .unwrap();
 
-        let error = tracker
+        let error = handler
             .handle(status_update(10, FILLED_ORDER_STATUS, 100.0, 1.0))
+            .await
             .unwrap_err();
 
         assert!(error.to_string().contains("mixed currencies"));
     }
 
-    #[test]
-    fn release_state_after_emission() {
-        let mut tracker = OrderUpdateHandler::default();
-
-        tracker.handle(execution_update(11, "exec-r")).unwrap();
-        tracker
-            .handle(commission_update("exec-r", 1.0, "USD"))
-            .unwrap();
-        tracker
-            .handle(status_update(11, FILLED_ORDER_STATUS, 50.0, 1.0))
-            .unwrap();
-
-        assert!(tracker.commissions.is_empty());
-        assert!(tracker.executions.is_empty());
-    }
-
-    #[test]
-    fn keep_execution_entries_for_other_orders() {
-        let mut tracker = OrderUpdateHandler::default();
-
-        tracker.handle(execution_update(12, "exec-x")).unwrap();
-        tracker.handle(execution_update(13, "exec-y")).unwrap();
-        tracker
-            .handle(status_update(12, FILLED_ORDER_STATUS, 100.0, 1.0))
-            .unwrap();
-
-        assert_eq!(tracker.executions.get("exec-y"), Some(&13));
-        assert!(tracker.executions.get("exec-x").is_none());
-    }
-
-    #[test]
-    fn skip_commission_without_execution() {
-        let mut tracker = OrderUpdateHandler::default();
+    #[tokio::test]
+    async fn skip_commission_without_execution() {
+        let cache = Arc::new(MemoryCache::new());
+        let handler = OrderUpdateHandler::new(cache.clone(), TEST_TTL, TEST_ACCOUNT_ID.into());
 
         assert!(
-            tracker
+            handler
                 .handle(commission_update("orphan", 1.0, "USD"))
+                .await
                 .unwrap()
                 .is_none()
         );
-        assert!(tracker.commissions.is_empty());
+        assert!(
+            cache
+                .get(&handler.commission_key(0))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_updated_filled_result_on_duplicate_status() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(20, "exec-first"))
+            .await
+            .unwrap();
+        handler
+            .handle(commission_update("exec-first", 1.0, "USD"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(20, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .unwrap()
+                .unwrap()
+                .1,
+            Ok(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(1, 0),
+                Decimal::new(1, 0),
+                Currency::Usd,
+            )),
+        );
+
+        handler
+            .handle(execution_update(20, "exec-second"))
+            .await
+            .unwrap();
+        handler
+            .handle(commission_update("exec-second", 0.5, "USD"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(20, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .unwrap()
+                .unwrap()
+                .1,
+            Ok(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(1, 0),
+                Decimal::new(15, 1),
+                Currency::Usd,
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_state_after_emission() {
+        let cache = Arc::new(MemoryCache::new());
+        let handler = OrderUpdateHandler::new(cache.clone(), TEST_TTL, TEST_ACCOUNT_ID.into());
+
+        handler
+            .handle(execution_update(23, "exec-keep"))
+            .await
+            .unwrap();
+        handler
+            .handle(commission_update("exec-keep", 1.0, "USD"))
+            .await
+            .unwrap();
+        handler
+            .handle(status_update(23, FILLED_ORDER_STATUS, 50.0, 1.0))
+            .await
+            .unwrap();
+
+        assert!(
+            cache
+                .get(&handler.execution_key("exec-keep"))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            cache
+                .get(&handler.commission_key(23))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn isolate_state_by_account_id() {
+        let cache = Arc::new(MemoryCache::new());
+        let first = OrderUpdateHandler::new(cache.clone(), TEST_TTL, "account-a".into());
+        let second = OrderUpdateHandler::new(cache.clone(), TEST_TTL, "account-b".into());
+
+        first.handle(execution_update(30, "exec-x")).await.unwrap();
+
+        assert!(
+            cache
+                .get(&first.execution_key("exec-x"))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            cache
+                .get(&second.execution_key("exec-x"))
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }
