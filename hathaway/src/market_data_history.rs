@@ -6,7 +6,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A market data history.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketDataHistory {
     contract_id: ContractId,
     since: DateTime<Utc>,

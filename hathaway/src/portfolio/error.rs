@@ -7,7 +7,7 @@ use core::{
 };
 
 /// A portfolio error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum PortfolioError {
     /// A position currency missing.
     PositionCurrencyMissing(ContractId),

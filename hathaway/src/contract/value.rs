@@ -4,7 +4,8 @@ use crate::Currency;
 use serde::{Deserialize, Serialize};
 
 /// A contract.
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct ContractValue {
     symbol: String,
     currency: Currency,

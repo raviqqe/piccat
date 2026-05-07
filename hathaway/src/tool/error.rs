@@ -9,7 +9,8 @@ use serde::Serialize;
 use uuid::Uuid;
 
 /// A tool error.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Eq, PartialEq, Serialize)]
 pub enum ToolError {
     /// A broker error.
     Broker(String),

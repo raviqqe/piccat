@@ -6,7 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// An order.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct OrderValue {
     contract_id: ContractId,
     side: OrderSide,

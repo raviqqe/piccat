@@ -6,7 +6,7 @@ use core::{
 };
 
 /// A tick type error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum TickTypeError {
     /// A parse error.
     Parse,

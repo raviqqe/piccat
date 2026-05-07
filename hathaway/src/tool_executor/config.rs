@@ -5,7 +5,7 @@ use alloc::collections::BTreeSet;
 use rust_decimal::Decimal;
 
 /// A tool executor configuration.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct ToolExecutorConfig {
     currencies: BTreeSet<Currency>,
     min_rationale_length: usize,

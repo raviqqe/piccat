@@ -53,7 +53,7 @@ impl Display for Currency {
 }
 
 /// A currency error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum CurrencyError {
     /// A parse error.
     Parse(String),

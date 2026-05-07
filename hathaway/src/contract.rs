@@ -7,7 +7,8 @@ use crate::{ContractId, Currency};
 use serde::{Deserialize, Serialize};
 
 /// A contract.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Contract {
     id: ContractId,
     symbol: String,

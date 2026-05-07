@@ -29,7 +29,7 @@ impl Display for BrokerKind {
 }
 
 /// A broker kind error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum BrokerKindError {
     /// A parse error.
     Parse(String),
