@@ -1,13 +1,11 @@
 //! A broker.
 
 mod error;
-mod order_book;
 
 pub use self::error::BrokerError;
-use self::order_book::OrderBook;
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
-    MarketDepthSide, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
     broker_client::BrokerClient, contract_store::ContractStore,
     external_order_store::ExternalOrderStore, job::PermanentJobProcessor,
     price_tick_store::PriceTickStore, size_tick_store::SizeTickStore, timer::Timer,
@@ -36,7 +34,7 @@ pub struct Broker {
     permanent_job_processor: Arc<PermanentJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
     subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
-    order_books: Arc<Mutex<HashMap<ContractId, OrderBook>>>,
+    market_depths: Arc<Mutex<HashMap<ContractId, MarketDepth>>>,
 }
 
 impl Broker {
@@ -59,7 +57,7 @@ impl Broker {
             permanent_job_processor,
             timer,
             subscriptions: Default::default(),
-            order_books: Default::default(),
+            market_depths: Default::default(),
         }
     }
 
@@ -142,25 +140,25 @@ impl Broker {
     ) -> Result<(), BrokerError> {
         let now = self.timer.now().await;
 
-        self.order_books
+        self.market_depths
             .lock()
             .await
             .entry(contract_id)
-            .or_insert_with(|| OrderBook::new(now));
+            .or_insert_with(|| MarketDepth::new(vec![], vec![], now));
 
         let mut stream = self
             .client
             .subscribe_market_depth(contract, MARKET_DEPTH_LEVELS)
             .await?;
-        let order_books = self.order_books.clone();
+        let market_depths = self.market_depths.clone();
 
         self.permanent_job_processor.spawn(async move {
             while let Some(update) = stream.next().await.transpose()? {
-                order_books
+                market_depths
                     .lock()
                     .await
                     .entry(contract_id)
-                    .or_insert_with(|| OrderBook::new(update.time()))
+                    .or_insert_with(|| MarketDepth::new(vec![], vec![], update.time()))
                     .apply(update);
             }
 
@@ -309,19 +307,15 @@ impl Broker {
         contract_id: ContractId,
         levels: usize,
     ) -> Result<MarketDepth, BrokerError> {
-        let books = self.order_books.lock().await;
-        let Some(book) = books.get(&contract_id) else {
+        let depths = self.market_depths.lock().await;
+        let Some(depth) = depths.get(&contract_id) else {
             return Err(BrokerError::ContractNotSubscribed(contract_id));
         };
 
         Ok(MarketDepth::new(
-            book.snapshot(MarketDepthSide::Bid, levels)
-                .cloned()
-                .collect(),
-            book.snapshot(MarketDepthSide::Ask, levels)
-                .cloned()
-                .collect(),
-            book.time(),
+            depth.bids().iter().take(levels).cloned().collect(),
+            depth.asks().iter().take(levels).cloned().collect(),
+            depth.time(),
         ))
     }
 
@@ -470,10 +464,10 @@ fn apply_size_tick(data: MarketData, tick: &Tick<u64>) -> MarketData {
 mod tests {
     use super::*;
     use crate::{
-        ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthUpdate, OrderSide,
-        OrderType, OrderValue, Position, TickSet, TimeInForce, TursoContractStore,
-        TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, job::PermanentJobProcessor,
+        ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
+        MarketDepthUpdate, OrderSide, OrderType, OrderValue, Position, TickSet, TimeInForce,
+        TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
+        TursoTradeStore, broker_client::StubBrokerClient, job::PermanentJobProcessor,
         store::turso::create_test_database, trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
