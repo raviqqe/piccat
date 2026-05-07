@@ -90,6 +90,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
@@ -114,6 +115,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
             arguments,
         )?)),
         "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "market_depth_query" => Ok(ToolInput::MarketDepthQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
             arguments,
         )?)),

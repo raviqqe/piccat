@@ -105,8 +105,9 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(database, timer)),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer,
         ));
 
         (broker, price_tick_store)

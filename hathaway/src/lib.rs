@@ -18,6 +18,7 @@ pub mod health_check;
 mod job;
 mod market_data;
 mod market_data_history;
+mod market_depth;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
@@ -64,6 +65,9 @@ pub use self::{
     job::{JobError, PermanentJobProcessor, TransientJobProcessor},
     market_data::MarketData,
     market_data_history::MarketDataHistory,
+    market_depth::{
+        MarketDepth, MarketDepthLevel, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate,
+    },
     order::{Order, OrderValue},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,

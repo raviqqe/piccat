@@ -144,6 +144,7 @@ mod tests {
             size_tick_store,
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));

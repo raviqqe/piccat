@@ -2,9 +2,9 @@
 
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
-    BrokerKind, Contract, ContractValue, Currency, Order, OrderAnalysis, OrderValue, Position,
-    TickSet,
-    broker_client::{OrderResultEntry, OrderResultStream},
+    BrokerKind, Contract, ContractValue, Currency, MarketDepthUpdate, Order, OrderAnalysis,
+    OrderValue, Position, TickSet,
+    broker_client::{MarketDepthStream, OrderResultEntry, OrderResultStream},
 };
 use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
@@ -22,6 +22,7 @@ pub struct StubBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractValue, Position>,
     ticks: Vec<TickSet>,
+    depth_updates: Mutex<Vec<MarketDepthUpdate>>,
     submitted_orders: Mutex<Vec<Order>>,
     cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
@@ -29,7 +30,9 @@ pub struct StubBrokerClient {
     analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
+    depth_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     subscription_count: AtomicUsize,
+    depth_subscription_count: AtomicUsize,
 }
 
 impl StubBrokerClient {
@@ -42,6 +45,7 @@ impl StubBrokerClient {
             cash,
             positions,
             ticks,
+            depth_updates: Default::default(),
             submitted_orders: Default::default(),
             cancelled_orders: Default::default(),
             analyzed_orders: Default::default(),
@@ -49,8 +53,26 @@ impl StubBrokerClient {
             analyses: Default::default(),
             cancellations: Default::default(),
             order_results: Default::default(),
+            depth_subscriptions: Default::default(),
             subscription_count: Default::default(),
+            depth_subscription_count: Default::default(),
         }
+    }
+
+    /// Queues depth row updates to be drained by the next subscription.
+    pub fn enqueue_depth_updates(mut self, updates: Vec<MarketDepthUpdate>) -> Self {
+        self.depth_updates.get_mut().extend(updates);
+        self
+    }
+
+    /// Queues a result to surface from the next depth subscription request.
+    pub fn enqueue_depth_subscription(mut self, result: Result<(), BrokerClientError>) -> Self {
+        self.depth_subscriptions.get_mut().push_back(result);
+        self
+    }
+
+    pub fn depth_subscription_count(&self) -> usize {
+        self.depth_subscription_count.load(Ordering::Relaxed)
     }
 
     /// Queues a result to surface from the next order submission.
@@ -136,6 +158,27 @@ impl BrokerClient for StubBrokerClient {
 
         Ok(Box::pin(stream::iter(
             self.ticks.clone().into_iter().map(Ok),
+        )))
+    }
+
+    async fn subscribe_market_depth(
+        &self,
+        _contract: &Contract,
+        _levels: usize,
+    ) -> Result<MarketDepthStream, BrokerClientError> {
+        self.depth_subscription_count
+            .fetch_add(1, Ordering::Relaxed);
+
+        self.depth_subscriptions
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or(Ok(()))?;
+
+        Ok(Box::pin(stream::iter(
+            core::mem::take(&mut *self.depth_updates.lock().await)
+                .into_iter()
+                .map(Ok),
         )))
     }
 

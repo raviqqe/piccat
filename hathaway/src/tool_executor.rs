@@ -4,16 +4,16 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, OrderAnalysis, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
+    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, OrderAnalysis,
+    OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
     broker::{Broker, BrokerError},
     job::PermanentJobProcessor,
     timer::Timer,
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
-        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
-        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall, ToolError, ToolInput,
-        ToolOutput,
+        MarketDepthInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
+        OrderResultOutput, OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall,
+        ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -185,6 +185,9 @@ impl ToolExecutor {
             ToolInput::MarketDataQuery(value) => {
                 ToolOutput::MarketDataQuery(self.market_data(value).await)
             }
+            ToolInput::MarketDepthQuery(value) => {
+                ToolOutput::MarketDepthQuery(self.market_depth(value).await)
+            }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
             }
@@ -284,6 +287,20 @@ impl ToolExecutor {
         info!(contract_id = %input.contract_id, "querying market data");
 
         Ok(self.broker.market_data(input.contract_id).await?.into())
+    }
+
+    async fn market_depth(&self, input: &MarketDepthInput) -> Result<Box<MarketDepth>, ToolError> {
+        info!(
+            contract_id = %input.contract_id,
+            levels = input.levels,
+            "querying market depth",
+        );
+
+        Ok(self
+            .broker
+            .market_depth(input.contract_id, input.levels)
+            .await?
+            .into())
     }
 
     async fn analyze_order(
@@ -737,6 +754,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         broker
@@ -921,6 +939,48 @@ mod tests {
             panic!("expected market data");
         };
         assert_eq!(data.contract_id(), ContractId::new(1));
+    }
+
+    #[tokio::test]
+    async fn execute_market_depth_query() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-depth".into(),
+            ToolInput::MarketDepthQuery(MarketDepthInput {
+                contract_id: ContractId::new(1),
+                levels: 5,
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(output.id(), "call-depth");
+
+        let ToolOutput::MarketDepthQuery(Ok(depth)) = output.value() else {
+            panic!("expected market depth");
+        };
+        assert_eq!(depth.contract_id(), ContractId::new(1));
+        assert!(depth.bids().is_empty());
+        assert!(depth.asks().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fail_market_depth_query_for_unsubscribed_contract() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-depth-missing".into(),
+            ToolInput::MarketDepthQuery(MarketDepthInput {
+                contract_id: ContractId::new(999),
+                levels: 5,
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
     }
 
     #[tokio::test]
@@ -1170,6 +1230,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         let _executor = ToolExecutor::try_new(
@@ -1237,6 +1298,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         let _executor = ToolExecutor::try_new(
@@ -1340,6 +1402,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         broker
@@ -1424,6 +1487,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         broker
@@ -1570,6 +1634,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         broker
@@ -1758,6 +1823,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
 
         broker
@@ -1905,6 +1971,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            timer.clone(),
         ));
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let executor = ToolExecutor::try_new(
