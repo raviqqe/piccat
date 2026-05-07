@@ -1,12 +1,17 @@
 //! A broker client for the Interactive Brokers TWS API.
 
+mod market_depth;
+mod notice;
 mod order_result;
 
-use self::order_result::convert_order_updates;
+use self::{
+    market_depth::market_depth_stream, notice::process_notice, order_result::convert_order_updates,
+};
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
-    OrderValue, Position, Tick, TickSet, TimeInForce, broker_client::OrderResultStream,
+    OrderValue, Position, Tick, TickSet, TimeInForce,
+    broker_client::{MarketDepthStream, OrderResultStream},
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -60,7 +65,7 @@ const GENERIC_TICKS: [&str; 5] = [
     IB_DIVIDENDS_TICK,
     SHORT_TERM_VOLUME_TICK,
 ];
-const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
+const SMART_DEPTH: bool = false;
 const FILLED_ORDER_STATUS: &str = "Filled";
 const SUBMITTED_ORDER_STATUSES: &[&str] =
     &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
@@ -68,36 +73,6 @@ const SUBMITTED_ORDER_STATUSES: &[&str] =
 // See https://www.interactivebrokers.com/campus/ibkr-api-page/twsapi-doc/#order-status.
 const TERMINAL_ORDER_STATUSES: &[&str] = &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
 const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
-
-macro_rules! handle_notice {
-    ($notice:expr, $format:literal $(, $argument:expr)* $(,)?) => {{
-        let notice = $notice;
-        let context = format!($format $(, $argument)*);
-
-        if notice.is_error() {
-            return Err(BrokerClientError::new(format!(
-                "{context} error {}: {}",
-                notice.code, notice.message,
-            )));
-        } else if notice.is_cancellation()
-            || notice.is_system_message()
-            || notice.is_warning()
-            || DELAYED_DATA_NOTICE_CODES.contains(&notice.code)
-        {
-            warn!(
-                code = notice.code,
-                message = notice.message.as_str(),
-                "{context} warning",
-            );
-        } else {
-            info!(
-                code = notice.code,
-                message = notice.message.as_str(),
-                "{context} notice",
-            );
-        }
-    }};
-}
 
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersBrokerClient {
@@ -225,7 +200,7 @@ impl InteractiveBrokersBrokerClient {
                     now,
                 ));
             }
-            TickTypes::Notice(notice) => handle_notice!(notice, "market data"),
+            TickTypes::Notice(notice) => process_notice(&notice, "market data")?,
             TickTypes::Generic(tick) => {
                 prices.push(Tick::new(
                     try_tick_type!(tick.tick_type),
@@ -473,6 +448,26 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
+    async fn subscribe_market_depth(
+        &self,
+        contract: &crate::Contract,
+        levels: usize,
+    ) -> Result<MarketDepthStream, BrokerClientError> {
+        debug!(
+            symbol = contract.symbol(),
+            currency = %contract.currency(),
+            exchange = contract.exchange(),
+            levels,
+            "subscribing to market depth",
+        );
+
+        Ok(market_depth_stream(
+            self.client
+                .market_depth(&Contract::from(contract), levels.try_into()?, SMART_DEPTH)
+                .await?,
+        ))
+    }
+
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
         debug!("subscribing to order updates");
 
@@ -544,7 +539,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                         "status": order.status,
                     }));
                 }
-                PlaceOrder::Message(notice) => handle_notice!(notice, "order submission"),
+                PlaceOrder::Message(notice) => process_notice(&notice, "order submission")?,
                 PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
             }
 
@@ -663,7 +658,9 @@ async fn wait_for_analysis(
                     Err(BrokerClientError::new(data.order_state.reject_reason))
                 };
             }
-            PlaceOrder::Message(notice) => handle_notice!(notice, "what-if order {order_id}"),
+            PlaceOrder::Message(notice) => {
+                process_notice(&notice, &format!("what-if order {order_id}"))?
+            }
             PlaceOrder::OrderStatus(_)
             | PlaceOrder::ExecutionData(_)
             | PlaceOrder::CommissionReport(_) => {}

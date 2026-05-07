@@ -337,6 +337,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         size_tick_store,
         external_order_store,
         permanent_job_processor.clone(),
+        timer.clone(),
     ));
 
     let meter = opentelemetry::global::meter(SCOPE_NAME);

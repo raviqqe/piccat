@@ -2,8 +2,8 @@
 
 use super::ToolError;
 use crate::{
-    Contract, Currency, MarketData, MarketDataHistory, Order, OrderAnalysis, OrderFulfillment,
-    Portfolio,
+    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Order, OrderAnalysis,
+    OrderFulfillment, Portfolio,
 };
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
@@ -22,6 +22,8 @@ pub enum ToolOutput {
     MarketDataHistoryQuery(Result<Box<MarketDataHistory>, ToolError>),
     /// Market data.
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
+    /// A market depth snapshot.
+    MarketDepthQuery(Result<Box<MarketDepth>, ToolError>),
     /// An order analysis.
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order cancellation.
@@ -49,6 +51,7 @@ impl ToolOutput {
             | Self::ContractSubscriptionCommand(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
+            | Self::MarketDepthQuery(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderCancellationCommand(Err(error))
             | Self::OrderResultListQuery(Err(error))
@@ -62,6 +65,7 @@ impl ToolOutput {
             | Self::ContractSubscriptionCommand(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
+            | Self::MarketDepthQuery(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderCancellationCommand(Ok(_))
             | Self::OrderResultListQuery(Ok(_))

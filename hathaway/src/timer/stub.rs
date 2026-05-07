@@ -26,7 +26,13 @@ impl StubTimer {
 #[async_trait]
 impl Timer for StubTimer {
     async fn now(&self) -> DateTime<Utc> {
-        self.times.lock().await.remove(0)
+        let mut times = self.times.lock().await;
+
+        if times.is_empty() {
+            Utc::now()
+        } else {
+            times.remove(0)
+        }
     }
 
     async fn sleep(&self, duration: Duration) {

@@ -201,7 +201,7 @@ mod tests {
 
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(database, timer));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(database, timer.clone()));
 
         let broker = Arc::new(Broker::new(
             client.clone(),
@@ -210,6 +210,7 @@ mod tests {
             size_tick_store.clone(),
             external_order_store,
             Arc::new(PermanentJobProcessor::new()),
+            timer,
         ));
 
         broker

@@ -20,6 +20,8 @@ pub enum ToolInput {
     MarketDataHistoryQuery(MarketDataHistoryInput),
     /// Queries market data for a contract.
     MarketDataQuery(MarketDataInput),
+    /// Queries the latest market depth snapshot for a contract.
+    MarketDepthQuery(MarketDepthInput),
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -47,6 +49,7 @@ impl ToolInput {
             Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
+            Self::MarketDepthQuery(_) => "market_depth_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",
@@ -100,6 +103,15 @@ pub struct MarketDataHistoryInput {
 pub struct MarketDataInput {
     /// A contract ID to fetch market data for.
     pub contract_id: ContractId,
+}
+
+/// A market depth input.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDepthInput {
+    /// A contract ID to fetch the order book for.
+    pub contract_id: ContractId,
+    /// A maximum number of levels to return per side.
+    pub levels: usize,
 }
 
 /// An order cancellation input.
@@ -198,6 +210,14 @@ mod tests {
             })
             .name(),
             "order_cancellation_command",
+        );
+        assert_eq!(
+            ToolInput::MarketDepthQuery(MarketDepthInput {
+                contract_id: ContractId::new(1),
+                levels: 5,
+            })
+            .name(),
+            "market_depth_query",
         );
     }
 }

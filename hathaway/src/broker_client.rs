@@ -13,8 +13,8 @@ pub use self::{
     interactive_brokers::InteractiveBrokersBrokerClient,
 };
 use crate::{
-    Contract, ContractValue, Currency, Order, OrderAnalysis, OrderFulfillment, OrderValue,
-    Position, TickSet,
+    Contract, ContractValue, Currency, MarketDepthUpdate, Order, OrderAnalysis, OrderFulfillment,
+    OrderValue, Position, TickSet,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -28,6 +28,10 @@ pub type OrderResultEntry = (String, Result<OrderFulfillment, String>);
 /// A stream of order results.
 pub type OrderResultStream =
     Pin<Box<dyn Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send>>;
+
+/// A stream of market depth updates.
+pub type MarketDepthStream =
+    Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, BrokerClientError>> + Send>>;
 
 /// A broker client.
 #[async_trait]
@@ -57,6 +61,13 @@ pub trait BrokerClient {
         Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
         BrokerClientError,
     >;
+
+    /// Subscribes to market depth updates.
+    async fn subscribe_market_depth(
+        &self,
+        contract: &Contract,
+        levels: usize,
+    ) -> Result<MarketDepthStream, BrokerClientError>;
 
     /// Submits an order.
     async fn submit_order(
