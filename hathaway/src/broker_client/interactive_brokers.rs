@@ -65,7 +65,7 @@ const GENERIC_TICKS: [&str; 5] = [
     IB_DIVIDENDS_TICK,
     SHORT_TERM_VOLUME_TICK,
 ];
-const SMART_DEPTH: bool = false;
+const SMART_DEPTH: bool = true;
 const FILLED_ORDER_STATUS: &str = "Filled";
 const SUBMITTED_ORDER_STATUSES: &[&str] =
     &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
@@ -252,15 +252,6 @@ impl From<TickTypeError> for BrokerClientError {
     }
 }
 
-impl From<&crate::Contract> for Contract {
-    fn from(contract: &crate::Contract) -> Self {
-        Self::stock(contract.symbol())
-            .in_currency(contract.currency().to_string())
-            .on_exchange(contract.exchange())
-            .build()
-    }
-}
-
 impl TryFrom<TickType> for crate::TickType {
     type Error = TickTypeError;
 
@@ -428,7 +419,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             "subscribing to market data"
         );
 
-        let contract = Contract::from(contract);
+        let contract = build_contract(contract);
 
         Ok(Box::pin(
             Self::tick_stream(
@@ -463,7 +454,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
         Ok(market_depth_stream(
             self.client
-                .market_depth(&Contract::from(contract), levels.try_into()?, SMART_DEPTH)
+                .market_depth(&build_contract(contract), levels.try_into()?, SMART_DEPTH)
                 .await?,
         ))
     }
