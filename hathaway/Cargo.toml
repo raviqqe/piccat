@@ -46,7 +46,7 @@ redis = { version = "1.2.1", default-features = false, features = [
   "tls-rustls-webpki-roots",
   "tokio-rustls-comp",
 ], optional = true }
-rust_decimal = { version = "1.41.0", features = ["serde", "serde-str"] }
+rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
 schemars = { version = "1.2.1", features = [
   "chrono04",
