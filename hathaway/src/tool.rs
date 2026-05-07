@@ -16,10 +16,9 @@ pub use self::{
     output::{OrderResultOutput, ToolOutput},
 };
 use schemars::JsonSchema;
-use std::sync::LazyLock;
 
 /// A tool.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Tool {
     name: &'static str,
     description: &'static str,
@@ -48,9 +47,8 @@ impl Tool {
     }
 }
 
-/// Tools.
-pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    vec![
+pub(crate) fn tools() -> [Tool; 14] {
+    [
         Tool {
             name: "contract_query",
             description: "Query a contract by its symbol and currency. Returns the contract \
@@ -151,7 +149,7 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             parameters: None,
         },
     ]
-});
+}
 
 fn json_schema<T: JsonSchema>() -> serde_json::Value {
     let mut value = serde_json::to_value(schemars::schema_for!(T)).expect("schema serialization");
@@ -187,14 +185,12 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        let tools = &*TOOLS;
-
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools().len(), 14);
     }
 
     #[test]
     fn snapshot_tool_schemas() {
-        for tool in &*TOOLS {
+        for tool in tools() {
             assert_snapshot!(
                 tool.name(),
                 tool.parameters()
@@ -206,7 +202,7 @@ mod tests {
                 tool.parameters()
                     .map(|schema| jsonschema::options()
                         .with_draft(Draft::Draft202012)
-                        .build(&schema)
+                        .build(schema)
                         .is_ok())
                     .unwrap_or(true)
             );
@@ -215,9 +211,9 @@ mod tests {
 
     #[test]
     fn enforce_strict_on_parameterized_tools() {
-        for tool in TOOLS.iter().filter_map(|tool| tool.parameters()) {
+        for parameters in tools().iter().filter_map(|tool| tool.parameters()) {
             assert_eq!(
-                tool.get("additionalProperties"),
+                parameters.get("additionalProperties"),
                 Some(&serde_json::Value::Bool(false)),
             );
         }

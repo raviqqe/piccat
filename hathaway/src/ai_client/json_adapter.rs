@@ -33,8 +33,7 @@ impl AiClient for JsonAiClientAdapter {
             .client
             .send(
                 &errors
-                    .iter()
-                    .cloned()
+                    .drain(..)
                     .chain(
                         outputs
                             .iter()
@@ -346,7 +345,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retain_error_across_send_failure() {
+    async fn drop_error_on_send_failure() {
         let (adapter, outputs) = create_adapter(vec![
             Ok(json_response(vec![JsonToolInput::new(
                 "id-1".into(),
@@ -367,8 +366,7 @@ mod tests {
         assert!(received[0].is_empty());
         assert_eq!(received[1].len(), 1);
         assert_eq!(received[1][0].id(), "id-1");
-        assert_eq!(received[2].len(), 1);
-        assert_eq!(received[2][0].id(), "id-1");
+        assert!(received[2].is_empty());
     }
 
     #[test]

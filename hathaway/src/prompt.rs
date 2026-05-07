@@ -34,6 +34,7 @@ pub fn build_system_prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tool::tools;
     use insta::assert_snapshot;
     use regex::Regex;
 
@@ -71,7 +72,7 @@ mod tests {
     fn mention_every_registered_tool() {
         let prompt = build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50);
 
-        for tool in &*crate::tool::TOOLS {
+        for tool in tools() {
             assert!(
                 prompt.contains(tool.name()),
                 "tool `{}` is missing from the system prompt",

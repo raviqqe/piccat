@@ -1,7 +1,7 @@
 //! The OpenAI API client.
 
 use super::{AiClientError, AiResponse, JsonAiClient, JsonToolInput, JsonToolOutput};
-use crate::tool::TOOLS;
+use crate::tool::tools;
 use async_openai::{
     Client,
     config::OpenAIConfig,
@@ -46,7 +46,7 @@ impl OpenaiClient {
                 Tool::WebSearch(Default::default()),
             ]
             .into_iter()
-            .chain(TOOLS.iter().cloned().map(Into::into))
+            .chain(tools().into_iter().map(Into::into))
             .collect(),
             previous_response_id: Default::default(),
         }

@@ -1,7 +1,8 @@
 //! A tool output in JSON.
 
 /// A tool output in JSON.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, PartialEq, Eq)]
 pub struct JsonToolOutput {
     id: String,
     value: String,
