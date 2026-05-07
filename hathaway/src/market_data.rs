@@ -6,7 +6,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Market data.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketData {
     contract_id: ContractId,
     #[serde(default, skip_serializing_if = "Option::is_none")]

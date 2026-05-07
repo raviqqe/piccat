@@ -1,7 +1,7 @@
 //! A tool input in JSON.
 
 /// A tool input in JSON.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct JsonToolInput {
     id: String,
     name: String,

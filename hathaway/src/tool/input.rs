@@ -8,7 +8,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 /// A tool input value.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
     /// Queries a contract by a symbol and a currency.
     ContractQuery(ContractInput),
@@ -63,7 +63,7 @@ impl ToolInput {
 }
 
 /// A contract input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct ContractInput {
     /// A symbol.
     pub symbol: String,
@@ -72,21 +72,21 @@ pub struct ContractInput {
 }
 
 /// A contract resolution input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct ContractResolutionInput {
     /// A contract ID to resolve.
     pub contract_id: ContractId,
 }
 
 /// A contract subscription input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SubscribeContractInput {
     /// A contract ID to subscribe to.
     pub contract_id: ContractId,
 }
 
 /// A market data history input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDataHistoryInput {
     /// A contract ID to fetch market data history for.
     pub contract_id: ContractId,
@@ -99,14 +99,14 @@ pub struct MarketDataHistoryInput {
 }
 
 /// A market data input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDataInput {
     /// A contract ID to fetch market data for.
     pub contract_id: ContractId,
 }
 
 /// A market depth input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDepthInput {
     /// A contract ID to fetch the order book for.
     pub contract_id: ContractId,
@@ -115,28 +115,28 @@ pub struct MarketDepthInput {
 }
 
 /// An order cancellation input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderCancellationInput {
     /// A UUID of an order to cancel.
     pub order_id: Uuid,
 }
 
 /// An order result list input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderResultListInput {
     /// A look-back window measured from the current time.
     pub duration: Duration,
 }
 
 /// An order result input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderResultInput {
     /// A UUID of a previously submitted order.
     pub order_id: Uuid,
 }
 
 /// An order submission input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct OrderSubmissionInput {
     /// An order to submit.
     pub order: OrderValue,
@@ -145,7 +145,7 @@ pub struct OrderSubmissionInput {
 }
 
 /// A sleep input.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct SleepInput {
     /// A duration to sleep.
     pub duration: Duration,

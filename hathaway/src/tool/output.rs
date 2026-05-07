@@ -10,7 +10,8 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 
 /// A tool output value.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Eq, PartialEq)]
 pub enum ToolOutput {
     /// Contracts.
     ContractQuery(Result<Vec<Contract>, ToolError>),
@@ -79,7 +80,8 @@ impl ToolOutput {
 }
 
 /// An order result output.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct OrderResultOutput {
     /// The order.
     pub order: Order,

@@ -1,5 +1,6 @@
 /// A tool call.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Eq, PartialEq)]
 pub struct ToolCall<T> {
     id: String,
     value: T,

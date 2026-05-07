@@ -5,7 +5,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// An order analysis.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct OrderAnalysis {
     commission: Decimal,
     commission_currency: Currency,

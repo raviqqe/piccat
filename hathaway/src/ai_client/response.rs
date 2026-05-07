@@ -1,7 +1,7 @@
 //! An AI response.
 
 /// An AI response.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct AiResponse<T> {
     text: String,
     inputs: Vec<T>,

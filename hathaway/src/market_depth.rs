@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 /// A market depth.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MarketDepth {
     // TODO Use persistent data structures.
     bids: Vec<MarketDepthLevel>,

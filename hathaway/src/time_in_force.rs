@@ -36,7 +36,7 @@ impl Display for TimeInForce {
 }
 
 /// A time in force error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum TimeInForceError {
     /// A parse error.
     Parse(String),
