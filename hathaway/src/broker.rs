@@ -315,7 +315,6 @@ impl Broker {
         };
 
         Ok(MarketDepth::new(
-            contract_id,
             book.snapshot(MarketDepthSide::Bid, levels)
                 .cloned()
                 .collect(),
@@ -900,7 +899,6 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(depth.contract_id(), sample_contract().id());
             assert!(depth.bids().is_empty());
             assert!(depth.asks().is_empty());
         }
@@ -953,7 +951,6 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(depth.contract_id(), sample_contract().id());
             assert_eq!(depth.time(), time);
             assert_eq!(depth.bids().len(), 2);
             assert_eq!(depth.bids()[0].price(), Decimal::new(15010, 2));
