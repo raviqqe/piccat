@@ -7,14 +7,12 @@ pub use self::{
     level::MarketDepthLevel,
     update::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate},
 };
-use crate::ContractId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// A market depth snapshot.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MarketDepth {
-    contract_id: ContractId,
     bids: Vec<MarketDepthLevel>,
     asks: Vec<MarketDepthLevel>,
     time: DateTime<Utc>,
@@ -23,22 +21,11 @@ pub struct MarketDepth {
 impl MarketDepth {
     /// Creates a market depth snapshot.
     pub const fn new(
-        contract_id: ContractId,
         bids: Vec<MarketDepthLevel>,
         asks: Vec<MarketDepthLevel>,
         time: DateTime<Utc>,
     ) -> Self {
-        Self {
-            contract_id,
-            bids,
-            asks,
-            time,
-        }
-    }
-
-    /// Returns a contract ID.
-    pub const fn contract_id(&self) -> ContractId {
-        self.contract_id
+        Self { bids, asks, time }
     }
 
     /// Returns a time.
@@ -70,7 +57,6 @@ mod tests {
 
     fn sample_depth() -> MarketDepth {
         MarketDepth::new(
-            ContractId::new(7),
             vec![
                 MarketDepthLevel::new(Decimal::new(15010, 2), 200, Some("ARCA".into())),
                 MarketDepthLevel::new(Decimal::new(15005, 2), 350, None),
@@ -88,7 +74,6 @@ mod tests {
     fn create() {
         let depth = sample_depth();
 
-        assert_eq!(depth.contract_id(), ContractId::new(7));
         assert_eq!(depth.time(), sample_time());
         assert_eq!(depth.bids().len(), 2);
         assert_eq!(depth.asks().len(), 1);

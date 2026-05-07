@@ -959,7 +959,6 @@ mod tests {
         let ToolOutput::MarketDepthQuery(Ok(depth)) = output.value() else {
             panic!("expected market depth");
         };
-        assert_eq!(depth.contract_id(), ContractId::new(1));
         assert!(depth.bids().is_empty());
         assert!(depth.asks().is_empty());
     }
