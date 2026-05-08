@@ -11,8 +11,8 @@ pub use self::{
     input::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderSubmissionInput,
-        SleepInput, ToolInput,
+        MarketDepthUnsubscriptionInput, OrderCancellationInput, OrderResultInput,
+        OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -48,7 +48,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 15] {
+pub(crate) fn tools() -> [Tool; 16] {
     [
         Tool {
             name: "contract_query",
@@ -100,6 +100,13 @@ pub(crate) fn tools() -> [Tool; 15] {
                           Market depth subscriptions are independent from market data \
                           subscriptions and may require a separate broker entitlement.",
             parameters: Some(json_schema::<MarketDepthSubscriptionInput>()),
+        },
+        Tool {
+            name: "market_depth_unsubscription_command",
+            description: "Unsubscribe from market depth updates for a contract by its ID. \
+                          Subsequent market depth queries fail until the contract is subscribed \
+                          again. The contract's market data subscription is left untouched.",
+            parameters: Some(json_schema::<MarketDepthUnsubscriptionInput>()),
         },
         Tool {
             name: "order_analysis_query",
@@ -195,7 +202,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 15);
+        assert_eq!(tools().len(), 16);
     }
 
     #[test]

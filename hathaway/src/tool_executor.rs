@@ -12,8 +12,9 @@ use crate::{
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
-        OrderSubmissionInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        MarketDepthUnsubscriptionInput, OrderCancellationInput, OrderResultInput,
+        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall,
+        ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -191,6 +192,11 @@ impl ToolExecutor {
             ToolInput::MarketDepthSubscriptionCommand(value) => {
                 ToolOutput::MarketDepthSubscriptionCommand(self.subscribe_market_depth(value).await)
             }
+            ToolInput::MarketDepthUnsubscriptionCommand(value) => {
+                ToolOutput::MarketDepthUnsubscriptionCommand(
+                    self.unsubscribe_market_depth(value).await,
+                )
+            }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
             }
@@ -309,6 +315,19 @@ impl ToolExecutor {
 
         self.broker
             .subscribe_market_depth(input.contract_id)
+            .await?;
+
+        Ok(())
+    }
+
+    async fn unsubscribe_market_depth(
+        &self,
+        input: &MarketDepthUnsubscriptionInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "unsubscribing from market depth");
+
+        self.broker
+            .unsubscribe_market_depth(input.contract_id)
             .await?;
 
         Ok(())
@@ -667,8 +686,11 @@ mod tests {
     use crate::{
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
         PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job::PermanentJobProcessor, store::turso::create_test_database, timer::StubTimer,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient,
+        job::{PermanentJobProcessor, TransientJobProcessor},
+        store::turso::create_test_database,
+        timer::StubTimer,
         tool::OrderResultListInput,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
@@ -765,6 +787,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1038,6 +1061,95 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn execute_market_depth_unsubscription_command() {
+        let (executor, _, _) = create_executor(vec![]).await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-depth-subscribe".into(),
+                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
+                    contract_id: sample_contract().id(),
+                }),
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth-unsubscribe".into(),
+                ToolInput::MarketDepthUnsubscriptionCommand(
+                    crate::tool::MarketDepthUnsubscriptionInput {
+                        contract_id: sample_contract().id(),
+                    },
+                ),
+            ))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::MarketDepthUnsubscriptionCommand(Ok(())),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_market_depth_unsubscription_for_unknown_contract() {
+        let (executor, _, _) = create_executor(vec![]).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth-unsubscribe-missing".into(),
+                ToolInput::MarketDepthUnsubscriptionCommand(
+                    crate::tool::MarketDepthUnsubscriptionInput {
+                        contract_id: ContractId::new(999),
+                    },
+                ),
+            ))
+            .await;
+
+        let ToolOutput::MarketDepthUnsubscriptionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
+    }
+
+    #[tokio::test]
+    async fn fail_market_depth_query_after_unsubscription() {
+        let (executor, _, _) = create_executor(vec![]).await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-depth-subscribe".into(),
+                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
+                    contract_id: sample_contract().id(),
+                }),
+            ))
+            .await;
+        executor
+            .execute(&ToolCall::new(
+                "call-depth-unsubscribe".into(),
+                ToolInput::MarketDepthUnsubscriptionCommand(
+                    crate::tool::MarketDepthUnsubscriptionInput {
+                        contract_id: sample_contract().id(),
+                    },
+                ),
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth-after-unsubscribe".into(),
+                ToolInput::MarketDepthQuery(MarketDepthInput {
+                    contract_id: sample_contract().id(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
+    }
+
+    #[tokio::test]
     async fn execute_market_data_history_query() {
         let (executor, _, _) = create_executor(vec![Utc::now()]).await;
         let input = ToolCall::new(
@@ -1284,6 +1396,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1352,6 +1465,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1456,6 +1570,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1541,6 +1656,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1688,6 +1804,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -1877,6 +1994,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
@@ -2025,6 +2143,7 @@ mod tests {
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));

@@ -1,0 +1,28 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$defs": {
+    "ContractId": {
+      "description": "A contract ID.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A market depth unsubscription input.",
+  "properties": {
+    "contract_id": {
+      "$ref": "#/$defs/ContractId",
+      "description": "A contract ID to unsubscribe from market depth updates for."
+    }
+  },
+  "required": [
+    "contract_id"
+  ],
+  "title": "MarketDepthUnsubscriptionInput",
+  "type": "object"
+}

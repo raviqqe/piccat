@@ -24,6 +24,8 @@ pub enum ToolInput {
     MarketDepthQuery(MarketDepthInput),
     /// Subscribes to market depth updates for a contract.
     MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput),
+    /// Unsubscribes from market depth updates for a contract.
+    MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput),
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -53,6 +55,7 @@ impl ToolInput {
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
+            Self::MarketDepthUnsubscriptionCommand(_) => "market_depth_unsubscription_command",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",
@@ -119,6 +122,13 @@ pub struct MarketDepthInput {
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDepthSubscriptionInput {
     /// A contract ID to subscribe to market depth updates for.
+    pub contract_id: ContractId,
+}
+
+/// A market depth unsubscription input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDepthUnsubscriptionInput {
+    /// A contract ID to unsubscribe from market depth updates for.
     pub contract_id: ContractId,
 }
 
@@ -239,6 +249,13 @@ mod tests {
             })
             .name(),
             "market_depth_subscription_command",
+        );
+        assert_eq!(
+            ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "market_depth_unsubscription_command",
         );
     }
 }
