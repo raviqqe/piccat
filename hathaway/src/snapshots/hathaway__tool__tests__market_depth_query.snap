@@ -18,17 +18,10 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
     "contract_id": {
       "$ref": "#/$defs/ContractId",
       "description": "A contract ID to fetch the order book for."
-    },
-    "levels": {
-      "description": "A maximum number of levels to return per side.",
-      "format": "uint",
-      "minimum": 0,
-      "type": "integer"
     }
   },
   "required": [
-    "contract_id",
-    "levels"
+    "contract_id"
   ],
   "title": "MarketDepthInput",
   "type": "object"

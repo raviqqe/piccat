@@ -85,12 +85,12 @@ pub(crate) fn tools() -> [Tool; 15] {
         Tool {
             name: "market_depth_query",
             description: "Query the latest order book snapshot for a single contract. Returns up \
-                          to the requested number of levels per side, ordered from best to worst, \
+                          to the depth the broker has been subscribed for (currently up to 20 \
+                          levels per side where available), ordered from best to worst per side, \
                           with price, size, and the market maker or exchange where available. The \
                           contract must be subscribed to market depth first via \
-                          market_depth_subscription_command; an empty book is returned when the \
-                          broker has not yet sent any depth updates or the account lacks a \
-                          market depth entitlement.",
+                          market_depth_subscription_command; an empty book is returned between a \
+                          successful subscription and the first depth update from the broker.",
             parameters: Some(json_schema::<MarketDepthInput>()),
         },
         Tool {
