@@ -11,7 +11,8 @@ pub use self::{
     input::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDepthInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolInput,
+        OrderSubmissionInput, SleepInput, SubscribeContractInput, SubscribeMarketDepthInput,
+        ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -47,7 +48,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 14] {
+pub(crate) fn tools() -> [Tool; 15] {
     [
         Tool {
             name: "contract_query",
@@ -86,10 +87,19 @@ pub(crate) fn tools() -> [Tool; 14] {
             description: "Query the latest order book snapshot for a single contract. Returns up \
                           to the requested number of levels per side, ordered from best to worst, \
                           with price, size, and the market maker or exchange where available. The \
-                          contract must be subscribed first; an empty book is returned when the \
+                          contract must be subscribed to market depth first via \
+                          market_depth_subscription_command; an empty book is returned when the \
                           broker has not yet sent any depth updates or the account lacks a \
                           market depth entitlement.",
             parameters: Some(json_schema::<MarketDepthInput>()),
+        },
+        Tool {
+            name: "market_depth_subscription_command",
+            description: "Subscribe to market depth updates for a contract by its ID so that \
+                          subsequent market depth queries return the latest order book snapshot. \
+                          Market depth subscriptions are independent from market data \
+                          subscriptions and may require a separate broker entitlement.",
+            parameters: Some(json_schema::<SubscribeMarketDepthInput>()),
         },
         Tool {
             name: "order_analysis_query",
@@ -185,7 +195,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 14);
+        assert_eq!(tools().len(), 15);
     }
 
     #[test]

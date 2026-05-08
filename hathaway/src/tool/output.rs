@@ -25,6 +25,8 @@ pub enum ToolOutput {
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
     /// A market depth snapshot.
     MarketDepthQuery(Result<Box<MarketDepth>, ToolError>),
+    /// A market depth subscription.
+    MarketDepthSubscriptionCommand(Result<(), ToolError>),
     /// An order analysis.
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order cancellation.
@@ -53,6 +55,7 @@ impl ToolOutput {
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
             | Self::MarketDepthQuery(Err(error))
+            | Self::MarketDepthSubscriptionCommand(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderCancellationCommand(Err(error))
             | Self::OrderResultListQuery(Err(error))
@@ -67,6 +70,7 @@ impl ToolOutput {
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
             | Self::MarketDepthQuery(Ok(_))
+            | Self::MarketDepthSubscriptionCommand(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderCancellationCommand(Ok(_))
             | Self::OrderResultListQuery(Ok(_))
