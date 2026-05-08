@@ -290,9 +290,7 @@ impl Broker {
     /// Returns a market depth snapshot.
     pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, BrokerError> {
         self.market_depths
-            .read_async(&contract_id, |_, depth| {
-                MarketDepth::new(depth.bids().to_vec(), depth.asks().to_vec(), depth.time())
-            })
+            .read_async(&contract_id, |_, depth| depth.clone())
             .await
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))
     }

@@ -7,28 +7,33 @@ pub use self::{
     level::MarketDepthLevel,
     update::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate},
 };
+use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+type LevelVec = Arc<Vec<MarketDepthLevel>>;
+
 /// A market depth.
-#[cfg_attr(test, derive(Clone))]
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MarketDepth {
-    // TODO Use persistent data structures.
-    bids: Vec<MarketDepthLevel>,
-    asks: Vec<MarketDepthLevel>,
+    bids: LevelVec,
+    asks: LevelVec,
     time: DateTime<Utc>,
 }
 
 impl MarketDepth {
     /// Creates a market depth.
-    pub const fn new(
+    pub fn new(
         bids: Vec<MarketDepthLevel>,
         asks: Vec<MarketDepthLevel>,
         time: DateTime<Utc>,
     ) -> Self {
-        Self { bids, asks, time }
+        Self {
+            bids: bids.into(),
+            asks: asks.into(),
+            time,
+        }
     }
 
     /// Returns a time.
@@ -53,41 +58,35 @@ impl MarketDepth {
         let side = update.side();
         let index = update.index() as usize;
         let operation = update.operation();
-        let price = update.price();
-        let size = update.size();
-        let market_maker = update.into_market_maker();
-        let rows = self.rows_mut(side);
+        let level =
+            MarketDepthLevel::new(update.price(), update.size(), update.into_market_maker());
+        let rows = match side {
+            MarketDepthSide::Bid => &mut self.bids,
+            MarketDepthSide::Ask => &mut self.asks,
+        };
 
         match operation {
             MarketDepthOperation::Insert => {
-                rows.insert(
-                    index.min(rows.len()),
-                    MarketDepthLevel::new(price, size, market_maker),
-                );
+                if index <= rows.len() {
+                    Arc::make_mut(rows).insert(index, level);
+                } else {
+                    warn!(index, side = ?side, "depth insert beyond known rows");
+                }
             }
             MarketDepthOperation::Update => {
-                // TODO Refactor this.
                 if index < rows.len() {
-                    rows[index] = MarketDepthLevel::new(price, size, market_maker);
+                    Arc::make_mut(rows)[index] = level;
                 } else {
                     warn!(index, side = ?side, "depth update beyond known rows");
                 }
             }
             MarketDepthOperation::Delete => {
-                // TODO Refactor this.
                 if index < rows.len() {
-                    rows.remove(index);
+                    Arc::make_mut(rows).remove(index);
                 } else {
                     warn!(index, side = ?side, "depth delete beyond known rows");
                 }
             }
-        }
-    }
-
-    const fn rows_mut(&mut self, side: MarketDepthSide) -> &mut Vec<MarketDepthLevel> {
-        match side {
-            MarketDepthSide::Bid => &mut self.bids,
-            MarketDepthSide::Ask => &mut self.asks,
         }
     }
 }
@@ -189,10 +188,18 @@ mod tests {
             depth.apply(insert(MarketDepthSide::Bid, 1, 15005, 300));
             depth.apply(insert(MarketDepthSide::Bid, 0, 15020, 100));
 
-            assert_eq!(depth.bids().len(), 3);
-            assert_eq!(depth.bids()[0].price(), Decimal::new(15020, 2));
-            assert_eq!(depth.bids()[1].price(), Decimal::new(15010, 2));
-            assert_eq!(depth.bids()[2].price(), Decimal::new(15005, 2));
+            assert_eq!(
+                depth
+                    .bids()
+                    .iter()
+                    .map(MarketDepthLevel::price)
+                    .collect::<Vec<_>>(),
+                [
+                    Decimal::new(15020, 2),
+                    Decimal::new(15010, 2),
+                    Decimal::new(15005, 2),
+                ],
+            );
         }
 
         #[test]
@@ -236,6 +243,15 @@ mod tests {
         }
 
         #[test]
+        fn ignore_insert_beyond_known_rows() {
+            let mut depth = MarketDepth::new(vec![], vec![], sample_time());
+
+            depth.apply(insert(MarketDepthSide::Bid, 5, 15000, 100));
+
+            assert!(depth.bids().is_empty());
+        }
+
+        #[test]
         fn ignore_update_beyond_known_rows() {
             let mut depth = MarketDepth::new(vec![], vec![], sample_time());
 
@@ -267,6 +283,69 @@ mod tests {
             ));
 
             assert!(depth.asks().is_empty());
+        }
+
+        #[test]
+        fn snapshot_is_independent_of_subsequent_insert() {
+            let mut depth = MarketDepth::new(vec![], vec![], sample_time());
+
+            depth.apply(insert(MarketDepthSide::Bid, 0, 15010, 200));
+            depth.apply(insert(MarketDepthSide::Bid, 1, 15005, 300));
+
+            let snapshot = depth.clone();
+            depth.apply(insert(MarketDepthSide::Bid, 0, 15020, 100));
+
+            assert_eq!(snapshot.bids().len(), 2);
+            assert_eq!(snapshot.bids()[0].price(), Decimal::new(15010, 2));
+            assert_eq!(depth.bids().len(), 3);
+            assert_eq!(depth.bids()[0].price(), Decimal::new(15020, 2));
+        }
+
+        #[test]
+        fn snapshot_is_independent_of_subsequent_update() {
+            let mut depth = MarketDepth::new(vec![], vec![], sample_time());
+
+            depth.apply(insert(MarketDepthSide::Bid, 0, 15010, 200));
+
+            let snapshot = depth.clone();
+            depth.apply(MarketDepthUpdate::new(
+                MarketDepthSide::Bid,
+                MarketDepthOperation::Update,
+                0,
+                Decimal::new(15015, 2),
+                250,
+                None,
+                sample_time(),
+            ));
+
+            assert_eq!(snapshot.bids()[0].price(), Decimal::new(15010, 2));
+            assert_eq!(snapshot.bids()[0].size(), 200);
+            assert_eq!(depth.bids()[0].price(), Decimal::new(15015, 2));
+            assert_eq!(depth.bids()[0].size(), 250);
+        }
+
+        #[test]
+        fn snapshot_is_independent_of_subsequent_delete() {
+            let mut depth = MarketDepth::new(vec![], vec![], sample_time());
+
+            depth.apply(insert(MarketDepthSide::Bid, 0, 15010, 200));
+            depth.apply(insert(MarketDepthSide::Bid, 1, 15005, 300));
+
+            let snapshot = depth.clone();
+            depth.apply(MarketDepthUpdate::new(
+                MarketDepthSide::Bid,
+                MarketDepthOperation::Delete,
+                0,
+                Decimal::ZERO,
+                0,
+                None,
+                sample_time(),
+            ));
+
+            assert_eq!(snapshot.bids().len(), 2);
+            assert_eq!(snapshot.bids()[0].price(), Decimal::new(15010, 2));
+            assert_eq!(depth.bids().len(), 1);
+            assert_eq!(depth.bids()[0].price(), Decimal::new(15005, 2));
         }
     }
 }
