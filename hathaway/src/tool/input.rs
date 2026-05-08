@@ -14,16 +14,16 @@ pub enum ToolInput {
     ContractQuery(ContractInput),
     /// Queries a contract by an ID.
     ContractResolutionQuery(ContractResolutionInput),
-    /// Subscribes to market data for a contract.
-    ContractSubscriptionCommand(SubscribeContractInput),
     /// Queries market data history for a contract within a recent time window.
     MarketDataHistoryQuery(MarketDataHistoryInput),
     /// Queries market data for a contract.
     MarketDataQuery(MarketDataInput),
+    /// Subscribes to market data for a contract.
+    MarketDataSubscriptionCommand(MarketDataSubscriptionInput),
     /// Queries the latest market depth snapshot for a contract.
     MarketDepthQuery(MarketDepthInput),
     /// Subscribes to market depth updates for a contract.
-    MarketDepthSubscriptionCommand(SubscribeMarketDepthInput),
+    MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput),
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -48,9 +48,9 @@ impl ToolInput {
         match self {
             Self::ContractQuery(_) => "contract_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
-            Self::ContractSubscriptionCommand(_) => "contract_subscription_command",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
+            Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
@@ -81,13 +81,6 @@ pub struct ContractResolutionInput {
     pub contract_id: ContractId,
 }
 
-/// A contract subscription input.
-#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubscribeContractInput {
-    /// A contract ID to subscribe to.
-    pub contract_id: ContractId,
-}
-
 /// A market data history input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDataHistoryInput {
@@ -108,6 +101,13 @@ pub struct MarketDataInput {
     pub contract_id: ContractId,
 }
 
+/// A market data subscription input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDataSubscriptionInput {
+    /// A contract ID to subscribe to market data for.
+    pub contract_id: ContractId,
+}
+
 /// A market depth input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDepthInput {
@@ -117,7 +117,7 @@ pub struct MarketDepthInput {
 
 /// A market depth subscription input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubscribeMarketDepthInput {
+pub struct MarketDepthSubscriptionInput {
     /// A contract ID to subscribe to market depth updates for.
     pub contract_id: ContractId,
 }
@@ -220,6 +220,13 @@ mod tests {
             "order_cancellation_command",
         );
         assert_eq!(
+            ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "market_data_subscription_command",
+        );
+        assert_eq!(
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(1),
             })
@@ -227,7 +234,7 @@ mod tests {
             "market_depth_query",
         );
         assert_eq!(
-            ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+            ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
                 contract_id: ContractId::new(1),
             })
             .name(),

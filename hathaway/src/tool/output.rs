@@ -17,12 +17,12 @@ pub enum ToolOutput {
     ContractQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
     ContractResolutionQuery(Result<Box<Contract>, ToolError>),
-    /// A contract subscription.
-    ContractSubscriptionCommand(Result<(), ToolError>),
     /// A market data history.
     MarketDataHistoryQuery(Result<Box<MarketDataHistory>, ToolError>),
     /// Market data.
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
+    /// A market data subscription.
+    MarketDataSubscriptionCommand(Result<(), ToolError>),
     /// A market depth snapshot.
     MarketDepthQuery(Result<Box<MarketDepth>, ToolError>),
     /// A market depth subscription.
@@ -51,9 +51,9 @@ impl ToolOutput {
         match self {
             Self::ContractQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
-            | Self::ContractSubscriptionCommand(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
+            | Self::MarketDataSubscriptionCommand(Err(error))
             | Self::MarketDepthQuery(Err(error))
             | Self::MarketDepthSubscriptionCommand(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
@@ -66,9 +66,9 @@ impl ToolOutput {
             | Self::TotalValueQuery(Err(error)) => Some(error),
             Self::ContractQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
-            | Self::ContractSubscriptionCommand(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
+            | Self::MarketDataSubscriptionCommand(Ok(_))
             | Self::MarketDepthQuery(Ok(_))
             | Self::MarketDepthSubscriptionCommand(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
