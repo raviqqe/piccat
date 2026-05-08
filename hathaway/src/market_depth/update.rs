@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 /// A market depth update.
+// TODO Refactor this into an enum.
 #[derive(Debug, Eq, PartialEq)]
 pub struct MarketDepthUpdate {
     side: MarketDepthSide,
