@@ -113,8 +113,6 @@ pub struct MarketDataInput {
 pub struct MarketDepthInput {
     /// A contract ID to fetch the order book for.
     pub contract_id: ContractId,
-    /// A maximum number of levels to return per side.
-    pub levels: usize,
 }
 
 /// A market depth subscription input.
@@ -224,7 +222,6 @@ mod tests {
         assert_eq!(
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(1),
-                levels: 5,
             })
             .name(),
             "market_depth_query",

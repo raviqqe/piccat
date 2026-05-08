@@ -293,17 +293,9 @@ impl ToolExecutor {
     }
 
     async fn market_depth(&self, input: &MarketDepthInput) -> Result<Box<MarketDepth>, ToolError> {
-        info!(
-            contract_id = %input.contract_id,
-            levels = input.levels,
-            "querying market depth",
-        );
+        info!(contract_id = %input.contract_id, "querying market depth");
 
-        Ok(self
-            .broker
-            .market_depth(input.contract_id, input.levels)
-            .await?
-            .into())
+        Ok(self.broker.market_depth(input.contract_id).await?.into())
     }
 
     async fn subscribe_market_depth(
@@ -975,7 +967,6 @@ mod tests {
                 "call-depth".into(),
                 ToolInput::MarketDepthQuery(MarketDepthInput {
                     contract_id: sample_contract().id(),
-                    levels: 5,
                 }),
             ))
             .await;
@@ -996,7 +987,6 @@ mod tests {
             "call-depth-missing".into(),
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(999),
-                levels: 5,
             }),
         );
 
@@ -1015,7 +1005,6 @@ mod tests {
             "call-depth-no-depth".into(),
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: sample_contract().id(),
-                levels: 5,
             }),
         );
 

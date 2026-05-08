@@ -288,18 +288,10 @@ impl Broker {
     }
 
     /// Returns a market depth snapshot.
-    pub async fn market_depth(
-        &self,
-        contract_id: ContractId,
-        levels: usize,
-    ) -> Result<MarketDepth, BrokerError> {
+    pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, BrokerError> {
         self.market_depths
             .read_async(&contract_id, |_, depth| {
-                MarketDepth::new(
-                    depth.bids().iter().take(levels).cloned().collect(),
-                    depth.asks().iter().take(levels).cloned().collect(),
-                    depth.time(),
-                )
+                MarketDepth::new(depth.bids().to_vec(), depth.asks().to_vec(), depth.time())
             })
             .await
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))
@@ -859,7 +851,7 @@ mod tests {
             let (broker, _) = create_broker_with_depth(vec![]).await;
 
             assert_eq!(
-                broker.market_depth(sample_contract().id(), 5).await,
+                broker.market_depth(sample_contract().id()).await,
                 Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
             );
         }
@@ -874,7 +866,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                broker.market_depth(sample_contract().id(), 5).await,
+                broker.market_depth(sample_contract().id()).await,
                 Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
             );
         }
@@ -889,10 +881,7 @@ mod tests {
                 .unwrap();
             yield_now().await;
 
-            let depth = broker
-                .market_depth(sample_contract().id(), 5)
-                .await
-                .unwrap();
+            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
 
             assert!(depth.bids().is_empty());
             assert!(depth.asks().is_empty());
@@ -941,10 +930,7 @@ mod tests {
                 yield_now().await;
             }
 
-            let depth = broker
-                .market_depth(sample_contract().id(), 5)
-                .await
-                .unwrap();
+            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
 
             assert_eq!(depth.time(), time);
             assert_eq!(depth.bids().len(), 2);
@@ -957,7 +943,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn cap_returned_levels() {
+        async fn return_full_book() {
             let (broker, _) = create_broker_with_depth(
                 (0..6)
                     .map(|index| {
@@ -984,12 +970,9 @@ mod tests {
                 yield_now().await;
             }
 
-            let depth = broker
-                .market_depth(sample_contract().id(), 3)
-                .await
-                .unwrap();
+            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
 
-            assert_eq!(depth.bids().len(), 3);
+            assert_eq!(depth.bids().len(), 6);
         }
 
         #[tokio::test]
@@ -1044,10 +1027,7 @@ mod tests {
                 yield_now().await;
             }
 
-            let depth = broker
-                .market_depth(sample_contract().id(), 5)
-                .await
-                .unwrap();
+            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
 
             assert_eq!(depth.asks().len(), 1);
             assert_eq!(depth.asks()[0].price(), Decimal::new(15022, 2));
