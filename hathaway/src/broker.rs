@@ -124,32 +124,32 @@ impl Broker {
                 Ok::<_, BrokerError>(())
             })?;
 
-            self.subscribe_market_depth(contract_id, &contract).await?;
-
-            // TODO Handle errors from subscription calls above.
+            // TODO Handle errors from the subscription call above.
             subscriptions.insert(contract_id, Utc::now());
         }
 
         Ok(())
     }
 
-    async fn subscribe_market_depth(
-        &self,
-        contract_id: ContractId,
-        contract: &Contract,
-    ) -> Result<(), BrokerError> {
-        let now = self.timer.now().await;
+    /// Subscribes to market depth updates for a contract.
+    pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), BrokerError> {
+        let mut market_depths = self.market_depths.lock().await;
 
-        self.market_depths
-            .lock()
-            .await
-            .entry(contract_id)
-            .or_insert_with(|| MarketDepth::new(vec![], vec![], now));
+        if market_depths.contains_key(&contract_id) {
+            return Ok(());
+        }
 
+        let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self
             .client
-            .subscribe_market_depth(contract, MARKET_DEPTH_LEVELS)
+            .subscribe_market_depth(&contract, MARKET_DEPTH_LEVELS)
             .await?;
+
+        market_depths.insert(
+            contract_id,
+            MarketDepth::new(vec![], vec![], self.timer.now().await),
+        );
+
         let market_depths = self.market_depths.clone();
 
         self.permanent_job_processor.spawn(async move {
@@ -879,11 +879,26 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn return_empty_book_when_no_updates() {
+        async fn fail_for_market_data_only_subscription() {
             let (broker, _) = create_broker_with_depth(vec![]).await;
 
             broker
                 .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                broker.market_depth(sample_contract().id(), 5).await,
+                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_book_when_no_updates() {
+            let (broker, _) = create_broker_with_depth(vec![]).await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
                 .await
                 .unwrap();
             yield_now().await;
@@ -932,7 +947,7 @@ mod tests {
             .await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_depth(sample_contract().id())
                 .await
                 .unwrap();
 
@@ -975,7 +990,7 @@ mod tests {
             .await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_depth(sample_contract().id())
                 .await
                 .unwrap();
 
@@ -1035,7 +1050,7 @@ mod tests {
             .await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_depth(sample_contract().id())
                 .await
                 .unwrap();
 
@@ -1054,7 +1069,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fail_subscription_when_depth_subscription_fails() {
+        async fn fail_when_client_subscription_fails() {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
@@ -1074,21 +1089,43 @@ mod tests {
             );
 
             assert!(matches!(
-                broker
-                    .subscribe_contracts(&[sample_contract().id()].into())
-                    .await,
+                broker.subscribe_market_depth(sample_contract().id()).await,
                 Err(BrokerError::Client(_)),
             ));
         }
 
         #[tokio::test]
-        async fn subscribe_to_depth_alongside_market_data() {
+        async fn skip_market_depth_during_market_data_subscription() {
             let (broker, client) = create_broker_with_depth(vec![]).await;
 
             broker
                 .subscribe_contracts(&[sample_contract().id()].into())
                 .await
                 .unwrap();
+
+            assert_eq!(client.depth_subscription_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn skip_market_data_during_market_depth_subscription() {
+            let (broker, client) = create_broker_with_depth(vec![]).await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert_eq!(client.subscription_count(), 0);
+            assert_eq!(client.depth_subscription_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn skip_duplicate_subscription() {
+            let (broker, client) = create_broker_with_depth(vec![]).await;
+            let id = sample_contract().id();
+
+            broker.subscribe_market_depth(id).await.unwrap();
+            broker.subscribe_market_depth(id).await.unwrap();
 
             assert_eq!(client.depth_subscription_count(), 1);
         }

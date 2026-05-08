@@ -12,8 +12,8 @@ use crate::{
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDepthInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderResultOutput, OrderSubmissionInput, SleepInput, SubscribeContractInput, ToolCall,
-        ToolError, ToolInput, ToolOutput,
+        OrderResultOutput, OrderSubmissionInput, SleepInput, SubscribeContractInput,
+        SubscribeMarketDepthInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -188,6 +188,9 @@ impl ToolExecutor {
             ToolInput::MarketDepthQuery(value) => {
                 ToolOutput::MarketDepthQuery(self.market_depth(value).await)
             }
+            ToolInput::MarketDepthSubscriptionCommand(value) => {
+                ToolOutput::MarketDepthSubscriptionCommand(self.subscribe_market_depth(value).await)
+            }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
             }
@@ -301,6 +304,19 @@ impl ToolExecutor {
             .market_depth(input.contract_id, input.levels)
             .await?
             .into())
+    }
+
+    async fn subscribe_market_depth(
+        &self,
+        input: &SubscribeMarketDepthInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "subscribing to market depth");
+
+        self.broker
+            .subscribe_market_depth(input.contract_id)
+            .await?;
+
+        Ok(())
     }
 
     async fn analyze_order(
@@ -944,15 +960,25 @@ mod tests {
     #[tokio::test]
     async fn execute_market_depth_query() {
         let (executor, _, _) = create_executor(vec![]).await;
-        let input = ToolCall::new(
-            "call-depth".into(),
-            ToolInput::MarketDepthQuery(MarketDepthInput {
-                contract_id: ContractId::new(1),
-                levels: 5,
-            }),
-        );
 
-        let output = executor.execute(&input).await;
+        executor
+            .execute(&ToolCall::new(
+                "call-depth-subscribe".into(),
+                ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+                    contract_id: sample_contract().id(),
+                }),
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth".into(),
+                ToolInput::MarketDepthQuery(MarketDepthInput {
+                    contract_id: sample_contract().id(),
+                    levels: 5,
+                }),
+            ))
+            .await;
 
         assert_eq!(output.id(), "call-depth");
 
@@ -980,6 +1006,43 @@ mod tests {
             panic!("expected error");
         };
         assert!(matches!(error, ToolError::Broker(_)));
+    }
+
+    #[tokio::test]
+    async fn fail_market_depth_query_for_market_data_only_subscription() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-depth-no-depth".into(),
+            ToolInput::MarketDepthQuery(MarketDepthInput {
+                contract_id: sample_contract().id(),
+                levels: 5,
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
+    }
+
+    #[tokio::test]
+    async fn execute_market_depth_subscription_command() {
+        let (executor, _, _) = create_executor(vec![]).await;
+        let input = ToolCall::new(
+            "call-depth-subscribe".into(),
+            ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+                contract_id: sample_contract().id(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::MarketDepthSubscriptionCommand(Ok(())),
+        );
     }
 
     #[tokio::test]

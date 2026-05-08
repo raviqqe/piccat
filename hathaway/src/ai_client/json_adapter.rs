@@ -90,6 +90,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDepthSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
@@ -117,6 +118,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "market_depth_query" => Ok(ToolInput::MarketDepthQuery(serde_json::from_str(
             arguments,
         )?)),
+        "market_depth_subscription_command" => Ok(ToolInput::MarketDepthSubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -146,8 +150,8 @@ mod tests {
         ContractId, Currency, JsonToolInput,
         tool::{
             ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
-            OrderResultListInput, SleepInput, SubscribeContractInput, ToolCall, ToolError,
-            ToolInput, ToolOutput,
+            OrderResultListInput, SleepInput, SubscribeContractInput, SubscribeMarketDepthInput,
+            ToolCall, ToolError, ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
@@ -477,6 +481,17 @@ mod tests {
             deserialize_input("contract_subscription_command", r#"{"contract_id": 7}"#).unwrap(),
             ToolInput::ContractSubscriptionCommand(SubscribeContractInput {
                 contract_id: ContractId::new(7),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_market_depth_subscription_command_input() {
+        assert_eq!(
+            deserialize_input("market_depth_subscription_command", r#"{"contract_id": 9}"#,)
+                .unwrap(),
+            ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+                contract_id: ContractId::new(9),
             }),
         );
     }
