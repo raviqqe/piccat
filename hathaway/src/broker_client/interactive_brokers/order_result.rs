@@ -13,8 +13,9 @@ use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
-const EXECUTION_KEY_KIND: &str = "execution";
 const COMMISSION_KEY_KIND: &str = "commission";
+const EXECUTION_KEY_KIND: &str = "execution";
+const REJECT_REASON_KEY_KIND: &str = "reject_reason";
 
 struct OrderUpdateHandler {
     cache: Arc<dyn Cache + Send + Sync>,
@@ -56,7 +57,11 @@ impl OrderUpdateHandler {
                                 self.commissions(status.order_id).await?,
                             )?)
                         } else {
-                            Err(format!("order cancelled: {}", status.status))
+                            Err(format!(
+                                "order cancelled as {}: {}",
+                                status.status,
+                                self.reject_reason(status.order_id).await?,
+                            ))
                         },
                     ))
                 } else {
@@ -123,11 +128,21 @@ impl OrderUpdateHandler {
             }
             OrderUpdate::OpenOrder(data) => {
                 info!(
-                    order_id = data.order.order_id,
+                    order_id = data.order_id,
                     perm_id = data.order.perm_id,
+                    reject_reason = data.order_state.reject_reason,
                     status = data.order_state.status,
+                    warning_text = data.order_state.warning_text,
                     "open order"
                 );
+
+                self.cache
+                    .set(
+                        &self.reject_reason_key(data.order_id),
+                        &data.order_state.reject_reason,
+                        Some(self.ttl),
+                    )
+                    .await?;
 
                 None
             }
@@ -152,6 +167,14 @@ impl OrderUpdateHandler {
         )
     }
 
+    async fn reject_reason(&self, order_id: i32) -> Result<String, BrokerClientError> {
+        Ok(self
+            .cache
+            .get(&self.reject_reason_key(order_id))
+            .await?
+            .unwrap_or_default())
+    }
+
     fn execution_key(&self, execution_id: &str) -> String {
         key(
             KEY_NAMESPACE,
@@ -166,6 +189,15 @@ impl OrderUpdateHandler {
             KEY_NAMESPACE,
             &self.account_id,
             COMMISSION_KEY_KIND,
+            &order_id.to_string(),
+        )
+    }
+
+    fn reject_reason_key(&self, order_id: i32) -> String {
+        key(
+            KEY_NAMESPACE,
+            &self.account_id,
+            REJECT_REASON_KEY_KIND,
             &order_id.to_string(),
         )
     }
@@ -255,7 +287,9 @@ pub fn convert_order_updates(
 mod tests {
     use super::*;
     use crate::MemoryCache;
-    use ibapi::orders::{CommissionReport, Execution, ExecutionData, OrderStatus};
+    use ibapi::orders::{
+        CommissionReport, Execution, ExecutionData, Order, OrderData, OrderState, OrderStatus,
+    };
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_ACCOUNT_ID: &str = "DU0000000";
@@ -371,6 +405,22 @@ mod tests {
         );
     }
 
+    fn open_order_update(order_id: i32, status: &str, reject_reason: &str) -> OrderUpdate {
+        OrderUpdate::OpenOrder(OrderData {
+            order_id,
+            order: Order {
+                order_id,
+                ..Default::default()
+            },
+            order_state: OrderState {
+                status: status.into(),
+                reject_reason: reject_reason.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
     #[tokio::test]
     async fn emit_failure_for_cancelled_status() {
         let (external_id, fulfillment) = create_handler()
@@ -381,6 +431,49 @@ mod tests {
 
         assert_eq!(external_id, "9");
         assert!(matches!(fulfillment, Err(message) if message.contains("Cancelled")));
+    }
+
+    #[tokio::test]
+    async fn emit_failure_with_open_order_reject_reason() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(
+                16,
+                "Cancelled",
+                "Margin requirement not met",
+            ))
+            .await
+            .unwrap();
+
+        let (_, fulfillment) = handler
+            .handle(status_update(16, "Cancelled", 0.0, 0.0))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(
+            fulfillment,
+            Err(message) if message.contains("Margin requirement not met"),
+        ));
+    }
+
+    #[tokio::test]
+    async fn isolate_reject_reason_by_order_id() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(18, "Cancelled", "Reason for order 18"))
+            .await
+            .unwrap();
+
+        let (_, fulfillment) = handler
+            .handle(status_update(19, "Cancelled", 0.0, 0.0))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(fulfillment, Err("order cancelled as Cancelled: ".into()));
     }
 
     #[tokio::test]
@@ -527,6 +620,10 @@ mod tests {
         let second = OrderUpdateHandler::new(cache.clone(), TEST_TTL, "account-b".into());
 
         first.handle(execution_update(30, "exec-x")).await.unwrap();
+        first
+            .handle(open_order_update(30, "Cancelled", "Bad symbol"))
+            .await
+            .unwrap();
 
         assert!(
             cache
@@ -541,6 +638,44 @@ mod tests {
                 .await
                 .unwrap()
                 .is_none()
+        );
+        assert!(
+            cache
+                .get(&first.reject_reason_key(30))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            cache
+                .get(&second.reject_reason_key(30))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn store_reject_reason_in_cache() {
+        let cache = Arc::new(MemoryCache::new());
+        let handler = OrderUpdateHandler::new(cache.clone(), TEST_TTL, TEST_ACCOUNT_ID.into());
+
+        handler
+            .handle(open_order_update(
+                40,
+                "Cancelled",
+                "Margin requirement not met",
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            cache
+                .get(&handler.reject_reason_key(40))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("Margin requirement not met"),
         );
     }
 }
