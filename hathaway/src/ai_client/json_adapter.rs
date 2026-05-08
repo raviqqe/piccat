@@ -86,9 +86,9 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
         ToolOutput::ContractQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
-        ToolOutput::ContractSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
@@ -108,13 +108,13 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "contract_resolution_query" => Ok(ToolInput::ContractResolutionQuery(
             serde_json::from_str(arguments)?,
         )),
-        "contract_subscription_command" => Ok(ToolInput::ContractSubscriptionCommand(
-            serde_json::from_str(arguments)?,
-        )),
         "market_data_history_query" => Ok(ToolInput::MarketDataHistoryQuery(serde_json::from_str(
             arguments,
         )?)),
         "market_data_query" => Ok(ToolInput::MarketDataQuery(serde_json::from_str(arguments)?)),
+        "market_data_subscription_command" => Ok(ToolInput::MarketDataSubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "market_depth_query" => Ok(ToolInput::MarketDepthQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -150,8 +150,8 @@ mod tests {
         ContractId, Currency, JsonToolInput,
         tool::{
             ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
-            OrderResultListInput, SleepInput, SubscribeContractInput, SubscribeMarketDepthInput,
-            ToolCall, ToolError, ToolInput, ToolOutput,
+            MarketDataSubscriptionInput, MarketDepthSubscriptionInput, OrderResultListInput,
+            SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
@@ -476,10 +476,10 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_contract_subscription_command_input() {
+    fn deserialize_market_data_subscription_command_input() {
         assert_eq!(
-            deserialize_input("contract_subscription_command", r#"{"contract_id": 7}"#).unwrap(),
-            ToolInput::ContractSubscriptionCommand(SubscribeContractInput {
+            deserialize_input("market_data_subscription_command", r#"{"contract_id": 7}"#).unwrap(),
+            ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
                 contract_id: ContractId::new(7),
             }),
         );
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(
             deserialize_input("market_depth_subscription_command", r#"{"contract_id": 9}"#,)
                 .unwrap(),
-            ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+            ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
                 contract_id: ContractId::new(9),
             }),
         );

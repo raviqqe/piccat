@@ -10,9 +10,9 @@ pub use self::{
     error::ToolError,
     input::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
-        MarketDepthInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderSubmissionInput, SleepInput, SubscribeContractInput, SubscribeMarketDepthInput,
-        ToolInput,
+        MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderSubmissionInput,
+        SleepInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -64,12 +64,6 @@ pub(crate) fn tools() -> [Tool; 15] {
             parameters: Some(json_schema::<ContractResolutionInput>()),
         },
         Tool {
-            name: "contract_subscription_command",
-            description: "Subscribe to market data for a contract by its ID so that subsequent \
-                          market data queries return up-to-date ticks.",
-            parameters: Some(json_schema::<SubscribeContractInput>()),
-        },
-        Tool {
             name: "market_data_history_query",
             description: "Query the price and size tick history for a single contract within a \
                           recent look-back window. Returns the raw ticks ordered from oldest to \
@@ -81,6 +75,12 @@ pub(crate) fn tools() -> [Tool; 15] {
             description: "Query the latest market data for a single contract including OHLCV, \
                           bid/ask, volatility, and week-range highs/lows.",
             parameters: Some(json_schema::<MarketDataInput>()),
+        },
+        Tool {
+            name: "market_data_subscription_command",
+            description: "Subscribe to market data for a contract by its ID so that subsequent \
+                          market data queries return up-to-date ticks.",
+            parameters: Some(json_schema::<MarketDataSubscriptionInput>()),
         },
         Tool {
             name: "market_depth_query",
@@ -99,7 +99,7 @@ pub(crate) fn tools() -> [Tool; 15] {
                           subsequent market depth queries return the latest order book snapshot. \
                           Market depth subscriptions are independent from market data \
                           subscriptions and may require a separate broker entitlement.",
-            parameters: Some(json_schema::<SubscribeMarketDepthInput>()),
+            parameters: Some(json_schema::<MarketDepthSubscriptionInput>()),
         },
         Tool {
             name: "order_analysis_query",

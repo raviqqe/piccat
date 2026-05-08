@@ -23,6 +23,6 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
   "required": [
     "contract_id"
   ],
-  "title": "SubscribeMarketDepthInput",
+  "title": "MarketDepthSubscriptionInput",
   "type": "object"
 }

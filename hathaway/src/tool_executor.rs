@@ -11,9 +11,9 @@ use crate::{
     timer::Timer,
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
-        MarketDepthInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderResultOutput, OrderSubmissionInput, SleepInput, SubscribeContractInput,
-        SubscribeMarketDepthInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
+        OrderSubmissionInput, SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -176,14 +176,14 @@ impl ToolExecutor {
             ToolInput::ContractResolutionQuery(value) => {
                 ToolOutput::ContractResolutionQuery(self.contract(value).await)
             }
-            ToolInput::ContractSubscriptionCommand(value) => {
-                ToolOutput::ContractSubscriptionCommand(self.subscribe_contract(value).await)
-            }
             ToolInput::MarketDataHistoryQuery(value) => {
                 ToolOutput::MarketDataHistoryQuery(self.market_data_history(value).await)
             }
             ToolInput::MarketDataQuery(value) => {
                 ToolOutput::MarketDataQuery(self.market_data(value).await)
+            }
+            ToolInput::MarketDataSubscriptionCommand(value) => {
+                ToolOutput::MarketDataSubscriptionCommand(self.subscribe_market_data(value).await)
             }
             ToolInput::MarketDepthQuery(value) => {
                 ToolOutput::MarketDepthQuery(self.market_depth(value).await)
@@ -250,8 +250,11 @@ impl ToolExecutor {
         Ok(self.broker.get_contract(input.contract_id).await?.into())
     }
 
-    async fn subscribe_contract(&self, input: &SubscribeContractInput) -> Result<(), ToolError> {
-        info!(contract_id = %input.contract_id, "subscribing to contract");
+    async fn subscribe_market_data(
+        &self,
+        input: &MarketDataSubscriptionInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "subscribing to market data");
 
         self.broker
             .subscribe_contracts(&[input.contract_id].into())
@@ -300,7 +303,7 @@ impl ToolExecutor {
 
     async fn subscribe_market_depth(
         &self,
-        input: &SubscribeMarketDepthInput,
+        input: &MarketDepthSubscriptionInput,
     ) -> Result<(), ToolError> {
         info!(contract_id = %input.contract_id, "subscribing to market depth");
 
@@ -956,7 +959,7 @@ mod tests {
         executor
             .execute(&ToolCall::new(
                 "call-depth-subscribe".into(),
-                ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
                     contract_id: sample_contract().id(),
                 }),
             ))
@@ -1021,7 +1024,7 @@ mod tests {
         let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-depth-subscribe".into(),
-            ToolInput::MarketDepthSubscriptionCommand(SubscribeMarketDepthInput {
+            ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
                 contract_id: sample_contract().id(),
             }),
         );
@@ -1989,11 +1992,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_subscription_command() {
+    async fn execute_market_data_subscription_command() {
         let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-subscribe".into(),
-            ToolInput::ContractSubscriptionCommand(SubscribeContractInput {
+            ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
                 contract_id: sample_contract().id(),
             }),
         );
@@ -2002,7 +2005,7 @@ mod tests {
 
         assert_eq!(
             *output.value(),
-            ToolOutput::ContractSubscriptionCommand(Ok(()))
+            ToolOutput::MarketDataSubscriptionCommand(Ok(()))
         );
     }
 
