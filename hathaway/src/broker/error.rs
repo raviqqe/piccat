@@ -8,6 +8,7 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use tokio::task::JoinError;
 use uuid::Uuid;
 
 /// A broker error.
@@ -23,6 +24,8 @@ pub enum BrokerError {
     ExternalOrderNotFound(String),
     /// A job error.
     Job(JobError),
+    /// A task join error.
+    Join(String),
     /// An order not found.
     OrderNotFound(Uuid),
     /// A portfolio error.
@@ -51,6 +54,7 @@ impl Display for BrokerError {
                 write!(formatter, "external order {id} not found")
             }
             Self::Job(error) => write!(formatter, "job: {error}"),
+            Self::Join(message) => write!(formatter, "join: {message}"),
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
             }
@@ -69,6 +73,12 @@ impl From<BrokerClientError> for BrokerError {
 impl From<JobError> for BrokerError {
     fn from(error: JobError) -> Self {
         Self::Job(error)
+    }
+}
+
+impl From<JoinError> for BrokerError {
+    fn from(error: JoinError) -> Self {
+        Self::Join(error.to_string())
     }
 }
 
@@ -140,6 +150,14 @@ mod tests {
         assert_eq!(
             BrokerError::ExternalOrderNotFound("ext-1".into()).to_string(),
             "external order ext-1 not found",
+        );
+    }
+
+    #[test]
+    fn display_join() {
+        assert_eq!(
+            BrokerError::Join("cancelled".into()).to_string(),
+            "join: cancelled",
         );
     }
 

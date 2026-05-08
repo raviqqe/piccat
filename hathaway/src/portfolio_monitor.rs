@@ -103,8 +103,10 @@ mod tests {
     use crate::{
         ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
         TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
-        broker_client::StubBrokerClient, job::PermanentJobProcessor,
-        store::turso::create_test_database, timer::StubTimer,
+        broker_client::StubBrokerClient,
+        job::{PermanentJobProcessor, TransientJobProcessor},
+        store::turso::create_test_database,
+        timer::StubTimer,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
@@ -144,6 +146,7 @@ mod tests {
             size_tick_store,
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
             Arc::new(PermanentJobProcessor::new()),
+            Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
 
