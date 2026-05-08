@@ -15,8 +15,8 @@ use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::{Stream, StreamExt, future::try_join_all, stream};
 use rust_decimal::Decimal;
-use std::collections::HashMap;
-use tokio::{sync::Mutex, time::sleep, try_join};
+use scc::{HashMap, hash_map::Entry};
+use tokio::{time::sleep, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -33,8 +33,8 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     permanent_job_processor: Arc<PermanentJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
-    subscriptions: Arc<Mutex<HashMap<ContractId, DateTime<Utc>>>>,
-    market_depths: Arc<Mutex<HashMap<ContractId, MarketDepth>>>,
+    subscriptions: HashMap<ContractId, DateTime<Utc>>,
+    market_depths: Arc<HashMap<ContractId, MarketDepth>>,
 }
 
 impl Broker {
@@ -78,23 +78,21 @@ impl Broker {
 
     /// Returns whether a contract is subscribed to market data.
     pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
-        self.subscriptions.lock().await.contains_key(&contract_id)
+        self.subscriptions.contains_async(&contract_id).await
     }
 
     /// Returns subscribed contracts.
     pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, BrokerError> {
-        Ok(self
-            .contract_store
-            .list(
-                &self
-                    .subscriptions
-                    .lock()
-                    .await
-                    .keys()
-                    .copied()
-                    .collect::<Vec<_>>(),
-            )
-            .await?)
+        let mut ids = vec![];
+
+        self.subscriptions
+            .iter_async(|id, _| {
+                ids.push(*id);
+                true
+            })
+            .await;
+
+        Ok(self.contract_store.list(&ids).await?)
     }
 
     /// Subscribes to market data for given contracts.
@@ -103,11 +101,9 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
-            let mut subscriptions = self.subscriptions.lock().await;
-
-            if subscriptions.contains_key(&contract_id) {
+            let Entry::Vacant(entry) = self.subscriptions.entry_async(contract_id).await else {
                 continue;
-            }
+            };
 
             let contract = self.contract_store.get(contract_id).await?;
 
@@ -125,7 +121,7 @@ impl Broker {
             })?;
 
             // TODO Handle errors from the subscription call above.
-            subscriptions.insert(contract_id, Utc::now());
+            entry.insert_entry(Utc::now());
         }
 
         Ok(())
@@ -133,11 +129,9 @@ impl Broker {
 
     /// Subscribes to market depth updates for a contract.
     pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), BrokerError> {
-        let mut market_depths = self.market_depths.lock().await;
-
-        if market_depths.contains_key(&contract_id) {
+        let Entry::Vacant(entry) = self.market_depths.entry_async(contract_id).await else {
             return Ok(());
-        }
+        };
 
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self
@@ -145,19 +139,15 @@ impl Broker {
             .subscribe_market_depth(&contract, MARKET_DEPTH_LEVELS)
             .await?;
 
-        market_depths.insert(
-            contract_id,
-            MarketDepth::new(vec![], vec![], self.timer.now().await),
-        );
+        entry.insert_entry(MarketDepth::new(vec![], vec![], self.timer.now().await));
 
         let market_depths = self.market_depths.clone();
 
         self.permanent_job_processor.spawn(async move {
             while let Some(update) = stream.next().await.transpose()? {
                 market_depths
-                    .lock()
+                    .entry_async(contract_id)
                     .await
-                    .entry(contract_id)
                     .or_insert_with(|| MarketDepth::new(vec![], vec![], update.time()))
                     .apply(update);
             }
@@ -241,10 +231,8 @@ impl Broker {
     pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, BrokerError> {
         let since = self
             .subscriptions
-            .lock()
+            .read_async(&contract_id, |_, since| *since)
             .await
-            .get(&contract_id)
-            .copied()
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
 
         let (price_ticks, size_ticks) = try_join!(
@@ -279,10 +267,8 @@ impl Broker {
     ) -> Result<MarketDataHistory, BrokerError> {
         let since = self
             .subscriptions
-            .lock()
+            .read_async(&contract_id, |_, since| *since)
             .await
-            .get(&contract_id)
-            .copied()
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?
             .max(since);
 
@@ -307,16 +293,16 @@ impl Broker {
         contract_id: ContractId,
         levels: usize,
     ) -> Result<MarketDepth, BrokerError> {
-        let depths = self.market_depths.lock().await;
-        let Some(depth) = depths.get(&contract_id) else {
-            return Err(BrokerError::ContractNotSubscribed(contract_id));
-        };
-
-        Ok(MarketDepth::new(
-            depth.bids().iter().take(levels).cloned().collect(),
-            depth.asks().iter().take(levels).cloned().collect(),
-            depth.time(),
-        ))
+        self.market_depths
+            .read_async(&contract_id, |_, depth| {
+                MarketDepth::new(
+                    depth.bids().iter().take(levels).cloned().collect(),
+                    depth.asks().iter().take(levels).cloned().collect(),
+                    depth.time(),
+                )
+            })
+            .await
+            .ok_or(BrokerError::ContractNotSubscribed(contract_id))
     }
 
     /// Submits an order.
