@@ -26,6 +26,14 @@ pub enum ToolInput {
     MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput),
     /// Unsubscribes from market depth updates for a contract.
     MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput),
+    /// Creates or replaces a memory.
+    MemoryCreationCommand(MemoryCreationInput),
+    /// Deletes a memory.
+    MemoryDeletionCommand(MemoryDeletionInput),
+    /// Lists memory keys.
+    MemoryKeyListQuery,
+    /// Recalls a memory by key.
+    MemoryRecallQuery(MemoryRecallInput),
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -56,6 +64,10 @@ impl ToolInput {
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
             Self::MarketDepthUnsubscriptionCommand(_) => "market_depth_unsubscription_command",
+            Self::MemoryCreationCommand(_) => "memory_creation_command",
+            Self::MemoryDeletionCommand(_) => "memory_deletion_command",
+            Self::MemoryKeyListQuery => "memory_key_list_query",
+            Self::MemoryRecallQuery(_) => "memory_recall_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",
@@ -169,6 +181,29 @@ pub struct SleepInput {
     pub duration: Duration,
 }
 
+/// A memory creation input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MemoryCreationInput {
+    /// The key that identifies the memory.
+    pub key: String,
+    /// The value of the memory.
+    pub value: String,
+}
+
+/// A memory deletion input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MemoryDeletionInput {
+    /// The key of a memory to delete.
+    pub key: String,
+}
+
+/// A memory recall input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MemoryRecallInput {
+    /// The key of the memory to recall.
+    pub key: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +292,56 @@ mod tests {
             .name(),
             "market_depth_unsubscription_command",
         );
+        assert_eq!(
+            ToolInput::MemoryCreationCommand(MemoryCreationInput {
+                key: "earnings_run".into(),
+                value: "earnings momentum holds two days".into(),
+            })
+            .name(),
+            "memory_creation_command",
+        );
+        assert_eq!(
+            ToolInput::MemoryDeletionCommand(MemoryDeletionInput {
+                key: "earnings_run".into(),
+            })
+            .name(),
+            "memory_deletion_command",
+        );
+        assert_eq!(
+            ToolInput::MemoryKeyListQuery.name(),
+            "memory_key_list_query",
+        );
+        assert_eq!(
+            ToolInput::MemoryRecallQuery(MemoryRecallInput {
+                key: "earnings_run".into(),
+            })
+            .name(),
+            "memory_recall_query",
+        );
+    }
+
+    #[test]
+    fn deserialize_memory_creation_command() {
+        let input: MemoryCreationInput =
+            serde_json::from_str(r#"{"key": "earnings_run", "value": "fade by day three"}"#)
+                .unwrap();
+
+        assert_eq!(input.key, "earnings_run");
+        assert_eq!(input.value, "fade by day three");
+    }
+
+    #[test]
+    fn deserialize_memory_recall_query() {
+        let input: MemoryRecallInput = serde_json::from_str(r#"{"key": "earnings_run"}"#).unwrap();
+
+        assert_eq!(input.key, "earnings_run");
+    }
+
+    #[test]
+    fn deserialize_memory_deletion_command() {
+        let input: MemoryDeletionInput =
+            serde_json::from_str(r#"{"key": "earnings_run"}"#).unwrap();
+
+        assert_eq!(input.key, "earnings_run");
     }
 }

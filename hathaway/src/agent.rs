@@ -59,7 +59,7 @@ mod tests {
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
         TimeInForce, TotalValueCalculator, TursoContractStore, TursoExternalOrderStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TursoMemoryStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
@@ -201,6 +201,7 @@ mod tests {
 
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(database, timer.clone()));
 
         let broker = Arc::new(Broker::new(
@@ -225,6 +226,7 @@ mod tests {
             total_value_calculator,
             Arc::new(StubTimer::new(vec![])),
             trade_store,
+            memory_store,
             Arc::new(PermanentJobProcessor::new()),
             executor_config,
             &opentelemetry::global::meter("hathaway"),

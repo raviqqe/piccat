@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260424000000_create_external_orders.sql"),
     include_str!("../../migrations/turso/20260502000000_index_external_orders.sql"),
     include_str!("../../migrations/turso/20260504000000_add_quantity_to_order_fulfillments.sql"),
+    include_str!("../../migrations/turso/20260508000000_create_memories.sql"),
 ];
 
 /// Applies all Turso migrations to a database.

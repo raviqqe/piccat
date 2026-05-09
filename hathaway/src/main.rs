@@ -8,19 +8,19 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
-    JsonAiClientAdapter, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore,
-    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
+    JsonAiClientAdapter, MemoryStore, OpenaiClient, PermanentJobProcessor, PortfolioMonitor,
+    SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
     build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
-    PostgresContractStore, PostgresExternalOrderStore, PostgresPriceTickStore,
+    PostgresContractStore, PostgresExternalOrderStore, PostgresMemoryStore, PostgresPriceTickStore,
     PostgresSizeTickStore, PostgresTradeStore,
 };
 #[cfg(not(feature = "postgres"))]
 use hathaway::{
-    TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoTradeStore, run_turso_migrations,
+    TursoContractStore, TursoExternalOrderStore, TursoMemoryStore, TursoPriceTickStore,
+    TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
 };
 #[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
@@ -57,6 +57,7 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
+const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
 
@@ -120,6 +121,10 @@ struct Arguments {
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
+    /// A maximum number of memories included in the system prompt snapshot at
+    /// startup.
+    #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
+    memory_snapshot_size: usize,
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
@@ -266,7 +271,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let (contract_store, price_tick_store, size_tick_store, trade_store, external_order_store) = cfg_select! {
+    let (
+        contract_store,
+        price_tick_store,
+        size_tick_store,
+        trade_store,
+        external_order_store,
+        memory_store,
+    ): (_, _, _, _, _, Arc<dyn MemoryStore + Send + Sync>) = cfg_select! {
         feature = "postgres" => {{
             let pool = PgPool::connect_with({
                 let options: PgConnectOptions = arguments.postgres_url.parse()?;
@@ -289,7 +301,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresPriceTickStore::new(pool.clone())),
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
                 Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresExternalOrderStore::new(pool, timer.clone())),
+                Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
+                Arc::new(PostgresMemoryStore::new(pool, timer.clone())),
             )
         }}
         _ => {{
@@ -305,7 +318,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoMemoryStore::new(database, timer.clone())),
             )
         }}
     };
@@ -361,6 +375,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         total_value_calculator,
         timer.clone(),
         trade_store,
+        memory_store.clone(),
         permanent_job_processor.clone(),
         ToolExecutorConfig::new(
             currencies.clone(),
@@ -372,16 +387,19 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     )
     .await?;
 
+    let system_prompt = build_system_prompt(
+        &arguments.prompt,
+        &currencies,
+        arguments.min_rationale_length,
+        &memory_store.list(arguments.memory_snapshot_size).await?,
+    );
+
     let agent = Agent::new(
         executor,
         Box::new(JsonAiClientAdapter::new(Box::new(OpenaiClient::new(
             secret_store.get("openai_api_key").await?,
             arguments.openai_model,
-            build_system_prompt(
-                &arguments.prompt,
-                &currencies,
-                arguments.min_rationale_length,
-            ),
+            system_prompt,
             arguments.openai_temperature,
         )))),
         &meter,

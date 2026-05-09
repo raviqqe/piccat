@@ -92,6 +92,10 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthUnsubscriptionCommand(value) => serde_json::to_string(value),
+        ToolOutput::MemoryCreationCommand(value) => serde_json::to_string(value),
+        ToolOutput::MemoryDeletionCommand(value) => serde_json::to_string(value),
+        ToolOutput::MemoryKeyListQuery(value) => serde_json::to_string(value),
+        ToolOutput::MemoryRecallQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
@@ -125,6 +129,16 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "market_depth_unsubscription_command" => Ok(ToolInput::MarketDepthUnsubscriptionCommand(
             serde_json::from_str(arguments)?,
         )),
+        "memory_creation_command" => Ok(ToolInput::MemoryCreationCommand(serde_json::from_str(
+            arguments,
+        )?)),
+        "memory_deletion_command" => Ok(ToolInput::MemoryDeletionCommand(serde_json::from_str(
+            arguments,
+        )?)),
+        "memory_key_list_query" => Ok(ToolInput::MemoryKeyListQuery),
+        "memory_recall_query" => Ok(ToolInput::MemoryRecallQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -540,6 +554,74 @@ mod tests {
             ToolInput::OrderResultListQuery(OrderResultListInput {
                 duration: Duration::from_secs(3_600),
             }),
+        );
+    }
+
+    #[test]
+    fn deserialize_memory_recall_query_input() {
+        use crate::tool::MemoryRecallInput;
+
+        assert_eq!(
+            deserialize_input("memory_recall_query", r#"{"key": "earnings_run"}"#).unwrap(),
+            ToolInput::MemoryRecallQuery(MemoryRecallInput {
+                key: "earnings_run".into(),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_memory_creation_command_input() {
+        use crate::tool::MemoryCreationInput;
+
+        assert_eq!(
+            deserialize_input(
+                "memory_creation_command",
+                r#"{"key": "earnings_run", "value": "fade by day three"}"#,
+            )
+            .unwrap(),
+            ToolInput::MemoryCreationCommand(MemoryCreationInput {
+                key: "earnings_run".into(),
+                value: "fade by day three".into(),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_memory_deletion_command_input() {
+        use crate::tool::MemoryDeletionInput;
+
+        assert_eq!(
+            deserialize_input("memory_deletion_command", r#"{"key": "earnings_run"}"#).unwrap(),
+            ToolInput::MemoryDeletionCommand(MemoryDeletionInput {
+                key: "earnings_run".into(),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_memory_key_list_query_input() {
+        assert_eq!(
+            deserialize_input("memory_key_list_query", "{}").unwrap(),
+            ToolInput::MemoryKeyListQuery,
+        );
+    }
+
+    #[test]
+    fn serialize_memory_creation_command_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::MemoryCreationCommand(Ok(()))).unwrap(),
+            "{\"Ok\":null}",
+        );
+    }
+
+    #[test]
+    fn serialize_memory_creation_command_error() {
+        assert_eq!(
+            serialize_output(&ToolOutput::MemoryCreationCommand(Err(
+                ToolError::Execution("creation failed".into(),)
+            )))
+            .unwrap(),
+            r#"{"Err":{"Execution":"creation failed"}}"#,
         );
     }
 
