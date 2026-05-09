@@ -17,12 +17,19 @@ use uuid::Uuid;
 /// A trade store.
 #[async_trait]
 pub trait TradeStore {
-    /// Updates an order with its result.
+    /// Updates an order result.
+    ///
+    /// The latest result wins so that follow-up events from the broker
+    /// (e.g. a final fill that supersedes a partial one) overwrite the
+    /// previously stored value. Returns `true` when no result existed
+    /// for the order ID before this call and `false` when an existing
+    /// result was overwritten, so that callers can avoid double-counting
+    /// metrics on broker stream replays.
     async fn update_order_result(
         &self,
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
-    ) -> Result<(), StoreError>;
+    ) -> Result<bool, StoreError>;
 
     /// Returns orders within a time range.
     async fn orders(

@@ -117,6 +117,10 @@ impl ToolExecutor {
         pin_mut!(stream);
 
         while let Some((order_id, result)) = stream.next().await.transpose()? {
+            if !trade_store.update_order_result(order_id, &result).await? {
+                continue;
+            }
+
             let (order, _) = trade_store
                 .order_result(order_id)
                 .await?
@@ -157,8 +161,6 @@ impl ToolExecutor {
                     );
                 }
             }
-
-            trade_store.update_order_result(order_id, &result).await?;
         }
 
         Ok(())
