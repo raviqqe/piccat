@@ -1,20 +1,20 @@
 //! A broker.
 
 mod error;
+mod market_data_subscription;
 mod market_depth_subscription;
 
 pub use self::error::BrokerError;
-use self::market_depth_subscription::MarketDepthSubscription;
+use self::{
+    market_data_subscription::MarketDataSubscription,
+    market_depth_subscription::MarketDepthSubscription,
+};
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
     Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
-    broker_client::BrokerClient,
-    contract_store::ContractStore,
-    external_order_store::ExternalOrderStore,
-    job::{PermanentJobProcessor, TransientJobProcessor},
-    price_tick_store::PriceTickStore,
-    size_tick_store::SizeTickStore,
-    timer::Timer,
+    broker_client::BrokerClient, contract_store::ContractStore,
+    external_order_store::ExternalOrderStore, job::TransientJobProcessor,
+    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore, timer::Timer,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -37,23 +37,20 @@ pub struct Broker {
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
-    permanent_job_processor: Arc<PermanentJobProcessor>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
-    market_data_subscriptions: HashMap<ContractId, DateTime<Utc>>,
+    market_data_subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
     market_depth_subscriptions: Arc<HashMap<ContractId, MarketDepthSubscription>>,
 }
 
 impl Broker {
     /// Creates a broker.
-    #[expect(clippy::too_many_arguments)]
     pub fn new(
         client: Arc<dyn BrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
-        permanent_job_processor: Arc<PermanentJobProcessor>,
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Self {
@@ -63,7 +60,6 @@ impl Broker {
             price_tick_store,
             size_tick_store,
             external_order_store,
-            permanent_job_processor,
             transient_job_processor,
             timer,
             market_data_subscriptions: Default::default(),
@@ -122,22 +118,44 @@ impl Broker {
             };
 
             let contract = self.contract_store.get(contract_id).await?;
-
             let mut stream = self.client.subscribe_market_data(&contract).await?;
+
+            let mut occupied = entry.insert_entry(MarketDataSubscription::new(Utc::now()));
+
+            let subscriptions = self.market_data_subscriptions.clone();
             let price_tick_store = self.price_tick_store.clone();
             let size_tick_store = self.size_tick_store.clone();
-
-            self.permanent_job_processor.spawn(async move {
-                while let Some(ticks) = stream.next().await.transpose()? {
-                    price_tick_store.create(contract_id, ticks.prices()).await?;
-                    size_tick_store.create(contract_id, ticks.sizes()).await?;
+            let consumer = spawn(async move {
+                while let Some(item) = stream.next().await {
+                    match item {
+                        Ok(ticks) => {
+                            price_tick_store.create(contract_id, ticks.prices()).await?;
+                            size_tick_store.create(contract_id, ticks.sizes()).await?;
+                        }
+                        Err(error) => {
+                            subscriptions
+                                .update_async(&contract_id, |_, subscription| {
+                                    subscription.set_error(error);
+                                })
+                                .await;
+                            break;
+                        }
+                    }
                 }
 
                 Ok::<_, BrokerError>(())
-            })?;
+            });
 
-            // TODO Handle errors from the subscription call above.
-            entry.insert_entry(Utc::now());
+            occupied.get_mut().set_handle(consumer.abort_handle());
+            drop(occupied);
+
+            self.transient_job_processor.spawn(async move {
+                match consumer.await {
+                    Ok(result) => result,
+                    Err(error) if error.is_cancelled() => Ok(()),
+                    Err(error) => Err(error.into()),
+                }
+            })?;
         }
 
         Ok(())
@@ -167,12 +185,24 @@ impl Broker {
 
         let subscriptions = self.market_depth_subscriptions.clone();
         let consumer = spawn(async move {
-            while let Some(update) = stream.next().await.transpose()? {
-                subscriptions
-                    .update_async(&contract_id, |_, subscription| {
-                        subscription.depth_mut().apply(update);
-                    })
-                    .await;
+            while let Some(item) = stream.next().await {
+                match item {
+                    Ok(update) => {
+                        subscriptions
+                            .update_async(&contract_id, |_, subscription| {
+                                subscription.depth_mut().apply(update);
+                            })
+                            .await;
+                    }
+                    Err(error) => {
+                        subscriptions
+                            .update_async(&contract_id, |_, subscription| {
+                                subscription.set_error(error);
+                            })
+                            .await;
+                        break;
+                    }
+                }
             }
 
             Ok::<_, BrokerError>(())
@@ -277,9 +307,8 @@ impl Broker {
     /// Returns market data.
     pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, BrokerError> {
         let since = self
-            .market_data_subscriptions
-            .read_async(&contract_id, |_, since| *since)
-            .await
+            .market_data_subscription(contract_id)
+            .await?
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
 
         let (price_ticks, size_ticks) = try_join!(
@@ -313,9 +342,8 @@ impl Broker {
         size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, BrokerError> {
         let since = self
-            .market_data_subscriptions
-            .read_async(&contract_id, |_, since| *since)
-            .await
+            .market_data_subscription(contract_id)
+            .await?
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?
             .max(since);
 
@@ -337,9 +365,14 @@ impl Broker {
     /// Returns a market depth snapshot.
     pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, BrokerError> {
         self.market_depth_subscriptions
-            .read_async(&contract_id, |_, subscription| subscription.depth().clone())
+            .read_async(&contract_id, |_, subscription| {
+                subscription.error().cloned().map_or_else(
+                    || Ok(subscription.depth().clone()),
+                    |error| Err(error.into()),
+                )
+            })
             .await
-            .ok_or(BrokerError::ContractNotSubscribed(contract_id))
+            .ok_or(BrokerError::ContractNotSubscribed(contract_id))?
     }
 
     /// Submits an order.
@@ -436,6 +469,21 @@ impl Broker {
             .analyze_order(order, &self.contract_store.get(order.contract_id()).await?)
             .await?)
     }
+
+    async fn market_data_subscription(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<Option<DateTime<Utc>>, BrokerError> {
+        self.market_data_subscriptions
+            .read_async(&contract_id, |_, subscription| {
+                subscription.error().cloned().map_or_else(
+                    || Ok(subscription.subscribed_at()),
+                    |error| Err(BrokerError::from(error)),
+                )
+            })
+            .await
+            .transpose()
+    }
 }
 
 fn apply_price_tick(data: MarketData, tick: &Tick<Decimal>) -> MarketData {
@@ -490,8 +538,8 @@ mod tests {
         ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
         MarketDepthUpdate, OrderSide, OrderType, OrderValue, Position, TickSet, TimeInForce,
         TursoContractStore, TursoExternalOrderStore, TursoPriceTickStore, TursoSizeTickStore,
-        TursoTradeStore, broker_client::StubBrokerClient, job::PermanentJobProcessor,
-        store::turso::create_test_database, trade_store::TradeStore,
+        TursoTradeStore, broker_client::StubBrokerClient, store::turso::create_test_database,
+        trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
     use chrono::DateTime;
@@ -582,7 +630,6 @@ mod tests {
                 price_tick_store.clone(),
                 size_tick_store.clone(),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             ),
@@ -658,6 +705,131 @@ mod tests {
         assert_eq!(data.contract_id(), sample_contract().id());
         assert!(data.timestamp() >= before);
         assert!(data.timestamp() <= after);
+    }
+
+    mod market_data_subscription_error {
+        use super::*;
+        use crate::broker_client::BrokerClientError;
+        use tokio::time::timeout;
+
+        async fn create_broker_with_tick_error(
+            error: BrokerClientError,
+        ) -> (Broker, Arc<TransientJobProcessor>) {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_tick_stream_error(error),
+            );
+            let transient_job_processor = Arc::new(TransientJobProcessor::new());
+
+            (
+                Broker::new(
+                    client,
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoPriceTickStore::new(database.clone())),
+                    Arc::new(TursoSizeTickStore::new(database.clone())),
+                    Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                    transient_job_processor.clone(),
+                    timer,
+                ),
+                transient_job_processor,
+            )
+        }
+
+        #[tokio::test]
+        async fn surface_stream_error_on_market_data_query() {
+            let (broker, _) =
+                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                broker.market_data(sample_contract().id()).await,
+                Err(BrokerError::Client(
+                    BrokerClientError::new("stream broken",)
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn surface_stream_error_on_market_data_history_query() {
+            let (broker, _) =
+                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                broker
+                    .market_data_history(
+                        sample_contract().id(),
+                        DateTime::<Utc>::MIN_UTC,
+                        &[TickType::Last],
+                        &[TickType::Volume],
+                    )
+                    .await,
+                Err(BrokerError::Client(
+                    BrokerClientError::new("stream broken",)
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_returning_stream_error_across_queries() {
+            let (broker, _) =
+                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            for _ in 0..3 {
+                assert!(matches!(
+                    broker.market_data(sample_contract().id()).await,
+                    Err(BrokerError::Client(_)),
+                ));
+            }
+        }
+
+        #[tokio::test]
+        async fn keep_transient_job_processor_running_after_stream_error() {
+            let (broker, transient_job_processor) =
+                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(
+                timeout(Duration::from_millis(50), transient_job_processor.run())
+                    .await
+                    .is_err(),
+            );
+        }
     }
 
     mod market_data_history {
@@ -869,6 +1041,8 @@ mod tests {
 
     mod market_depth {
         use super::*;
+        use crate::broker_client::BrokerClientError;
+        use tokio::time::timeout;
 
         async fn create_broker_with_depth(
             updates: Vec<MarketDepthUpdate>,
@@ -885,7 +1059,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1081,15 +1254,106 @@ mod tests {
             assert_eq!(depth.asks()[0].size(), 175);
         }
 
+        async fn create_broker_with_depth_stream_error(
+            error: BrokerClientError,
+        ) -> (Broker, Arc<TransientJobProcessor>) {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_depth_stream_error(error),
+            );
+            let transient_job_processor = Arc::new(TransientJobProcessor::new());
+
+            (
+                Broker::new(
+                    client,
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoPriceTickStore::new(database.clone())),
+                    Arc::new(TursoSizeTickStore::new(database.clone())),
+                    Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                    transient_job_processor.clone(),
+                    timer,
+                ),
+                transient_job_processor,
+            )
+        }
+
+        #[tokio::test]
+        async fn surface_stream_error_on_market_depth_query() {
+            let (broker, _) =
+                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                broker.market_depth(sample_contract().id()).await,
+                Err(BrokerError::Client(
+                    BrokerClientError::new("stream broken",)
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_returning_market_depth_stream_error_across_queries() {
+            let (broker, _) =
+                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            for _ in 0..3 {
+                assert!(matches!(
+                    broker.market_depth(sample_contract().id()).await,
+                    Err(BrokerError::Client(_)),
+                ));
+            }
+        }
+
+        #[tokio::test]
+        async fn keep_transient_job_processor_running_after_market_depth_stream_error() {
+            let (broker, transient_job_processor) =
+                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(
+                timeout(Duration::from_millis(50), transient_job_processor.run())
+                    .await
+                    .is_err(),
+            );
+        }
+
         #[tokio::test]
         async fn fail_when_client_subscription_fails() {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
                 StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_depth_subscription(Err(crate::broker_client::BrokerClientError::new(
-                        "no entitlement",
-                    ))),
+                    .enqueue_depth_subscription(Err(BrokerClientError::new("no entitlement"))),
             );
             let broker = Broker::new(
                 client,
@@ -1097,7 +1361,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1287,7 +1550,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database)),
                 external_order_store.clone(),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1321,7 +1583,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1383,7 +1644,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1408,7 +1668,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1483,7 +1742,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1519,7 +1777,6 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database)),
                 external_order_store.clone(),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
             );
@@ -1683,7 +1940,6 @@ mod tests {
                 database,
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
         );
@@ -1730,7 +1986,6 @@ mod tests {
                 database,
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
         );
@@ -1868,7 +2123,6 @@ mod tests {
                     database,
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
             );
@@ -1940,7 +2194,6 @@ mod tests {
                     database,
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(PermanentJobProcessor::new()),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
             );

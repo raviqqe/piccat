@@ -9,6 +9,7 @@ use crate::{
 use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
 use core::{
+    mem::take,
     pin::Pin,
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -21,8 +22,8 @@ use tokio::sync::Mutex;
 pub struct StubBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractValue, Position>,
-    ticks: Vec<TickSet>,
-    depth_updates: Mutex<Vec<MarketDepthUpdate>>,
+    ticks: Mutex<Vec<Result<TickSet, BrokerClientError>>>,
+    depth_updates: Mutex<Vec<Result<MarketDepthUpdate, BrokerClientError>>>,
     submitted_orders: Mutex<Vec<Order>>,
     cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
@@ -44,7 +45,7 @@ impl StubBrokerClient {
         Self {
             cash,
             positions,
-            ticks,
+            ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
             depth_updates: Default::default(),
             submitted_orders: Default::default(),
             cancelled_orders: Default::default(),
@@ -61,7 +62,22 @@ impl StubBrokerClient {
 
     /// Queues depth row updates to be drained by the next subscription.
     pub fn enqueue_depth_updates(mut self, updates: Vec<MarketDepthUpdate>) -> Self {
-        self.depth_updates.get_mut().extend(updates);
+        self.depth_updates
+            .get_mut()
+            .extend(updates.into_iter().map(Ok));
+        self
+    }
+
+    /// Queues an error to surface from the next depth subscription stream.
+    pub fn enqueue_depth_stream_error(mut self, error: BrokerClientError) -> Self {
+        self.depth_updates.get_mut().push(Err(error));
+        self
+    }
+
+    /// Queues an error to surface from the next market data subscription
+    /// stream.
+    pub fn enqueue_tick_stream_error(mut self, error: BrokerClientError) -> Self {
+        self.ticks.get_mut().push(Err(error));
         self
     }
 
@@ -156,9 +172,7 @@ impl BrokerClient for StubBrokerClient {
     > {
         self.subscription_count.fetch_add(1, Ordering::Relaxed);
 
-        Ok(Box::pin(stream::iter(
-            self.ticks.clone().into_iter().map(Ok),
-        )))
+        Ok(Box::pin(stream::iter(take(&mut *self.ticks.lock().await))))
     }
 
     async fn subscribe_market_depth(
@@ -175,15 +189,13 @@ impl BrokerClient for StubBrokerClient {
             .pop_front()
             .unwrap_or(Ok(()))?;
 
-        Ok(Box::pin(stream::iter(
-            core::mem::take(&mut *self.depth_updates.lock().await)
-                .into_iter()
-                .map(Ok),
-        )))
+        Ok(Box::pin(stream::iter(take(
+            &mut *self.depth_updates.lock().await,
+        ))))
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
-        let results = core::mem::take(&mut *self.order_results.lock().await);
+        let results = take(&mut *self.order_results.lock().await);
 
         Ok(Box::pin(stream::iter(results)))
     }
