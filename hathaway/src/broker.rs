@@ -12,9 +12,13 @@ use self::{
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
     Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
-    broker_client::BrokerClient, contract_store::ContractStore,
-    external_order_store::ExternalOrderStore, job::TransientJobProcessor,
-    price_tick_store::PriceTickStore, size_tick_store::SizeTickStore, timer::Timer,
+    broker_client::{BrokerClient, BrokerClientError},
+    contract_store::ContractStore,
+    external_order_store::ExternalOrderStore,
+    job::TransientJobProcessor,
+    price_tick_store::PriceTickStore,
+    size_tick_store::SizeTickStore,
+    timer::Timer,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -29,6 +33,7 @@ use uuid::Uuid;
 const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
 const MARKET_DEPTH_LEVELS: usize = 20;
+const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
 /// A broker.
 pub struct Broker {
@@ -109,6 +114,10 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
+            self.market_data_subscriptions
+                .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
+                .await;
+
             let Entry::Vacant(entry) = self
                 .market_data_subscriptions
                 .entry_async(contract_id)
@@ -126,22 +135,22 @@ impl Broker {
             let price_tick_store = self.price_tick_store.clone();
             let size_tick_store = self.size_tick_store.clone();
             let consumer = spawn(async move {
-                while let Some(item) = stream.next().await {
-                    match item {
-                        Ok(ticks) => {
+                let error = loop {
+                    match stream.next().await {
+                        Some(Ok(ticks)) => {
                             price_tick_store.create(contract_id, ticks.prices()).await?;
                             size_tick_store.create(contract_id, ticks.sizes()).await?;
                         }
-                        Err(error) => {
-                            subscriptions
-                                .update_async(&contract_id, |_, subscription| {
-                                    subscription.set_error(error);
-                                })
-                                .await;
-                            break;
-                        }
+                        Some(Err(error)) => break error,
+                        None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
                     }
-                }
+                };
+
+                subscriptions
+                    .update_async(&contract_id, |_, subscription| {
+                        subscription.set_error(error);
+                    })
+                    .await;
 
                 Ok::<_, BrokerError>(())
             });
@@ -163,6 +172,10 @@ impl Broker {
 
     /// Subscribes to market depth updates for a contract.
     pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), BrokerError> {
+        self.market_depth_subscriptions
+            .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
+            .await;
+
         let Entry::Vacant(entry) = self
             .market_depth_subscriptions
             .entry_async(contract_id)
@@ -185,25 +198,25 @@ impl Broker {
 
         let subscriptions = self.market_depth_subscriptions.clone();
         let consumer = spawn(async move {
-            while let Some(item) = stream.next().await {
-                match item {
-                    Ok(update) => {
+            let error = loop {
+                match stream.next().await {
+                    Some(Ok(update)) => {
                         subscriptions
                             .update_async(&contract_id, |_, subscription| {
                                 subscription.depth_mut().apply(update);
                             })
                             .await;
                     }
-                    Err(error) => {
-                        subscriptions
-                            .update_async(&contract_id, |_, subscription| {
-                                subscription.set_error(error);
-                            })
-                            .await;
-                        break;
-                    }
+                    Some(Err(error)) => break error,
+                    None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
                 }
-            }
+            };
+
+            subscriptions
+                .update_async(&contract_id, |_, subscription| {
+                    subscription.set_error(error);
+                })
+                .await;
 
             Ok::<_, BrokerError>(())
         });
@@ -830,6 +843,66 @@ mod tests {
                     .is_err(),
             );
         }
+
+        #[tokio::test]
+        async fn surface_stream_end_as_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .close_streams_after_items(),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.market_data(sample_contract().id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+
+        #[tokio::test]
+        async fn recover_via_resubscribe_after_stream_error() {
+            let (broker, _) =
+                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.market_data(sample_contract().id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            broker.market_data(sample_contract().id()).await.unwrap();
+        }
     }
 
     mod market_data_history {
@@ -1345,6 +1418,67 @@ mod tests {
                     .await
                     .is_err(),
             );
+        }
+
+        #[tokio::test]
+        async fn surface_market_depth_stream_end_as_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .close_streams_after_items(),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.market_depth(sample_contract().id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+
+        #[tokio::test]
+        async fn recover_via_resubscribe_after_market_depth_stream_error() {
+            let (broker, _) =
+                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.market_depth(sample_contract().id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            broker.market_depth(sample_contract().id()).await.unwrap();
         }
 
         #[tokio::test]
