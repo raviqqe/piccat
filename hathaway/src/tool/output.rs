@@ -2,7 +2,7 @@
 
 use super::ToolError;
 use crate::{
-    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Order, OrderAnalysis,
+    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory, Order, OrderAnalysis,
     OrderFulfillment, Portfolio,
 };
 use alloc::collections::BTreeMap;
@@ -29,6 +29,14 @@ pub enum ToolOutput {
     MarketDepthSubscriptionCommand(Result<(), ToolError>),
     /// A market depth unsubscription.
     MarketDepthUnsubscriptionCommand(Result<(), ToolError>),
+    /// A memory creation.
+    MemoryCreationCommand(Result<(), ToolError>),
+    /// A memory deletion.
+    MemoryDeletionCommand(Result<(), ToolError>),
+    /// A list of memory keys.
+    MemoryKeyListQuery(Result<Vec<String>, ToolError>),
+    /// A recalled memory.
+    MemoryRecallQuery(Result<Option<Box<Memory>>, ToolError>),
     /// An order analysis.
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order cancellation.
@@ -59,6 +67,10 @@ impl ToolOutput {
             | Self::MarketDepthQuery(Err(error))
             | Self::MarketDepthSubscriptionCommand(Err(error))
             | Self::MarketDepthUnsubscriptionCommand(Err(error))
+            | Self::MemoryCreationCommand(Err(error))
+            | Self::MemoryDeletionCommand(Err(error))
+            | Self::MemoryKeyListQuery(Err(error))
+            | Self::MemoryRecallQuery(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderCancellationCommand(Err(error))
             | Self::OrderResultListQuery(Err(error))
@@ -75,6 +87,10 @@ impl ToolOutput {
             | Self::MarketDepthQuery(Ok(_))
             | Self::MarketDepthSubscriptionCommand(Ok(_))
             | Self::MarketDepthUnsubscriptionCommand(Ok(_))
+            | Self::MemoryCreationCommand(Ok(_))
+            | Self::MemoryDeletionCommand(Ok(_))
+            | Self::MemoryKeyListQuery(Ok(_))
+            | Self::MemoryRecallQuery(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderCancellationCommand(Ok(_))
             | Self::OrderResultListQuery(Ok(_))

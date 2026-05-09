@@ -4,17 +4,20 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, OrderAnalysis,
-    OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position, TotalValueCalculator,
+    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
+    OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position,
+    TotalValueCalculator,
     broker::{Broker, BrokerError},
     job::PermanentJobProcessor,
+    memory_store::MemoryStore,
     timer::Timer,
     tool::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, OrderCancellationInput, OrderResultInput,
-        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall,
-        ToolError, ToolInput, ToolOutput,
+        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+        MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
+        OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall, ToolError, ToolInput,
+        ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -74,17 +77,20 @@ pub struct ToolExecutor {
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
+    memory_store: Arc<dyn MemoryStore + Send + Sync>,
     config: ToolExecutorConfig,
     metrics: Arc<Metrics>,
 }
 
 impl ToolExecutor {
     /// Creates a tool executor.
+    #[allow(clippy::too_many_arguments)]
     pub async fn try_new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        memory_store: Arc<dyn MemoryStore + Send + Sync>,
         permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
@@ -103,6 +109,7 @@ impl ToolExecutor {
             total_value_calculator,
             timer,
             trade_store,
+            memory_store,
             config,
             metrics,
         })
@@ -202,6 +209,18 @@ impl ToolExecutor {
                 ToolOutput::MarketDepthUnsubscriptionCommand(
                     self.unsubscribe_market_depth(value).await,
                 )
+            }
+            ToolInput::MemoryCreationCommand(value) => {
+                ToolOutput::MemoryCreationCommand(self.create_memory(value).await)
+            }
+            ToolInput::MemoryDeletionCommand(value) => {
+                ToolOutput::MemoryDeletionCommand(self.delete_memory(value).await)
+            }
+            ToolInput::MemoryKeyListQuery => {
+                ToolOutput::MemoryKeyListQuery(self.list_memory_keys().await)
+            }
+            ToolInput::MemoryRecallQuery(value) => {
+                ToolOutput::MemoryRecallQuery(self.recall_memory(value).await)
             }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
@@ -423,6 +442,33 @@ impl ToolExecutor {
                 input.order_id
             )))
         }
+    }
+
+    async fn recall_memory(
+        &self,
+        input: &MemoryRecallInput,
+    ) -> Result<Option<Box<Memory>>, ToolError> {
+        info!(key = input.key, "recalling memory");
+
+        Ok(self.memory_store.get(&input.key).await?.map(Box::new))
+    }
+
+    async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
+        info!("listing memory keys");
+
+        Ok(self.memory_store.keys().await?)
+    }
+
+    async fn create_memory(&self, input: &MemoryCreationInput) -> Result<(), ToolError> {
+        info!(key = input.key, "creating memory");
+
+        Ok(self.memory_store.create(&input.key, &input.value).await?)
+    }
+
+    async fn delete_memory(&self, input: &MemoryDeletionInput) -> Result<(), ToolError> {
+        info!(key = input.key, "deleting memory");
+
+        Ok(self.memory_store.delete(&input.key).await?)
     }
 
     async fn submit_order(
@@ -698,12 +744,12 @@ mod tests {
     use crate::{
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
         PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TursoMemoryStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
         timer::StubTimer,
-        tool::OrderResultListInput,
+        tool::{MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderResultListInput},
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::{DateTime, Utc};
@@ -788,6 +834,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(times));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -816,6 +863,7 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store.clone(),
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1366,6 +1414,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1417,6 +1466,7 @@ mod tests {
             Arc::new(TotalValueCalculator::new(broker)),
             timer,
             trade_store.clone(),
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1440,6 +1490,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1485,6 +1536,7 @@ mod tests {
             Arc::new(TotalValueCalculator::new(broker)),
             timer,
             trade_store.clone(),
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1570,6 +1622,7 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
@@ -1597,6 +1650,7 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1659,6 +1713,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(times));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(cash, positions, vec![])),
@@ -1682,6 +1737,7 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
@@ -1803,6 +1859,7 @@ mod tests {
                 .await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
@@ -1829,6 +1886,7 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1992,6 +2050,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
@@ -2018,6 +2077,7 @@ mod tests {
             total_value_calculator,
             timer,
             trade_store,
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -2140,6 +2200,7 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(Broker::new(
             Arc::new(StubBrokerClient::new(
                 sample_cash(),
@@ -2159,6 +2220,7 @@ mod tests {
             total_value_calculator,
             timer.clone(),
             trade_store,
+            memory_store.clone(),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -2308,6 +2370,174 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("margin exceeded"));
+    }
+
+    async fn create_executor_with_memory_store() -> (ToolExecutor, Arc<TursoMemoryStore>) {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let broker = Arc::new(Broker::new(
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            )),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+            Arc::new(TransientJobProcessor::new()),
+            timer.clone(),
+        ));
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let executor = ToolExecutor::try_new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            Arc::new(PermanentJobProcessor::new()),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await
+        .unwrap();
+
+        (executor, memory_store)
+    }
+
+    fn create_memory_input(key: &str, value: &str) -> ToolCall<ToolInput> {
+        ToolCall::new(
+            format!("call-create-{key}"),
+            ToolInput::MemoryCreationCommand(MemoryCreationInput {
+                key: key.into(),
+                value: value.into(),
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn create_memory_creates_a_record() {
+        let (executor, store) = create_executor_with_memory_store().await;
+
+        let output = executor
+            .execute(&create_memory_input(
+                "earnings_run",
+                "earnings momentum holds two days",
+            ))
+            .await;
+
+        assert_eq!(*output.value(), ToolOutput::MemoryCreationCommand(Ok(())));
+
+        let memory = store.get("earnings_run").await.unwrap().unwrap();
+        assert_eq!(memory.value(), "earnings momentum holds two days");
+    }
+
+    #[tokio::test]
+    async fn recall_memory_returns_the_active_memory() {
+        let (executor, _) = create_executor_with_memory_store().await;
+
+        executor
+            .execute(&create_memory_input(
+                "earnings_run",
+                "earnings momentum holds two days",
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-recall".into(),
+                ToolInput::MemoryRecallQuery(MemoryRecallInput {
+                    key: "earnings_run".into(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::MemoryRecallQuery(Ok(Some(memory))) = output.value() else {
+            panic!("expected recalled memory");
+        };
+        assert_eq!(memory.value(), "earnings momentum holds two days");
+    }
+
+    #[tokio::test]
+    async fn recall_memory_returns_none_for_unknown_key() {
+        let (executor, _) = create_executor_with_memory_store().await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-recall".into(),
+                ToolInput::MemoryRecallQuery(MemoryRecallInput {
+                    key: "missing".into(),
+                }),
+            ))
+            .await;
+
+        assert_eq!(*output.value(), ToolOutput::MemoryRecallQuery(Ok(None)),);
+    }
+
+    #[tokio::test]
+    async fn list_memory_keys_returns_active_keys_newest_first() {
+        let (executor, _) = create_executor_with_memory_store().await;
+
+        executor
+            .execute(&create_memory_input("older", "value"))
+            .await;
+        executor
+            .execute(&create_memory_input("newer", "value"))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-keys".into(),
+                ToolInput::MemoryKeyListQuery,
+            ))
+            .await;
+
+        let ToolOutput::MemoryKeyListQuery(Ok(keys)) = output.value() else {
+            panic!("expected keys");
+        };
+        assert_eq!(keys, &["newer".to_owned(), "older".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn delete_memory_removes_active_record() {
+        let (executor, store) = create_executor_with_memory_store().await;
+
+        store.create("doomed", "value").await.unwrap();
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-delete".into(),
+                ToolInput::MemoryDeletionCommand(MemoryDeletionInput {
+                    key: "doomed".into(),
+                }),
+            ))
+            .await;
+
+        assert_eq!(*output.value(), ToolOutput::MemoryDeletionCommand(Ok(())));
+        assert!(store.get("doomed").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn delete_memory_silently_succeeds_for_unknown_key() {
+        let (executor, _) = create_executor_with_memory_store().await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-delete".into(),
+                ToolInput::MemoryDeletionCommand(MemoryDeletionInput {
+                    key: "missing".into(),
+                }),
+            ))
+            .await;
+
+        assert_eq!(*output.value(), ToolOutput::MemoryDeletionCommand(Ok(())));
     }
 
     mod tool_duration_metric {

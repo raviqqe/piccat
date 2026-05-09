@@ -11,8 +11,9 @@ pub use self::{
     input::{
         ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, OrderCancellationInput, OrderResultInput,
-        OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
+        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+        MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
+        OrderSubmissionInput, SleepInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -48,7 +49,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 16] {
+pub(crate) fn tools() -> [Tool; 20] {
     [
         Tool {
             name: "contract_query",
@@ -107,6 +108,38 @@ pub(crate) fn tools() -> [Tool; 16] {
                           Subsequent market depth queries fail until the contract is subscribed \
                           again. The contract's market data subscription is left untouched.",
             parameters: Some(json_schema::<MarketDepthUnsubscriptionInput>()),
+        },
+        Tool {
+            name: "memory_creation_command",
+            description: "Create or replace a memory that survives process restarts and releases. \
+                          The memory is identified by a free-form key you choose; calling this \
+                          again with the same key replaces the prior value (the previous version is \
+                          soft-deleted for audit). Reserve memories for high-value, reusable \
+                          observations: strategy lessons, regime calls, mistake postmortems, or \
+                          instrument-specific intelligence. Use short, stable, snake_case keys and \
+                          consult the startup snapshot to reuse keys you already have.",
+            parameters: Some(json_schema::<MemoryCreationInput>()),
+        },
+        Tool {
+            name: "memory_deletion_command",
+            description: "Delete a memory by its key. Deletions are stored as a soft delete: the \
+                          row is kept for audit but no longer surfaces via memory_recall_query, \
+                          memory_key_list_query, or the startup snapshot. Deleting a key that does \
+                          not exist or is already deleted is a silent no-op.",
+            parameters: Some(json_schema::<MemoryDeletionInput>()),
+        },
+        Tool {
+            name: "memory_key_list_query",
+            description: "List all active memory keys, newest first. Use this to discover keys \
+                          beyond the startup snapshot before recalling specific memories with \
+                          memory_recall_query.",
+            parameters: None,
+        },
+        Tool {
+            name: "memory_recall_query",
+            description: "Retrieve a single memory by its key. Returns the memory if it exists \
+                          and has not been deleted, or null otherwise.",
+            parameters: Some(json_schema::<MemoryRecallInput>()),
         },
         Tool {
             name: "order_analysis_query",
@@ -202,7 +235,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 16);
+        assert_eq!(tools().len(), 20);
     }
 
     #[test]

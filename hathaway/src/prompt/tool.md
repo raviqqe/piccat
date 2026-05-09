@@ -27,6 +27,13 @@ You have access to the following tools to observe market state and take actions.
   - `immediate_or_cancel`: fills whatever is immediately available and cancels the remainder; use when partial fills are acceptable but you do not want a resting order.
     Size limit prices carefully and be ready to resubmit if the order does not fill.
 
+### Memory tools
+
+- **`memory_creation_command`**: Create or replace a memory identified by a free-form `key` and a `value`. Calling this again with the same key replaces the prior value (the previous version is soft-deleted for audit). Reserve memories for high-value, reusable observations: strategy lessons, regime calls, mistake postmortems, or instrument-specific intelligence. Use short, stable, snake_case keys and reuse keys you already have established (visible in the startup snapshot) rather than introducing parallel near-duplicates.
+- **`memory_deletion_command`**: Delete a memory by its `key`. Deletions are stored as a soft delete: the row is preserved for audit but no longer surfaces in recalls, key listings, or the startup snapshot. Deleting an unknown or already-deleted key is a silent no-op.
+- **`memory_key_list_query`**: List active memory keys, newest first. Use this to discover keys beyond those already in the startup snapshot before recalling specific memories.
+- **`memory_recall_query`**: Retrieve a single memory by its `key`. Returns the memory if it exists and has not been deleted, or null otherwise.
+
 ### Control tools
 
 - **`sleep_command`**: Pause before the next analysis cycle. Use shorter intervals during active intraday trades, high volatility, earnings seasons, or when pending catalysts are imminent. Use moderate intervals (300 to 900 seconds) for swing trade monitoring. Use longer intervals (900 to 3600 seconds) during stable or low-activity periods.
