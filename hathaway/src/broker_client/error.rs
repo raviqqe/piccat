@@ -10,7 +10,7 @@ use rust_decimal::Error as DecimalError;
 use tokio::time::error::Elapsed;
 
 /// A broker client error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BrokerClientError(String);
 
 impl BrokerClientError {

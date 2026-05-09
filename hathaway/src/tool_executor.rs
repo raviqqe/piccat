@@ -798,7 +798,6 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store.clone(),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -1407,7 +1406,6 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -1476,7 +1474,6 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database)),
             external_order_store,
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -1582,7 +1579,6 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -1668,7 +1664,6 @@ mod tests {
             price_tick_store.clone(),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -1816,7 +1811,6 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -2006,7 +2000,6 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));
@@ -2155,7 +2148,6 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer.clone(),
         ));

@@ -209,7 +209,6 @@ mod tests {
             price_tick_store.clone(),
             size_tick_store.clone(),
             external_order_store,
-            Arc::new(PermanentJobProcessor::new()),
             Arc::new(TransientJobProcessor::new()),
             timer,
         ));

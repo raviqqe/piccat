@@ -338,7 +338,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         price_tick_store,
         size_tick_store,
         external_order_store,
-        permanent_job_processor.clone(),
         transient_job_processor.clone(),
         timer.clone(),
     ));
