@@ -144,7 +144,12 @@ impl JsonAiClient for OpenaiClient {
                 model: Some(self.model.clone()),
                 instructions: Some(self.system_prompt.clone()),
                 input: if outputs.is_empty() {
-                    InputParam::Text("Continue the work following the system prompt.".into())
+                    InputParam::Text(
+                        "Continue the work following the system prompt. Always call at least one \
+                         tool every cycle: invoke `sleep_command` to wait before reassessing, or \
+                         another tool to make further progress."
+                            .into(),
+                    )
                 } else {
                     InputParam::Items(
                         outputs
