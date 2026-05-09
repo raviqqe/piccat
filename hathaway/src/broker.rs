@@ -497,6 +497,22 @@ impl Broker {
             .await
             .transpose()
     }
+
+    #[cfg(test)]
+    async fn market_data_consumer_finished(&self, contract_id: ContractId) -> bool {
+        self.market_data_subscriptions
+            .read_async(&contract_id, |_, subscription| subscription.is_finished())
+            .await
+            .unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    async fn market_depth_consumer_finished(&self, contract_id: ContractId) -> bool {
+        self.market_depth_subscriptions
+            .read_async(&contract_id, |_, subscription| subscription.is_finished())
+            .await
+            .unwrap_or(false)
+    }
 }
 
 fn apply_price_tick(data: MarketData, tick: &Tick<Decimal>) -> MarketData {
@@ -838,6 +854,11 @@ mod tests {
             }
 
             assert!(
+                broker
+                    .market_data_consumer_finished(sample_contract().id())
+                    .await,
+            );
+            assert!(
                 timeout(Duration::from_millis(50), transient_job_processor.run())
                     .await
                     .is_err(),
@@ -902,6 +923,65 @@ mod tests {
                 .unwrap();
 
             broker.market_data(sample_contract().id()).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn persist_ticks_recorded_before_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+            let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
+            let client = Arc::new(
+                StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![TickSet::new(
+                        sample_price_ticks(sample_time()),
+                        sample_size_ticks(sample_time()),
+                    )],
+                )
+                .enqueue_tick_stream_error(BrokerClientError::new("stream broken")),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                price_tick_store.clone(),
+                size_tick_store.clone(),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            broker
+                .subscribe_contracts(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..6 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.market_data(sample_contract().id()).await,
+                Err(BrokerError::Client(_)),
+            ));
+
+            assert_eq!(
+                price_tick_store
+                    .latest(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await
+                    .unwrap()
+                    .len(),
+                sample_price_ticks(sample_time()).len(),
+            );
+            assert_eq!(
+                size_tick_store
+                    .latest(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await
+                    .unwrap()
+                    .len(),
+                sample_size_ticks(sample_time()).len(),
+            );
         }
     }
 
@@ -1413,6 +1493,11 @@ mod tests {
                 yield_now().await;
             }
 
+            assert!(
+                broker
+                    .market_depth_consumer_finished(sample_contract().id())
+                    .await,
+            );
             assert!(
                 timeout(Duration::from_millis(50), transient_job_processor.run())
                     .await
