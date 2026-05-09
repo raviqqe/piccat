@@ -380,30 +380,34 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            store
-                .update_order_result(
-                    order.id(),
-                    &Ok(OrderFulfillment::new(
-                        Decimal::new(15050, 2),
-                        Decimal::new(10, 0),
-                        Decimal::new(125, 2),
-                        Currency::Usd,
-                    )),
-                )
-                .await
-                .unwrap();
-            store
-                .update_order_result(
-                    order.id(),
-                    &Ok(OrderFulfillment::new(
-                        Decimal::new(15100, 2),
-                        Decimal::new(10, 0),
-                        Decimal::new(150, 2),
-                        Currency::Usd,
-                    )),
-                )
-                .await
-                .unwrap();
+            assert!(
+                store
+                    .update_order_result(
+                        order.id(),
+                        &Ok(OrderFulfillment::new(
+                            Decimal::new(15050, 2),
+                            Decimal::new(10, 0),
+                            Decimal::new(125, 2),
+                            Currency::Usd,
+                        )),
+                    )
+                    .await
+                    .unwrap(),
+            );
+            assert!(
+                !store
+                    .update_order_result(
+                        order.id(),
+                        &Ok(OrderFulfillment::new(
+                            Decimal::new(15100, 2),
+                            Decimal::new(10, 0),
+                            Decimal::new(150, 2),
+                            Currency::Usd,
+                        )),
+                    )
+                    .await
+                    .unwrap(),
+            );
 
             let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
 
@@ -446,18 +450,86 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            store
-                .update_order_result(order.id(), &Err("transient outage".into()))
-                .await
-                .unwrap();
-            store
-                .update_order_result(order.id(), &Err("insufficient funds".into()))
-                .await
-                .unwrap();
+            assert!(
+                store
+                    .update_order_result(order.id(), &Err("transient outage".into()))
+                    .await
+                    .unwrap(),
+            );
+            assert!(
+                !store
+                    .update_order_result(order.id(), &Err("insufficient funds".into()))
+                    .await
+                    .unwrap(),
+            );
 
             let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
 
             assert_eq!(result, Some(Err("insufficient funds".into())));
+        }
+
+        #[tokio::test]
+        async fn report_fulfillment_and_failure_independently_for_same_order() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(150, 0),
+                        },
+                        Decimal::new(10, 0),
+                        TimeInForce::Day,
+                    ),
+                    "rebuilding a long-term core position",
+                    false,
+                )
+                .await
+                .unwrap();
+
+            assert!(
+                store
+                    .update_order_result(
+                        order.id(),
+                        &Ok(OrderFulfillment::new(
+                            Decimal::new(15000, 2),
+                            Decimal::new(5, 0),
+                            Decimal::new(50, 2),
+                            Currency::Usd,
+                        )),
+                    )
+                    .await
+                    .unwrap(),
+            );
+            assert!(
+                store
+                    .update_order_result(order.id(), &Err("cancelled remainder".into()))
+                    .await
+                    .unwrap(),
+            );
+
+            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(
+                result,
+                Some(Ok(OrderFulfillment::new(
+                    Decimal::new(15000, 2),
+                    Decimal::new(5, 0),
+                    Decimal::new(50, 2),
+                    Currency::Usd,
+                ))),
+            );
         }
 
         #[tokio::test]

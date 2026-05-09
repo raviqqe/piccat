@@ -14,6 +14,7 @@ use crate::{
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use tracing::{debug, warn};
 use turso::{
     Database, Row,
     transaction::{Transaction, TransactionBehavior},
@@ -39,12 +40,25 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
         let connection = self.database.connect()?;
         let now = format_timestamp(self.timer.now().await);
 
         match result {
             Ok(fulfillment) => {
+                debug!(%order_id, "inserting order fulfillment");
+
+                let existing = connection
+                    .query(
+                        "select price, quantity, commission, commission_currency, created_at \
+                         from order_fulfillments \
+                         where order_id = ?1",
+                        [order_id.to_string()],
+                    )
+                    .await?
+                    .next()
+                    .await?;
+
                 connection
                     .execute(
                         "insert into order_fulfillments \
@@ -67,8 +81,37 @@ impl TradeStore for TursoTradeStore {
                         ),
                     )
                     .await?;
+
+                Ok(if let Some(row) = existing {
+                    warn!(
+                        %order_id,
+                        price = text_column(&row, 0)?,
+                        quantity = text_column(&row, 1)?,
+                        commission = text_column(&row, 2)?,
+                        commission_currency = text_column(&row, 3)?,
+                        created_at = text_column(&row, 4)?,
+                        "order fulfillment overwritten",
+                    );
+
+                    false
+                } else {
+                    true
+                })
             }
             Err(message) => {
+                debug!(%order_id, "inserting order failure");
+
+                let existing = connection
+                    .query(
+                        "select message, created_at \
+                         from order_failures \
+                         where order_id = ?1",
+                        [order_id.to_string()],
+                    )
+                    .await?
+                    .next()
+                    .await?;
+
                 connection
                     .execute(
                         "insert into order_failures (order_id, message, created_at) \
@@ -79,10 +122,21 @@ impl TradeStore for TursoTradeStore {
                         (order_id.to_string(), message.clone(), now),
                     )
                     .await?;
+
+                Ok(if let Some(row) = existing {
+                    warn!(
+                        %order_id,
+                        message = text_column(&row, 0)?,
+                        created_at = text_column(&row, 1)?,
+                        "order failure overwritten",
+                    );
+
+                    false
+                } else {
+                    true
+                })
             }
         }
-
-        Ok(())
     }
 
     async fn orders(
@@ -90,6 +144,8 @@ impl TradeStore for TursoTradeStore {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<Order>, StoreError> {
+        debug!(%from, %to, "fetching orders");
+
         let connection = self.database.connect()?;
         let mut rows = connection
             .query(
@@ -118,6 +174,8 @@ impl TradeStore for TursoTradeStore {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
+        debug!(%from, %to, "fetching concluded order results");
+
         let connection = self.database.connect()?;
         let mut rows = connection
             .query(
@@ -162,6 +220,8 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_id: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
+        debug!(%order_id, "fetching order result by ID");
+
         let connection = self.database.connect()?;
         let mut rows = connection
             .query(
@@ -201,6 +261,8 @@ impl TradeStore for TursoTradeStore {
         rationale: &str,
         paper: bool,
     ) -> Result<Order, StoreError> {
+        debug!(contract_id = %order_value.contract_id(), "creating order");
+
         let order = Order::restore(
             Uuid::now_v7(),
             order_value.contract_id(),
@@ -285,19 +347,29 @@ fn order_result_from_row(
         optional_text_column(row, 8)?,
         optional_text_column(row, 12)?,
     ) {
-        (Some(price), None) => Ok(Some(Ok(OrderFulfillment::new(
-            price.parse()?,
-            // TODO Remove the default once legacy rows are backfilled.
-            optional_text_column(row, 9)?
-                .map(|quantity| quantity.parse())
-                .transpose()?
-                .unwrap_or_default(),
-            text_column(row, 10)?.parse()?,
-            text_column(row, 11)?.parse()?,
-        )))),
+        (Some(price), failure) => {
+            if let Some(error) = failure {
+                warn!(
+                    order_id = text_column(row, 0)?,
+                    %error,
+                    price,
+                    "both order fulfillment and failure found",
+                );
+            }
+
+            Ok(Some(Ok(OrderFulfillment::new(
+                price.parse()?,
+                // TODO Remove the default once legacy rows are backfilled.
+                optional_text_column(row, 9)?
+                    .map(|quantity| quantity.parse())
+                    .transpose()?
+                    .unwrap_or_default(),
+                text_column(row, 10)?.parse()?,
+                text_column(row, 11)?.parse()?,
+            ))))
+        }
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),
-        (Some(_), Some(_)) => Err(StoreError::new("both order fulfillment and failure found")),
     }
 }
 
