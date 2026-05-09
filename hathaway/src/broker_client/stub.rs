@@ -13,7 +13,7 @@ use core::{
     pin::Pin,
     sync::atomic::{AtomicUsize, Ordering},
 };
-use futures::{Stream, stream};
+use futures::{Stream, StreamExt, stream};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -32,6 +32,7 @@ pub struct StubBrokerClient {
     cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
     depth_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
+    close_streams_after_items: bool,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
 }
@@ -55,9 +56,17 @@ impl StubBrokerClient {
             cancellations: Default::default(),
             order_results: Default::default(),
             depth_subscriptions: Default::default(),
+            close_streams_after_items: false,
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
         }
+    }
+
+    /// Closes subscription streams after their queued items are drained,
+    /// rather than keeping them open indefinitely.
+    pub fn close_streams_after_items(mut self) -> Self {
+        self.close_streams_after_items = true;
+        self
     }
 
     /// Queues depth row updates to be drained by the next subscription.
@@ -172,7 +181,13 @@ impl BrokerClient for StubBrokerClient {
     > {
         self.subscription_count.fetch_add(1, Ordering::Relaxed);
 
-        Ok(Box::pin(stream::iter(take(&mut *self.ticks.lock().await))))
+        let items = stream::iter(take(&mut *self.ticks.lock().await));
+
+        Ok(if self.close_streams_after_items {
+            Box::pin(items)
+        } else {
+            Box::pin(items.chain(stream::pending()))
+        })
     }
 
     async fn subscribe_market_depth(
@@ -189,9 +204,13 @@ impl BrokerClient for StubBrokerClient {
             .pop_front()
             .unwrap_or(Ok(()))?;
 
-        Ok(Box::pin(stream::iter(take(
-            &mut *self.depth_updates.lock().await,
-        ))))
+        let items = stream::iter(take(&mut *self.depth_updates.lock().await));
+
+        Ok(if self.close_streams_after_items {
+            Box::pin(items)
+        } else {
+            Box::pin(items.chain(stream::pending()))
+        })
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
