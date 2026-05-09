@@ -22,10 +22,10 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use futures::{Stream, StreamExt, future::try_join_all, pin_mut};
 use opentelemetry::{
     KeyValue,
-    metrics::{Counter, Meter},
+    metrics::{Counter, Histogram, Meter},
 };
 use rust_decimal::Decimal;
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 use tokio::try_join;
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -34,6 +34,7 @@ struct Metrics {
     tools: Counter<u64>,
     tools_succeeded: Counter<u64>,
     tools_failed: Counter<u64>,
+    tool_duration: Histogram<f64>,
     orders: Counter<u64>,
     orders_submitted: Counter<u64>,
     orders_failed: Counter<u64>,
@@ -52,6 +53,7 @@ impl Metrics {
             tools: meter.u64_counter("tools").build(),
             tools_succeeded: meter.u64_counter("tools.succeeded").build(),
             tools_failed: meter.u64_counter("tools.failed").build(),
+            tool_duration: meter.f64_histogram("tool.duration").with_unit("ms").build(),
             orders: meter.u64_counter("orders").build(),
             orders_submitted: meter.u64_counter("orders.submitted").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
@@ -170,6 +172,8 @@ impl ToolExecutor {
             "executing tool",
         );
 
+        let start_time = Instant::now();
+
         let output = match input.value() {
             ToolInput::ContractQuery(value) => {
                 ToolOutput::ContractQuery(self.contracts(value).await)
@@ -220,6 +224,12 @@ impl ToolExecutor {
         let attributes = [KeyValue::new("name", input.value().name())];
 
         self.metrics.tools.add(1, &attributes);
+
+        if !matches!(input.value(), ToolInput::SleepCommand(_)) {
+            self.metrics
+                .tool_duration
+                .record(start_time.elapsed().as_secs_f64() * 1000.0, &attributes);
+        }
 
         if let Some(error) = output.error() {
             self.metrics.tools_failed.add(1, &attributes);
@@ -759,6 +769,7 @@ mod tests {
         create_executor_with_client(
             times,
             StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            &opentelemetry::global::meter("hathaway"),
         )
         .await
     }
@@ -766,6 +777,7 @@ mod tests {
     async fn create_executor_with_client(
         times: Vec<DateTime<Utc>>,
         client: StubBrokerClient,
+        meter: &Meter,
     ) -> (
         ToolExecutor,
         Arc<TursoTradeStore>,
@@ -810,7 +822,7 @@ mod tests {
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
             ),
-            &opentelemetry::global::meter("hathaway"),
+            meter,
         )
         .await
         .unwrap();
@@ -1500,6 +1512,7 @@ mod tests {
             StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_submission(
                 Err(crate::broker_client::BrokerClientError::new("rejected")),
             ),
+            &opentelemetry::global::meter("hathaway"),
         )
         .await;
 
@@ -2195,6 +2208,7 @@ mod tests {
             vec![Utc::now(); 2],
             StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd))),
+            &opentelemetry::global::meter("hathaway"),
         )
         .await;
 
@@ -2290,6 +2304,7 @@ mod tests {
             StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_analysis(Err(
                 crate::broker_client::BrokerClientError::new("margin exceeded"),
             )),
+            &opentelemetry::global::meter("hathaway"),
         )
         .await;
 
@@ -2299,6 +2314,169 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("margin exceeded"));
+    }
+
+    mod tool_duration_metric {
+        use super::*;
+        use opentelemetry::metrics::MeterProvider;
+        use opentelemetry_sdk::metrics::{
+            InMemoryMetricExporter, SdkMeterProvider,
+            data::{AggregatedMetrics, MetricData},
+        };
+
+        #[derive(Debug)]
+        struct ToolDurationSample {
+            name: String,
+            count: u64,
+            sum: f64,
+        }
+
+        fn build_meter_provider() -> (SdkMeterProvider, InMemoryMetricExporter) {
+            let exporter = InMemoryMetricExporter::default();
+            let provider = SdkMeterProvider::builder()
+                .with_periodic_exporter(exporter.clone())
+                .build();
+
+            (provider, exporter)
+        }
+
+        fn collect_tool_duration_samples(
+            exporter: &InMemoryMetricExporter,
+        ) -> Vec<ToolDurationSample> {
+            exporter
+                .get_finished_metrics()
+                .expect("metrics exported")
+                .iter()
+                .flat_map(|resource_metrics| resource_metrics.scope_metrics())
+                .flat_map(|scope_metrics| scope_metrics.metrics())
+                .filter(|metric| metric.name() == "tool.duration")
+                .filter_map(|metric| match metric.data() {
+                    AggregatedMetrics::F64(MetricData::Histogram(histogram)) => Some(histogram),
+                    _ => None,
+                })
+                .flat_map(|histogram| histogram.data_points())
+                .map(|point| ToolDurationSample {
+                    name: point
+                        .attributes()
+                        .find(|attribute| attribute.key.as_str() == "name")
+                        .map(|attribute| attribute.value.to_string())
+                        .expect("name attribute present"),
+                    count: point.count(),
+                    sum: point.sum(),
+                })
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn record_for_non_sleep_tool() {
+            let (provider, exporter) = build_meter_provider();
+            let (executor, _, _) = create_executor_with_client(
+                vec![],
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                &provider.meter("test"),
+            )
+            .await;
+
+            executor
+                .execute(&ToolCall::new("call".into(), ToolInput::PortfolioQuery))
+                .await;
+
+            provider.force_flush().unwrap();
+
+            let samples = collect_tool_duration_samples(&exporter);
+            let [sample] = samples.as_slice() else {
+                panic!("expected one sample, got {samples:?}");
+            };
+
+            assert_eq!(sample.name, "portfolio_query");
+            assert_eq!(sample.count, 1);
+            assert!(sample.sum > 0.0);
+        }
+
+        #[tokio::test]
+        async fn skip_sleep_command() {
+            let (provider, exporter) = build_meter_provider();
+            let (executor, _, _) = create_executor_with_client(
+                vec![],
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                &provider.meter("test"),
+            )
+            .await;
+
+            executor
+                .execute(&ToolCall::new(
+                    "call".into(),
+                    ToolInput::SleepCommand(SleepInput {
+                        duration: Duration::ZERO,
+                    }),
+                ))
+                .await;
+
+            provider.force_flush().unwrap();
+
+            let samples = collect_tool_duration_samples(&exporter);
+            assert!(samples.is_empty(), "expected no samples, got {samples:?}");
+        }
+
+        #[tokio::test]
+        async fn record_for_failed_tool() {
+            let (provider, exporter) = build_meter_provider();
+            let (executor, _, _) = create_executor_with_client(
+                vec![],
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                &provider.meter("test"),
+            )
+            .await;
+
+            executor
+                .execute(&ToolCall::new(
+                    "call".into(),
+                    ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                        contract_id: ContractId::new(999),
+                    }),
+                ))
+                .await;
+
+            provider.force_flush().unwrap();
+
+            let samples = collect_tool_duration_samples(&exporter);
+            let [sample] = samples.as_slice() else {
+                panic!("expected one sample, got {samples:?}");
+            };
+
+            assert_eq!(sample.name, "contract_resolution_query");
+            assert_eq!(sample.count, 1);
+            assert!(sample.sum > 0.0);
+        }
+
+        #[tokio::test]
+        async fn aggregate_repeated_executions() {
+            let (provider, exporter) = build_meter_provider();
+            let (executor, _, _) = create_executor_with_client(
+                vec![],
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                &provider.meter("test"),
+            )
+            .await;
+
+            executor
+                .execute(&ToolCall::new("call".into(), ToolInput::PortfolioQuery))
+                .await;
+            executor
+                .execute(&ToolCall::new("call".into(), ToolInput::PortfolioQuery))
+                .await;
+
+            provider.force_flush().unwrap();
+
+            let samples = collect_tool_duration_samples(&exporter);
+            let [sample] = samples.as_slice() else {
+                panic!("expected one sample, got {samples:?}");
+            };
+
+            assert_eq!(sample.name, "portfolio_query");
+            assert_eq!(sample.count, 2);
+            assert!(sample.sum > 0.0);
+        }
     }
 
     mod position_value {

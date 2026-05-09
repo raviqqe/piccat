@@ -83,6 +83,7 @@ webpki-root-certs = { version = "1.0.7", optional = true }
 [dev-dependencies]
 insta = "1.47.2"
 jsonschema = "0.46.4"
+opentelemetry_sdk = { version = "0.31.0", features = ["metrics", "testing"] }
 pretty_assertions = "1.4.1"
 regex = "1.11.1"
 
