@@ -56,14 +56,14 @@ const CASH_BALANCE_TAG: &str = "CashBalance";
 const HISTORICAL_VOLATILITY_TICK: &str = "104";
 const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
-// TODO Enable realtime volume ticks.
-// const REALTIME_VOLUME_TICK: &str = "233";
+const REALTIME_VOLUME_TICK: &str = "233";
 const IB_DIVIDENDS_TICK: &str = "456";
 const SHORT_TERM_VOLUME_TICK: &str = "595";
-const GENERIC_TICKS: [&str; 5] = [
+const GENERIC_TICKS: [&str; 6] = [
     HISTORICAL_VOLATILITY_TICK,
     IMPLIED_VOLATILITY_TICK,
     MISC_STATS_TICK,
+    REALTIME_VOLUME_TICK,
     IB_DIVIDENDS_TICK,
     SHORT_TERM_VOLUME_TICK,
 ];
