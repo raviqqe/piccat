@@ -132,6 +132,11 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
           "const": "volume",
           "description": "A trading volume.",
           "type": "string"
+        },
+        {
+          "const": "vwap",
+          "description": "A volume-weighted average price.",
+          "type": "string"
         }
       ]
     }

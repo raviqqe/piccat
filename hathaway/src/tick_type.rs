@@ -56,6 +56,8 @@ pub enum TickType {
     TwentySixWeekLow,
     /// A trading volume.
     Volume,
+    /// A volume-weighted average price.
+    Vwap,
 }
 
 impl Display for TickType {
@@ -81,6 +83,7 @@ impl Display for TickType {
             Self::TwentySixWeekHigh => write!(formatter, "twenty_six_week_high"),
             Self::TwentySixWeekLow => write!(formatter, "twenty_six_week_low"),
             Self::Volume => write!(formatter, "volume"),
+            Self::Vwap => write!(formatter, "vwap"),
         }
     }
 }
@@ -110,6 +113,7 @@ impl FromStr for TickType {
             "twenty_six_week_high" => Ok(Self::TwentySixWeekHigh),
             "twenty_six_week_low" => Ok(Self::TwentySixWeekLow),
             "volume" => Ok(Self::Volume),
+            "vwap" => Ok(Self::Vwap),
             _ => Err(TickTypeError::Parse),
         }
     }
@@ -167,6 +171,7 @@ mod tests {
             TickType::TwentySixWeekHigh,
             TickType::TwentySixWeekLow,
             TickType::Volume,
+            TickType::Vwap,
         ];
 
         for tick_type in types {

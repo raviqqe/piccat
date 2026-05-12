@@ -57,6 +57,8 @@ pub struct MarketData {
     fifty_two_week_high: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fifty_two_week_low: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vwap: Option<Decimal>,
 }
 
 impl MarketData {
@@ -88,6 +90,7 @@ impl MarketData {
             twenty_six_week_low: None,
             fifty_two_week_high: None,
             fifty_two_week_low: None,
+            vwap: None,
         }
     }
 
@@ -353,6 +356,17 @@ impl MarketData {
         self.fifty_two_week_low = value;
         self
     }
+
+    /// Returns a volume-weighted average price.
+    pub const fn vwap(&self) -> Option<Decimal> {
+        self.vwap
+    }
+
+    /// Sets a volume-weighted average price.
+    pub const fn with_vwap(mut self, value: Option<Decimal>) -> Self {
+        self.vwap = value;
+        self
+    }
 }
 
 #[cfg(test)]
@@ -396,6 +410,7 @@ mod tests {
         assert!(data.twenty_six_week_low().is_none());
         assert!(data.fifty_two_week_high().is_none());
         assert!(data.fifty_two_week_low().is_none());
+        assert!(data.vwap().is_none());
     }
 
     #[test]
@@ -417,7 +432,8 @@ mod tests {
             .with_twenty_six_week_high(Some(Decimal::new(17000, 2)))
             .with_twenty_six_week_low(Some(Decimal::new(12000, 2)))
             .with_fifty_two_week_high(Some(Decimal::new(18000, 2)))
-            .with_fifty_two_week_low(Some(Decimal::new(11000, 2)));
+            .with_fifty_two_week_low(Some(Decimal::new(11000, 2)))
+            .with_vwap(Some(Decimal::new(15050, 2)));
 
         assert_eq!(data.last_size(), Some(100));
         assert_eq!(data.bid(), Some(Decimal::new(15090, 2)));
@@ -436,6 +452,7 @@ mod tests {
         assert_eq!(data.twenty_six_week_low(), Some(Decimal::new(12000, 2)));
         assert_eq!(data.fifty_two_week_high(), Some(Decimal::new(18000, 2)));
         assert_eq!(data.fifty_two_week_low(), Some(Decimal::new(11000, 2)));
+        assert_eq!(data.vwap(), Some(Decimal::new(15050, 2)));
     }
 
     #[test]
@@ -466,7 +483,8 @@ mod tests {
             .with_twenty_six_week_high(Some(Decimal::new(17000, 2)))
             .with_twenty_six_week_low(Some(Decimal::new(12000, 2)))
             .with_fifty_two_week_high(Some(Decimal::new(18000, 2)))
-            .with_fifty_two_week_low(Some(Decimal::new(11000, 2)));
+            .with_fifty_two_week_low(Some(Decimal::new(11000, 2)))
+            .with_vwap(Some(Decimal::new(15050, 2)));
         let json = serde_json::to_string(&data).unwrap();
         let deserialized: MarketData = serde_json::from_str(&json).unwrap();
 
@@ -490,5 +508,6 @@ mod tests {
         assert!(!json.contains("thirteen_week"));
         assert!(!json.contains("twenty_six_week"));
         assert!(!json.contains("fifty_two_week"));
+        assert!(!json.contains("vwap"));
     }
 }

@@ -56,15 +56,18 @@ const CASH_BALANCE_TAG: &str = "CashBalance";
 const HISTORICAL_VOLATILITY_TICK: &str = "104";
 const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
+const REALTIME_VOLUME_TICK: &str = "233";
 const IB_DIVIDENDS_TICK: &str = "456";
 const SHORT_TERM_VOLUME_TICK: &str = "595";
-const GENERIC_TICKS: [&str; 5] = [
+const GENERIC_TICKS: [&str; 6] = [
     HISTORICAL_VOLATILITY_TICK,
     IMPLIED_VOLATILITY_TICK,
     MISC_STATS_TICK,
+    REALTIME_VOLUME_TICK,
     IB_DIVIDENDS_TICK,
     SHORT_TERM_VOLUME_TICK,
 ];
+const REALTIME_VOLUME_VWAP_INDEX: usize = 4;
 const SMART_DEPTH: bool = true;
 const FILLED_ORDER_STATUS: &str = "Filled";
 const SUBMITTED_ORDER_STATUSES: &[&str] =
@@ -208,6 +211,11 @@ impl InteractiveBrokersBrokerClient {
                     now,
                 ));
             }
+            TickTypes::String(tick) if tick.tick_type == TickType::RtVolume => {
+                if let Some(vwap) = parse_realtime_volume_vwap(&tick.value)? {
+                    prices.push(Tick::new(crate::TickType::Vwap, vwap, now));
+                }
+            }
             TickTypes::Price(_)
             | TickTypes::PriceSize(_)
             | TickTypes::String(_)
@@ -219,6 +227,18 @@ impl InteractiveBrokersBrokerClient {
 
         Ok(TickSet::new(prices, sizes))
     }
+}
+
+fn parse_realtime_volume_vwap(value: &str) -> Result<Option<Decimal>, BrokerClientError> {
+    let Some(field) = value.split(';').nth(REALTIME_VOLUME_VWAP_INDEX) else {
+        return Ok(None);
+    };
+
+    Ok(if field.is_empty() {
+        None
+    } else {
+        Some(field.parse()?)
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -793,6 +813,78 @@ mod tests {
     #[test]
     fn reject_unknown_tick() {
         assert!(crate::TickType::try_from(TickType::Halted).is_err());
+    }
+
+    mod realtime_volume {
+        use super::*;
+        use ibapi::market_data::realtime::TickString;
+
+        #[test]
+        fn parse_vwap() {
+            assert_eq!(
+                parse_realtime_volume_vwap("150.10;100;1700000000000;1000000;150.05;true").unwrap(),
+                Some(Decimal::new(15005, 2)),
+            );
+        }
+
+        #[test]
+        fn parse_vwap_with_empty_last_fields() {
+            assert_eq!(
+                parse_realtime_volume_vwap(";;1700000000000;1000000;150.05;false").unwrap(),
+                Some(Decimal::new(15005, 2)),
+            );
+        }
+
+        #[test]
+        fn skip_empty_vwap() {
+            assert!(
+                parse_realtime_volume_vwap(";;1700000000000;1000000;;true")
+                    .unwrap()
+                    .is_none(),
+            );
+        }
+
+        #[test]
+        fn skip_missing_vwap_field() {
+            assert!(
+                parse_realtime_volume_vwap("150.10;100;1700000000000;1000000")
+                    .unwrap()
+                    .is_none()
+            );
+        }
+
+        #[test]
+        fn reject_malformed_vwap() {
+            assert!(parse_realtime_volume_vwap(";;0;0;not-a-number;true").is_err());
+        }
+
+        #[test]
+        fn convert_to_vwap_price_tick() {
+            let ticks =
+                InteractiveBrokersBrokerClient::convert_ticks(TickTypes::String(TickString {
+                    tick_type: TickType::RtVolume,
+                    value: "150.10;100;1700000000000;1000000;150.05;true".into(),
+                }))
+                .unwrap();
+
+            assert_eq!(ticks.prices().len(), 1);
+            assert_eq!(ticks.prices()[0].r#type(), crate::TickType::Vwap);
+            assert_eq!(ticks.prices()[0].value(), Decimal::new(15005, 2));
+            assert!(ticks.sizes().is_empty());
+        }
+
+        #[test]
+        fn skip_non_realtime_volume_string_ticks() {
+            let ticks =
+                InteractiveBrokersBrokerClient::convert_ticks(TickTypes::String(TickString {
+                    tick_type: TickType::LastTimestamp,
+                    value: "1700000000".into(),
+                }))
+                .unwrap();
+
+            assert!(ticks.prices().is_empty());
+            assert!(ticks.sizes().is_empty());
+        }
     }
 
     #[cfg(feature = "interactive-brokers-test")]
