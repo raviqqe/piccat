@@ -534,6 +534,7 @@ fn apply_price_tick(data: MarketData, tick: &Tick<Decimal>) -> MarketData {
         TickType::ThirteenWeekLow => data.with_thirteen_week_low(value),
         TickType::TwentySixWeekHigh => data.with_twenty_six_week_high(value),
         TickType::TwentySixWeekLow => data.with_twenty_six_week_low(value),
+        TickType::Vwap => data.with_vwap(value),
         _ => {
             warn!(r#type = %tick.r#type(), "skipped price tick");
             data
