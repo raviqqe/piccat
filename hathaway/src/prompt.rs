@@ -5,6 +5,7 @@ use alloc::collections::BTreeSet;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");
+const MEMORY_PROMPT: &str = include_str!("./prompt/memory.md");
 const TOOL_PROMPT: &str = include_str!("./prompt/tool.md");
 const RESTRICTION_PROMPT: &str = include_str!("./prompt/restriction.md");
 const COMPLIANCE_PROMPT: &str = include_str!("./prompt/compliance.md");
@@ -18,7 +19,8 @@ pub fn build_system_prompt(
     memories: &[Memory],
 ) -> String {
     [
-        &prompt.replace("_MEMORY_SNAPSHOT_", &format_memory_snapshot(memories)),
+        prompt,
+        &MEMORY_PROMPT.replace("_MEMORY_SNAPSHOT_", &format_memory_snapshot(memories)),
         &TOOL_PROMPT.replace("_MIN_RATIONALE_LENGTH_", &min_rationale_length.to_string()),
         &RESTRICTION_PROMPT.replace(
             "_CURRENCY_LIST_",
@@ -65,6 +67,13 @@ mod tests {
                 .unwrap()
                 .into(),
         )
+    }
+
+    #[test]
+    fn leave_no_placeholders_in_default_prompt() {
+        let pattern = Regex::new(r"_[A-Z][A-Z_]+_").unwrap();
+
+        assert!(!pattern.is_match(DEFAULT_PROMPT));
     }
 
     #[test]
