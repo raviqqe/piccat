@@ -5,9 +5,9 @@ use alloc::collections::BTreeSet;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");
+const GENERAL_PROMPT: &str = include_str!("./prompt/general.md");
 const MEMORY_PROMPT: &str = include_str!("./prompt/memory.md");
 const TOOL_PROMPT: &str = include_str!("./prompt/tool.md");
-const RESTRICTION_PROMPT: &str = include_str!("./prompt/restriction.md");
 const COMPLIANCE_PROMPT: &str = include_str!("./prompt/compliance.md");
 const EMPTY_MEMORY_SNAPSHOT: &str = "_(no memories recorded yet)_";
 
@@ -20,9 +20,7 @@ pub fn build_system_prompt(
 ) -> String {
     [
         prompt,
-        &MEMORY_PROMPT.replace("_MEMORY_SNAPSHOT_", &format_memory_snapshot(memories)),
-        &TOOL_PROMPT.replace("_MIN_RATIONALE_LENGTH_", &min_rationale_length.to_string()),
-        &RESTRICTION_PROMPT.replace(
+        &GENERAL_PROMPT.replace(
             "_CURRENCY_LIST_",
             &currencies
                 .iter()
@@ -30,6 +28,8 @@ pub fn build_system_prompt(
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
+        &MEMORY_PROMPT.replace("_MEMORY_SNAPSHOT_", &format_memory_snapshot(memories)),
+        &TOOL_PROMPT.replace("_MIN_RATIONALE_LENGTH_", &min_rationale_length.to_string()),
         COMPLIANCE_PROMPT,
     ]
     .join("\n")
