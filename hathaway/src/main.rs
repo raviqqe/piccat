@@ -41,7 +41,7 @@ use tracing::{error, info};
 #[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-const DEFAULT_OPENAI_MODEL: &str = "gpt-5.4";
+const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 #[cfg(feature = "postgres")]
