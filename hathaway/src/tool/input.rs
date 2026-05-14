@@ -10,8 +10,8 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
-    /// Queries a contract by a symbol and a currency.
-    ContractQuery(ContractInput),
+    /// Searches contracts by a symbol and a currency.
+    ContractSearchQuery(ContractSearchInput),
     /// Queries a contract by an ID.
     ContractResolutionQuery(ContractResolutionInput),
     /// Queries market data history for a contract within a recent time window.
@@ -56,7 +56,7 @@ impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::ContractQuery(_) => "contract_query",
+            Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
@@ -80,9 +80,9 @@ impl ToolInput {
     }
 }
 
-/// A contract input.
+/// A contract search input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct ContractInput {
+pub struct ContractSearchInput {
     /// A symbol.
     pub symbol: String,
     /// A currency.

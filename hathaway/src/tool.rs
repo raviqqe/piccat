@@ -9,7 +9,7 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+        ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
         MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
         MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
@@ -52,10 +52,10 @@ impl Tool {
 pub(crate) fn tools() -> [Tool; 20] {
     [
         Tool {
-            name: "contract_query",
-            description: "Query a contract by its symbol and currency. Returns the contract \
-                          including its ID, symbol, currency, and exchange.",
-            parameters: Some(json_schema::<ContractInput>()),
+            name: "contract_search_query",
+            description: "Search contracts by symbol and currency. Returns matching contracts \
+                          including their ID, symbol, currency, and exchange.",
+            parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
             name: "contract_resolution_query",

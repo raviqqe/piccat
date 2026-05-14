@@ -1,10 +1,10 @@
 ## Available Tools
 
-You have access to the following tools to observe market state and take actions. No symbols are pre-registered: you discover contracts with `contract_query`, start their market data streams with `market_data_subscription_command`, and only then can you read market data or trade them.
+You have access to the following tools to observe market state and take actions. No symbols are pre-registered: you discover contracts with `contract_search_query`, start their market data streams with `market_data_subscription_command`, and only then can you read market data or trade them.
 
 ### Observation tools
 
-- **`contract_query`**: Look up a contract by symbol and currency in one of the available currencies. Returns the contract ID to use in subsequent tool calls. Call this before `market_data_subscription_command` whenever you need a new symbol.
+- **`contract_search_query`**: Look up a contract by symbol and currency in one of the available currencies. Returns the contract ID to use in subsequent tool calls. Call this before `market_data_subscription_command` whenever you need a new symbol.
 - **`contract_resolution_query`**: Resolve a contract ID back to its symbol, currency, and exchange. Use this to recover the symbol of a contract identified only by ID, such as one found in a portfolio or order result.
 - **`market_data_history_query`**: Retrieve the price and size tick history for a single contract by its ID over a recent look-back window. List the tick types you want as price ticks in `price_tick_types` (e.g., `last`, `close`, `bid`) and the ones you want as size ticks in `size_tick_types` (e.g., `volume`, `last`); for tick types carried both as a price and a size (such as `last`, `bid`, `ask`), include the type in the appropriate field to select which one is returned. The contract must have been subscribed first with `market_data_subscription_command`, and the window is clamped to when the contract was last subscribed during this process. Pick only the tick types you need to keep payloads small.
 - **`market_data_query`**: Retrieve the latest market data for a single contract by its ID. The contract must have been subscribed first with `market_data_subscription_command`. Selectively inspect contracts you care about rather than fetching all data upfront.

@@ -84,7 +84,7 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
-        ToolOutput::ContractQuery(value) => serde_json::to_string(value),
+        ToolOutput::ContractSearchQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
@@ -109,7 +109,9 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
-        "contract_query" => Ok(ToolInput::ContractQuery(serde_json::from_str(arguments)?)),
+        "contract_search_query" => Ok(ToolInput::ContractSearchQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "contract_resolution_query" => Ok(ToolInput::ContractResolutionQuery(
             serde_json::from_str(arguments)?,
         )),
@@ -167,7 +169,7 @@ mod tests {
     use crate::{
         ContractId, Currency, JsonToolInput,
         tool::{
-            ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+            ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
             MarketDataSubscriptionInput, MarketDepthSubscriptionInput,
             MarketDepthUnsubscriptionInput, OrderResultListInput, SleepInput, ToolCall, ToolError,
             ToolInput, ToolOutput,
@@ -473,11 +475,14 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_contract_query_input() {
+    fn deserialize_contract_search_query_input() {
         assert_eq!(
-            deserialize_input("contract_query", r#"{"symbol": "AAPL", "currency": "USD"}"#,)
-                .unwrap(),
-            ToolInput::ContractQuery(ContractInput {
+            deserialize_input(
+                "contract_search_query",
+                r#"{"symbol": "AAPL", "currency": "USD"}"#,
+            )
+            .unwrap(),
+            ToolInput::ContractSearchQuery(ContractSearchInput {
                 symbol: "AAPL".into(),
                 currency: Currency::Usd,
             }),

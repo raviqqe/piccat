@@ -12,7 +12,7 @@ use crate::{
     memory_store::MemoryStore,
     timer::Timer,
     tool::{
-        ContractInput, ContractResolutionInput, MarketDataHistoryInput, MarketDataInput,
+        ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
         MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
         MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
@@ -184,8 +184,8 @@ impl ToolExecutor {
         let start_time = Instant::now();
 
         let output = match input.value() {
-            ToolInput::ContractQuery(value) => {
-                ToolOutput::ContractQuery(self.contracts(value).await)
+            ToolInput::ContractSearchQuery(value) => {
+                ToolOutput::ContractSearchQuery(self.contracts(value).await)
             }
             ToolInput::ContractResolutionQuery(value) => {
                 ToolOutput::ContractResolutionQuery(self.contract(value).await)
@@ -272,7 +272,7 @@ impl ToolExecutor {
         ToolCall::new(input.id().into(), output)
     }
 
-    async fn contracts(&self, input: &ContractInput) -> Result<Vec<Contract>, ToolError> {
+    async fn contracts(&self, input: &ContractSearchInput) -> Result<Vec<Contract>, ToolError> {
         info!(symbol = %input.symbol, currency = %input.currency, "querying contracts");
 
         Ok(self
@@ -912,11 +912,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_query() {
+    async fn execute_contract_search_query() {
         let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract".into(),
-            ToolInput::ContractQuery(ContractInput {
+            ToolInput::ContractSearchQuery(ContractSearchInput {
                 symbol: "AAPL".into(),
                 currency: Currency::Usd,
             }),
@@ -924,7 +924,7 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::ContractQuery(Ok(contracts)) = output.value() else {
+        let ToolOutput::ContractSearchQuery(Ok(contracts)) = output.value() else {
             panic!("expected contracts");
         };
         assert_eq!(contracts.len(), 1);
@@ -934,11 +934,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_query_for_unknown_symbol() {
+    async fn execute_contract_search_query_for_unknown_symbol() {
         let (executor, _, _) = create_executor(vec![]).await;
         let input = ToolCall::new(
             "call-contract-new".into(),
-            ToolInput::ContractQuery(ContractInput {
+            ToolInput::ContractSearchQuery(ContractSearchInput {
                 symbol: "MSFT".into(),
                 currency: Currency::Usd,
             }),
@@ -946,7 +946,7 @@ mod tests {
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::ContractQuery(Ok(contracts)) = output.value() else {
+        let ToolOutput::ContractSearchQuery(Ok(contracts)) = output.value() else {
             panic!("expected contracts");
         };
         assert_eq!(contracts.len(), 1);
