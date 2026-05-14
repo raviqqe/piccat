@@ -14,7 +14,7 @@ use serde::Serialize;
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolOutput {
     /// Contracts.
-    ContractQuery(Result<Vec<Contract>, ToolError>),
+    ContractSearchQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
     ContractResolutionQuery(Result<Box<Contract>, ToolError>),
     /// A market data history.
@@ -59,7 +59,7 @@ impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::ContractQuery(Err(error))
+            Self::ContractSearchQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
@@ -79,7 +79,7 @@ impl ToolOutput {
             | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
-            Self::ContractQuery(Ok(_))
+            Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
