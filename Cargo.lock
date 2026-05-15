@@ -1914,7 +1914,6 @@ dependencies = [
  "aws-config",
  "aws-sdk-secretsmanager",
  "aws-smithy-http-client",
- "base64",
  "chrono",
  "clap",
  "duration-string",
@@ -1944,7 +1943,6 @@ dependencies = [
  "tracing-subscriber",
  "turso",
  "uuid",
- "webpki-root-certs",
 ]
 
 [[package]]
