@@ -7,14 +7,12 @@ use aws_sdk_secretsmanager::{
     Client, error::SdkError, operation::get_secret_value::GetSecretValueError,
 };
 use aws_smithy_http_client::{
-    Builder, HttpClientError,
-    tls::{self, TlsContext, TrustStore, rustls_provider::CryptoMode},
+    Builder,
+    tls::{self, rustls_provider::CryptoMode},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use core::fmt::Debug;
 use std::env;
 use tracing::debug;
-use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 
 /// A secret store by AWS Secrets Manager.
 #[derive(Debug)]
@@ -31,15 +29,6 @@ impl AwsSecretStore {
                     .http_client(
                         Builder::new()
                             .tls_provider(tls::Provider::Rustls(CryptoMode::AwsLc))
-                            .tls_context(
-                                TlsContext::builder()
-                                    .with_trust_store(
-                                        TrustStore::empty()
-                                            .with_native_roots(false)
-                                            .with_pem_certificate(root_certificates_pem()),
-                                    )
-                                    .build()?,
-                            )
                             .build_https(),
                     )
                     .load()
@@ -47,18 +36,6 @@ impl AwsSecretStore {
             ),
         })
     }
-}
-
-fn root_certificates_pem() -> Vec<u8> {
-    let mut pem = vec![];
-
-    for certificate in TLS_SERVER_ROOT_CERTS {
-        pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
-        pem.extend_from_slice(STANDARD.encode(certificate.as_ref()).as_bytes());
-        pem.extend_from_slice(b"\n-----END CERTIFICATE-----\n");
-    }
-
-    pem
 }
 
 #[async_trait]
@@ -83,12 +60,6 @@ fn resolve_secret_id(name: &str) -> Result<String, SecretError> {
     let key = format!("{}_SECRET_NAME", name.to_uppercase());
 
     env::var(&key).map_err(|error| SecretError::new(format!("{error}: {key}")))
-}
-
-impl From<HttpClientError> for SecretError {
-    fn from(error: HttpClientError) -> Self {
-        Self::new(error)
-    }
 }
 
 impl<R: Debug + Send + Sync + 'static> From<SdkError<GetSecretValueError, R>> for SecretError {

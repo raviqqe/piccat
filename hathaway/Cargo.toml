@@ -16,7 +16,6 @@ aws-smithy-http-client = { version = "1.1.12", default-features = false, feature
   "default-client",
   "rustls-aws-lc",
 ], optional = true }
-base64 = { version = "0.22.1", optional = true }
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
@@ -78,7 +77,6 @@ tracing-opentelemetry = { version = "0.32.1", features = ["metrics"], optional =
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 turso = { version = "0.6.0", default-features = false }
 uuid = { version = "1.23.1", features = ["serde", "v7"] }
-webpki-root-certs = { version = "1.0.7", optional = true }
 
 [dev-dependencies]
 insta = "1.47.2"
@@ -93,8 +91,6 @@ aws = [
   "dep:aws-config",
   "dep:aws-sdk-secretsmanager",
   "dep:aws-smithy-http-client",
-  "dep:base64",
-  "dep:webpki-root-certs",
 ]
 interactive-brokers-test = []
 otel = [
