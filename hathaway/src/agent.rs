@@ -64,6 +64,7 @@ mod tests {
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
+        sub_ai_client::StubSubAiClient,
         timer::StubTimer,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
@@ -227,6 +228,7 @@ mod tests {
             Arc::new(StubTimer::new(vec![])),
             trade_store,
             memory_store,
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             executor_config,
             &opentelemetry::global::meter("hathaway"),

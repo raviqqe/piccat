@@ -36,6 +36,7 @@ mod prompt;
 mod secret_store;
 mod size_tick_store;
 mod store;
+mod sub_ai_client;
 mod tick;
 mod tick_set;
 mod tick_type;
@@ -81,10 +82,11 @@ pub use self::{
     portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
-    prompt::{DEFAULT_PROMPT, build_system_prompt},
+    prompt::{DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT, build_system_prompt},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
+    sub_ai_client::{OpenaiSubAiClient, SubAiClient, SubAiClientError},
     tick::Tick,
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},

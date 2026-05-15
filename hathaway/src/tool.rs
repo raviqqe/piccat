@@ -13,7 +13,7 @@ pub use self::{
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
         MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
         MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderSubmissionInput, SleepInput, ToolInput,
+        OrderSubmissionInput, SleepInput, SubAgentInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -49,7 +49,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 20] {
+pub(crate) fn tools() -> [Tool; 21] {
     [
         Tool {
             name: "contract_search_query",
@@ -192,6 +192,17 @@ pub(crate) fn tools() -> [Tool; 20] {
             parameters: Some(json_schema::<SleepInput>()),
         },
         Tool {
+            name: "sub_agent_command",
+            description: "Delegate a self-contained research task to a sub-agent that runs in \
+                          its own isolated context and returns a concise text answer. The \
+                          sub-agent has no tools of its own and reasons only from the prompt \
+                          you provide, so include every fact it needs to work from. Use this \
+                          to keep the main agent's context lean when synthesizing market \
+                          observations, comparing instruments, or drafting an analysis you \
+                          will then act on with other tools.",
+            parameters: Some(json_schema::<SubAgentInput>()),
+        },
+        Tool {
             name: "total_value_query",
             description: "Query total portfolio values per currency, valuing each position at its \
                           latest market price when available and falling back to the cost basis \
@@ -235,7 +246,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 20);
+        assert_eq!(tools().len(), 21);
     }
 
     #[test]

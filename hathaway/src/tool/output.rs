@@ -51,6 +51,8 @@ pub enum ToolOutput {
     PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// A sleep.
     SleepCommand(Result<(), ToolError>),
+    /// A sub-agent answer.
+    SubAgentCommand(Result<String, ToolError>),
     /// Total values per currency.
     TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
 }
@@ -78,6 +80,7 @@ impl ToolOutput {
             | Self::OrderSubmissionCommand(Err(error))
             | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
+            | Self::SubAgentCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
             Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
@@ -98,6 +101,7 @@ impl ToolOutput {
             | Self::OrderSubmissionCommand(Ok(_))
             | Self::PortfolioQuery(Ok(_))
             | Self::SleepCommand(Ok(_))
+            | Self::SubAgentCommand(Ok(_))
             | Self::TotalValueQuery(Ok(_)) => None,
         }
     }
