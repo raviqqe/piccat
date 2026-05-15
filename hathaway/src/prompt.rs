@@ -5,6 +5,9 @@ use alloc::collections::BTreeSet;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");
+/// A default sub-agent prompt.
+pub const DEFAULT_SUB_AGENT_PROMPT: &str = include_str!("./prompt/sub_agent.md");
+
 const GENERAL_PROMPT: &str = include_str!("./prompt/general.md");
 const MEMORY_PROMPT: &str = include_str!("./prompt/memory.md");
 const TOOL_PROMPT: &str = include_str!("./prompt/tool.md");

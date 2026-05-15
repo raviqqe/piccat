@@ -48,6 +48,8 @@ pub enum ToolInput {
     PortfolioQuery,
     /// Sleeps.
     SleepCommand(SleepInput),
+    /// Delegates a research task to a sub-agent.
+    SubAgentCommand(SubAgentInput),
     /// Queries total values per currency at the latest market prices.
     TotalValueQuery,
 }
@@ -75,6 +77,7 @@ impl ToolInput {
             Self::OrderSubmissionCommand(_) => "order_submission_command",
             Self::PortfolioQuery => "portfolio_query",
             Self::SleepCommand(_) => "sleep_command",
+            Self::SubAgentCommand(_) => "sub_agent_command",
             Self::TotalValueQuery => "total_value_query",
         }
     }
@@ -179,6 +182,13 @@ pub struct OrderSubmissionInput {
 pub struct SleepInput {
     /// A duration to sleep.
     pub duration: Duration,
+}
+
+/// A sub-agent input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct SubAgentInput {
+    /// A self-contained task description for the sub-agent.
+    pub prompt: String,
 }
 
 /// A memory creation input.

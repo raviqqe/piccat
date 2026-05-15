@@ -33,6 +33,10 @@ You have access to the following tools to observe market state and take actions.
 - **`memory_key_list_query`**: List active memory keys, newest first. Use this to discover keys beyond those already in the startup snapshot before recalling specific memories.
 - **`memory_recall_query`**: Retrieve a single memory by its `key`. Returns the memory if it exists and has not been deleted, or null otherwise.
 
+### Delegation tools
+
+- **`sub_agent_command`**: Delegate a self-contained research task to a sub-agent that runs in its own isolated context and replies with a concise text answer. The sub-agent has no tools of its own and reasons only from the prompt you provide, so embed every fact it needs (figures, tickers, recent observations) directly in the prompt. Use this to keep this conversation lean when synthesizing long market history, comparing many instruments, or drafting analyses you will then act on with other tools; trade decisions and order submissions remain your responsibility.
+
 ### Control tools
 
 - **`sleep_command`**: Pause before the next analysis cycle.

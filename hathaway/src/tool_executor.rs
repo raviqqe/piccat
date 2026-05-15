@@ -10,14 +10,15 @@ use crate::{
     broker::{Broker, BrokerError},
     job::PermanentJobProcessor,
     memory_store::MemoryStore,
+    sub_ai_client::SubAiClient,
     timer::Timer,
     tool::{
         ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
         MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
         MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall, ToolError, ToolInput,
-        ToolOutput,
+        OrderResultOutput, OrderSubmissionInput, SleepInput, SubAgentInput, ToolCall, ToolError,
+        ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -78,6 +79,7 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
+    sub_ai_client: Arc<dyn SubAiClient + Send + Sync>,
     config: ToolExecutorConfig,
     metrics: Arc<Metrics>,
 }
@@ -91,6 +93,7 @@ impl ToolExecutor {
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
+        sub_ai_client: Arc<dyn SubAiClient + Send + Sync>,
         permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
@@ -110,6 +113,7 @@ impl ToolExecutor {
             timer,
             trade_store,
             memory_store,
+            sub_ai_client,
             config,
             metrics,
         })
@@ -239,6 +243,9 @@ impl ToolExecutor {
             }
             ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(self.portfolio().await),
             ToolInput::SleepCommand(value) => ToolOutput::SleepCommand(self.sleep(value).await),
+            ToolInput::SubAgentCommand(value) => {
+                ToolOutput::SubAgentCommand(self.run_sub_agent(value).await)
+            }
             ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
         };
 
@@ -559,6 +566,12 @@ impl ToolExecutor {
         Ok(())
     }
 
+    async fn run_sub_agent(&self, input: &SubAgentInput) -> Result<String, ToolError> {
+        info!(prompt_length = input.prompt.len(), "running sub-agent");
+
+        Ok(self.sub_ai_client.run(&input.prompt).await?)
+    }
+
     async fn total_values(&self) -> Result<BTreeMap<Currency, Decimal>, ToolError> {
         info!("querying total values");
 
@@ -748,6 +761,7 @@ mod tests {
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
+        sub_ai_client::{StubSubAiClient, SubAiClientError},
         timer::StubTimer,
         tool::{MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderResultListInput},
     };
@@ -864,6 +878,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1467,6 +1482,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1537,6 +1553,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1651,6 +1668,7 @@ mod tests {
             timer,
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -1738,6 +1756,7 @@ mod tests {
             timer,
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Jpy, Currency::Usd].into(),
@@ -1887,6 +1906,7 @@ mod tests {
             timer,
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -2078,6 +2098,7 @@ mod tests {
             timer,
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -2221,6 +2242,7 @@ mod tests {
             timer.clone(),
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
@@ -2243,6 +2265,101 @@ mod tests {
 
         assert_eq!(*output.value(), ToolOutput::SleepCommand(Ok(())));
         assert_eq!(timer.sleep_durations().await, [Duration::from_secs(300)]);
+    }
+
+    async fn create_executor_with_sub_ai_client(
+        sub_ai_client: Arc<StubSubAiClient>,
+    ) -> ToolExecutor {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let broker = Arc::new(Broker::new(
+            Arc::new(StubBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            )),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+            Arc::new(TransientJobProcessor::new()),
+            timer.clone(),
+        ));
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+
+        ToolExecutor::try_new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store,
+            sub_ai_client,
+            Arc::new(PermanentJobProcessor::new()),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn sub_agent_input(prompt: &str) -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-sub-agent".into(),
+            ToolInput::SubAgentCommand(SubAgentInput {
+                prompt: prompt.into(),
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn execute_sub_agent_command() {
+        let executor =
+            create_executor_with_sub_ai_client(Arc::new(StubSubAiClient::new(vec![Ok(
+                "answer".into()
+            )])))
+            .await;
+
+        let output = executor.execute(&sub_agent_input("summarize AAPL")).await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::SubAgentCommand(Ok("answer".into())),
+        );
+    }
+
+    #[tokio::test]
+    async fn forward_prompt_to_sub_agent() {
+        let sub_ai_client = Arc::new(StubSubAiClient::new(vec![Ok("answer".into())]));
+        let prompts = sub_ai_client.prompts();
+        let executor = create_executor_with_sub_ai_client(sub_ai_client).await;
+
+        executor.execute(&sub_agent_input("summarize AAPL")).await;
+
+        assert_eq!(prompts.lock().await.as_slice(), &["summarize AAPL"]);
+    }
+
+    #[tokio::test]
+    async fn propagate_sub_agent_failure() {
+        let executor =
+            create_executor_with_sub_ai_client(Arc::new(StubSubAiClient::new(vec![Err(
+                SubAiClientError::new("upstream timeout"),
+            )])))
+            .await;
+
+        let output = executor.execute(&sub_agent_input("summarize AAPL")).await;
+
+        let ToolOutput::SubAgentCommand(Err(error)) = output.value() else {
+            panic!("expected sub-agent failure");
+        };
+        assert!(matches!(error, ToolError::SubAgent(_)));
+        assert!(error.to_string().contains("upstream timeout"));
     }
 
     #[tokio::test]
@@ -2397,6 +2514,7 @@ mod tests {
             timer,
             trade_store,
             memory_store.clone(),
+            Arc::new(StubSubAiClient::new(vec![])),
             Arc::new(PermanentJobProcessor::new()),
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),

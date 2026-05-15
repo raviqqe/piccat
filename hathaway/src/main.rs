@@ -7,10 +7,11 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
-    JsonAiClientAdapter, MemoryStore, OpenaiClient, PermanentJobProcessor, PortfolioMonitor,
-    SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, health_check,
+    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT,
+    InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore, OpenaiClient,
+    OpenaiSubAiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore, ToolExecutor,
+    ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor, build_system_prompt,
+    health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -370,12 +371,22 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
+    let openai_api_key = secret_store.get("openai_api_key").await?;
+
+    let sub_ai_client = Arc::new(OpenaiSubAiClient::new(
+        openai_api_key.clone(),
+        arguments.openai_model.clone(),
+        DEFAULT_SUB_AGENT_PROMPT.into(),
+        arguments.openai_temperature,
+    ));
+
     let executor = ToolExecutor::try_new(
         broker,
         total_value_calculator,
         timer.clone(),
         trade_store,
         memory_store.clone(),
+        sub_ai_client,
         permanent_job_processor.clone(),
         ToolExecutorConfig::new(
             currencies.clone(),
@@ -397,7 +408,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let agent = Agent::new(
         executor,
         Box::new(JsonAiClientAdapter::new(Box::new(OpenaiClient::new(
-            secret_store.get("openai_api_key").await?,
+            openai_api_key,
             arguments.openai_model,
             system_prompt,
             arguments.openai_temperature,

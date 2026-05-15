@@ -103,6 +103,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::OrderSubmissionCommand(value) => serde_json::to_string(value),
         ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
         ToolOutput::SleepCommand(value) => serde_json::to_string(value),
+        ToolOutput::SubAgentCommand(value) => serde_json::to_string(value),
         ToolOutput::TotalValueQuery(value) => serde_json::to_string(value),
     }
 }
@@ -158,6 +159,7 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         )?)),
         "portfolio_query" => Ok(ToolInput::PortfolioQuery),
         "sleep_command" => Ok(ToolInput::SleepCommand(serde_json::from_str(arguments)?)),
+        "sub_agent_command" => Ok(ToolInput::SubAgentCommand(serde_json::from_str(arguments)?)),
         "total_value_query" => Ok(ToolInput::TotalValueQuery),
         _ => Err(ToolError::UnknownTool(name.into())),
     }
