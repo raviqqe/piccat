@@ -2,6 +2,7 @@
 
 use crate::{
     AiClientError, BrokerError, CacheError, JobError, PortfolioError, SecretError, StoreError,
+    reporter::ReportError,
 };
 use core::{
     error::Error as StdError,
@@ -47,6 +48,8 @@ pub enum Error {
         /// A minimum length.
         min_length: usize,
     },
+    /// A report error.
+    Report(ReportError),
     /// A risk assessment that is too short.
     RiskAssessmentTooShort {
         /// An actual length.
@@ -92,6 +95,7 @@ impl Display for Error {
                     "rationale too short: {length} characters, minimum {min_length}"
                 )
             }
+            Self::Report(error) => write!(formatter, "report: {error}"),
             Self::RiskAssessmentTooShort { length, min_length } => {
                 write!(
                     formatter,
@@ -137,6 +141,12 @@ impl From<JobError> for Error {
 impl From<PortfolioError> for Error {
     fn from(error: PortfolioError) -> Self {
         Self::Portfolio(error)
+    }
+}
+
+impl From<ReportError> for Error {
+    fn from(error: ReportError) -> Self {
+        Self::Report(error)
     }
 }
 
@@ -256,5 +266,23 @@ mod tests {
         let error: Error = JobError::Completed.into();
 
         assert_eq!(error.to_string(), "job: job completed unexpectedly");
+    }
+
+    #[test]
+    fn display_report() {
+        assert_eq!(
+            Error::Report(ReportError::Client(crate::ReportClientError::new(
+                "throttled"
+            )))
+            .to_string(),
+            "report: client: throttled",
+        );
+    }
+
+    #[test]
+    fn convert_report_error() {
+        let error: Error = ReportError::Client(crate::ReportClientError::new("throttled")).into();
+
+        assert_eq!(error.to_string(), "report: client: throttled");
     }
 }
