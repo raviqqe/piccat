@@ -12,6 +12,7 @@ use aws_smithy_http_client::{
     Builder,
     tls::{self, rustls_provider::CryptoMode},
 };
+use comrak::{Options, markdown_to_html};
 use core::fmt::Debug;
 
 const CHARACTER_SET: &str = "UTF-8";
@@ -75,6 +76,12 @@ impl ReportClient for AwsReportClient {
                                             .data(report)
                                             .build()?,
                                     )
+                                    .html(
+                                        Content::builder()
+                                            .charset(CHARACTER_SET)
+                                            .data(render_html(report))
+                                            .build()?,
+                                    )
                                     .build(),
                             )
                             .build(),
@@ -86,6 +93,12 @@ impl ReportClient for AwsReportClient {
 
         Ok(())
     }
+}
+
+fn render_html(markdown: &str) -> String {
+    let mut options = Options::default();
+    options.extension.table = true;
+    markdown_to_html(markdown, &options)
 }
 
 impl From<aws_sdk_sesv2::error::BuildError> for ReportClientError {
@@ -113,5 +126,32 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    mod render_html {
+        use super::super::render_html;
+
+        #[test]
+        fn render_heading() {
+            assert_eq!(render_html("# Title\n"), "<h1>Title</h1>\n");
+        }
+
+        #[test]
+        fn render_bullet_list() {
+            assert_eq!(
+                render_html("- one\n- two\n"),
+                "<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n",
+            );
+        }
+
+        #[test]
+        fn render_table() {
+            assert!(render_html("| a | b |\n| --- | --- |\n| 1 | 2 |\n").contains("<table>"));
+        }
+
+        #[test]
+        fn render_empty() {
+            assert_eq!(render_html(""), "");
+        }
     }
 }
