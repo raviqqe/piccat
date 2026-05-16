@@ -12,6 +12,7 @@
     "chrono",
     "clippy",
     "codegen",
+    "comrak",
     "conid",
     "conids",
     "customresources",

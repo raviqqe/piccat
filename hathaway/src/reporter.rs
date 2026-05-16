@@ -1,6 +1,6 @@
 //! A reporter.
 
-// cspell: ignore commonmark comrak emph setext
+// cspell: ignore commonmark emph setext
 
 mod error;
 
