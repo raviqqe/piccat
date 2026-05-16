@@ -1,6 +1,5 @@
 ---
 source: hathaway/src/reporter.rs
-assertion_line: 631
 expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default::default(), Default::default()), &Default::default(),\n&Default::default(), &[], &[],).unwrap()"
 ---
 # Hathaway report
@@ -23,8 +22,8 @@ expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default:
 
 ## Trading activity
 
-_(no orders in the reporting window)_
+*(no orders in the reporting window)*
 
 ## Memories
 
-_(no memories recorded)_
+*(no memories recorded)*
