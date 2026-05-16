@@ -33,6 +33,8 @@ mod position;
 mod postgres_test;
 mod price_tick_store;
 mod prompt;
+mod report_client;
+mod reporter;
 mod secret_store;
 mod size_tick_store;
 mod store;
@@ -83,6 +85,8 @@ pub use self::{
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
     prompt::{DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT, build_system_prompt},
+    report_client::{LogReportClient, ReportClient, ReportClientError},
+    reporter::{ReportError, Reporter},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
@@ -108,4 +112,4 @@ pub use self::{
 #[cfg(feature = "valkey")]
 pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
-pub use self::secret_store::AwsSecretStore;
+pub use self::{report_client::AwsReportClient, secret_store::AwsSecretStore};

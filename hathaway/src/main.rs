@@ -9,9 +9,9 @@ use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT,
     InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore, OpenaiClient,
-    OpenaiSubAiClient, PermanentJobProcessor, PortfolioMonitor, SecretStore, ToolExecutor,
-    ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor, build_system_prompt,
-    health_check,
+    OpenaiSubAiClient, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
+    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
+    build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -57,6 +57,7 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 #[cfg(feature = "otel")]
 const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
+const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
@@ -119,6 +120,21 @@ struct Arguments {
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
+    /// A reporting interval.
+    #[arg(long, env, default_value = DEFAULT_REPORT_INTERVAL)]
+    report_interval: DurationString,
+    /// A subject line for emailed reports.
+    #[cfg(feature = "aws")]
+    #[arg(long, env)]
+    report_subject: String,
+    /// A sender email address for reports.
+    #[cfg(feature = "aws")]
+    #[arg(long, env)]
+    report_sender: String,
+    /// A recipient email address for reports.
+    #[cfg(feature = "aws")]
+    #[arg(long, env)]
+    report_recipient: String,
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
@@ -369,6 +385,28 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &meter,
     );
 
+    let reporter = Reporter::new(
+        broker.clone(),
+        total_value_calculator.clone(),
+        trade_store.clone(),
+        memory_store.clone(),
+        cfg_select! {
+            feature = "aws" => {
+                Arc::new(
+                    hathaway::AwsReportClient::try_new(
+                        arguments.report_subject,
+                        arguments.report_sender,
+                        arguments.report_recipient,
+                    )
+                    .await?,
+                )
+            }
+            _ => { Arc::new(hathaway::LogReportClient::new()) }
+        },
+        timer.clone(),
+        arguments.report_interval.into(),
+    );
+
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
@@ -421,6 +459,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,
+        result = reporter.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 

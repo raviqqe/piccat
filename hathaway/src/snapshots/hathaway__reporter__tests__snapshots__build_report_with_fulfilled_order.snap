@@ -1,0 +1,32 @@
+---
+source: hathaway/src/reporter.rs
+assertion_line: 686
+expression: "build_report(fixed_now(), INTERVAL, false,\n&Portfolio::new([(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\nDefault::default(),), &contracts(),\n&[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\n&[(order(0x0000_0000_0000_0001, MSFT, OrderSide::Buy, OrderType::Market,\nDecimal::new(5, 0),),\nOk(OrderFulfillment::new(Decimal::new(30000, 2), Decimal::new(5, 0),\nDecimal::new(125, 2), Currency::Usd,)),)], &[],).unwrap()"
+---
+# Hathaway report
+
+- Generated at: 2026-05-15T12:00:00+00:00
+- Account type: live
+- Reporting window: 24 hours
+
+## Cash balances
+
+- USD: 100000.00
+
+## Positions
+
+- (none)
+
+## Total values
+
+- USD: 100000.00
+
+## Trading activity
+
+| Created | Side | Quantity | Symbol | Currency | Type | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-05-15T03:00:00+00:00 | buy | 5 | MSFT | USD | market | filled 5 @ 300.00 (commission 1.25 USD) |
+
+## Memories
+
+_(no memories recorded)_
