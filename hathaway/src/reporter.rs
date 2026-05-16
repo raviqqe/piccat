@@ -1,6 +1,6 @@
 //! A reporter.
 
-// cspell: ignore formatdoc
+// cspell: ignore commonmark comrak emph setext
 
 mod error;
 
@@ -12,18 +12,26 @@ use crate::{
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
-use core::time::Duration;
-use indoc::formatdoc;
+use comrak::{
+    Arena, Options, format_commonmark,
+    nodes::{
+        Ast, AstNode, LineColumn, ListDelimType, ListType, NodeCode, NodeHeading, NodeList,
+        NodeTable, NodeValue, TableAlignment,
+    },
+    parse_document,
+};
+use core::{cell::RefCell, time::Duration};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
 
-const EMPTY_SECTION: &str = "- (none)";
-const EMPTY_ACTIVITY: &str = "_(no orders in the reporting window)_";
-const EMPTY_MEMORIES: &str = "_(no memories recorded)_";
-const ACTIVITY_TABLE_HEADER: &str = "\
-    | Created | Side | Quantity | Symbol | Currency | Type | Outcome |\n\
-    | --- | --- | --- | --- | --- | --- | --- |";
+const EMPTY_SECTION: &str = "(none)";
+const EMPTY_ACTIVITY: &str = "(no orders in the reporting window)";
+const EMPTY_MEMORIES: &str = "(no memories recorded)";
+const ACTIVITY_TABLE_HEADERS: [&str; 7] = [
+    "Created", "Side", "Quantity", "Symbol", "Currency", "Type", "Outcome",
+];
+const ORIGIN: LineColumn = LineColumn { line: 1, column: 1 };
 const MEMORY_LIMIT: usize = 64;
 
 /// A reporter.
@@ -126,127 +134,165 @@ fn build_report(
     order_results: &[(Order, Result<OrderFulfillment, String>)],
     memories: &[Memory],
 ) -> Result<String, ReportError> {
-    Ok(formatdoc! {
-        "
-            # Hathaway report
+    let arena = Arena::new();
+    let document = node(&arena, NodeValue::Document);
 
-            - Generated at: {generated}
-            - Account type: {kind}
-            - Reporting window: {hours} hours
+    document.extend([
+        heading(&arena, 1, [text(&arena, "Hathaway report")]),
+        metadata_list(&arena, now, paper, interval),
+        heading(&arena, 2, [text(&arena, "Cash balances")]),
+        currency_list(&arena, portfolio.cash()),
+        heading(&arena, 2, [text(&arena, "Positions")]),
+        position_list(&arena, portfolio, contracts)?,
+        heading(&arena, 2, [text(&arena, "Total values")]),
+        currency_list(&arena, total_values),
+        heading(&arena, 2, [text(&arena, "Trading activity")]),
+        activity_block(&arena, order_results, contracts)?,
+        heading(&arena, 2, [text(&arena, "Memories")]),
+    ]);
+    document.extend(memory_blocks(&arena, memories));
 
-            ## Cash balances
+    let mut buffer = String::new();
+    format_commonmark(document, &serialize_options(), &mut buffer)
+        .expect("writing to a string cannot fail");
 
-            {cash}
-
-            ## Positions
-
-            {positions}
-
-            ## Total values
-
-            {total_values}
-
-            ## Trading activity
-
-            {activity}
-
-            ## Memories
-
-            {memories}
-        ",
-        generated = now.to_rfc3339(),
-        kind = if paper { "paper" } else { "live" },
-        hours = interval.as_secs() / 3600,
-        cash = format_currencies(portfolio.cash()),
-        positions = format_positions(portfolio, contracts)?,
-        total_values = format_currencies(total_values),
-        activity = format_activity(order_results, contracts)?,
-        memories = format_memories(memories),
-    })
+    Ok(buffer)
 }
 
-fn format_currencies(values: &BTreeMap<Currency, Decimal>) -> String {
-    join_lines(
-        values
-            .iter()
-            .map(|(currency, amount)| format!("- {currency}: {amount}")),
-        EMPTY_SECTION,
+fn metadata_list<'a>(
+    arena: &'a Arena<'a>,
+    now: DateTime<Utc>,
+    paper: bool,
+    interval: Duration,
+) -> &'a AstNode<'a> {
+    bullet_list(
+        arena,
+        [
+            paragraph_text(arena, format!("Generated at: {}", now.to_rfc3339())),
+            paragraph_text(
+                arena,
+                format!("Account type: {}", if paper { "paper" } else { "live" }),
+            ),
+            paragraph_text(
+                arena,
+                format!("Reporting window: {} hours", interval.as_secs() / 3600),
+            ),
+        ],
     )
 }
 
-fn format_positions(
+fn currency_list<'a>(
+    arena: &'a Arena<'a>,
+    values: &BTreeMap<Currency, Decimal>,
+) -> &'a AstNode<'a> {
+    if values.is_empty() {
+        return bullet_list(arena, [paragraph_text(arena, EMPTY_SECTION)]);
+    }
+
+    bullet_list(
+        arena,
+        values
+            .iter()
+            .map(|(currency, amount)| paragraph_text(arena, format!("{currency}: {amount}")))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn position_list<'a>(
+    arena: &'a Arena<'a>,
     portfolio: &Portfolio,
     contracts: &HashMap<ContractId, Contract>,
-) -> Result<String, ReportError> {
-    Ok(join_lines(
+) -> Result<&'a AstNode<'a>, ReportError> {
+    if portfolio.positions().is_empty() {
+        return Ok(bullet_list(arena, [paragraph_text(arena, EMPTY_SECTION)]));
+    }
+
+    Ok(bullet_list(
+        arena,
         portfolio
             .positions()
             .iter()
             .map(|(contract_id, position)| {
                 let contract = lookup_contract(contracts, *contract_id)?;
 
-                Ok(format!(
-                    "- {symbol} ({currency}/{exchange}): quantity {quantity}, average cost {cost}",
-                    symbol = contract.symbol(),
-                    currency = contract.currency(),
-                    exchange = contract.exchange(),
-                    quantity = position.quantity(),
-                    cost = position.average_cost(),
+                Ok(paragraph_text(
+                    arena,
+                    format!(
+                        "{symbol} ({currency}/{exchange}): quantity {quantity}, average cost {cost}",
+                        symbol = contract.symbol(),
+                        currency = contract.currency(),
+                        exchange = contract.exchange(),
+                        quantity = position.quantity(),
+                        cost = position.average_cost(),
+                    ),
                 ))
             })
             .collect::<Result<Vec<_>, ReportError>>()?,
-        EMPTY_SECTION,
     ))
 }
 
-fn format_activity(
+fn activity_block<'a>(
+    arena: &'a Arena<'a>,
     order_results: &[(Order, Result<OrderFulfillment, String>)],
     contracts: &HashMap<ContractId, Contract>,
-) -> Result<String, ReportError> {
+) -> Result<&'a AstNode<'a>, ReportError> {
     if order_results.is_empty() {
-        return Ok(EMPTY_ACTIVITY.into());
+        return Ok(paragraph(
+            arena,
+            [emphasis(arena, [text(arena, EMPTY_ACTIVITY)])],
+        ));
     }
 
-    let rows = order_results
-        .iter()
-        .map(|(order, result)| {
-            let contract = lookup_contract(contracts, order.contract_id())?;
+    Ok(table(
+        arena,
+        ACTIVITY_TABLE_HEADERS.map(|header| text(arena, header)),
+        order_results
+            .iter()
+            .map(|(order, result)| {
+                let contract = lookup_contract(contracts, order.contract_id())?;
 
-            Ok(format!(
-                "| {created} | {side} | {quantity} | {symbol} | {currency} | {kind} | {outcome} |",
-                created = order.created_at().to_rfc3339(),
-                side = order.side(),
-                quantity = order.quantity(),
-                symbol = contract.symbol(),
-                currency = contract.currency(),
-                kind = order.r#type(),
-                outcome = match result {
-                    Ok(fulfillment) => format!(
-                        "filled {} @ {} (commission {} {})",
-                        fulfillment.quantity(),
-                        fulfillment.price(),
-                        fulfillment.commission(),
-                        fulfillment.commission_currency(),
+                Ok([
+                    text(arena, order.created_at().to_rfc3339()),
+                    text(arena, order.side().to_string()),
+                    text(arena, order.quantity().to_string()),
+                    text(arena, contract.symbol().to_owned()),
+                    text(arena, contract.currency().to_string()),
+                    text(arena, order.r#type().to_string()),
+                    text(
+                        arena,
+                        match result {
+                            Ok(fulfillment) => format!(
+                                "filled {} @ {} (commission {} {})",
+                                fulfillment.quantity(),
+                                fulfillment.price(),
+                                fulfillment.commission(),
+                                fulfillment.commission_currency(),
+                            ),
+                            Err(message) => format!("failed: {message}"),
+                        },
                     ),
-                    Err(message) => format!("failed: {message}"),
-                },
-            ))
-        })
-        .collect::<Result<Vec<_>, ReportError>>()?;
-
-    Ok(format!("{ACTIVITY_TABLE_HEADER}\n{}", rows.join("\n")))
+                ])
+            })
+            .collect::<Result<Vec<_>, ReportError>>()?,
+    ))
 }
 
-fn format_memories(memories: &[Memory]) -> String {
+fn memory_blocks<'a>(arena: &'a Arena<'a>, memories: &[Memory]) -> Vec<&'a AstNode<'a>> {
     if memories.is_empty() {
-        return EMPTY_MEMORIES.into();
+        return vec![paragraph(
+            arena,
+            [emphasis(arena, [text(arena, EMPTY_MEMORIES)])],
+        )];
     }
 
     memories
         .iter()
-        .map(|memory| format!("### `{}`\n\n{}", memory.key(), memory.value()))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+        .flat_map(|memory| {
+            [heading(arena, 3, [code(arena, memory.key().to_owned())])]
+                .into_iter()
+                .chain(parse_blocks(arena, memory.value()))
+        })
+        .collect()
 }
 
 fn lookup_contract(
@@ -258,14 +304,151 @@ fn lookup_contract(
         .ok_or(ReportError::ContractNotFound(contract_id))
 }
 
-fn join_lines(lines: impl IntoIterator<Item = String>, empty: &str) -> String {
-    let lines = lines.into_iter().collect::<Vec<_>>();
+fn node<'a>(arena: &'a Arena<'a>, value: NodeValue) -> &'a AstNode<'a> {
+    arena.alloc(AstNode::new(RefCell::new(Ast::new(value, ORIGIN))))
+}
 
-    if lines.is_empty() {
-        empty.into()
-    } else {
-        lines.join("\n")
+fn text<'a>(arena: &'a Arena<'a>, content: impl Into<String>) -> &'a AstNode<'a> {
+    node(arena, NodeValue::Text(content.into().into()))
+}
+
+fn code<'a>(arena: &'a Arena<'a>, content: impl Into<String>) -> &'a AstNode<'a> {
+    node(
+        arena,
+        NodeValue::Code(NodeCode {
+            num_backticks: 1,
+            literal: content.into(),
+        }),
+    )
+}
+
+fn paragraph<'a, I>(arena: &'a Arena<'a>, children: I) -> &'a AstNode<'a>
+where
+    I: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let node = node(arena, NodeValue::Paragraph);
+    node.extend(children);
+    node
+}
+
+fn paragraph_text<'a>(arena: &'a Arena<'a>, content: impl Into<String>) -> &'a AstNode<'a> {
+    paragraph(arena, [text(arena, content)])
+}
+
+fn emphasis<'a, I>(arena: &'a Arena<'a>, children: I) -> &'a AstNode<'a>
+where
+    I: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let node = node(arena, NodeValue::Emph);
+    node.extend(children);
+    node
+}
+
+fn heading<'a, I>(arena: &'a Arena<'a>, level: u8, children: I) -> &'a AstNode<'a>
+where
+    I: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let node = node(
+        arena,
+        NodeValue::Heading(NodeHeading {
+            level,
+            setext: false,
+            closed: false,
+        }),
+    );
+    node.extend(children);
+    node
+}
+
+fn bullet_list<'a, I>(arena: &'a Arena<'a>, items: I) -> &'a AstNode<'a>
+where
+    I: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let attributes = NodeList {
+        list_type: ListType::Bullet,
+        marker_offset: 0,
+        padding: 2,
+        start: 1,
+        delimiter: ListDelimType::Period,
+        bullet_char: b'-',
+        tight: true,
+        is_task_list: false,
+    };
+    let list = node(arena, NodeValue::List(attributes));
+
+    for content in items {
+        let item = node(arena, NodeValue::Item(attributes));
+        item.append(content);
+        list.append(item);
     }
+
+    list
+}
+
+fn table<'a, H, R, C>(arena: &'a Arena<'a>, header: H, rows: R) -> &'a AstNode<'a>
+where
+    H: IntoIterator<Item = &'a AstNode<'a>>,
+    R: IntoIterator<Item = C>,
+    C: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let header = header.into_iter().collect::<Vec<_>>();
+    let columns = header.len();
+    let body = rows
+        .into_iter()
+        .map(|row| row.into_iter().collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+
+    let table = node(
+        arena,
+        NodeValue::Table(Box::new(NodeTable {
+            alignments: vec![TableAlignment::None; columns],
+            num_columns: columns,
+            num_rows: body.len() + 1,
+            num_nonempty_cells: columns + body.iter().map(Vec::len).sum::<usize>(),
+        })),
+    );
+
+    table.append(table_row(arena, true, header));
+    for cells in body {
+        table.append(table_row(arena, false, cells));
+    }
+
+    table
+}
+
+fn table_row<'a, C>(arena: &'a Arena<'a>, header: bool, cells: C) -> &'a AstNode<'a>
+where
+    C: IntoIterator<Item = &'a AstNode<'a>>,
+{
+    let row = node(arena, NodeValue::TableRow(header));
+
+    for content in cells {
+        let cell = node(arena, NodeValue::TableCell);
+        cell.append(content);
+        row.append(cell);
+    }
+
+    row
+}
+
+fn parse_blocks<'a>(arena: &'a Arena<'a>, source: &str) -> Vec<&'a AstNode<'a>> {
+    let document = parse_document(arena, source, &serialize_options());
+    let mut blocks = Vec::new();
+    let mut next = document.first_child();
+
+    while let Some(child) = next {
+        next = child.next_sibling();
+        child.detach();
+        blocks.push(child);
+    }
+
+    blocks
+}
+
+fn serialize_options() -> Options<'static> {
+    let mut options = Options::default();
+    options.extension.table = true;
+    options
 }
 
 #[cfg(test)]
@@ -384,7 +567,7 @@ mod tests {
 
         assert_eq!(sent.len(), 1);
         assert!(sent[0].contains("(none)"));
-        assert!(sent[0].contains("(no orders in the reporting window)"));
+        assert!(sent[0].contains("no orders in the reporting window"));
     }
 
     #[tokio::test]
@@ -543,7 +726,7 @@ mod tests {
 
         let report = fixture.report_client.sent().await[0].clone();
 
-        assert!(report.contains("_(no memories recorded)_"));
+        assert!(report.contains("no memories recorded"));
     }
 
     mod snapshots {
