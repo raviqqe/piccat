@@ -7,10 +7,10 @@ use crate::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
     OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position,
     TotalValueCalculator,
+    agent_factory::AgentFactory,
     broker::{Broker, BrokerError},
     job::PermanentJobProcessor,
     memory_store::MemoryStore,
-    sub_agent::SubAgentFactory,
     timer::Timer,
     tool::{
         ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
@@ -80,7 +80,7 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
-    sub_agent_factory: Arc<SubAgentFactory>,
+    agent_factory: Arc<AgentFactory>,
     config: ToolExecutorConfig,
     metrics: Arc<Metrics>,
 }
@@ -94,7 +94,7 @@ impl ToolExecutor {
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
-        sub_agent_factory: Arc<SubAgentFactory>,
+        agent_factory: Arc<AgentFactory>,
         permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
@@ -114,7 +114,7 @@ impl ToolExecutor {
             timer,
             trade_store,
             memory_store,
-            sub_agent_factory,
+            agent_factory,
             config,
             metrics,
         })
@@ -580,7 +580,7 @@ impl ToolExecutor {
         info!(prompt_length = input.prompt.len(), "starting sub-agent");
 
         Ok(SubAgentStartOutput {
-            agent_id: self.sub_agent_factory.start(input.prompt.clone()).await?,
+            agent_id: self.agent_factory.start(input.prompt.clone()).await?,
         })
     }
 
@@ -589,7 +589,7 @@ impl ToolExecutor {
 
         info!(%agent_id, "stopping sub-agent");
 
-        Ok(self.sub_agent_factory.stop(agent_id).await?)
+        Ok(self.agent_factory.stop(agent_id).await?)
     }
 
     async fn message_sub_agent(&self, input: &SubAgentMessageInput) -> Result<(), ToolError> {
@@ -601,10 +601,7 @@ impl ToolExecutor {
             "messaging sub-agent"
         );
 
-        Ok(self
-            .sub_agent_factory
-            .message(agent_id, &input.message)
-            .await?)
+        Ok(self.agent_factory.message(agent_id, &input.message).await?)
     }
 
     async fn total_values(&self) -> Result<BTreeMap<Currency, Decimal>, ToolError> {
@@ -913,8 +910,8 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let sub_agent_factory =
-            crate::SubAgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), meter.clone());
+        let agent_factory =
+            crate::AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), meter.clone());
 
         let executor = Arc::new(
             ToolExecutor::try_new(
@@ -923,7 +920,7 @@ mod tests {
                 timer,
                 trade_store.clone(),
                 memory_store.clone(),
-                sub_agent_factory,
+                agent_factory,
                 Arc::new(PermanentJobProcessor::new()),
                 ToolExecutorConfig::new(
                     [Currency::Usd].into(),
@@ -1528,7 +1525,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
-            crate::SubAgentFactory::new(
+            crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
                 opentelemetry::global::meter("hathaway"),
             ),
@@ -1602,7 +1599,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
-            crate::SubAgentFactory::new(
+            crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
                 opentelemetry::global::meter("hathaway"),
             ),
@@ -1721,7 +1718,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
@@ -1814,7 +1811,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
@@ -1969,7 +1966,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
@@ -2166,7 +2163,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
@@ -2315,7 +2312,7 @@ mod tests {
                 timer.clone(),
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
@@ -2366,7 +2363,7 @@ mod tests {
         ));
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let meter = opentelemetry::global::meter("hathaway");
-        let sub_agent_factory = crate::SubAgentFactory::new(
+        let agent_factory = crate::AgentFactory::new(
             Arc::new(StubAiClientFactory::new(sub_agent_responses)),
             meter.clone(),
         );
@@ -2378,7 +2375,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store,
-                sub_agent_factory.clone(),
+                agent_factory.clone(),
                 Arc::new(PermanentJobProcessor::new()),
                 ToolExecutorConfig::new(
                     [Currency::Usd].into(),
@@ -2392,7 +2389,7 @@ mod tests {
             .unwrap(),
         );
 
-        sub_agent_factory.set_executor(&executor).await;
+        agent_factory.set_executor(&executor).await;
 
         executor
     }
@@ -2479,7 +2476,7 @@ mod tests {
         let ToolOutput::SubAgentMessageCommand(Err(error)) = output.value() else {
             panic!("expected message failure");
         };
-        assert!(error.to_string().contains("unknown sub-agent"));
+        assert!(error.to_string().contains("unknown agent"));
     }
 
     #[tokio::test]
@@ -2513,7 +2510,7 @@ mod tests {
         let ToolOutput::SubAgentStopCommand(Err(error)) = output.value() else {
             panic!("expected stop failure");
         };
-        assert!(error.to_string().contains("unknown sub-agent"));
+        assert!(error.to_string().contains("unknown agent"));
     }
 
     #[tokio::test]
@@ -2688,7 +2685,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
-                crate::SubAgentFactory::new(
+                crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     opentelemetry::global::meter("hathaway"),
                 ),
