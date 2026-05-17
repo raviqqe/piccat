@@ -7,14 +7,18 @@ use async_openai::{
     config::OpenAIConfig,
     error::OpenAIError,
     types::responses::{
-        CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, FunctionCallOutput,
-        FunctionCallOutputItemParam, FunctionTool, InputItem, InputParam, OutputItem,
-        OutputMessageContent, Response, Tool, Truncation,
+        CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, EasyInputContent,
+        EasyInputMessage, FunctionCallOutput, FunctionCallOutputItemParam, FunctionTool, InputItem,
+        InputParam, MessageType, OutputItem, OutputMessageContent, Response, Role, Tool,
+        Truncation,
     },
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 use tracing::debug;
+
+const CONTINUATION_PROMPT: &str = "Continue the work following the system prompt. Always call at least one tool every cycle: \
+     invoke `sleep_command` to wait before reassessing, or another tool to make further progress.";
 
 /// An AI client by the OpenAI Responses API.
 pub struct OpenaiClient {
@@ -131,6 +135,7 @@ impl OpenaiClient {
 impl JsonAiClient for OpenaiClient {
     async fn send(
         &self,
+        text: &str,
         outputs: &[JsonToolOutput],
     ) -> Result<AiResponse<JsonToolInput>, AiClientError> {
         let mut previous_response_id = self.previous_response_id.lock().await;
@@ -143,31 +148,7 @@ impl JsonAiClient for OpenaiClient {
             .create(CreateResponse {
                 model: Some(self.model.clone()),
                 instructions: Some(self.system_prompt.clone()),
-                input: if outputs.is_empty() {
-                    InputParam::Text(
-                        "Continue the work following the system prompt. Always call at least one \
-                         tool every cycle: invoke `sleep_command` to wait before reassessing, or \
-                         another tool to make further progress."
-                            .into(),
-                    )
-                } else {
-                    InputParam::Items(
-                        outputs
-                            .iter()
-                            .map(|output| {
-                                InputItem::Item(
-                                    FunctionCallOutputItemParam {
-                                        call_id: output.id().into(),
-                                        output: FunctionCallOutput::Text(output.value().into()),
-                                        id: None,
-                                        status: None,
-                                    }
-                                    .into(),
-                                )
-                            })
-                            .collect(),
-                    )
-                },
+                input: build_input(text, outputs),
                 parallel_tool_calls: Some(true),
                 previous_response_id: previous_response_id.clone(),
                 temperature: self.temperature,
@@ -188,6 +169,37 @@ impl JsonAiClient for OpenaiClient {
 
         Ok(response)
     }
+}
+
+fn build_input(text: &str, outputs: &[JsonToolOutput]) -> InputParam {
+    if outputs.is_empty() && text.is_empty() {
+        return InputParam::Text(CONTINUATION_PROMPT.into());
+    }
+
+    InputParam::Items(
+        outputs
+            .iter()
+            .map(|output| {
+                InputItem::Item(
+                    FunctionCallOutputItemParam {
+                        call_id: output.id().into(),
+                        output: FunctionCallOutput::Text(output.value().into()),
+                        id: None,
+                        status: None,
+                    }
+                    .into(),
+                )
+            })
+            .chain((!text.is_empty()).then(|| {
+                InputItem::EasyMessage(EasyInputMessage {
+                    r#type: MessageType::default(),
+                    role: Role::User,
+                    content: EasyInputContent::Text(text.into()),
+                    phase: None,
+                })
+            }))
+            .collect(),
+    )
 }
 
 impl From<OpenAIError> for AiClientError {

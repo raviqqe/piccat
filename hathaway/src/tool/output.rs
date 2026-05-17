@@ -8,6 +8,7 @@ use crate::{
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
+use uuid::Uuid;
 
 /// A tool output value.
 #[cfg_attr(test, derive(Clone))]
@@ -51,8 +52,12 @@ pub enum ToolOutput {
     PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// A sleep.
     SleepCommand(Result<(), ToolError>),
-    /// A sub-agent answer.
-    SubAgentCommand(Result<String, ToolError>),
+    /// A sub-agent message.
+    SubAgentMessageCommand(Result<(), ToolError>),
+    /// A sub-agent start.
+    SubAgentStartCommand(Result<SubAgentStartOutput, ToolError>),
+    /// A sub-agent stop.
+    SubAgentStopCommand(Result<(), ToolError>),
     /// Total values per currency.
     TotalValueQuery(Result<BTreeMap<Currency, Decimal>, ToolError>),
 }
@@ -80,7 +85,9 @@ impl ToolOutput {
             | Self::OrderSubmissionCommand(Err(error))
             | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
-            | Self::SubAgentCommand(Err(error))
+            | Self::SubAgentMessageCommand(Err(error))
+            | Self::SubAgentStartCommand(Err(error))
+            | Self::SubAgentStopCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
             Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
@@ -101,7 +108,9 @@ impl ToolOutput {
             | Self::OrderSubmissionCommand(Ok(_))
             | Self::PortfolioQuery(Ok(_))
             | Self::SleepCommand(Ok(_))
-            | Self::SubAgentCommand(Ok(_))
+            | Self::SubAgentMessageCommand(Ok(_))
+            | Self::SubAgentStartCommand(Ok(_))
+            | Self::SubAgentStopCommand(Ok(_))
             | Self::TotalValueQuery(Ok(_)) => None,
         }
     }
@@ -116,6 +125,14 @@ pub struct OrderResultOutput {
     /// The fulfillment on success, an error message on failure, or `None`
     /// while still pending.
     pub result: Option<Result<OrderFulfillment, String>>,
+}
+
+/// A sub-agent start output.
+#[cfg_attr(test, derive(Clone))]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct SubAgentStartOutput {
+    /// A sub-agent ID.
+    pub agent_id: Uuid,
 }
 
 #[cfg(test)]

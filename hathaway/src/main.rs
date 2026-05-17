@@ -8,8 +8,8 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT,
-    InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore, OpenaiClient,
-    OpenaiSubAiClient, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
+    InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore, OpenaiAiClientFactory,
+    OpenaiClient, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore, SubAgentFactory,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
     build_system_prompt, health_check,
 };
@@ -37,7 +37,7 @@ use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
-use tokio::select;
+use tokio::{select, sync::mpsc::unbounded_channel};
 use tracing::{error, info};
 #[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
@@ -411,30 +411,36 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
-    let sub_ai_client = Arc::new(OpenaiSubAiClient::new(
+    let ai_client_factory = Arc::new(OpenaiAiClientFactory::new(
         openai_api_key.clone(),
         arguments.openai_model.clone(),
         DEFAULT_SUB_AGENT_PROMPT.into(),
         arguments.openai_temperature,
     ));
 
-    let executor = ToolExecutor::try_new(
-        broker,
-        total_value_calculator,
-        timer.clone(),
-        trade_store,
-        memory_store.clone(),
-        sub_ai_client,
-        permanent_job_processor.clone(),
-        ToolExecutorConfig::new(
-            currencies.clone(),
-            arguments.min_rationale_length,
-            arguments.max_position_size,
-            arguments.min_cash_reserve,
-        ),
-        &meter,
-    )
-    .await?;
+    let sub_agent_factory = SubAgentFactory::new(ai_client_factory, meter.clone());
+
+    let executor = Arc::new(
+        ToolExecutor::try_new(
+            broker,
+            total_value_calculator,
+            timer.clone(),
+            trade_store,
+            memory_store.clone(),
+            sub_agent_factory.clone(),
+            permanent_job_processor.clone(),
+            ToolExecutorConfig::new(
+                currencies.clone(),
+                arguments.min_rationale_length,
+                arguments.max_position_size,
+                arguments.min_cash_reserve,
+            ),
+            &meter,
+        )
+        .await?,
+    );
+
+    sub_agent_factory.set_executor(&executor).await;
 
     let system_prompt = build_system_prompt(
         &arguments.prompt,
@@ -454,8 +460,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &meter,
     );
 
+    // TODO Fix the main agent communication.
+    let (_sender, receiver) = unbounded_channel();
+
     select! {
-        result = agent.run() => result?,
+        result = agent.run(receiver) => result?,
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,

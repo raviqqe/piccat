@@ -1,0 +1,20 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A sub-agent start input.",
+  "properties": {
+    "prompt": {
+      "description": "An initial prompt for the sub-agent.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "prompt"
+  ],
+  "title": "SubAgentStartInput",
+  "type": "object"
+}

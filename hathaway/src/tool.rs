@@ -13,9 +13,10 @@ pub use self::{
         MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
         MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
         MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderSubmissionInput, SleepInput, SubAgentInput, ToolInput,
+        OrderSubmissionInput, SleepInput, SubAgentMessageInput, SubAgentStartInput,
+        SubAgentStopInput, ToolInput,
     },
-    output::{OrderResultOutput, ToolOutput},
+    output::{OrderResultOutput, SubAgentStartOutput, ToolOutput},
 };
 use schemars::JsonSchema;
 
@@ -49,7 +50,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 21] {
+pub(crate) fn tools() -> [Tool; 23] {
     [
         Tool {
             name: "contract_search_query",
@@ -192,15 +193,29 @@ pub(crate) fn tools() -> [Tool; 21] {
             parameters: Some(json_schema::<SleepInput>()),
         },
         Tool {
-            name: "sub_agent_command",
-            description: "Delegate a self-contained research task to a sub-agent that runs in \
-                          its own isolated context and returns a concise text answer. The \
-                          sub-agent has no tools of its own and reasons only from the prompt \
-                          you provide, so include every fact it needs to work from. Use this \
-                          to keep the main agent's context lean when synthesizing market \
-                          observations, comparing instruments, or drafting an analysis you \
-                          will then act on with other tools.",
-            parameters: Some(json_schema::<SubAgentInput>()),
+            name: "sub_agent_message_command",
+            description: "Append a message to a running sub-agent's queue. The sub-agent reads \
+                          the entire queue at the start of each of its cycles and incorporates \
+                          all pending messages into the next turn alongside its tool outputs. \
+                          Use this to steer an ongoing sub-agent without restarting it.",
+            parameters: Some(json_schema::<SubAgentMessageInput>()),
+        },
+        Tool {
+            name: "sub_agent_start_command",
+            description: "Spawn a new sub-agent that runs an infinite execution loop with the \
+                          same tool capabilities as the calling agent, including the ability \
+                          to spawn further sub-agents. The provided prompt becomes the first \
+                          message in the sub-agent's queue. Returns an `agent_id` that you \
+                          must pass to `sub_agent_message_command` and `sub_agent_stop_command` \
+                          to interact with or terminate the sub-agent later.",
+            parameters: Some(json_schema::<SubAgentStartInput>()),
+        },
+        Tool {
+            name: "sub_agent_stop_command",
+            description: "Stop a running sub-agent identified by `agent_id`. Stopping is \
+                          idempotent: it is a no-op if the sub-agent has already exited. The \
+                          sub-agent's pending messages are discarded.",
+            parameters: Some(json_schema::<SubAgentStopInput>()),
         },
         Tool {
             name: "total_value_query",
@@ -246,7 +261,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 21);
+        assert_eq!(tools().len(), 23);
     }
 
     #[test]
