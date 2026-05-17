@@ -7,10 +7,10 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT,
-    InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore, OpenaiAiClientFactory,
-    OpenaiClient, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore, SubAgentFactory,
-    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
+    Agent, AgentFactory, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT,
+    DEFAULT_SUB_AGENT_PROMPT, InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore,
+    OpenaiAiClientFactory, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, Reporter,
+    SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
     build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
@@ -418,7 +418,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.openai_temperature,
     ));
 
-    let sub_agent_factory = SubAgentFactory::new(ai_client_factory, meter.clone());
+    let agent_factory = AgentFactory::new(ai_client_factory, meter.clone());
 
     let executor = Arc::new(
         ToolExecutor::try_new(
@@ -427,7 +427,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             timer.clone(),
             trade_store,
             memory_store.clone(),
-            sub_agent_factory.clone(),
+            agent_factory.clone(),
             permanent_job_processor.clone(),
             ToolExecutorConfig::new(
                 currencies.clone(),
@@ -440,7 +440,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .await?,
     );
 
-    sub_agent_factory.set_executor(&executor).await;
+    agent_factory.set_executor(&executor).await;
 
     let system_prompt = build_system_prompt(
         &arguments.prompt,

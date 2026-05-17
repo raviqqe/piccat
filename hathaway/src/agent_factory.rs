@@ -1,6 +1,8 @@
-//! A sub-agent factory.
+//! An agent factory.
 
-use super::SubAgentError;
+mod error;
+
+pub use self::error::AgentFactoryError;
 use crate::{Agent, Error, ai_client_factory::AiClientFactory, tool_executor::ToolExecutor};
 use alloc::{
     boxed::Box,
@@ -20,20 +22,20 @@ use tokio::{
 use tracing::info;
 use uuid::Uuid;
 
-/// A sub-agent factory.
-pub struct SubAgentFactory {
+/// An agent factory.
+pub struct AgentFactory {
     ai_client_factory: Arc<dyn AiClientFactory + Send + Sync>,
     executor: Mutex<Weak<ToolExecutor>>,
-    agents: HashMap<Uuid, SubAgentHandle>,
+    agents: HashMap<Uuid, AgentHandle>,
     meter: Meter,
 }
 
-struct SubAgentHandle {
+struct AgentHandle {
     sender: UnboundedSender<String>,
     handle: JoinHandle<Result<(), Error>>,
 }
 
-impl SubAgentFactory {
+impl AgentFactory {
     /// Creates a factory.
     pub fn new(
         ai_client_factory: Arc<dyn AiClientFactory + Send + Sync>,
@@ -56,17 +58,17 @@ impl SubAgentFactory {
     pub fn start(
         &self,
         prompt: String,
-    ) -> Pin<Box<dyn Future<Output = Result<Uuid, SubAgentError>> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Uuid, AgentFactoryError>> + Send + '_>> {
         Box::pin(self.start_inner(prompt))
     }
 
-    async fn start_inner(&self, prompt: String) -> Result<Uuid, SubAgentError> {
+    async fn start_inner(&self, prompt: String) -> Result<Uuid, AgentFactoryError> {
         let executor = self
             .executor
             .lock()
             .await
             .upgrade()
-            .ok_or(SubAgentError::ExecutorDropped)?;
+            .ok_or(AgentFactoryError::ExecutorDropped)?;
 
         let id = Uuid::now_v7();
         let (sender, receiver) = unbounded_channel();
@@ -80,9 +82,9 @@ impl SubAgentFactory {
         let handle = spawn(async move { agent.run(receiver).await });
 
         self.agents
-            .insert_async(id, SubAgentHandle { sender, handle })
+            .insert_async(id, AgentHandle { sender, handle })
             .await
-            .map_err(|_| SubAgentError::DuplicateAgent(id))?;
+            .map_err(|_| AgentFactoryError::DuplicateAgent(id))?;
 
         info!(%id, "agent started");
 
@@ -90,11 +92,11 @@ impl SubAgentFactory {
     }
 
     /// Stops an agent.
-    pub async fn stop(&self, id: Uuid) -> Result<(), SubAgentError> {
+    pub async fn stop(&self, id: Uuid) -> Result<(), AgentFactoryError> {
         self.agents
             .remove_async(&id)
             .await
-            .ok_or(SubAgentError::UnknownAgent(id))?
+            .ok_or(AgentFactoryError::UnknownAgent(id))?
             .1
             .handle
             .abort();
@@ -105,11 +107,11 @@ impl SubAgentFactory {
     }
 
     /// Sends a message to an agent.
-    pub async fn message(&self, id: Uuid, message: &str) -> Result<(), SubAgentError> {
+    pub async fn message(&self, id: Uuid, message: &str) -> Result<(), AgentFactoryError> {
         self.agents
             .get_async(&id)
             .await
-            .ok_or(SubAgentError::UnknownAgent(id))?
+            .ok_or(AgentFactoryError::UnknownAgent(id))?
             .sender
             .send(message.into())?;
 
@@ -124,8 +126,8 @@ mod tests {
     use super::*;
     use crate::ai_client_factory::StubAiClientFactory;
 
-    fn create_factory() -> Arc<SubAgentFactory> {
-        SubAgentFactory::new(
+    fn create_factory() -> Arc<AgentFactory> {
+        AgentFactory::new(
             Arc::new(StubAiClientFactory::new(vec![])),
             opentelemetry::global::meter("hathaway"),
         )
@@ -135,7 +137,7 @@ mod tests {
     async fn fail_starting_without_executor() {
         assert_eq!(
             create_factory().start("hello".into()).await,
-            Err(SubAgentError::ExecutorDropped),
+            Err(AgentFactoryError::ExecutorDropped),
         );
     }
 
@@ -145,7 +147,7 @@ mod tests {
 
         assert_eq!(
             create_factory().stop(agent_id).await,
-            Err(SubAgentError::UnknownAgent(agent_id)),
+            Err(AgentFactoryError::UnknownAgent(agent_id)),
         );
     }
 
@@ -155,7 +157,7 @@ mod tests {
 
         assert_eq!(
             create_factory().message(agent_id, "hello").await,
-            Err(SubAgentError::UnknownAgent(agent_id)),
+            Err(AgentFactoryError::UnknownAgent(agent_id)),
         );
     }
 }
