@@ -10,9 +10,10 @@ use async_trait::async_trait;
 /// A JSON AI client.
 #[async_trait]
 pub trait JsonAiClient {
-    /// Sends outputs and receives a response.
+    /// Sends a request.
     async fn send(
         &self,
+        text: &str,
         outputs: &[JsonToolOutput],
     ) -> Result<AiResponse<JsonToolInput>, AiClientError>;
 }

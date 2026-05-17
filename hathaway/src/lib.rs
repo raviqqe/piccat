@@ -4,6 +4,7 @@ extern crate alloc;
 
 mod agent;
 mod ai_client;
+mod ai_client_factory;
 mod broker;
 mod broker_client;
 mod broker_kind;
@@ -38,7 +39,7 @@ mod reporter;
 mod secret_store;
 mod size_tick_store;
 mod store;
-mod sub_ai_client;
+mod sub_agent;
 mod tick;
 mod tick_set;
 mod tick_type;
@@ -55,6 +56,7 @@ pub use self::{
         AiClient, AiClientError, AiResponse, JsonAiClient, JsonAiClientAdapter, JsonToolInput,
         JsonToolOutput, OpenaiClient,
     },
+    ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
     broker::{Broker, BrokerError},
     broker_client::{
         BrokerClient, BrokerClientError, ExternalOrder, InteractiveBrokersBrokerClient,
@@ -90,7 +92,7 @@ pub use self::{
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::{StoreError, turso::run_turso_migrations},
-    sub_ai_client::{OpenaiSubAiClient, SubAiClient, SubAiClientError},
+    sub_agent::{SubAgentError, SubAgentFactory},
     tick::Tick,
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},

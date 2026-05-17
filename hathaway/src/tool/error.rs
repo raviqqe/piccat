@@ -1,6 +1,6 @@
 //! A tool error.
 
-use crate::{JobError, broker::BrokerError, store::StoreError, sub_ai_client::SubAiClientError};
+use crate::{JobError, broker::BrokerError, store::StoreError, sub_agent::SubAgentError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -29,7 +29,7 @@ pub enum ToolError {
     /// A store error.
     Store(String),
     /// A sub-agent error.
-    SubAgent(String),
+    SubAgent(SubAgentError),
     /// An unknown order.
     UnknownOrder(Uuid),
     /// An unknown tool.
@@ -45,8 +45,8 @@ impl Display for ToolError {
             | Self::Job(message)
             | Self::Json(message)
             | Self::OutOfRange(message)
-            | Self::Store(message)
-            | Self::SubAgent(message) => write!(formatter, "{message}"),
+            | Self::Store(message) => write!(formatter, "{message}"),
+            Self::SubAgent(error) => write!(formatter, "{error}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
             Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
@@ -92,8 +92,8 @@ impl From<JobError> for ToolError {
     }
 }
 
-impl From<SubAiClientError> for ToolError {
-    fn from(error: SubAiClientError) -> Self {
-        Self::SubAgent(error.to_string())
+impl From<SubAgentError> for ToolError {
+    fn from(error: SubAgentError) -> Self {
+        Self::SubAgent(error)
     }
 }

@@ -26,6 +26,7 @@ pub trait AiClient {
     /// Sends a request.
     async fn send(
         &self,
+        text: &str,
         outputs: &[ToolCall<ToolOutput>],
     ) -> Result<AiResponse<ToolCall<ToolInput>>, AiClientError>;
 }

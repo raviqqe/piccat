@@ -5,16 +5,16 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A sub-agent input.",
+  "description": "A sub-agent stop input.",
   "properties": {
-    "prompt": {
-      "description": "A self-contained task description for the sub-agent.",
+    "agent_id": {
+      "description": "A sub-agent ID.",
       "type": "string"
     }
   },
   "required": [
-    "prompt"
+    "agent_id"
   ],
-  "title": "SubAgentInput",
+  "title": "SubAgentStopInput",
   "type": "object"
 }

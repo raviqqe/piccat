@@ -7,7 +7,7 @@ use tokio::{
     select, spawn,
     sync::{
         Mutex,
-        mpsc::{self, UnboundedReceiver, UnboundedSender},
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
     },
     task::JoinHandle,
 };
@@ -23,7 +23,7 @@ pub struct PermanentJobProcessor {
 impl PermanentJobProcessor {
     /// Creates a job processor.
     pub fn new() -> Self {
-        let (sender, receiver) = mpsc::unbounded_channel();
+        let (sender, receiver) = unbounded_channel();
 
         Self {
             sender,
