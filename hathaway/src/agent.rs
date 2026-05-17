@@ -248,7 +248,7 @@ mod tests {
                 Arc::new(StubTimer::new(vec![])),
                 trade_store,
                 memory_store,
-                AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), meter.clone()),
+                AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), 8, meter.clone()),
                 Arc::new(PermanentJobProcessor::new()),
                 executor_config,
                 &meter,
