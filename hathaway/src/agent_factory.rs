@@ -10,11 +10,11 @@ use alloc::{
 };
 use core::{future::Future, pin::Pin};
 use opentelemetry::metrics::Meter;
-use scc::HashMap;
+use std::collections::HashMap;
 use tokio::{
     spawn,
     sync::{
-        Mutex,
+        Mutex, RwLock,
         mpsc::{UnboundedSender, unbounded_channel},
     },
     task::JoinHandle,
@@ -26,7 +26,8 @@ use uuid::Uuid;
 pub struct AgentFactory {
     ai_client_factory: Arc<dyn AiClientFactory + Send + Sync>,
     executor: Mutex<Weak<ToolExecutor>>,
-    agents: HashMap<Uuid, AgentHandle>,
+    agents: RwLock<HashMap<Uuid, AgentHandle>>,
+    max_agents: usize,
     meter: Meter,
 }
 
@@ -39,12 +40,14 @@ impl AgentFactory {
     /// Creates a factory.
     pub fn new(
         ai_client_factory: Arc<dyn AiClientFactory + Send + Sync>,
+        max_agents: usize,
         meter: Meter,
     ) -> Arc<Self> {
         Arc::new(Self {
             ai_client_factory,
-            executor: Mutex::new(Weak::new()),
-            agents: HashMap::new(),
+            executor: Default::default(),
+            agents: Default::default(),
+            max_agents,
             meter,
         })
     }
@@ -71,6 +74,14 @@ impl AgentFactory {
             .ok_or(AgentFactoryError::ExecutorDropped)?;
 
         let id = Uuid::now_v7();
+        let mut agents = self.agents.write().await;
+
+        if agents.len() >= self.max_agents {
+            return Err(AgentFactoryError::CapacityExceeded(self.max_agents));
+        } else if agents.contains_key(&id) {
+            return Err(AgentFactoryError::DuplicateAgent(id));
+        }
+
         let (sender, receiver) = unbounded_channel();
         sender.send(prompt)?;
 
@@ -79,12 +90,13 @@ impl AgentFactory {
             self.ai_client_factory.create().await?,
             &self.meter,
         );
-        let handle = spawn(async move { agent.run(receiver).await });
-
-        self.agents
-            .insert_async(id, AgentHandle { sender, handle })
-            .await
-            .map_err(|_| AgentFactoryError::DuplicateAgent(id))?;
+        agents.insert(
+            id,
+            AgentHandle {
+                sender,
+                handle: spawn(async move { agent.run(receiver).await }),
+            },
+        );
 
         info!(%id, "agent started");
 
@@ -94,10 +106,10 @@ impl AgentFactory {
     /// Stops an agent.
     pub async fn stop(&self, id: Uuid) -> Result<(), AgentFactoryError> {
         self.agents
-            .remove_async(&id)
+            .write()
             .await
+            .remove(&id)
             .ok_or(AgentFactoryError::UnknownAgent(id))?
-            .1
             .handle
             .abort();
 
@@ -109,8 +121,9 @@ impl AgentFactory {
     /// Sends a message to an agent.
     pub async fn message(&self, id: Uuid, message: &str) -> Result<(), AgentFactoryError> {
         self.agents
-            .get_async(&id)
+            .read()
             .await
+            .get(&id)
             .ok_or(AgentFactoryError::UnknownAgent(id))?
             .sender
             .send(message.into())?;
@@ -129,6 +142,7 @@ mod tests {
     fn create_factory() -> Arc<AgentFactory> {
         AgentFactory::new(
             Arc::new(StubAiClientFactory::new(vec![])),
+            8,
             opentelemetry::global::meter("hathaway"),
         )
     }

@@ -911,7 +911,7 @@ mod tests {
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
         let agent_factory =
-            crate::AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), meter.clone());
+            crate::AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), 8, meter.clone());
 
         let executor = Arc::new(
             ToolExecutor::try_new(
@@ -1527,6 +1527,7 @@ mod tests {
             memory_store.clone(),
             crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
+                8,
                 opentelemetry::global::meter("hathaway"),
             ),
             Arc::new(PermanentJobProcessor::new()),
@@ -1601,6 +1602,7 @@ mod tests {
             memory_store.clone(),
             crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
+                8,
                 opentelemetry::global::meter("hathaway"),
             ),
             Arc::new(PermanentJobProcessor::new()),
@@ -1720,6 +1722,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),
@@ -1813,6 +1816,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),
@@ -1968,6 +1972,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),
@@ -2165,6 +2170,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),
@@ -2314,6 +2320,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),
@@ -2365,6 +2372,7 @@ mod tests {
         let meter = opentelemetry::global::meter("hathaway");
         let agent_factory = crate::AgentFactory::new(
             Arc::new(StubAiClientFactory::new(sub_agent_responses)),
+            8,
             meter.clone(),
         );
 
@@ -2687,6 +2695,7 @@ mod tests {
                 memory_store.clone(),
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
                     opentelemetry::global::meter("hathaway"),
                 ),
                 Arc::new(PermanentJobProcessor::new()),

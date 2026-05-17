@@ -60,6 +60,7 @@ const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
+const DEFAULT_MAX_AGENTS: usize = 8;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
 
@@ -142,6 +143,9 @@ struct Arguments {
     /// startup.
     #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
     memory_snapshot_size: usize,
+    /// A maximum number of agents.
+    #[arg(long, env, default_value_t = DEFAULT_MAX_AGENTS)]
+    max_agents: usize,
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
@@ -418,7 +422,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.openai_temperature,
     ));
 
-    let agent_factory = AgentFactory::new(ai_client_factory, meter.clone());
+    let agent_factory = AgentFactory::new(ai_client_factory, arguments.max_agents, meter.clone());
 
     let executor = Arc::new(
         ToolExecutor::try_new(
