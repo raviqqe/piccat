@@ -3,15 +3,16 @@
 mod error;
 mod market_data_subscription;
 mod market_depth_subscription;
+mod news_subscription;
 
 pub use self::error::BrokerError;
 use self::{
     market_data_subscription::MarketDataSubscription,
-    market_depth_subscription::MarketDepthSubscription,
+    market_depth_subscription::MarketDepthSubscription, news_subscription::NewsSubscription,
 };
 use crate::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
     broker_client::{BrokerClient, BrokerClientError},
     contract_store::ContractStore,
     external_order_store::ExternalOrderStore,
@@ -26,13 +27,14 @@ use core::time::Duration;
 use futures::{Stream, StreamExt, future::try_join_all, stream};
 use rust_decimal::Decimal;
 use scc::{HashMap, hash_map::Entry};
-use tokio::{spawn, time::sleep, try_join};
+use tokio::{spawn, sync::Mutex, time::sleep, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
 const MARKET_DEPTH_LEVELS: usize = 20;
+const NEWS_BUFFER_CAPACITY: usize = 200;
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
 /// A broker.
@@ -46,6 +48,7 @@ pub struct Broker {
     timer: Arc<dyn Timer + Send + Sync>,
     market_data_subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
     market_depth_subscriptions: Arc<HashMap<ContractId, MarketDepthSubscription>>,
+    news_subscription: Arc<Mutex<Option<NewsSubscription>>>,
 }
 
 impl Broker {
@@ -69,6 +72,7 @@ impl Broker {
             timer,
             market_data_subscriptions: Default::default(),
             market_depth_subscriptions: Default::default(),
+            news_subscription: Default::default(),
         }
     }
 
@@ -246,6 +250,85 @@ impl Broker {
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
 
         Ok(())
+    }
+
+    /// Subscribes to news.
+    // TODO Refactor this.
+    pub async fn subscribe_news(&self) -> Result<(), BrokerError> {
+        let mut guard = self.news_subscription.lock().await;
+
+        if guard
+            .as_ref()
+            .is_some_and(|subscription| subscription.error().is_none())
+        {
+            return Ok(());
+        }
+
+        *guard = None;
+
+        let mut stream = self.client.subscribe_news().await?;
+
+        *guard = Some(NewsSubscription::new(NEWS_BUFFER_CAPACITY));
+
+        let subscription = self.news_subscription.clone();
+        let consumer = spawn(async move {
+            let error = loop {
+                match stream.next().await {
+                    Some(Ok(article)) => {
+                        if let Some(subscription) = subscription.lock().await.as_mut() {
+                            subscription.push(article);
+                        }
+                    }
+                    Some(Err(error)) => break error,
+                    None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+                }
+            };
+
+            if let Some(subscription) = subscription.lock().await.as_mut() {
+                subscription.set_error(error);
+            }
+
+            Ok::<_, BrokerError>(())
+        });
+
+        if let Some(subscription) = guard.as_mut() {
+            subscription.set_handle(consumer.abort_handle());
+        }
+
+        drop(guard);
+
+        self.transient_job_processor.spawn(async move {
+            match consumer.await {
+                Ok(result) => result,
+                Err(error) if error.is_cancelled() => Ok(()),
+                Err(error) => Err(error.into()),
+            }
+        })?;
+
+        Ok(())
+    }
+
+    /// Returns news articles.
+    // TODO Refactor this.
+    pub async fn news_articles(&self) -> Result<Vec<NewsArticle>, BrokerError> {
+        let guard = self.news_subscription.lock().await;
+
+        match guard.as_ref() {
+            None => Err(BrokerError::NewsNotSubscribed),
+            Some(subscription) => match subscription.error() {
+                Some(error) => Err(error.clone().into()),
+                None => Ok(subscription.articles().cloned().collect()),
+            },
+        }
+    }
+
+    #[cfg(test)]
+    async fn news_consumer_finished(&self) -> bool {
+        self.news_subscription
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(NewsSubscription::is_finished)
     }
 
     /// Returns contracts.
@@ -1714,6 +1797,213 @@ mod tests {
                 .unwrap();
 
             assert!(broker.is_subscribed(sample_contract().id()).await);
+        }
+    }
+
+    mod news {
+        use super::*;
+        use crate::broker_client::BrokerClientError;
+        use tokio::time::timeout;
+
+        fn sample_article(article_id: &str) -> NewsArticle {
+            NewsArticle::new(
+                "BZ".into(),
+                article_id.into(),
+                format!("Headline {article_id}"),
+                "Body".into(),
+                sample_time(),
+            )
+        }
+
+        async fn create_broker_with_news(
+            articles: Vec<NewsArticle>,
+        ) -> (Broker, Arc<StubBrokerClient>, Arc<TransientJobProcessor>) {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let transient_job_processor = Arc::new(TransientJobProcessor::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_articles(articles),
+            );
+            let broker = Broker::new(
+                client.clone(),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                transient_job_processor.clone(),
+                timer,
+            );
+
+            (broker, client, transient_job_processor)
+        }
+
+        #[tokio::test]
+        async fn reject_query_before_subscription() {
+            let (broker, _, _) = create_broker_with_news(vec![]).await;
+
+            assert_eq!(
+                broker.news_articles().await,
+                Err(BrokerError::NewsNotSubscribed)
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_buffer_after_subscription() {
+            let (broker, _, _) = create_broker_with_news(vec![]).await;
+
+            broker.subscribe_news().await.unwrap();
+
+            assert!(broker.news_articles().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn buffer_received_articles() {
+            let (broker, _, _) =
+                create_broker_with_news(vec![sample_article("1"), sample_article("2")]).await;
+
+            broker.subscribe_news().await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            let articles = broker.news_articles().await.unwrap();
+
+            assert_eq!(articles.len(), 2);
+            assert_eq!(articles[0].article_id(), "1");
+            assert_eq!(articles[1].article_id(), "2");
+        }
+
+        #[tokio::test]
+        async fn reuse_existing_subscription() {
+            let (broker, client, _) = create_broker_with_news(vec![]).await;
+
+            broker.subscribe_news().await.unwrap();
+            broker.subscribe_news().await.unwrap();
+
+            assert_eq!(client.news_subscription_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn surface_subscription_request_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_subscription(Err(BrokerClientError::new("denied"))),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            assert!(matches!(
+                broker.subscribe_news().await,
+                Err(BrokerError::Client(_)),
+            ));
+        }
+
+        #[tokio::test]
+        async fn surface_stream_error_on_query() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_stream_error(BrokerClientError::new("stream broken")),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            broker.subscribe_news().await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.news_articles().await,
+                Err(BrokerError::Client(_))
+            ));
+        }
+
+        #[tokio::test]
+        async fn recover_via_resubscribe_after_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_stream_error(BrokerClientError::new("stream broken")),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            );
+
+            broker.subscribe_news().await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(matches!(
+                broker.news_articles().await,
+                Err(BrokerError::Client(_))
+            ));
+
+            broker.subscribe_news().await.unwrap();
+
+            assert!(broker.news_articles().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn keep_transient_job_processor_running_after_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let transient_job_processor = Arc::new(TransientJobProcessor::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_stream_error(BrokerClientError::new("stream broken")),
+            );
+            let broker = Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(database, timer.clone())),
+                transient_job_processor.clone(),
+                timer,
+            );
+
+            broker.subscribe_news().await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(broker.news_consumer_finished().await);
+            assert!(
+                timeout(Duration::from_millis(50), transient_job_processor.run())
+                    .await
+                    .is_err(),
+            );
         }
     }
 

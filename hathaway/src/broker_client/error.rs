@@ -1,13 +1,15 @@
 //! A broker client error.
 
 use crate::{CacheError, currency::CurrencyError};
+use base64::DecodeError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
     num::{ParseIntError, TryFromIntError},
 };
+use pdf_extract::OutputError;
 use rust_decimal::Error as DecimalError;
-use tokio::time::error::Elapsed;
+use tokio::{task::JoinError, time::error::Elapsed};
 
 /// A broker client error.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,6 +68,24 @@ impl From<CacheError> for BrokerClientError {
 
 impl From<serde_json::Error> for BrokerClientError {
     fn from(error: serde_json::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<DecodeError> for BrokerClientError {
+    fn from(error: DecodeError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<OutputError> for BrokerClientError {
+    fn from(error: OutputError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<JoinError> for BrokerClientError {
+    fn from(error: JoinError) -> Self {
         Self::new(error)
     }
 }

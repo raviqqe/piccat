@@ -2,8 +2,8 @@
 
 use super::ToolError;
 use crate::{
-    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory, Order, OrderAnalysis,
-    OrderFulfillment, Portfolio,
+    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory, NewsArticle, Order,
+    OrderAnalysis, OrderFulfillment, Portfolio,
 };
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
@@ -38,6 +38,10 @@ pub enum ToolOutput {
     MemoryKeyListQuery(Result<Vec<String>, ToolError>),
     /// A recalled memory.
     MemoryRecallQuery(Result<Option<Box<Memory>>, ToolError>),
+    /// Recent news article headlines.
+    NewsArticleQuery(Result<Vec<NewsArticle>, ToolError>),
+    /// A news subscription.
+    NewsSubscriptionCommand(Result<(), ToolError>),
     /// An order analysis.
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order cancellation.
@@ -78,6 +82,8 @@ impl ToolOutput {
             | Self::MemoryDeletionCommand(Err(error))
             | Self::MemoryKeyListQuery(Err(error))
             | Self::MemoryRecallQuery(Err(error))
+            | Self::NewsArticleQuery(Err(error))
+            | Self::NewsSubscriptionCommand(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderCancellationCommand(Err(error))
             | Self::OrderResultListQuery(Err(error))
@@ -101,6 +107,8 @@ impl ToolOutput {
             | Self::MemoryDeletionCommand(Ok(_))
             | Self::MemoryKeyListQuery(Ok(_))
             | Self::MemoryRecallQuery(Ok(_))
+            | Self::NewsArticleQuery(Ok(_))
+            | Self::NewsSubscriptionCommand(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderCancellationCommand(Ok(_))
             | Self::OrderResultListQuery(Ok(_))
