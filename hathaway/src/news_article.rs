@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NewsArticle {
     provider: String,
-    article_id: String,
     headline: String,
     body: String,
     time: DateTime<Utc>,
@@ -17,14 +16,12 @@ impl NewsArticle {
     /// Creates a news article.
     pub const fn new(
         provider: String,
-        article_id: String,
         headline: String,
         body: String,
         time: DateTime<Utc>,
     ) -> Self {
         Self {
             provider,
-            article_id,
             headline,
             body,
             time,
@@ -34,11 +31,6 @@ impl NewsArticle {
     /// Returns a provider.
     pub fn provider(&self) -> &str {
         &self.provider
-    }
-
-    /// Returns an ID.
-    pub fn article_id(&self) -> &str {
-        &self.article_id
     }
 
     /// Returns a headline.
@@ -71,7 +63,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(NewsArticle::new(
                 "DJ-N".into(),
-                "DJ-N$1".into(),
                 "Headline".into(),
                 "Body".into(),
                 sample_time(),
@@ -79,7 +70,6 @@ mod tests {
             .unwrap(),
             serde_json::json!({
                 "provider": "DJ-N",
-                "article_id": "DJ-N$1",
                 "headline": "Headline",
                 "body": "Body",
                 "time": "2025-01-15T16:00:00Z",

@@ -47,7 +47,6 @@ async fn convert_article(
 
     Ok(NewsArticle::new(
         article.provider_code,
-        article.article_id,
         article.headline,
         match body.article_type {
             ArticleType::Text => body.article_text,

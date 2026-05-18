@@ -75,7 +75,7 @@ mod tests {
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
         TimeInForce, TotalValueCalculator, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         agent_factory::AgentFactory,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         ai_client_factory::StubAiClientFactory,
@@ -220,7 +220,11 @@ mod tests {
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(database, timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
+        let news_store = Arc::new(TursoNewsStore::new(database, timer.clone()));
 
         let broker = Arc::new(Broker::new(
             client.clone(),
@@ -228,6 +232,7 @@ mod tests {
             price_tick_store.clone(),
             size_tick_store.clone(),
             external_order_store,
+            news_store,
             Arc::new(TransientJobProcessor::new()),
             timer,
         ));

@@ -24,6 +24,7 @@ mod market_depth;
 mod memory;
 mod memory_store;
 mod news_article;
+mod news_store;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
@@ -80,6 +81,7 @@ pub use self::{
     memory::Memory,
     memory_store::{MemoryStore, TursoMemoryStore},
     news_article::NewsArticle,
+    news_store::{NewsStore, TursoNewsStore},
     order::{Order, OrderValue},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
@@ -109,8 +111,9 @@ pub use self::{
 #[cfg(feature = "postgres")]
 pub use self::{
     contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
-    memory_store::PostgresMemoryStore, price_tick_store::PostgresPriceTickStore,
-    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
+    memory_store::PostgresMemoryStore, news_store::PostgresNewsStore,
+    price_tick_store::PostgresPriceTickStore, size_tick_store::PostgresSizeTickStore,
+    trade_store::PostgresTradeStore,
 };
 
 #[cfg(feature = "valkey")]
