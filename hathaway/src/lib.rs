@@ -23,6 +23,7 @@ mod market_data_history;
 mod market_depth;
 mod memory;
 mod memory_store;
+mod news_article;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
@@ -78,6 +79,7 @@ pub use self::{
     },
     memory::Memory,
     memory_store::{MemoryStore, TursoMemoryStore},
+    news_article::NewsArticle,
     order::{Order, OrderValue},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,

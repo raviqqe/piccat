@@ -1,17 +1,19 @@
 //! A broker client for the Interactive Brokers TWS API.
 
 mod market_depth;
+mod news;
 mod notice;
 mod order_result;
 
 use self::{
-    market_depth::market_depth_stream, notice::process_notice, order_result::convert_order_updates,
+    market_depth::market_depth_stream, news::news_article_stream, notice::process_notice,
+    order_result::convert_order_updates,
 };
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
 use crate::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
     OrderValue, Position, Tick, TickSet, TimeInForce,
-    broker_client::{MarketDepthStream, OrderResultStream},
+    broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -79,7 +81,7 @@ const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersBrokerClient {
-    client: Client,
+    client: Arc<Client>,
     account_id: String,
     cache: Arc<dyn Cache + Send + Sync>,
 }
@@ -109,7 +111,7 @@ impl InteractiveBrokersBrokerClient {
         }
 
         Ok(Self {
-            client,
+            client: Arc::new(client),
             account_id: account_id.into(),
             cache,
         })
@@ -477,6 +479,12 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                 .market_depth(&build_contract(contract), levels.try_into()?, SMART_DEPTH)
                 .await?,
         ))
+    }
+
+    async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError> {
+        debug!("subscribing to news");
+
+        news_article_stream(self.client.clone()).await
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {

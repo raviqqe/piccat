@@ -24,6 +24,8 @@ pub enum BrokerError {
     ExternalOrderNotFound(String),
     /// A job error.
     Job(JobError),
+    /// News has not been subscribed to.
+    NewsNotSubscribed,
     /// A task join error.
     Join(String),
     /// An order not found.
@@ -54,6 +56,7 @@ impl Display for BrokerError {
                 write!(formatter, "external order {id} not found")
             }
             Self::Job(error) => write!(formatter, "job: {error}"),
+            Self::NewsNotSubscribed => write!(formatter, "news not subscribed"),
             Self::Join(message) => write!(formatter, "join: {message}"),
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")

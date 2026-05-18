@@ -5,8 +5,8 @@ mod config;
 pub use self::config::ToolExecutorConfig;
 use crate::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
-    OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio, Position,
-    TotalValueCalculator,
+    NewsArticle, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio,
+    Position, TotalValueCalculator,
     agent_factory::AgentFactory,
     broker::{Broker, BrokerError},
     job::PermanentJobProcessor,
@@ -226,6 +226,10 @@ impl ToolExecutor {
             }
             ToolInput::MemoryRecallQuery(value) => {
                 ToolOutput::MemoryRecallQuery(self.recall_memory(value).await)
+            }
+            ToolInput::NewsArticleQuery => ToolOutput::NewsArticleQuery(self.news_articles().await),
+            ToolInput::NewsSubscriptionCommand => {
+                ToolOutput::NewsSubscriptionCommand(self.subscribe_news().await)
             }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
@@ -465,6 +469,18 @@ impl ToolExecutor {
         info!(key = input.key, "recalling memory");
 
         Ok(self.memory_store.get(&input.key).await?.map(Box::new))
+    }
+
+    async fn subscribe_news(&self) -> Result<(), ToolError> {
+        info!("subscribing to news");
+
+        Ok(self.broker.subscribe_news().await?)
+    }
+
+    async fn news_articles(&self) -> Result<Vec<NewsArticle>, ToolError> {
+        info!("querying news headlines");
+
+        Ok(self.broker.news_articles().await?)
     }
 
     async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
@@ -2289,6 +2305,88 @@ mod tests {
             *output.value(),
             ToolOutput::MarketDataSubscriptionCommand(Ok(()))
         );
+    }
+
+    #[tokio::test]
+    async fn execute_news_subscription_command() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-news-subscribe".into(),
+                ToolInput::NewsSubscriptionCommand,
+            ))
+            .await;
+
+        assert_eq!(*output.value(), ToolOutput::NewsSubscriptionCommand(Ok(())),);
+    }
+
+    #[tokio::test]
+    async fn execute_news_article_query() {
+        let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            .enqueue_news_articles(vec![NewsArticle::new(
+                "BZ".into(),
+                "BZ$1".into(),
+                "Hello".into(),
+                "Body".into(),
+                Utc::now(),
+            )]);
+        let (executor, _, _) =
+            create_executor_with_client(vec![], client, &opentelemetry::global::meter("hathaway"))
+                .await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-news-subscribe".into(),
+                ToolInput::NewsSubscriptionCommand,
+            ))
+            .await;
+
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-news-articles".into(),
+                    ToolInput::NewsArticleQuery,
+                ))
+                .await;
+            let ToolOutput::NewsArticleQuery(Ok(articles)) = output.value() else {
+                panic!("expected news headlines");
+            };
+            if !articles.is_empty() {
+                assert_eq!(articles[0].article_id(), "BZ$1");
+                return;
+            }
+        }
+
+        panic!("expected to receive a news headline");
+    }
+
+    #[tokio::test]
+    async fn fail_news_article_query_before_subscription() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-news-articles".into(),
+                ToolInput::NewsArticleQuery,
+            ))
+            .await;
+
+        let ToolOutput::NewsArticleQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
     }
 
     #[tokio::test]

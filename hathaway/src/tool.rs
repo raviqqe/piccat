@@ -50,7 +50,7 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 23] {
+pub(crate) fn tools() -> [Tool; 25] {
     [
         Tool {
             name: "contract_search_query",
@@ -141,6 +141,22 @@ pub(crate) fn tools() -> [Tool; 23] {
             description: "Retrieve a single memory by its key. Returns the memory if it exists \
                           and has not been deleted, or null otherwise.",
             parameters: Some(json_schema::<MemoryRecallInput>()),
+        },
+        Tool {
+            name: "news_article_query",
+            description: "Query the news headlines buffered since news_subscription_command was \
+                          last issued. Each entry includes the provider, article ID, publication \
+                          time, and headline text. The contract must have been subscribed to \
+                          news first with news_subscription_command.",
+            parameters: None,
+        },
+        Tool {
+            name: "news_subscription_command",
+            description: "Subscribe to real-time news headlines from every news provider the \
+                          broker account is entitled to so that subsequent news_article_query \
+                          calls return the latest headlines. The subscription is idempotent: \
+                          calling this while already subscribed is a no-op.",
+            parameters: None,
         },
         Tool {
             name: "order_analysis_query",
@@ -261,7 +277,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 23);
+        assert_eq!(tools().len(), 25);
     }
 
     #[test]
