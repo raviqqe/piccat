@@ -25,7 +25,7 @@ impl TotalValueCalculator {
         portfolio: &Portfolio,
     ) -> Result<BTreeMap<Currency, Decimal>, BrokerError> {
         self.broker
-            .subscribe_contracts(&portfolio.positions().keys().copied().collect())
+            .subscribe_market_data(&portfolio.positions().keys().copied().collect())
             .await?;
 
         let position_currencies = self

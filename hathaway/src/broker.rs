@@ -119,7 +119,7 @@ impl Broker {
     }
 
     /// Subscribes to market data for given contracts.
-    pub async fn subscribe_contracts(
+    pub async fn subscribe_market_data(
         &self,
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
@@ -846,7 +846,7 @@ mod tests {
         let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
         populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -880,7 +880,7 @@ mod tests {
 
         let before = Utc::now();
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
         let after = Utc::now();
@@ -932,7 +932,7 @@ mod tests {
                 create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -954,7 +954,7 @@ mod tests {
                 create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -983,7 +983,7 @@ mod tests {
                 create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1005,7 +1005,7 @@ mod tests {
                 create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1047,7 +1047,7 @@ mod tests {
             );
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1067,7 +1067,7 @@ mod tests {
                 create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1081,7 +1081,7 @@ mod tests {
             ));
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1120,7 +1120,7 @@ mod tests {
             );
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1169,7 +1169,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1218,7 +1218,7 @@ mod tests {
 
             populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1241,7 +1241,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1265,7 +1265,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1290,7 +1290,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1315,7 +1315,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1344,7 +1344,7 @@ mod tests {
             let (broker, _, price_tick_store, size_tick_store, _) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
@@ -1405,7 +1405,7 @@ mod tests {
             let (broker, _) = create_broker_with_depth(vec![]).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1777,7 +1777,7 @@ mod tests {
             let (broker, client) = create_broker_with_depth(vec![]).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1825,7 +1825,7 @@ mod tests {
             let (broker, _) = create_broker_with_depth(vec![]).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -1882,7 +1882,7 @@ mod tests {
             let (broker, _) = create_broker_with_depth(vec![]).await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             broker
@@ -2922,7 +2922,7 @@ mod tests {
         );
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
         yield_now().await;
@@ -2970,8 +2970,8 @@ mod tests {
 
         let ids = [sample_contract().id()].into();
 
-        broker.subscribe_contracts(&ids).await.unwrap();
-        broker.subscribe_contracts(&ids).await.unwrap();
+        broker.subscribe_market_data(&ids).await.unwrap();
+        broker.subscribe_market_data(&ids).await.unwrap();
 
         assert_eq!(client.subscription_count(), 1);
     }
@@ -2991,7 +2991,7 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -3003,7 +3003,7 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 
@@ -3026,7 +3026,7 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             broker
-                .subscribe_contracts(&[sample_contract().id()].into())
+                .subscribe_market_data(&[sample_contract().id()].into())
                 .await
                 .unwrap();
 

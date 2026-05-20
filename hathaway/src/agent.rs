@@ -238,7 +238,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
 
