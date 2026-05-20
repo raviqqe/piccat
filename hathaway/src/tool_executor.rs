@@ -320,7 +320,7 @@ impl ToolExecutor {
         info!(contract_id = %input.contract_id, "subscribing to market data");
 
         self.broker
-            .subscribe_contracts(&[input.contract_id].into())
+            .subscribe_market_data(&[input.contract_id].into())
             .await?;
 
         Ok(())
@@ -953,7 +953,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
 
@@ -1762,7 +1762,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
 
@@ -1860,7 +1860,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[sample_contract().id(), jpy_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id(), jpy_contract().id()].into())
             .await
             .unwrap();
 
@@ -2020,7 +2020,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[jpy_contract().id()].into())
+            .subscribe_market_data(&[jpy_contract().id()].into())
             .await
             .unwrap();
 
@@ -2222,7 +2222,7 @@ mod tests {
         ));
 
         broker
-            .subscribe_contracts(&[sample_contract().id()].into())
+            .subscribe_market_data(&[sample_contract().id()].into())
             .await
             .unwrap();
 
