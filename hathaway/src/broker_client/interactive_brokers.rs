@@ -6,7 +6,9 @@ mod notice;
 mod order_result;
 
 use self::{
-    market_depth::market_depth_stream, news::news_article_stream, notice::process_notice,
+    market_depth::market_depth_stream,
+    news::{broad_tape_news_stream, contract_news_stream},
+    notice::process_notice,
     order_result::convert_order_updates,
 };
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
@@ -484,7 +486,21 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError> {
         debug!("subscribing to news");
 
-        news_article_stream(self.client.clone()).await
+        broad_tape_news_stream(self.client.clone()).await
+    }
+
+    async fn subscribe_contract_news(
+        &self,
+        contract: &crate::Contract,
+    ) -> Result<NewsArticleStream, BrokerClientError> {
+        debug!(
+            symbol = contract.symbol(),
+            currency = %contract.currency(),
+            exchange = contract.exchange(),
+            "subscribing to contract news",
+        );
+
+        contract_news_stream(self.client.clone(), &build_contract(contract)).await
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {

@@ -25,19 +25,23 @@ pub struct StubBrokerClient {
     ticks: Mutex<Vec<Result<TickSet, BrokerClientError>>>,
     depth_updates: Mutex<Vec<Result<MarketDepthUpdate, BrokerClientError>>>,
     news_articles: Mutex<Vec<Result<NewsArticle, BrokerClientError>>>,
+    contract_news_articles: Mutex<Vec<Result<NewsArticle, BrokerClientError>>>,
     submitted_orders: Mutex<Vec<Order>>,
     cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
+    contract_news_subscribers: Mutex<Vec<String>>,
     submissions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
     depth_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
+    contract_news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     close_streams_after_items: bool,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
+    contract_news_subscription_count: AtomicUsize,
 }
 
 impl StubBrokerClient {
@@ -52,19 +56,23 @@ impl StubBrokerClient {
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
             depth_updates: Default::default(),
             news_articles: Default::default(),
+            contract_news_articles: Default::default(),
             submitted_orders: Default::default(),
             cancelled_orders: Default::default(),
             analyzed_orders: Default::default(),
+            contract_news_subscribers: Default::default(),
             submissions: Default::default(),
             analyses: Default::default(),
             cancellations: Default::default(),
             order_results: Default::default(),
             depth_subscriptions: Default::default(),
             news_subscriptions: Default::default(),
+            contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
+            contract_news_subscription_count: Default::default(),
         }
     }
 
@@ -128,6 +136,41 @@ impl StubBrokerClient {
 
     pub fn news_subscription_count(&self) -> usize {
         self.news_subscription_count.load(Ordering::Relaxed)
+    }
+
+    /// Queues news articles to be drained by the next contract news
+    /// subscription.
+    pub fn enqueue_contract_news_articles(mut self, articles: Vec<NewsArticle>) -> Self {
+        self.contract_news_articles
+            .get_mut()
+            .extend(articles.into_iter().map(Ok));
+        self
+    }
+
+    /// Queues an error to surface from the next contract news subscription
+    /// stream.
+    pub fn enqueue_contract_news_stream_error(mut self, error: BrokerClientError) -> Self {
+        self.contract_news_articles.get_mut().push(Err(error));
+        self
+    }
+
+    /// Queues a result to surface from the next contract news subscription
+    /// request.
+    pub fn enqueue_contract_news_subscription(
+        mut self,
+        result: Result<(), BrokerClientError>,
+    ) -> Self {
+        self.contract_news_subscriptions.get_mut().push_back(result);
+        self
+    }
+
+    pub fn contract_news_subscription_count(&self) -> usize {
+        self.contract_news_subscription_count
+            .load(Ordering::Relaxed)
+    }
+
+    pub async fn contract_news_subscribers(&self) -> Vec<String> {
+        self.contract_news_subscribers.lock().await.clone()
     }
 
     /// Queues a result to surface from the next order submission.
@@ -253,6 +296,32 @@ impl BrokerClient for StubBrokerClient {
             .unwrap_or(Ok(()))?;
 
         let items = stream::iter(take(&mut *self.news_articles.lock().await));
+
+        Ok(if self.close_streams_after_items {
+            Box::pin(items)
+        } else {
+            Box::pin(items.chain(stream::pending()))
+        })
+    }
+
+    async fn subscribe_contract_news(
+        &self,
+        contract: &Contract,
+    ) -> Result<NewsArticleStream, BrokerClientError> {
+        self.contract_news_subscription_count
+            .fetch_add(1, Ordering::Relaxed);
+        self.contract_news_subscribers
+            .lock()
+            .await
+            .push(contract.symbol().into());
+
+        self.contract_news_subscriptions
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or(Ok(()))?;
+
+        let items = stream::iter(take(&mut *self.contract_news_articles.lock().await));
 
         Ok(if self.close_streams_after_items {
             Box::pin(items)

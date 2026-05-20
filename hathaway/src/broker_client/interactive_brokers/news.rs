@@ -5,36 +5,79 @@ use crate::{
 use alloc::sync::Arc;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::DateTime;
-use futures::{future::try_join_all, stream, stream::select_all};
+use futures::{Stream, future::try_join_all, stream, stream::select_all};
 use ibapi::{
     Client,
-    news::{ArticleType, NewsArticle as IbNewsArticle},
+    contracts::Contract,
+    news::{ArticleType, NewsArticle as IbNewsArticle, NewsProvider},
+    subscriptions::Subscription,
 };
 use tokio::task::spawn_blocking;
 
-pub async fn news_article_stream(
+pub async fn broad_tape_news_stream(
     client: Arc<Client>,
 ) -> Result<NewsArticleStream, BrokerClientError> {
     Ok(Box::pin(select_all(
-        try_join_all(client.news_providers().await?.iter().map(|provider| async {
-            Ok::<_, BrokerClientError>(Box::pin(stream::unfold(
-                (
-                    client.clone(),
-                    client.broad_tape_news(&provider.code).await?,
-                ),
-                |(client, mut subscription)| async move {
-                    Some((
-                        match subscription.next().await? {
-                            Ok(article) => convert_article(&client, article).await,
-                            Err(error) => Err(error.into()),
-                        },
-                        (client, subscription),
-                    ))
-                },
-            )) as NewsArticleStream)
-        }))
+        try_join_all(
+            client
+                .news_providers()
+                .await?
+                .iter()
+                .map(|provider| broad_tape_subscription(client.clone(), provider)),
+        )
         .await?,
     )))
+}
+
+pub async fn contract_news_stream(
+    client: Arc<Client>,
+    contract: &Contract,
+) -> Result<NewsArticleStream, BrokerClientError> {
+    let provider_codes = client
+        .news_providers()
+        .await?
+        .into_iter()
+        .map(|provider| provider.code)
+        .collect::<Vec<_>>();
+    let subscription = client
+        .contract_news(
+            contract,
+            &provider_codes
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        )
+        .await?;
+
+    Ok(Box::pin(article_stream(client, subscription)))
+}
+
+async fn broad_tape_subscription(
+    client: Arc<Client>,
+    provider: &NewsProvider,
+) -> Result<NewsArticleStream, BrokerClientError> {
+    Ok(Box::pin(article_stream(
+        client.clone(),
+        client.broad_tape_news(&provider.code).await?,
+    )))
+}
+
+fn article_stream(
+    client: Arc<Client>,
+    subscription: Subscription<IbNewsArticle>,
+) -> impl Stream<Item = Result<NewsArticle, BrokerClientError>> + Send {
+    stream::unfold(
+        (client, subscription),
+        |(client, mut subscription)| async move {
+            Some((
+                match subscription.next().await? {
+                    Ok(article) => convert_article(&client, article).await,
+                    Err(error) => Err(error.into()),
+                },
+                (client, subscription),
+            ))
+        },
+    )
 }
 
 async fn convert_article(

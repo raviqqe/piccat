@@ -76,6 +76,12 @@ pub trait BrokerClient {
     /// Subscribes to news.
     async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError>;
 
+    /// Subscribes to news for a contract.
+    async fn subscribe_contract_news(
+        &self,
+        contract: &Contract,
+    ) -> Result<NewsArticleStream, BrokerClientError>;
+
     /// Submits an order.
     async fn submit_order(
         &self,

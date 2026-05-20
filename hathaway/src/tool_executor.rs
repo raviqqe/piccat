@@ -13,13 +13,13 @@ use crate::{
     memory_store::MemoryStore,
     timer::Timer,
     tool::{
-        ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
-        MarketDataSubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
-        MemoryRecallInput, OrderCancellationInput, OrderResultInput, OrderResultListInput,
-        OrderResultOutput, OrderSubmissionInput, SleepInput, SubAgentMessageInput,
-        SubAgentStartInput, SubAgentStartOutput, SubAgentStopInput, ToolCall, ToolError, ToolInput,
-        ToolOutput,
+        ContractNewsArticleInput, ContractNewsSubscriptionInput, ContractResolutionInput,
+        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
+        MarketDepthInput, MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput,
+        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
+        SleepInput, SubAgentMessageInput, SubAgentStartInput, SubAgentStartOutput,
+        SubAgentStopInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -189,6 +189,14 @@ impl ToolExecutor {
         let start_time = Instant::now();
 
         let output = match input.value() {
+            ToolInput::ContractNewsArticleQuery(value) => {
+                ToolOutput::ContractNewsArticleQuery(self.contract_news_articles(value).await)
+            }
+            ToolInput::ContractNewsSubscriptionCommand(value) => {
+                ToolOutput::ContractNewsSubscriptionCommand(
+                    self.subscribe_contract_news(value).await,
+                )
+            }
             ToolInput::ContractSearchQuery(value) => {
                 ToolOutput::ContractSearchQuery(self.contracts(value).await)
             }
@@ -481,6 +489,30 @@ impl ToolExecutor {
         info!("querying news headlines");
 
         Ok(self.broker.news_articles().await?)
+    }
+
+    async fn subscribe_contract_news(
+        &self,
+        input: &ContractNewsSubscriptionInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "subscribing to contract news");
+
+        Ok(self
+            .broker
+            .subscribe_contract_news(input.contract_id)
+            .await?)
+    }
+
+    async fn contract_news_articles(
+        &self,
+        input: &ContractNewsArticleInput,
+    ) -> Result<Vec<NewsArticle>, ToolError> {
+        info!(contract_id = %input.contract_id, "querying contract news headlines");
+
+        Ok(self
+            .broker
+            .contract_news_articles(input.contract_id)
+            .await?)
     }
 
     async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
@@ -2402,6 +2434,102 @@ mod tests {
             .await;
 
         let ToolOutput::NewsArticleQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::Broker(_)));
+    }
+
+    #[tokio::test]
+    async fn execute_contract_news_subscription_command() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-contract-news-subscribe".into(),
+                ToolInput::ContractNewsSubscriptionCommand(
+                    crate::tool::ContractNewsSubscriptionInput {
+                        contract_id: sample_contract().id(),
+                    },
+                ),
+            ))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::ContractNewsSubscriptionCommand(Ok(())),
+        );
+    }
+
+    #[tokio::test]
+    async fn execute_contract_news_article_query() {
+        let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            .enqueue_contract_news_articles(vec![NewsArticle::new(
+                "BZ".into(),
+                "Hello".into(),
+                "Body".into(),
+                Utc::now(),
+            )]);
+        let (executor, _, _) =
+            create_executor_with_client(vec![], client, &opentelemetry::global::meter("hathaway"))
+                .await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-contract-news-subscribe".into(),
+                ToolInput::ContractNewsSubscriptionCommand(
+                    crate::tool::ContractNewsSubscriptionInput {
+                        contract_id: sample_contract().id(),
+                    },
+                ),
+            ))
+            .await;
+
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-contract-news-articles".into(),
+                    ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
+                        contract_id: sample_contract().id(),
+                    }),
+                ))
+                .await;
+            let ToolOutput::ContractNewsArticleQuery(Ok(articles)) = output.value() else {
+                panic!("expected contract news headlines");
+            };
+            if !articles.is_empty() {
+                assert_eq!(articles[0].headline(), "Hello");
+                return;
+            }
+        }
+
+        panic!("expected to receive a contract news headline");
+    }
+
+    #[tokio::test]
+    async fn fail_contract_news_article_query_before_subscription() {
+        let (executor, _, _) = create_executor_with_client(
+            vec![],
+            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            &opentelemetry::global::meter("hathaway"),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-contract-news-articles".into(),
+                ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
+                    contract_id: sample_contract().id(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ContractNewsArticleQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(matches!(error, ToolError::Broker(_)));
