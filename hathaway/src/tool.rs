@@ -12,9 +12,9 @@ pub use self::{
         ContractNewsArticleInput, ContractNewsSubscriptionInput, ContractResolutionInput,
         ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
         MarketDepthInput, MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput,
-        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput,
-        SubAgentMessageInput, SubAgentStartInput, SubAgentStopInput, ToolInput,
+        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, NewsArticleInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderSubmissionInput,
+        SleepInput, SubAgentMessageInput, SubAgentStartInput, SubAgentStopInput, ToolInput,
     },
     output::{OrderResultOutput, SubAgentStartOutput, ToolOutput},
 };
@@ -50,15 +50,14 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 27] {
+pub(crate) fn tools() -> [Tool; 26] {
     [
         Tool {
             name: "contract_news_article_query",
-            description: "Query the news headlines buffered for a single contract since \
-                          contract_news_subscription_command was last issued for it. Each entry \
-                          includes the provider, publication time, headline, and body. The contract \
-                          must have been subscribed to contract news first with \
-                          contract_news_subscription_command.",
+            description: "Query the news headlines for a single contract within a recent look-back \
+                          window. Each entry includes the provider, publication time, headline, \
+                          and body. The contract must have been subscribed to contract news first \
+                          with contract_news_subscription_command.",
             parameters: Some(json_schema::<ContractNewsArticleInput>()),
         },
         Tool {
@@ -68,8 +67,7 @@ pub(crate) fn tools() -> [Tool; 27] {
                           contract_news_article_query calls return the latest headlines for that \
                           contract. The subscription is idempotent: calling this for a contract \
                           that is already subscribed is a no-op. Contract news is independent from \
-                          the global feed started by news_subscription_command and may require a \
-                          separate broker entitlement.",
+                          the broad tape and may require a separate broker entitlement.",
             parameters: Some(json_schema::<ContractNewsSubscriptionInput>()),
         },
         Tool {
@@ -164,19 +162,10 @@ pub(crate) fn tools() -> [Tool; 27] {
         },
         Tool {
             name: "news_article_query",
-            description: "Query the news headlines buffered since news_subscription_command was \
-                          last issued. Each entry includes the provider, article ID, publication \
-                          time, and headline text. The contract must have been subscribed to \
-                          news first with news_subscription_command.",
-            parameters: None,
-        },
-        Tool {
-            name: "news_subscription_command",
-            description: "Subscribe to real-time news headlines from every news provider the \
-                          broker account is entitled to so that subsequent news_article_query \
-                          calls return the latest headlines. The subscription is idempotent: \
-                          calling this while already subscribed is a no-op.",
-            parameters: None,
+            description: "Query the news headlines from the broad tape within a recent look-back \
+                          window. Each entry includes the provider, article ID, publication time, \
+                          and headline text.",
+            parameters: Some(json_schema::<NewsArticleInput>()),
         },
         Tool {
             name: "order_analysis_query",
@@ -297,7 +286,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 27);
+        assert_eq!(tools().len(), 26);
     }
 
     #[test]

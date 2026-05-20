@@ -16,14 +16,16 @@ use crate::{
         ContractNewsArticleInput, ContractNewsSubscriptionInput, ContractResolutionInput,
         ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
         MarketDepthInput, MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput,
-        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
-        SleepInput, SubAgentMessageInput, SubAgentStartInput, SubAgentStartOutput,
-        SubAgentStopInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, NewsArticleInput,
+        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
+        OrderSubmissionInput, SleepInput, SubAgentMessageInput, SubAgentStartInput,
+        SubAgentStartOutput, SubAgentStopInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
 use alloc::{collections::BTreeMap, sync::Arc};
+use chrono::{DateTime, Utc};
+use core::time::Duration;
 use futures::{Stream, StreamExt, future::try_join_all, pin_mut};
 use opentelemetry::{
     KeyValue,
@@ -235,7 +237,9 @@ impl ToolExecutor {
             ToolInput::MemoryRecallQuery(value) => {
                 ToolOutput::MemoryRecallQuery(self.recall_memory(value).await)
             }
-            ToolInput::NewsArticleQuery => ToolOutput::NewsArticleQuery(self.news_articles().await),
+            ToolInput::NewsArticleQuery(value) => {
+                ToolOutput::NewsArticleQuery(self.news_articles(value).await)
+            }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
             }
@@ -337,11 +341,7 @@ impl ToolExecutor {
             .broker
             .market_data_history(
                 input.contract_id,
-                self.timer
-                    .now()
-                    .await
-                    .checked_sub_signed(chrono::Duration::from_std(input.duration)?)
-                    .ok_or(ToolError::LookBackOverflow)?,
+                self.since(input.duration).await?,
                 &input.price_tick_types.iter().copied().collect::<Vec<_>>(),
                 &input.size_tick_types.iter().copied().collect::<Vec<_>>(),
             )
@@ -434,14 +434,9 @@ impl ToolExecutor {
             "querying recent order results"
         );
 
-        let to = self.timer.now().await;
-        let from = to
-            .checked_sub_signed(chrono::Duration::from_std(input.duration)?)
-            .ok_or(ToolError::LookBackOverflow)?;
-
         Ok(self
             .trade_store
-            .order_results(from, to)
+            .order_results(self.since(input.duration).await?, self.timer.now().await)
             .await?
             .into_iter()
             .map(|(order, result)| OrderResultOutput {
@@ -476,10 +471,16 @@ impl ToolExecutor {
         Ok(self.memory_store.get(&input.key).await?.map(Box::new))
     }
 
-    async fn news_articles(&self) -> Result<Vec<NewsArticle>, ToolError> {
-        info!("querying news headlines");
+    async fn news_articles(&self, input: &NewsArticleInput) -> Result<Vec<NewsArticle>, ToolError> {
+        info!(
+            duration = input.duration.as_secs(),
+            "querying news headlines"
+        );
 
-        Ok(self.broker.news_articles().await?)
+        Ok(self
+            .broker
+            .news_articles(self.since(input.duration).await?)
+            .await?)
     }
 
     async fn subscribe_contract_news(
@@ -498,12 +499,24 @@ impl ToolExecutor {
         &self,
         input: &ContractNewsArticleInput,
     ) -> Result<Vec<NewsArticle>, ToolError> {
-        info!(contract_id = %input.contract_id, "querying contract news headlines");
+        info!(
+            contract_id = %input.contract_id,
+            duration = input.duration.as_secs(),
+            "querying contract news headlines",
+        );
 
         Ok(self
             .broker
-            .contract_news_articles(input.contract_id)
+            .contract_news_articles(input.contract_id, self.since(input.duration).await?)
             .await?)
+    }
+
+    async fn since(&self, duration: Duration) -> Result<DateTime<Utc>, ToolError> {
+        self.timer
+            .now()
+            .await
+            .checked_sub_signed(chrono::Duration::from_std(duration)?)
+            .ok_or(ToolError::LookBackOverflow)
     }
 
     async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
@@ -2395,7 +2408,9 @@ mod tests {
             let output = executor
                 .execute(&ToolCall::new(
                     "call-news-articles".into(),
-                    ToolInput::NewsArticleQuery,
+                    ToolInput::NewsArticleQuery(crate::tool::NewsArticleInput {
+                        duration: Duration::from_secs(3_600),
+                    }),
                 ))
                 .await;
             let ToolOutput::NewsArticleQuery(Ok(articles)) = output.value() else {
@@ -2408,6 +2423,25 @@ mod tests {
         }
 
         panic!("expected to receive a news headline");
+    }
+
+    #[tokio::test]
+    async fn reject_news_article_query_duration_overflow() {
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-news-articles-overflow".into(),
+                ToolInput::NewsArticleQuery(crate::tool::NewsArticleInput {
+                    duration: Duration::MAX,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::NewsArticleQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::OutOfRange(_)));
     }
 
     #[tokio::test]
@@ -2467,6 +2501,7 @@ mod tests {
                     "call-contract-news-articles".into(),
                     ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
                         contract_id: sample_contract().id(),
+                        duration: Duration::from_secs(3_600),
                     }),
                 ))
                 .await;
@@ -2483,6 +2518,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_contract_news_article_query_duration_overflow() {
+        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+
+        executor
+            .execute(&ToolCall::new(
+                "call-contract-news-subscribe".into(),
+                ToolInput::ContractNewsSubscriptionCommand(
+                    crate::tool::ContractNewsSubscriptionInput {
+                        contract_id: sample_contract().id(),
+                    },
+                ),
+            ))
+            .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-contract-news-articles-overflow".into(),
+                ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
+                    contract_id: sample_contract().id(),
+                    duration: Duration::MAX,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ContractNewsArticleQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(matches!(error, ToolError::OutOfRange(_)));
+    }
+
+    #[tokio::test]
     async fn fail_contract_news_article_query_before_subscription() {
         let (executor, _, _) = create_executor_with_client(
             vec![],
@@ -2496,6 +2562,7 @@ mod tests {
                 "call-contract-news-articles".into(),
                 ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
                     contract_id: sample_contract().id(),
+                    duration: Duration::from_secs(3_600),
                 }),
             ))
             .await;

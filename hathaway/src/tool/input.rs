@@ -10,8 +10,8 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
-    /// Queries the news headlines buffered for a contract since the contract
-    /// news subscription started.
+    /// Queries the news headlines for a contract within a recent look-back
+    /// window.
     ContractNewsArticleQuery(ContractNewsArticleInput),
     /// Subscribes to news for a single contract from every provider the
     /// account is entitled to.
@@ -40,9 +40,9 @@ pub enum ToolInput {
     MemoryKeyListQuery,
     /// Recalls a memory by key.
     MemoryRecallQuery(MemoryRecallInput),
-    /// Queries the news headlines buffered since the news subscription
-    /// started.
-    NewsArticleQuery,
+    /// Queries the news headlines from the broad tape within a recent
+    /// look-back window.
+    NewsArticleQuery(NewsArticleInput),
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -85,7 +85,7 @@ impl ToolInput {
             Self::MemoryDeletionCommand(_) => "memory_deletion_command",
             Self::MemoryKeyListQuery => "memory_key_list_query",
             Self::MemoryRecallQuery(_) => "memory_recall_query",
-            Self::NewsArticleQuery => "news_article_query",
+            Self::NewsArticleQuery(_) => "news_article_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",
@@ -106,6 +106,15 @@ impl ToolInput {
 pub struct ContractNewsArticleInput {
     /// A contract ID to fetch news headlines for.
     pub contract_id: ContractId,
+    /// A look-back window measured from the current time.
+    pub duration: Duration,
+}
+
+/// A news article input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct NewsArticleInput {
+    /// A look-back window measured from the current time.
+    pub duration: Duration,
 }
 
 /// A contract news subscription input.
@@ -295,9 +304,17 @@ mod tests {
         assert_eq!(
             ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
                 contract_id: ContractId::new(1),
+                duration: Duration::ZERO,
             })
             .name(),
             "contract_news_article_query",
+        );
+        assert_eq!(
+            ToolInput::NewsArticleQuery(NewsArticleInput {
+                duration: Duration::ZERO,
+            })
+            .name(),
+            "news_article_query",
         );
         assert_eq!(
             ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {

@@ -155,7 +155,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "memory_recall_query" => Ok(ToolInput::MemoryRecallQuery(serde_json::from_str(
             arguments,
         )?)),
-        "news_article_query" => Ok(ToolInput::NewsArticleQuery),
+        "news_article_query" => Ok(ToolInput::NewsArticleQuery(serde_json::from_str(
+            arguments,
+        )?)),
         "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -583,9 +585,30 @@ mod tests {
         use crate::tool::ContractNewsArticleInput;
 
         assert_eq!(
-            deserialize_input("contract_news_article_query", r#"{"contract_id": 9}"#,).unwrap(),
+            deserialize_input(
+                "contract_news_article_query",
+                r#"{"contract_id": 9, "duration": {"secs": 3600, "nanos": 0}}"#,
+            )
+            .unwrap(),
             ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
                 contract_id: ContractId::new(9),
+                duration: Duration::from_secs(3_600),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_news_article_query_input() {
+        use crate::tool::NewsArticleInput;
+
+        assert_eq!(
+            deserialize_input(
+                "news_article_query",
+                r#"{"duration": {"secs": 3600, "nanos": 0}}"#,
+            )
+            .unwrap(),
+            ToolInput::NewsArticleQuery(NewsArticleInput {
+                duration: Duration::from_secs(3_600),
             }),
         );
     }

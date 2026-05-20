@@ -49,7 +49,6 @@ pub struct Broker {
     timer: Arc<dyn Timer + Send + Sync>,
     market_data_subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
     market_depth_subscriptions: Arc<HashMap<ContractId, MarketDepthSubscription>>,
-    news_subscribed_at: DateTime<Utc>,
     contract_news_subscriptions: Arc<HashMap<ContractId, NewsSubscription>>,
 }
 
@@ -67,7 +66,6 @@ impl Broker {
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Result<Self, BrokerError> {
         let mut stream = client.subscribe_news().await?;
-        let news_subscribed_at = timer.now().await;
 
         transient_job_processor.spawn({
             let news_store = news_store.clone();
@@ -92,7 +90,6 @@ impl Broker {
             timer,
             market_data_subscriptions: Default::default(),
             market_depth_subscriptions: Default::default(),
-            news_subscribed_at,
             contract_news_subscriptions: Default::default(),
         })
     }
@@ -274,9 +271,11 @@ impl Broker {
     }
 
     /// Returns news articles.
-    // TODO Add the `since` parameter.
-    pub async fn news_articles(&self) -> Result<Vec<NewsArticle>, BrokerError> {
-        Ok(self.news_store.latest(self.news_subscribed_at).await?)
+    pub async fn news_articles(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<NewsArticle>, BrokerError> {
+        Ok(self.news_store.latest(since).await?)
     }
 
     /// Subscribes to news for a contract.
@@ -327,24 +326,23 @@ impl Broker {
             }
         })?;
 
-        entry.insert_entry(NewsSubscription::new(self.timer.now().await));
+        entry.insert_entry(NewsSubscription::new());
 
         Ok(())
     }
 
-    /// Returns news articles.
-    // TODO Add the `since` parameter.
+    /// Returns news articles for a contract.
     pub async fn contract_news_articles(
         &self,
         contract_id: ContractId,
+        since: DateTime<Utc>,
     ) -> Result<Vec<NewsArticle>, BrokerError> {
-        let since = self
-            .contract_news_subscriptions
+        self.contract_news_subscriptions
             .read_async(&contract_id, |_, subscription| {
-                subscription.error().cloned().map_or_else(
-                    || Ok(subscription.subscribed_at()),
-                    |error| Err(BrokerError::from(error)),
-                )
+                subscription
+                    .error()
+                    .cloned()
+                    .map_or(Ok(()), |error| Err(BrokerError::from(error)))
             })
             .await
             .ok_or(BrokerError::ContractNewsNotSubscribed(contract_id))??;
@@ -1895,7 +1893,13 @@ mod tests {
         async fn return_empty_buffer_after_construction() {
             let (broker, _, _) = create_broker_with_news(vec![]).await;
 
-            assert!(broker.news_articles().await.unwrap().is_empty());
+            assert!(
+                broker
+                    .news_articles(DateTime::<Utc>::MIN_UTC)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+            );
         }
 
         #[tokio::test]
@@ -1907,7 +1911,10 @@ mod tests {
                 yield_now().await;
             }
 
-            let articles = broker.news_articles().await.unwrap();
+            let articles = broker
+                .news_articles(DateTime::<Utc>::MIN_UTC)
+                .await
+                .unwrap();
 
             assert_eq!(articles.len(), 2);
             assert_eq!(articles[0].headline(), "1");
@@ -2024,7 +2031,9 @@ mod tests {
             let (broker, _, _) = create_broker_with_contract_news(vec![]).await;
 
             assert_eq!(
-                broker.contract_news_articles(sample_contract().id()).await,
+                broker
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
                 Err(BrokerError::ContractNewsNotSubscribed(
                     sample_contract().id()
                 )),
@@ -2042,7 +2051,7 @@ mod tests {
 
             assert!(
                 broker
-                    .contract_news_articles(sample_contract().id())
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
                     .await
                     .unwrap()
                     .is_empty(),
@@ -2065,7 +2074,7 @@ mod tests {
             }
 
             let articles = broker
-                .contract_news_articles(sample_contract().id())
+                .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
                 .await
                 .unwrap();
 
@@ -2138,7 +2147,7 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .news_articles()
+                    .news_articles(DateTime::<Utc>::MIN_UTC)
                     .await
                     .unwrap()
                     .iter()
@@ -2148,7 +2157,7 @@ mod tests {
             );
             assert_eq!(
                 broker
-                    .contract_news_articles(sample_contract().id())
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
                     .await
                     .unwrap()
                     .iter()
@@ -2222,7 +2231,9 @@ mod tests {
             }
 
             assert!(matches!(
-                broker.contract_news_articles(sample_contract().id()).await,
+                broker
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
                 Err(BrokerError::Client(_)),
             ));
         }
@@ -2261,7 +2272,9 @@ mod tests {
             }
 
             assert!(matches!(
-                broker.contract_news_articles(sample_contract().id()).await,
+                broker
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
                 Err(BrokerError::Client(_)),
             ));
 
@@ -2272,7 +2285,7 @@ mod tests {
 
             assert!(
                 broker
-                    .contract_news_articles(sample_contract().id())
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
                     .await
                     .unwrap()
                     .is_empty(),
@@ -2314,7 +2327,9 @@ mod tests {
             }
 
             assert!(matches!(
-                broker.contract_news_articles(sample_contract().id()).await,
+                broker
+                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
                 Err(BrokerError::Client(_)),
             ));
             assert!(
