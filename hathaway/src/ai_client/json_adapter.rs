@@ -86,6 +86,8 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
+        ToolOutput::ContractNewsArticleQuery(value) => serde_json::to_string(value),
+        ToolOutput::ContractNewsSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractSearchQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
@@ -116,6 +118,12 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
+        "contract_news_article_query" => Ok(ToolInput::ContractNewsArticleQuery(
+            serde_json::from_str(arguments)?,
+        )),
+        "contract_news_subscription_command" => Ok(ToolInput::ContractNewsSubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "contract_search_query" => Ok(ToolInput::ContractSearchQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -552,6 +560,34 @@ mod tests {
             deserialize_input("market_data_subscription_command", r#"{"contract_id": 7}"#).unwrap(),
             ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
                 contract_id: ContractId::new(7),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_contract_news_subscription_command_input() {
+        use crate::tool::ContractNewsSubscriptionInput;
+
+        assert_eq!(
+            deserialize_input(
+                "contract_news_subscription_command",
+                r#"{"contract_id": 9}"#,
+            )
+            .unwrap(),
+            ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
+                contract_id: ContractId::new(9),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_contract_news_article_query_input() {
+        use crate::tool::ContractNewsArticleInput;
+
+        assert_eq!(
+            deserialize_input("contract_news_article_query", r#"{"contract_id": 9}"#,).unwrap(),
+            ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                contract_id: ContractId::new(9),
             }),
         );
     }

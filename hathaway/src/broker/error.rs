@@ -26,6 +26,8 @@ pub enum BrokerError {
     Job(JobError),
     /// News has not been subscribed to.
     NewsNotSubscribed,
+    /// Contract news has not been subscribed to.
+    ContractNewsNotSubscribed(ContractId),
     /// A task join error.
     Join(String),
     /// An order not found.
@@ -57,6 +59,9 @@ impl Display for BrokerError {
             }
             Self::Job(error) => write!(formatter, "job: {error}"),
             Self::NewsNotSubscribed => write!(formatter, "news not subscribed"),
+            Self::ContractNewsNotSubscribed(contract_id) => {
+                write!(formatter, "contract {contract_id} news not subscribed")
+            }
             Self::Join(message) => write!(formatter, "join: {message}"),
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
@@ -135,6 +140,14 @@ mod tests {
         assert_eq!(
             BrokerError::ContractNotSubscribed(ContractId::new(42)).to_string(),
             "contract 42 not subscribed",
+        );
+    }
+
+    #[test]
+    fn display_contract_news_not_subscribed() {
+        assert_eq!(
+            BrokerError::ContractNewsNotSubscribed(ContractId::new(42)).to_string(),
+            "contract 42 news not subscribed",
         );
     }
 

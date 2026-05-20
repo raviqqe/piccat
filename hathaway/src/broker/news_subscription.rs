@@ -32,11 +32,6 @@ impl NewsSubscription {
     pub fn set_error(&mut self, error: BrokerClientError) {
         self.error = Some(error);
     }
-
-    #[cfg(test)]
-    pub fn is_finished(&self) -> bool {
-        self.handle.as_ref().is_some_and(AbortHandle::is_finished)
-    }
 }
 
 impl Drop for NewsSubscription {

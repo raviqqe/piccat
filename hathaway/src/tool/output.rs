@@ -14,6 +14,10 @@ use uuid::Uuid;
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolOutput {
+    /// Recent news article headlines scoped to a contract.
+    ContractNewsArticleQuery(Result<Vec<NewsArticle>, ToolError>),
+    /// A contract news subscription.
+    ContractNewsSubscriptionCommand(Result<(), ToolError>),
     /// Contracts.
     ContractSearchQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
@@ -70,7 +74,9 @@ impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::ContractSearchQuery(Err(error))
+            Self::ContractNewsArticleQuery(Err(error))
+            | Self::ContractNewsSubscriptionCommand(Err(error))
+            | Self::ContractSearchQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
@@ -95,7 +101,9 @@ impl ToolOutput {
             | Self::SubAgentStartCommand(Err(error))
             | Self::SubAgentStopCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
-            Self::ContractSearchQuery(Ok(_))
+            Self::ContractNewsArticleQuery(Ok(_))
+            | Self::ContractNewsSubscriptionCommand(Ok(_))
+            | Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))

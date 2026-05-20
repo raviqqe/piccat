@@ -10,6 +10,12 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
+    /// Queries the news headlines buffered for a contract since the contract
+    /// news subscription started.
+    ContractNewsArticleQuery(ContractNewsArticleInput),
+    /// Subscribes to news for a single contract from every provider the
+    /// account is entitled to.
+    ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput),
     /// Searches contracts by a symbol and a currency.
     ContractSearchQuery(ContractSearchInput),
     /// Queries a contract by an ID.
@@ -67,6 +73,8 @@ impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
+            Self::ContractNewsSubscriptionCommand(_) => "contract_news_subscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
@@ -94,6 +102,20 @@ impl ToolInput {
             Self::TotalValueQuery => "total_value_query",
         }
     }
+}
+
+/// A contract news article input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ContractNewsArticleInput {
+    /// A contract ID to fetch news headlines for.
+    pub contract_id: ContractId,
+}
+
+/// A contract news subscription input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ContractNewsSubscriptionInput {
+    /// A contract ID to subscribe to news for.
+    pub contract_id: ContractId,
 }
 
 /// A contract search input.
@@ -273,6 +295,20 @@ mod tests {
 
     #[test]
     fn query_tool_name() {
+        assert_eq!(
+            ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "contract_news_article_query",
+        );
+        assert_eq!(
+            ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "contract_news_subscription_command",
+        );
         assert_eq!(ToolInput::PortfolioQuery.name(), "portfolio_query");
         assert_eq!(ToolInput::TotalValueQuery.name(), "total_value_query");
         assert_eq!(
