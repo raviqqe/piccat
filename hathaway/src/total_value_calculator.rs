@@ -100,19 +100,23 @@ mod tests {
         let timer = Arc::new(ClockTimer::new());
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-            Arc::new(TursoContractStore::new(database.clone())),
-            price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
-                timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer,
-        ));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
+                Arc::new(TursoContractStore::new(database.clone())),
+                price_tick_store.clone(),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            )
+            .await
+            .unwrap(),
+        );
 
         (broker, price_tick_store)
     }

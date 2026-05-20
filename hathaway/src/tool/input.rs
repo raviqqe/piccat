@@ -43,8 +43,6 @@ pub enum ToolInput {
     /// Queries the news headlines buffered since the news subscription
     /// started.
     NewsArticleQuery,
-    /// Subscribes to news from every provider the account is entitled to.
-    NewsSubscriptionCommand,
     /// Analyzes a trade order without submitting it to the broker.
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
@@ -88,7 +86,6 @@ impl ToolInput {
             Self::MemoryKeyListQuery => "memory_key_list_query",
             Self::MemoryRecallQuery(_) => "memory_recall_query",
             Self::NewsArticleQuery => "news_article_query",
-            Self::NewsSubscriptionCommand => "news_subscription_command",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
             Self::OrderResultListQuery(_) => "order_result_list_query",

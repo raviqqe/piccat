@@ -226,16 +226,20 @@ mod tests {
         ));
         let news_store = Arc::new(TursoNewsStore::new(database, timer.clone()));
 
-        let broker = Arc::new(Broker::new(
-            client.clone(),
-            Arc::new(contract_store),
-            price_tick_store.clone(),
-            size_tick_store.clone(),
-            external_order_store,
-            news_store,
-            Arc::new(TransientJobProcessor::new()),
-            timer,
-        ));
+        let broker = Arc::new(
+            Broker::try_new(
+                client.clone(),
+                Arc::new(contract_store),
+                price_tick_store.clone(),
+                size_tick_store.clone(),
+                external_order_store,
+                news_store,
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[sample_contract().id()].into())

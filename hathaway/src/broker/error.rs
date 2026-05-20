@@ -16,6 +16,8 @@ use uuid::Uuid;
 pub enum BrokerError {
     /// A broker client error.
     Client(BrokerClientError),
+    /// Contract news has not been subscribed to.
+    ContractNewsNotSubscribed(ContractId),
     /// A contract not available at the broker.
     ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
@@ -24,12 +26,10 @@ pub enum BrokerError {
     ExternalOrderNotFound(String),
     /// A job error.
     Job(JobError),
-    /// News has not been subscribed to.
-    NewsNotSubscribed,
-    /// Contract news has not been subscribed to.
-    ContractNewsNotSubscribed(ContractId),
     /// A task join error.
     Join(String),
+    /// The broad tape news stream from the broker client ended unexpectedly.
+    NewsStreamEnded,
     /// An order not found.
     OrderNotFound(Uuid),
     /// A portfolio error.
@@ -44,6 +44,9 @@ impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::Client(error) => write!(formatter, "{error}"),
+            Self::ContractNewsNotSubscribed(contract_id) => {
+                write!(formatter, "contract {contract_id} news not subscribed")
+            }
             Self::ContractNotAvailable(value) => write!(
                 formatter,
                 "contract {} ({}/{}) not available",
@@ -58,11 +61,8 @@ impl Display for BrokerError {
                 write!(formatter, "external order {id} not found")
             }
             Self::Job(error) => write!(formatter, "job: {error}"),
-            Self::NewsNotSubscribed => write!(formatter, "news not subscribed"),
-            Self::ContractNewsNotSubscribed(contract_id) => {
-                write!(formatter, "contract {contract_id} news not subscribed")
-            }
             Self::Join(message) => write!(formatter, "join: {message}"),
+            Self::NewsStreamEnded => write!(formatter, "news stream ended"),
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
             }
@@ -115,10 +115,10 @@ mod tests {
     }
 
     #[test]
-    fn display_store() {
+    fn display_contract_news_not_subscribed() {
         assert_eq!(
-            BrokerError::Store("connection lost".into()).to_string(),
-            "store: connection lost",
+            BrokerError::ContractNewsNotSubscribed(ContractId::new(42)).to_string(),
+            "contract 42 news not subscribed",
         );
     }
 
@@ -144,24 +144,6 @@ mod tests {
     }
 
     #[test]
-    fn display_contract_news_not_subscribed() {
-        assert_eq!(
-            BrokerError::ContractNewsNotSubscribed(ContractId::new(42)).to_string(),
-            "contract 42 news not subscribed",
-        );
-    }
-
-    #[test]
-    fn display_order_not_found() {
-        let id = Uuid::now_v7();
-
-        assert_eq!(
-            BrokerError::OrderNotFound(id).to_string(),
-            format!("order {id} not found"),
-        );
-    }
-
-    #[test]
     fn display_external_order_not_found() {
         assert_eq!(
             BrokerError::ExternalOrderNotFound("ext-1".into()).to_string(),
@@ -178,11 +160,37 @@ mod tests {
     }
 
     #[test]
+    fn display_news_stream_ended() {
+        assert_eq!(
+            BrokerError::NewsStreamEnded.to_string(),
+            "news stream ended",
+        );
+    }
+
+    #[test]
+    fn display_order_not_found() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderNotFound(id).to_string(),
+            format!("order {id} not found"),
+        );
+    }
+
+    #[test]
     fn display_portfolio() {
         assert_eq!(
             BrokerError::Portfolio(PortfolioError::PositionCurrencyMissing(ContractId::new(7)))
                 .to_string(),
             "portfolio: currency missing for position: 7",
+        );
+    }
+
+    #[test]
+    fn display_store() {
+        assert_eq!(
+            BrokerError::Store("connection lost".into()).to_string(),
+            "store: connection lost",
         );
     }
 }
