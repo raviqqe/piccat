@@ -101,7 +101,6 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::MemoryKeyListQuery(value) => serde_json::to_string(value),
         ToolOutput::MemoryRecallQuery(value) => serde_json::to_string(value),
         ToolOutput::NewsArticleQuery(value) => serde_json::to_string(value),
-        ToolOutput::NewsSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
         ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
@@ -157,7 +156,6 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
             arguments,
         )?)),
         "news_article_query" => Ok(ToolInput::NewsArticleQuery),
-        "news_subscription_command" => Ok(ToolInput::NewsSubscriptionCommand),
         "order_analysis_query" => Ok(ToolInput::OrderAnalysisQuery(serde_json::from_str(
             arguments,
         )?)),

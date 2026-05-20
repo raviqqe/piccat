@@ -361,25 +361,28 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let transient_job_processor = Arc::new(TransientJobProcessor::new());
 
-    let broker = Arc::new(Broker::new(
-        Arc::new(
-            InteractiveBrokersBrokerClient::try_new(
-                &arguments.ib_gateway_address,
-                arguments.ib_client_id,
-                &secret_store.get("ib_account_id").await?,
-                arguments.ib_nagle,
-                cache,
-            )
-            .await?,
-        ),
-        contract_store,
-        price_tick_store,
-        size_tick_store,
-        external_order_store,
-        news_store,
-        transient_job_processor.clone(),
-        timer.clone(),
-    ));
+    let broker = Arc::new(
+        Broker::try_new(
+            Arc::new(
+                InteractiveBrokersBrokerClient::try_new(
+                    &arguments.ib_gateway_address,
+                    arguments.ib_client_id,
+                    &secret_store.get("ib_account_id").await?,
+                    arguments.ib_nagle,
+                    cache,
+                )
+                .await?,
+            ),
+            contract_store,
+            price_tick_store,
+            size_tick_store,
+            external_order_store,
+            news_store,
+            transient_job_processor.clone(),
+            timer.clone(),
+        )
+        .await?,
+    );
 
     let meter = opentelemetry::global::meter(SCOPE_NAME);
 

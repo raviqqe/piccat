@@ -236,9 +236,6 @@ impl ToolExecutor {
                 ToolOutput::MemoryRecallQuery(self.recall_memory(value).await)
             }
             ToolInput::NewsArticleQuery => ToolOutput::NewsArticleQuery(self.news_articles().await),
-            ToolInput::NewsSubscriptionCommand => {
-                ToolOutput::NewsSubscriptionCommand(self.subscribe_news().await)
-            }
             ToolInput::OrderAnalysisQuery(value) => {
                 ToolOutput::OrderAnalysisQuery(self.analyze_order(value).await)
             }
@@ -477,12 +474,6 @@ impl ToolExecutor {
         info!(key = input.key, "recalling memory");
 
         Ok(self.memory_store.get(&input.key).await?.map(Box::new))
-    }
-
-    async fn subscribe_news(&self) -> Result<(), ToolError> {
-        info!("subscribing to news");
-
-        Ok(self.broker.subscribe_news().await?)
     }
 
     async fn news_articles(&self) -> Result<Vec<NewsArticle>, ToolError> {
@@ -941,16 +932,20 @@ mod tests {
         ));
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
 
-        let broker = Arc::new(Broker::new(
-            Arc::new(client),
-            Arc::new(TursoContractStore::new(database.clone())),
-            price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            external_order_store.clone(),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(client),
+                Arc::new(TursoContractStore::new(database.clone())),
+                price_tick_store.clone(),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                external_order_store.clone(),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[sample_contract().id()].into())
@@ -1555,19 +1550,23 @@ mod tests {
             Decimal::new(1_25, 2),
             Currency::Usd,
         );
-        let broker = Arc::new(Broker::new(
-            Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_order_result(Ok(("ext-stream".into(), Ok(fulfillment.clone())))),
-            ),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            external_order_store,
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(
+                    StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                        .enqueue_order_result(Ok(("ext-stream".into(), Ok(fulfillment.clone())))),
+                ),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                external_order_store,
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
 
         let _executor = ToolExecutor::try_new(
             broker.clone(),
@@ -1631,19 +1630,23 @@ mod tests {
             .await
             .unwrap();
 
-        let broker = Arc::new(Broker::new(
-            Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_order_result(Ok(("ext-failure".into(), Err("cancelled".into())))),
-            ),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            external_order_store,
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(
+                    StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                        .enqueue_order_result(Ok(("ext-failure".into(), Err("cancelled".into())))),
+                ),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                external_order_store,
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
 
         let _executor = ToolExecutor::try_new(
             broker.clone(),
@@ -1743,23 +1746,27 @@ mod tests {
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
 
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    Default::default(),
+                    Default::default(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                price_tick_store.clone(),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[sample_contract().id()].into())
@@ -1845,19 +1852,23 @@ mod tests {
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
 
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-            Arc::new(TursoContractStore::new(database.clone())),
-            price_tick_store.clone(),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
+                Arc::new(TursoContractStore::new(database.clone())),
+                price_tick_store.clone(),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[sample_contract().id(), jpy_contract().id()].into())
@@ -2001,23 +2012,27 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                sample_cash(),
-                sample_positions(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[jpy_contract().id()].into())
@@ -2203,23 +2218,27 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                sample_cash(),
-                Default::default(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    Default::default(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         broker
             .subscribe_market_data(&[sample_contract().id()].into())
@@ -2359,25 +2378,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_news_subscription_command() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
-
-        let output = executor
-            .execute(&ToolCall::new(
-                "call-news-subscribe".into(),
-                ToolInput::NewsSubscriptionCommand,
-            ))
-            .await;
-
-        assert_eq!(*output.value(), ToolOutput::NewsSubscriptionCommand(Ok(())),);
-    }
-
-    #[tokio::test]
     async fn execute_news_article_query() {
         let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
             .enqueue_news_articles(vec![NewsArticle::new(
@@ -2389,13 +2389,6 @@ mod tests {
         let (executor, _, _) =
             create_executor_with_client(vec![], client, &opentelemetry::global::meter("hathaway"))
                 .await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-news-subscribe".into(),
-                ToolInput::NewsSubscriptionCommand,
-            ))
-            .await;
 
         for _ in 0..8 {
             tokio::task::yield_now().await;
@@ -2415,28 +2408,6 @@ mod tests {
         }
 
         panic!("expected to receive a news headline");
-    }
-
-    #[tokio::test]
-    async fn fail_news_article_query_before_subscription() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
-
-        let output = executor
-            .execute(&ToolCall::new(
-                "call-news-articles".into(),
-                ToolInput::NewsArticleQuery,
-            ))
-            .await;
-
-        let ToolOutput::NewsArticleQuery(Err(error)) = output.value() else {
-            panic!("expected error");
-        };
-        assert!(matches!(error, ToolError::Broker(_)));
     }
 
     #[tokio::test]
@@ -2541,23 +2512,27 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                sample_cash(),
-                sample_positions(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let executor = Arc::new(
             ToolExecutor::try_new(
@@ -2603,23 +2578,27 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                sample_cash(),
-                sample_positions(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let meter = opentelemetry::global::meter("hathaway");
         let agent_factory = crate::AgentFactory::new(
@@ -2924,23 +2903,27 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(
-                sample_cash(),
-                sample_positions(),
-                vec![],
-            )),
-            Arc::new(TursoContractStore::new(database.clone())),
-            Arc::new(TursoPriceTickStore::new(database.clone())),
-            Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
         let executor = Arc::new(
             ToolExecutor::try_new(

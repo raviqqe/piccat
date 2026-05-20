@@ -509,19 +509,23 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-            contract_store.clone(),
-            price_tick_store.clone(),
-            size_tick_store,
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
+                contract_store.clone(),
+                price_tick_store.clone(),
+                size_tick_store,
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         for &contract_id in &contract_ids {
             price_tick_store

@@ -137,19 +137,23 @@ mod tests {
         }
 
         let timer = Arc::new(StubTimer::new(vec![]));
-        let broker = Arc::new(Broker::new(
-            Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-            contract_store,
-            price_tick_store.clone(),
-            size_tick_store,
-            Arc::new(TursoExternalOrderStore::new(
-                database.clone(),
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
+                contract_store,
+                price_tick_store.clone(),
+                size_tick_store,
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
-            )),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
-            Arc::new(TransientJobProcessor::new()),
-            timer.clone(),
-        ));
+            )
+            .await
+            .unwrap(),
+        );
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
