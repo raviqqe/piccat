@@ -93,14 +93,8 @@ struct Arguments {
     #[arg(long, env, default_value_t = false)]
     ib_nagle: bool,
     /// News provider codes to subscribe to via the TWS API.
-    #[arg(
-        long,
-        env,
-        value_delimiter = ',',
-        value_parser = clap::value_parser!(String),
-        default_value = DEFAULT_IB_NEWS_PROVIDERS,
-    )]
-    ib_news_providers: BTreeSet<String>,
+    #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_IB_NEWS_PROVIDERS)]
+    ib_news_providers: Vec<String>,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -158,14 +152,8 @@ struct Arguments {
     #[arg(long, env, default_value_t = DEFAULT_MAX_AGENTS)]
     max_agents: usize,
     /// Currencies.
-    #[arg(
-        long,
-        env,
-        value_delimiter = ',',
-        value_parser = clap::value_parser!(Currency),
-        default_value = DEFAULT_CURRENCIES,
-    )]
-    currencies: BTreeSet<Currency>,
+    #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
+    currencies: Vec<Currency>,
     /// A prompt.
     #[arg(long, env, default_value = DEFAULT_PROMPT, hide_default_value = true)]
     prompt: String,
@@ -387,7 +375,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     &secret_store.get("ib_account_id").await?,
                     arguments.ib_nagle,
                     cache,
-                    arguments.ib_news_providers,
+                    arguments.ib_news_providers.into_iter().collect(),
                 )
                 .await?,
             ),
@@ -436,6 +424,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.report_interval.into(),
     );
 
+    let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
+
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
     let ai_client_factory = Arc::new(OpenaiAiClientFactory::new(
@@ -457,7 +447,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             agent_factory.clone(),
             permanent_job_processor.clone(),
             ToolExecutorConfig::new(
-                arguments.currencies.clone(),
+                currencies.clone(),
                 arguments.min_rationale_length,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
@@ -471,7 +461,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let system_prompt = build_system_prompt(
         &arguments.prompt,
-        &arguments.currencies,
+        &currencies,
         arguments.min_rationale_length,
         &memory_store.list(arguments.memory_snapshot_size).await?,
     );
