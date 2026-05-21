@@ -65,19 +65,19 @@ impl Broker {
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Result<Self, BrokerError> {
-        let mut stream = client.subscribe_news().await?;
+        if let Some(mut stream) = client.subscribe_news().await? {
+            transient_job_processor.spawn({
+                let news_store = news_store.clone();
 
-        transient_job_processor.spawn({
-            let news_store = news_store.clone();
+                async move {
+                    while let Some(article) = stream.next().await.transpose()? {
+                        news_store.create(&article).await?;
+                    }
 
-            async move {
-                while let Some(article) = stream.next().await.transpose()? {
-                    news_store.create(&article).await?;
+                    Err(BrokerError::NewsStreamEnded)
                 }
-
-                Err(BrokerError::NewsStreamEnded)
-            }
-        })?;
+            })?;
+        }
 
         Ok(Self {
             client,
@@ -1855,6 +1855,7 @@ mod tests {
     mod news {
         use super::*;
         use crate::{JobError, broker_client::BrokerClientError};
+        use tokio::time::timeout;
 
         fn sample_article(headline: &str) -> NewsArticle {
             NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
@@ -1984,6 +1985,46 @@ mod tests {
             assert_eq!(
                 transient_job_processor.run().await.unwrap_err(),
                 JobError::Job("stream broken".into()),
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_subscription_when_news_disabled() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let transient_job_processor = Arc::new(TransientJobProcessor::new());
+            let client = Arc::new(
+                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .skip_news_subscription(),
+            );
+            let broker = Broker::try_new(
+                client.clone(),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                transient_job_processor.clone(),
+                timer,
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(client.news_subscription_count(), 0);
+            assert!(
+                broker
+                    .news_articles(DateTime::<Utc>::MIN_UTC)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+            );
+            assert!(
+                timeout(Duration::from_millis(100), transient_job_processor.run())
+                    .await
+                    .is_err(),
             );
         }
     }

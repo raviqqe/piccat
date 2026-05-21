@@ -74,7 +74,7 @@ pub trait BrokerClient {
     ) -> Result<MarketDepthStream, BrokerClientError>;
 
     /// Subscribes to news.
-    async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError>;
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError>;
 
     /// Subscribes to news for a contract.
     async fn subscribe_contract_news(

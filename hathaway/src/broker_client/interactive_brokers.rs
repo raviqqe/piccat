@@ -486,10 +486,17 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
-    async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError> {
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError> {
+        if self.news_providers.is_empty() {
+            debug!("skipping news subscription");
+            return Ok(None);
+        }
+
         debug!("subscribing to news");
 
-        broad_tape_news_stream(self.client.clone(), &self.news_providers).await
+        Ok(Some(
+            broad_tape_news_stream(self.client.clone(), &self.news_providers).await?,
+        ))
     }
 
     async fn subscribe_contract_news(

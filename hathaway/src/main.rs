@@ -62,8 +62,6 @@ const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_MAX_AGENTS: usize = 8;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
-// spell-checker: disable-next-line
-const DEFAULT_IB_NEWS_PROVIDERS: &str = "DJNL";
 const SCOPE_NAME: &str = "hathaway";
 
 #[cfg(feature = "otel")]
@@ -93,7 +91,7 @@ struct Arguments {
     #[arg(long, env, default_value_t = false)]
     ib_nagle: bool,
     /// News provider codes to subscribe to via the TWS API.
-    #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_IB_NEWS_PROVIDERS)]
+    #[arg(long, env, value_delimiter = ',')]
     ib_news_providers: Vec<String>,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
@@ -190,6 +188,13 @@ fn parse_ratio(value: &str) -> Result<Decimal, String> {
     }
 
     Ok(number)
+}
+
+fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
+    values
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect()
 }
 
 #[tokio::main]
@@ -378,7 +383,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     &secret_store.get("ib_account_id").await?,
                     arguments.ib_nagle,
                     cache,
-                    arguments.ib_news_providers.into_iter().collect(),
+                    parse_news_providers(arguments.ib_news_providers),
                 )
                 .await?,
             ),
@@ -500,33 +505,77 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn parse_zero_ratio() {
-        assert_eq!(parse_ratio("0").unwrap(), Decimal::ZERO);
+    mod ratio {
+        use super::*;
+
+        #[test]
+        fn parse_zero() {
+            assert_eq!(parse_ratio("0").unwrap(), Decimal::ZERO);
+        }
+
+        #[test]
+        fn parse_one() {
+            assert_eq!(parse_ratio("1").unwrap(), Decimal::ONE);
+        }
+
+        #[test]
+        fn parse_fractional() {
+            assert_eq!(parse_ratio("0.055").unwrap(), Decimal::new(55, 3));
+        }
+
+        #[test]
+        fn reject_negative() {
+            assert!(parse_ratio("-0.1").is_err());
+        }
+
+        #[test]
+        fn reject_over_one() {
+            assert!(parse_ratio("1.1").is_err());
+        }
+
+        #[test]
+        fn reject_non_numeric() {
+            assert!(parse_ratio("abc").is_err());
+        }
     }
 
-    #[test]
-    fn parse_one_ratio() {
-        assert_eq!(parse_ratio("1").unwrap(), Decimal::ONE);
-    }
+    mod news_providers {
+        use super::*;
 
-    #[test]
-    fn parse_fractional_ratio() {
-        assert_eq!(parse_ratio("0.055").unwrap(), Decimal::new(55, 3));
-    }
+        // cspell: ignore brfg djnl
 
-    #[test]
-    fn reject_negative_ratio() {
-        assert!(parse_ratio("-0.1").is_err());
-    }
+        #[test]
+        fn parse_none() {
+            assert!(parse_news_providers(vec![]).is_empty());
+        }
 
-    #[test]
-    fn reject_over_one_ratio() {
-        assert!(parse_ratio("1.1").is_err());
-    }
+        #[test]
+        fn parse_single() {
+            assert_eq!(
+                parse_news_providers(vec!["DJNL".into()]),
+                ["DJNL".to_owned()].into_iter().collect(),
+            );
+        }
 
-    #[test]
-    fn reject_non_numeric_ratio() {
-        assert!(parse_ratio("abc").is_err());
+        #[test]
+        fn parse_multiple() {
+            assert_eq!(
+                parse_news_providers(vec!["DJNL".into(), "BRFG".into()]),
+                ["BRFG".to_owned(), "DJNL".to_owned()].into_iter().collect(),
+            );
+        }
+
+        #[test]
+        fn drop_blank() {
+            assert!(parse_news_providers(vec![String::new()]).is_empty());
+        }
+
+        #[test]
+        fn drop_blank_among_values() {
+            assert_eq!(
+                parse_news_providers(vec!["DJNL".into(), String::new(), "BRFG".into()]),
+                ["BRFG".to_owned(), "DJNL".to_owned()].into_iter().collect(),
+            );
+        }
     }
 }

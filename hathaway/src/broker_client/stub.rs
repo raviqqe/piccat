@@ -38,6 +38,7 @@ pub struct StubBrokerClient {
     news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     contract_news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
     close_streams_after_items: bool,
+    skip_news_subscription: bool,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
@@ -69,6 +70,7 @@ impl StubBrokerClient {
             news_subscriptions: Default::default(),
             contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
+            skip_news_subscription: false,
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
@@ -80,6 +82,12 @@ impl StubBrokerClient {
     /// rather than keeping them open indefinitely.
     pub fn close_streams_after_items(mut self) -> Self {
         self.close_streams_after_items = true;
+        self
+    }
+
+    /// Suppresses news subscription, as if no news provider were configured.
+    pub fn skip_news_subscription(mut self) -> Self {
+        self.skip_news_subscription = true;
         self
     }
 
@@ -286,7 +294,11 @@ impl BrokerClient for StubBrokerClient {
         })
     }
 
-    async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError> {
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError> {
+        if self.skip_news_subscription {
+            return Ok(None);
+        }
+
         self.news_subscription_count.fetch_add(1, Ordering::Relaxed);
 
         self.news_subscriptions
@@ -297,11 +309,11 @@ impl BrokerClient for StubBrokerClient {
 
         let items = stream::iter(take(&mut *self.news_articles.lock().await));
 
-        Ok(if self.close_streams_after_items {
+        Ok(Some(if self.close_streams_after_items {
             Box::pin(items)
         } else {
             Box::pin(items.chain(stream::pending()))
-        })
+        }))
     }
 
     async fn subscribe_contract_news(
