@@ -86,6 +86,7 @@ pub struct InteractiveBrokersBrokerClient {
     client: Arc<Client>,
     account_id: String,
     cache: Arc<dyn Cache + Send + Sync>,
+    news_providers: BTreeSet<String>,
 }
 
 impl InteractiveBrokersBrokerClient {
@@ -96,6 +97,7 @@ impl InteractiveBrokersBrokerClient {
         account_id: &str,
         nagle: bool,
         cache: Arc<dyn Cache + Send + Sync>,
+        news_providers: BTreeSet<String>,
     ) -> Result<Self, BrokerClientError> {
         let client = Client::connect_with_options(
             address,
@@ -116,6 +118,7 @@ impl InteractiveBrokersBrokerClient {
             client: Arc::new(client),
             account_id: account_id.into(),
             cache,
+            news_providers,
         })
     }
 
@@ -486,7 +489,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn subscribe_news(&self) -> Result<NewsArticleStream, BrokerClientError> {
         debug!("subscribing to news");
 
-        broad_tape_news_stream(self.client.clone()).await
+        broad_tape_news_stream(self.client.clone(), &self.news_providers).await
     }
 
     async fn subscribe_contract_news(
@@ -928,6 +931,7 @@ mod tests {
                 ACCOUNT_ID,
                 false,
                 Arc::new(MemoryCache::new()),
+                BTreeSet::new(),
             )
             .await
             .unwrap()

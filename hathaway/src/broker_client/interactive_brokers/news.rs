@@ -2,7 +2,7 @@ use crate::{
     NewsArticle,
     broker_client::{BrokerClientError, NewsArticleStream},
 };
-use alloc::sync::Arc;
+use alloc::{collections::BTreeSet, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::DateTime;
 use futures::{Stream, future::try_join_all, stream, stream::select_all};
@@ -15,26 +15,27 @@ use ibapi::{
 use tokio::task::spawn_blocking;
 use tracing::debug;
 
-// spell-checker: disable-next-line
-const KNOWN_PROVIDERS: &[&str] = &["BRFG", "DJNL"];
-
 pub async fn broad_tape_news_stream(
     client: Arc<Client>,
+    providers: &BTreeSet<String>,
 ) -> Result<NewsArticleStream, BrokerClientError> {
-    let providers = client
+    let available_providers = client
         .news_providers()
         .await?
         .into_iter()
         .map(|provider| provider.code)
         .collect::<Vec<_>>();
 
-    debug!(providers = providers.join(","), "news providers fetched");
+    debug!(
+        providers = available_providers.join(","),
+        "news providers fetched",
+    );
 
     Ok(Box::pin(select_all(
         try_join_all(
-            providers
+            available_providers
                 .into_iter()
-                .filter(|provider| KNOWN_PROVIDERS.contains(&&**provider))
+                .filter(|provider| providers.contains(provider))
                 .map(|provider| broad_tape_subscription(client.clone(), provider)),
         )
         .await?,
