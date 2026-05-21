@@ -10,6 +10,10 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
+    /// Lists chat messages in a chat group.
+    ChatMessageListQuery(ChatMessageListInput),
+    /// Sends a chat message into a chat group.
+    ChatMessageSendCommand(ChatMessageSendInput),
     /// Queries the news headlines for a contract within a recent look-back
     /// window.
     ContractNewsArticleQuery(ContractNewsArticleInput),
@@ -71,6 +75,8 @@ impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::ChatMessageListQuery(_) => "chat_message_list_query",
+            Self::ChatMessageSendCommand(_) => "chat_message_send_command",
             Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
             Self::ContractNewsSubscriptionCommand(_) => "contract_news_subscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
@@ -99,6 +105,26 @@ impl ToolInput {
             Self::TotalValueQuery => "total_value_query",
         }
     }
+}
+
+/// A chat message list input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ChatMessageListInput {
+    /// A UUID of a chat group.
+    pub group_id: Uuid,
+    /// A maximum number of messages to return.
+    pub limit: usize,
+}
+
+/// A chat message send input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ChatMessageSendInput {
+    /// A UUID of a chat group.
+    pub group_id: Uuid,
+    /// A sender's identifier.
+    pub sender: String,
+    /// A message content.
+    pub content: String,
 }
 
 /// A contract news article input.
@@ -302,6 +328,23 @@ mod tests {
     #[test]
     fn query_tool_name() {
         assert_eq!(
+            ToolInput::ChatMessageListQuery(ChatMessageListInput {
+                group_id: Uuid::nil(),
+                limit: 0,
+            })
+            .name(),
+            "chat_message_list_query",
+        );
+        assert_eq!(
+            ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
+                group_id: Uuid::nil(),
+                sender: "trader_a".into(),
+                content: "hello".into(),
+            })
+            .name(),
+            "chat_message_send_command",
+        );
+        assert_eq!(
             ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
                 contract_id: ContractId::new(1),
                 duration: Duration::ZERO,
@@ -432,5 +475,34 @@ mod tests {
             serde_json::from_str(r#"{"key": "earnings_run"}"#).unwrap();
 
         assert_eq!(input.key, "earnings_run");
+    }
+
+    #[test]
+    fn deserialize_chat_message_send_command() {
+        let input: ChatMessageSendInput = serde_json::from_str(
+            r#"{
+                "group_id": "00000000-0000-0000-0000-000000000001",
+                "sender": "trader_a",
+                "content": "hello"
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            input.group_id,
+            Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+        );
+        assert_eq!(input.sender, "trader_a");
+        assert_eq!(input.content, "hello");
+    }
+
+    #[test]
+    fn deserialize_chat_message_list_query() {
+        let input: ChatMessageListInput = serde_json::from_str(
+            r#"{"group_id": "00000000-0000-0000-0000-000000000001", "limit": 10}"#,
+        )
+        .unwrap();
+
+        assert_eq!(input.limit, 10);
     }
 }

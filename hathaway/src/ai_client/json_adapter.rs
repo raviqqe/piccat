@@ -86,6 +86,8 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
+        ToolOutput::ChatMessageListQuery(value) => serde_json::to_string(value),
+        ToolOutput::ChatMessageSendCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractNewsArticleQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractNewsSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractSearchQuery(value) => serde_json::to_string(value),
@@ -117,6 +119,12 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
+        "chat_message_list_query" => Ok(ToolInput::ChatMessageListQuery(serde_json::from_str(
+            arguments,
+        )?)),
+        "chat_message_send_command" => Ok(ToolInput::ChatMessageSendCommand(serde_json::from_str(
+            arguments,
+        )?)),
         "contract_news_article_query" => Ok(ToolInput::ContractNewsArticleQuery(
             serde_json::from_str(arguments)?,
         )),
@@ -731,6 +739,101 @@ mod tests {
             )))
             .unwrap(),
             r#"{"Err":{"Execution":"creation failed"}}"#,
+        );
+    }
+
+    #[test]
+    fn deserialize_chat_message_list_query_input() {
+        use crate::tool::ChatMessageListInput;
+
+        assert_eq!(
+            deserialize_input(
+                "chat_message_list_query",
+                r#"{"group_id": "00000000-0000-0000-0000-000000000001", "limit": 10}"#,
+            )
+            .unwrap(),
+            ToolInput::ChatMessageListQuery(ChatMessageListInput {
+                group_id: uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                limit: 10,
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_chat_message_send_command_input() {
+        use crate::tool::ChatMessageSendInput;
+
+        assert_eq!(
+            deserialize_input(
+                "chat_message_send_command",
+                r#"{
+                    "group_id": "00000000-0000-0000-0000-000000000001",
+                    "sender": "trader_a",
+                    "content": "hello"
+                }"#,
+            )
+            .unwrap(),
+            ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
+                group_id: uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                sender: "trader_a".into(),
+                content: "hello".into(),
+            }),
+        );
+    }
+
+    #[test]
+    fn serialize_chat_message_list_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ChatMessageListQuery(Ok(vec![
+                crate::ChatMessage::restore(
+                    uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                    "trader_a".into(),
+                    "hello".into(),
+                    chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, 1, 15, 16, 0, 0)
+                        .unwrap(),
+                ),
+            ])))
+            .unwrap(),
+            r#"{"Ok":[{"group_id":"00000000-0000-0000-0000-000000000001","sender":"trader_a","content":"hello","created_at":"2025-01-15T16:00:00Z"}]}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_chat_message_list_query_error() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ChatMessageListQuery(Err(
+                ToolError::Execution("failed".into(),)
+            )))
+            .unwrap(),
+            r#"{"Err":{"Execution":"failed"}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_chat_message_send_command_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ChatMessageSendCommand(Ok(Box::new(
+                crate::ChatMessage::restore(
+                    uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
+                    "trader_a".into(),
+                    "hello".into(),
+                    chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, 1, 15, 16, 0, 0)
+                        .unwrap(),
+                ),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"group_id":"00000000-0000-0000-0000-000000000001","sender":"trader_a","content":"hello","created_at":"2025-01-15T16:00:00Z"}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_chat_message_send_command_error() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ChatMessageSendCommand(Err(
+                ToolError::Execution("failed".into(),)
+            )))
+            .unwrap(),
+            r#"{"Err":{"Execution":"failed"}}"#,
         );
     }
 

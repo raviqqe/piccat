@@ -1,0 +1,31 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A chat message send input.",
+  "properties": {
+    "content": {
+      "description": "A message content.",
+      "type": "string"
+    },
+    "group_id": {
+      "description": "A UUID of a chat group.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "sender": {
+      "description": "A sender's identifier.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "sender",
+    "content"
+  ],
+  "title": "ChatMessageSendInput",
+  "type": "object"
+}
