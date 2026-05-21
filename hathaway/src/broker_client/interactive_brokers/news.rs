@@ -9,20 +9,32 @@ use futures::{Stream, future::try_join_all, stream, stream::select_all};
 use ibapi::{
     Client,
     contracts::Contract,
-    news::{ArticleType, NewsArticle as IbNewsArticle, NewsProvider},
+    news::{ArticleType, NewsArticle as IbNewsArticle},
     subscriptions::Subscription,
 };
 use tokio::task::spawn_blocking;
+use tracing::debug;
+
+// spell-checker: disable-next-line
+const KNOWN_PROVIDERS: &[&str] = &["BRFG", "DJNL"];
 
 pub async fn broad_tape_news_stream(
     client: Arc<Client>,
 ) -> Result<NewsArticleStream, BrokerClientError> {
+    let providers = client
+        .news_providers()
+        .await?
+        .into_iter()
+        .map(|provider| provider.code)
+        .collect::<Vec<_>>();
+
+    debug!(providers = providers.join(","), "news providers fetched");
+
     Ok(Box::pin(select_all(
         try_join_all(
-            client
-                .news_providers()
-                .await?
-                .iter()
+            providers
+                .into_iter()
+                .filter(|provider| KNOWN_PROVIDERS.contains(&&**provider))
                 .map(|provider| broad_tape_subscription(client.clone(), provider)),
         )
         .await?,
@@ -54,11 +66,11 @@ pub async fn contract_news_stream(
 
 async fn broad_tape_subscription(
     client: Arc<Client>,
-    provider: &NewsProvider,
+    provider: String,
 ) -> Result<NewsArticleStream, BrokerClientError> {
     Ok(Box::pin(article_stream(
         client.clone(),
-        client.broad_tape_news(&provider.code).await?,
+        client.broad_tape_news(&provider).await?,
     )))
 }
 
