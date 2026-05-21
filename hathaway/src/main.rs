@@ -15,12 +15,12 @@ use hathaway::{
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
-    PostgresContractStore, PostgresExternalOrderStore, PostgresMemoryStore, PostgresNewsStore,
-    PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
+    PostgresChatStore, PostgresContractStore, PostgresExternalOrderStore, PostgresMemoryStore,
+    PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
 };
 #[cfg(not(feature = "postgres"))]
 use hathaway::{
-    TursoContractStore, TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore,
+    TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore,
     TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
 };
 #[cfg(feature = "otel")]
@@ -305,6 +305,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store,
         memory_store,
         news_store,
+        chat_store,
     ) = cfg_select! {
         feature = "postgres" => {{
             let pool = PgPool::connect_with({
@@ -330,7 +331,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresNewsStore::new(pool, timer.clone())),
+                Arc::new(PostgresNewsStore::new(pool.clone(), timer.clone())),
+                Arc::new(PostgresChatStore::new(pool, timer.clone())),
             )
         }}
         _ => {{
@@ -348,7 +350,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoChatStore::new(database, timer.clone())),
             )
         }}
     };
@@ -444,6 +447,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             timer.clone(),
             trade_store,
             memory_store.clone(),
+            chat_store,
             agent_factory.clone(),
             permanent_job_processor.clone(),
             ToolExecutorConfig::new(

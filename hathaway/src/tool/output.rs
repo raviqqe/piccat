@@ -2,8 +2,8 @@
 
 use super::ToolError;
 use crate::{
-    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, Portfolio,
+    ChatMessage, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, Portfolio,
 };
 use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
@@ -14,6 +14,10 @@ use uuid::Uuid;
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolOutput {
+    /// A list of chat messages.
+    ChatMessageListQuery(Result<Vec<ChatMessage>, ToolError>),
+    /// A sent chat message.
+    ChatMessageSendCommand(Result<Box<ChatMessage>, ToolError>),
     /// Recent news article headlines scoped to a contract.
     ContractNewsArticleQuery(Result<Vec<NewsArticle>, ToolError>),
     /// A contract news subscription.
@@ -72,7 +76,9 @@ impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::ContractNewsArticleQuery(Err(error))
+            Self::ChatMessageListQuery(Err(error))
+            | Self::ChatMessageSendCommand(Err(error))
+            | Self::ContractNewsArticleQuery(Err(error))
             | Self::ContractNewsSubscriptionCommand(Err(error))
             | Self::ContractSearchQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
@@ -98,7 +104,9 @@ impl ToolOutput {
             | Self::SubAgentStartCommand(Err(error))
             | Self::SubAgentStopCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
-            Self::ContractNewsArticleQuery(Ok(_))
+            Self::ChatMessageListQuery(Ok(_))
+            | Self::ChatMessageSendCommand(Ok(_))
+            | Self::ContractNewsArticleQuery(Ok(_))
             | Self::ContractNewsSubscriptionCommand(Ok(_))
             | Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))

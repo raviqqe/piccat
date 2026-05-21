@@ -4,22 +4,24 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
-    NewsArticle, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Portfolio,
-    Position, TotalValueCalculator,
+    ChatMessage, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
+    Memory, NewsArticle, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue,
+    Portfolio, Position, TotalValueCalculator,
     agent_factory::AgentFactory,
     broker::{Broker, BrokerError},
+    chat_store::ChatStore,
     job::PermanentJobProcessor,
     memory_store::MemoryStore,
     timer::Timer,
     tool::{
-        ContractNewsArticleInput, ContractNewsSubscriptionInput, ContractResolutionInput,
-        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
-        MarketDepthInput, MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput,
-        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, NewsArticleInput,
-        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderResultOutput,
-        OrderSubmissionInput, SleepInput, SubAgentMessageInput, SubAgentStartInput,
-        SubAgentStartOutput, SubAgentStopInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
+        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
+        SleepInput, SubAgentMessageInput, SubAgentStartInput, SubAgentStartOutput,
+        SubAgentStopInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
     trade_store::TradeStore,
 };
@@ -82,6 +84,7 @@ pub struct ToolExecutor {
     timer: Arc<dyn Timer + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
+    chat_store: Arc<dyn ChatStore + Send + Sync>,
     agent_factory: Arc<AgentFactory>,
     config: ToolExecutorConfig,
     metrics: Arc<Metrics>,
@@ -96,6 +99,7 @@ impl ToolExecutor {
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
+        chat_store: Arc<dyn ChatStore + Send + Sync>,
         agent_factory: Arc<AgentFactory>,
         permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
@@ -116,6 +120,7 @@ impl ToolExecutor {
             timer,
             trade_store,
             memory_store,
+            chat_store,
             agent_factory,
             config,
             metrics,
@@ -191,6 +196,12 @@ impl ToolExecutor {
         let start_time = Instant::now();
 
         let output = match input.value() {
+            ToolInput::ChatMessageListQuery(value) => {
+                ToolOutput::ChatMessageListQuery(self.list_chat_messages(value).await)
+            }
+            ToolInput::ChatMessageSendCommand(value) => {
+                ToolOutput::ChatMessageSendCommand(self.send_chat_message(value).await)
+            }
             ToolInput::ContractNewsArticleQuery(value) => {
                 ToolOutput::ContractNewsArticleQuery(self.contract_news_articles(value).await)
             }
@@ -531,6 +542,39 @@ impl ToolExecutor {
         Ok(self.memory_store.create(&input.key, &input.value).await?)
     }
 
+    async fn send_chat_message(
+        &self,
+        input: &ChatMessageSendInput,
+    ) -> Result<Box<ChatMessage>, ToolError> {
+        info!(
+            group_id = %input.group_id,
+            sender = input.sender,
+            "sending chat message",
+        );
+
+        Ok(self
+            .chat_store
+            .send_message(input.group_id, &input.sender, &input.content)
+            .await?
+            .into())
+    }
+
+    async fn list_chat_messages(
+        &self,
+        input: &ChatMessageListInput,
+    ) -> Result<Vec<ChatMessage>, ToolError> {
+        info!(
+            group_id = %input.group_id,
+            limit = input.limit,
+            "listing chat messages",
+        );
+
+        Ok(self
+            .chat_store
+            .messages(input.group_id, input.limit)
+            .await?)
+    }
+
     async fn delete_memory(&self, input: &MemoryDeletionInput) -> Result<(), ToolError> {
         info!(key = input.key, "deleting memory");
 
@@ -845,8 +889,9 @@ mod tests {
     use super::*;
     use crate::{
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
-        PriceTickStore, Tick, TickType, TimeInForce, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        PriceTickStore, Tick, TickType, TimeInForce, TursoChatStore, TursoContractStore,
+        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
+        TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse},
         ai_client_factory::StubAiClientFactory,
         broker_client::StubBrokerClient,
@@ -939,6 +984,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(times));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -977,6 +1023,7 @@ mod tests {
                 timer,
                 trade_store.clone(),
                 memory_store.clone(),
+                chat_store,
                 agent_factory,
                 Arc::new(PermanentJobProcessor::new()),
                 ToolExecutorConfig::new(
@@ -1530,6 +1577,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1587,6 +1635,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
+            chat_store,
             crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
                 8,
@@ -1616,6 +1665,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1667,6 +1717,7 @@ mod tests {
             timer,
             trade_store.clone(),
             memory_store.clone(),
+            chat_store,
             crate::AgentFactory::new(
                 Arc::new(StubAiClientFactory::new(vec![])),
                 8,
@@ -1758,6 +1809,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(
             Broker::try_new(
@@ -1795,6 +1847,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -1864,6 +1917,7 @@ mod tests {
         let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
 
         let broker = Arc::new(
             Broker::try_new(
@@ -1897,6 +1951,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -2025,6 +2080,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2061,6 +2117,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -2231,6 +2288,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2267,6 +2325,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -2579,6 +2638,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2608,6 +2668,7 @@ mod tests {
                 timer.clone(),
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -2645,6 +2706,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2681,6 +2743,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store,
+                chat_store,
                 agent_factory.clone(),
                 Arc::new(PermanentJobProcessor::new()),
                 ToolExecutorConfig::new(
@@ -2970,6 +3033,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2999,6 +3063,7 @@ mod tests {
                 timer,
                 trade_store,
                 memory_store.clone(),
+                chat_store,
                 crate::AgentFactory::new(
                     Arc::new(StubAiClientFactory::new(vec![])),
                     8,
@@ -3146,6 +3211,155 @@ mod tests {
             .await;
 
         assert_eq!(*output.value(), ToolOutput::MemoryDeletionCommand(Ok(())));
+    }
+
+    async fn create_executor_with_chat_store() -> (Arc<ToolExecutor>, Arc<TursoChatStore>) {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let executor = Arc::new(
+            ToolExecutor::try_new(
+                broker,
+                total_value_calculator,
+                timer,
+                trade_store,
+                memory_store,
+                chat_store.clone(),
+                crate::AgentFactory::new(
+                    Arc::new(StubAiClientFactory::new(vec![])),
+                    8,
+                    opentelemetry::global::meter("hathaway"),
+                ),
+                Arc::new(PermanentJobProcessor::new()),
+                ToolExecutorConfig::new(
+                    [Currency::Usd].into(),
+                    50,
+                    Decimal::new(5, 2),
+                    Decimal::new(5, 2),
+                ),
+                &opentelemetry::global::meter("hathaway"),
+            )
+            .await
+            .unwrap(),
+        );
+
+        (executor, chat_store)
+    }
+
+    #[tokio::test]
+    async fn send_chat_message_command_persists_message() {
+        let (executor, store) = create_executor_with_chat_store().await;
+
+        let group_id = store.create_group("traders").await.unwrap();
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-chat-send".into(),
+                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                    group_id,
+                    sender: "trader_a".into(),
+                    content: "hello team".into(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ChatMessageSendCommand(Ok(message)) = output.value() else {
+            panic!("expected chat message send success");
+        };
+        assert_eq!(message.sender(), "trader_a");
+        assert_eq!(message.content(), "hello team");
+
+        let listed = store.messages(group_id, 10).await.unwrap();
+
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].sender(), "trader_a");
+        assert_eq!(listed[0].content(), "hello team");
+    }
+
+    #[tokio::test]
+    async fn send_chat_message_fails_for_unknown_group() {
+        let (executor, _) = create_executor_with_chat_store().await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-chat-send-missing".into(),
+                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                    group_id: Uuid::now_v7(),
+                    sender: "trader_a".into(),
+                    content: "hello".into(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ChatMessageSendCommand(Err(error)) = output.value() else {
+            panic!("expected chat message send failure");
+        };
+        assert!(error.to_string().contains("not found"));
+    }
+
+    #[tokio::test]
+    async fn list_chat_messages_query_returns_oldest_first() {
+        let (executor, store) = create_executor_with_chat_store().await;
+
+        let group_id = store.create_group("traders").await.unwrap();
+
+        for content in ["first", "second", "third"] {
+            executor
+                .execute(&ToolCall::new(
+                    format!("call-chat-send-{content}"),
+                    ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                        group_id,
+                        sender: "trader_a".into(),
+                        content: content.into(),
+                    }),
+                ))
+                .await;
+        }
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-chat-list-messages".into(),
+                ToolInput::ChatMessageListQuery(crate::tool::ChatMessageListInput {
+                    group_id,
+                    limit: 10,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ChatMessageListQuery(Ok(messages)) = output.value() else {
+            panic!("expected chat message list");
+        };
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| message.content().to_owned())
+                .collect::<Vec<_>>(),
+            ["first", "second", "third"],
+        );
     }
 
     mod tool_duration_metric {

@@ -9,12 +9,13 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ContractNewsArticleInput, ContractNewsSubscriptionInput, ContractResolutionInput,
-        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
-        MarketDepthInput, MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput,
-        MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, NewsArticleInput,
-        OrderCancellationInput, OrderResultInput, OrderResultListInput, OrderSubmissionInput,
-        SleepInput, SubAgentMessageInput, SubAgentStartInput, SubAgentStopInput, ToolInput,
+        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
+        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput,
+        SubAgentMessageInput, SubAgentStartInput, SubAgentStopInput, ToolInput,
     },
     output::{OrderResultOutput, SubAgentStartOutput, ToolOutput},
 };
@@ -50,8 +51,23 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> [Tool; 26] {
+pub(crate) fn tools() -> [Tool; 28] {
     [
+        Tool {
+            name: "chat_message_list_query",
+            description: "List the most recent messages in a chat group by its UUID, oldest first \
+                          within the limit. Each entry includes the chat group UUID, sender, \
+                          content, and creation time.",
+            parameters: Some(json_schema::<ChatMessageListInput>()),
+        },
+        Tool {
+            name: "chat_message_send_command",
+            description: "Send a message into a chat group identified by its UUID. The sender \
+                          field is a free-form identifier for the originating agent so that \
+                          recipients can attribute each message. Fails if the chat group does \
+                          not exist.",
+            parameters: Some(json_schema::<ChatMessageSendInput>()),
+        },
         Tool {
             name: "contract_news_article_query",
             description: "Query the news headlines for a single contract within a recent look-back \
@@ -286,7 +302,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 26);
+        assert_eq!(tools().len(), 28);
     }
 
     #[test]

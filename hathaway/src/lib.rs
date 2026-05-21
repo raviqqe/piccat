@@ -10,6 +10,8 @@ mod broker;
 mod broker_client;
 mod broker_kind;
 mod cache;
+mod chat_message;
+mod chat_store;
 mod contract;
 mod contract_id;
 mod contract_store;
@@ -66,6 +68,8 @@ pub use self::{
     },
     broker_kind::{BrokerKind, BrokerKindError},
     cache::{Cache, CacheError, MemoryCache},
+    chat_message::ChatMessage,
+    chat_store::{ChatStore, TursoChatStore},
     contract::{Contract, ContractValue},
     contract_id::ContractId,
     contract_store::{ContractStore, TursoContractStore},
@@ -110,10 +114,10 @@ pub use self::{
 
 #[cfg(feature = "postgres")]
 pub use self::{
-    contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
-    memory_store::PostgresMemoryStore, news_store::PostgresNewsStore,
-    price_tick_store::PostgresPriceTickStore, size_tick_store::PostgresSizeTickStore,
-    trade_store::PostgresTradeStore,
+    chat_store::PostgresChatStore, contract_store::PostgresContractStore,
+    external_order_store::PostgresExternalOrderStore, memory_store::PostgresMemoryStore,
+    news_store::PostgresNewsStore, price_tick_store::PostgresPriceTickStore,
+    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
 };
 
 #[cfg(feature = "valkey")]

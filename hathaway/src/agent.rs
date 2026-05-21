@@ -74,8 +74,9 @@ mod tests {
     use crate::{
         Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
         OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
-        TimeInForce, TotalValueCalculator, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TimeInForce, TotalValueCalculator, TursoChatStore, TursoContractStore,
+        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
+        TursoSizeTickStore, TursoTradeStore,
         agent_factory::AgentFactory,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         ai_client_factory::StubAiClientFactory,
@@ -220,6 +221,7 @@ mod tests {
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -257,6 +259,7 @@ mod tests {
                 Arc::new(StubTimer::new(vec![])),
                 trade_store,
                 memory_store,
+                chat_store,
                 AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), 8, meter.clone()),
                 Arc::new(PermanentJobProcessor::new()),
                 executor_config,
