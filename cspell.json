@@ -18,6 +18,8 @@
     "customresources",
     "dedupe",
     "deque",
+    "drawdown",
+    "drawdowns",
     "ebitda",
     "elif",
     "esma",
@@ -67,10 +69,13 @@
     "turso",
     "twofa",
     "uninlined",
+    "unrefuted",
     "unsubscription",
+    "upsizing",
     "uuidv7",
     "valkey",
     "vwap",
+    "watchlist",
     "webpki"
   ]
 }

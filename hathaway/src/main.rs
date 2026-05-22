@@ -11,10 +11,10 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentProfile, AgentTopology, AgentTopologyEntry, AiClientFactory, Broker, Cache,
-    ChatStore, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient, MemoryStore,
+    ChatStore, ClockTimer, Currency, InteractiveBrokersBrokerClient, MemoryStore,
     OpenaiAiClientFactory, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, health_check,
+    build_system_prompt, default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -436,12 +436,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
-    let topology = arguments
-        .agent_topology
-        .as_deref()
-        .map(str::parse::<AgentTopology>)
-        .transpose()?
-        .unwrap_or_else(default_topology);
+    let topology = if let Some(value) = arguments.agent_topology.as_deref() {
+        value.parse::<AgentTopology>()?
+    } else {
+        default_topology()?
+    };
     let chat_group_ids = resolve_chat_groups(chat_store.as_ref(), &topology).await?;
     let executor = Arc::new(
         ToolExecutor::try_new(
@@ -563,19 +562,6 @@ fn build_profile(
             .filter_map(|name| chat_group_ids.get(name).map(|id| (name.clone(), *id)))
             .collect(),
     )
-}
-
-fn default_topology() -> AgentTopology {
-    AgentTopology::try_new(
-        [("main".into(), DEFAULT_PROMPT.into())].into(),
-        [(
-            "main".into(),
-            AgentTopologyEntry::new("main".into(), Default::default()),
-        )]
-        .into(),
-        Default::default(),
-    )
-    .expect("default topology is valid")
 }
 
 #[cfg(test)]

@@ -526,6 +526,7 @@ impl ToolExecutor {
     async fn create_memory(&self, input: &MemoryCreationInput) -> Result<(), ToolError> {
         info!(key = input.key, "creating memory");
 
+        // TODO Shard memory per agent.
         Ok(self.memory_store.create(&input.key, &input.value).await?)
     }
 

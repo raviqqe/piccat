@@ -21,6 +21,7 @@ mod contract;
 mod contract_id;
 mod contract_store;
 mod currency;
+mod default_topology;
 mod error;
 mod external_order_store;
 pub mod health_check;
@@ -84,6 +85,7 @@ pub use self::{
     contract_id::ContractId,
     contract_store::{ContractStore, TursoContractStore},
     currency::{Currency, CurrencyError},
+    default_topology::default_topology,
     error::Error,
     external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
     job::{JobError, PermanentJobProcessor, TransientJobProcessor},
@@ -105,7 +107,13 @@ pub use self::{
     portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
-    prompt::{DEFAULT_PROMPT, build_system_prompt},
+    prompt::{
+        AGGRESSIVE_RISK_DEBATER_PROMPT, BEAR_RESEARCHER_PROMPT, BULL_RESEARCHER_PROMPT,
+        CONSERVATIVE_RISK_DEBATER_PROMPT, DEFAULT_PROMPT, FUNDAMENTALS_ANALYST_PROMPT,
+        NEUTRAL_RISK_DEBATER_PROMPT, NEWS_ANALYST_PROMPT, PORTFOLIO_MANAGER_PROMPT,
+        RESEARCH_MANAGER_PROMPT, SENTIMENT_ANALYST_PROMPT, TECHNICAL_ANALYST_PROMPT, TRADER_PROMPT,
+        build_system_prompt,
+    },
     report_client::{LogReportClient, ReportClient, ReportClientError},
     reporter::{ReportError, Reporter},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
