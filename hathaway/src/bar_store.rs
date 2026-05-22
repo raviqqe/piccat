@@ -24,6 +24,7 @@ pub trait BarStore {
         &self,
         contract_id: ContractId,
         interval: BarInterval,
+        since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError>;
 
     /// Returns a bar history.

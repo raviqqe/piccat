@@ -43,7 +43,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &bar(time(1), 150)).await.unwrap();
 
             let latest = store
-                .latest(contract_id, BarInterval::Day)
+                .latest(contract_id, BarInterval::Day, None)
                 .await
                 .unwrap()
                 .unwrap();
@@ -58,7 +58,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(contract_id, BarInterval::Day)
+                    .latest(contract_id, BarInterval::Day, None)
                     .await
                     .unwrap()
                     .is_none(),
@@ -76,7 +76,7 @@ macro_rules! bar_store_tests {
 
             assert_eq!(
                 store
-                    .latest(contract_id, BarInterval::Day)
+                    .latest(contract_id, BarInterval::Day, None)
                     .await
                     .unwrap()
                     .unwrap()
@@ -95,7 +95,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(second, BarInterval::Day)
+                    .latest(second, BarInterval::Day, None)
                     .await
                     .unwrap()
                     .is_none(),
@@ -111,7 +111,23 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(contract_id, BarInterval::Hour)
+                    .latest(contract_id, BarInterval::Hour, None)
+                    .await
+                    .unwrap()
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn exclude_latest_before_since() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store, "AAPL").await;
+
+            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
+
+            assert!(
+                store
+                    .latest(contract_id, BarInterval::Day, Some(time(2)))
                     .await
                     .unwrap()
                     .is_none(),
@@ -252,7 +268,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &original).await.unwrap();
 
             let restored = store
-                .latest(contract_id, BarInterval::FiveMinute)
+                .latest(contract_id, BarInterval::FiveMinute, None)
                 .await
                 .unwrap()
                 .unwrap();

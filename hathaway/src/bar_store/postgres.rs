@@ -51,15 +51,18 @@ impl BarStore for PostgresBarStore {
         &self,
         contract_id: ContractId,
         interval: BarInterval,
+        since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError> {
         sqlx::query(
             "select opened_at, open, high, low, close, volume, trade_count \
              from bars \
              where contract_id = $1 and interval = $2 \
+               and ($3::timestamptz is null or opened_at >= $3) \
              order by opened_at desc limit 1",
         )
         .bind(contract_id.value() as i32)
         .bind(to_pg_interval(interval))
+        .bind(since)
         .fetch_optional(&self.pool)
         .await?
         .map(|row| bar_from_row(&row, interval))
