@@ -61,12 +61,6 @@ pub enum ToolInput {
     PortfolioQuery,
     /// Sleeps.
     SleepCommand(SleepInput),
-    /// Sends a message into a running sub-agent's queue.
-    SubAgentMessageCommand(SubAgentMessageInput),
-    /// Starts a new sub-agent with an initial prompt.
-    SubAgentStartCommand(SubAgentStartInput),
-    /// Stops a running sub-agent.
-    SubAgentStopCommand(SubAgentStopInput),
     /// Queries total values per currency at the latest market prices.
     TotalValueQuery,
 }
@@ -99,9 +93,6 @@ impl ToolInput {
             Self::OrderSubmissionCommand(_) => "order_submission_command",
             Self::PortfolioQuery => "portfolio_query",
             Self::SleepCommand(_) => "sleep_command",
-            Self::SubAgentMessageCommand(_) => "sub_agent_message_command",
-            Self::SubAgentStartCommand(_) => "sub_agent_start_command",
-            Self::SubAgentStopCommand(_) => "sub_agent_stop_command",
             Self::TotalValueQuery => "total_value_query",
         }
     }
@@ -249,29 +240,6 @@ pub struct OrderSubmissionInput {
 pub struct SleepInput {
     /// A duration to sleep.
     pub duration: Duration,
-}
-
-/// A sub-agent start input.
-#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubAgentStartInput {
-    /// An initial prompt for the sub-agent.
-    pub prompt: String,
-}
-
-/// A sub-agent stop input.
-#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubAgentStopInput {
-    /// A sub-agent ID.
-    pub agent_id: String,
-}
-
-/// A sub-agent message input.
-#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct SubAgentMessageInput {
-    /// A sub-agent ID.
-    pub agent_id: String,
-    /// A message.
-    pub message: String,
 }
 
 /// A memory creation input.

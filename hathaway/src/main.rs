@@ -7,11 +7,10 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentFactory, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT,
-    DEFAULT_SUB_AGENT_PROMPT, InteractiveBrokersBrokerClient, JsonAiClientAdapter, MemoryStore,
-    OpenaiAiClientFactory, OpenaiClient, PermanentJobProcessor, PortfolioMonitor, Reporter,
-    SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, health_check,
+    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
+    JsonAiClientAdapter, MemoryStore, OpenaiClient, PermanentJobProcessor, PortfolioMonitor,
+    Reporter, SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
+    TransientJobProcessor, build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -37,7 +36,7 @@ use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
-use tokio::{select, sync::mpsc::unbounded_channel};
+use tokio::select;
 use tracing::{error, info};
 #[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
@@ -60,7 +59,6 @@ const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
-const DEFAULT_MAX_AGENTS: usize = 8;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
 
@@ -146,9 +144,6 @@ struct Arguments {
     /// startup.
     #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
     memory_snapshot_size: usize,
-    /// A maximum number of agents.
-    #[arg(long, env, default_value_t = DEFAULT_MAX_AGENTS)]
-    max_agents: usize,
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
@@ -436,15 +431,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
-    let ai_client_factory = Arc::new(OpenaiAiClientFactory::new(
-        openai_api_key.clone(),
-        arguments.openai_model.clone(),
-        DEFAULT_SUB_AGENT_PROMPT.into(),
-        arguments.openai_temperature,
-    ));
-
-    let agent_factory = AgentFactory::new(ai_client_factory, arguments.max_agents, meter.clone());
-
     let executor = Arc::new(
         ToolExecutor::try_new(
             broker,
@@ -453,7 +439,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             trade_store,
             memory_store.clone(),
             chat_store,
-            agent_factory.clone(),
             permanent_job_processor.clone(),
             ToolExecutorConfig::new(
                 currencies.clone(),
@@ -465,8 +450,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         )
         .await?,
     );
-
-    agent_factory.set_executor(&executor).await;
 
     let system_prompt = build_system_prompt(
         &arguments.prompt,
@@ -486,11 +469,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &meter,
     );
 
-    // TODO Fix the main agent communication.
-    let (_sender, receiver) = unbounded_channel();
-
     select! {
-        result = agent.run(receiver) => result?,
+        result = agent.run() => result?,
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,
