@@ -6,7 +6,6 @@ use core::{
     fmt::{self, Display, Formatter},
 };
 use serde::Serialize;
-use tokio::sync::mpsc::error::SendError;
 use uuid::Uuid;
 
 /// An agent factory error.
@@ -19,8 +18,6 @@ pub enum AgentFactoryError {
     DuplicateAgent(Uuid),
     /// A tool executor dropped.
     ExecutorDropped,
-    /// A channel send failure.
-    Send(String),
     /// An unknown agent.
     UnknownAgent(Uuid),
     /// An AI client error.
@@ -34,7 +31,7 @@ impl Display for AgentFactoryError {
             Self::DuplicateAgent(id) => write!(formatter, "duplicate agent: {id}"),
             Self::ExecutorDropped => write!(formatter, "tool executor dropped"),
             Self::UnknownAgent(id) => write!(formatter, "unknown agent: {id}"),
-            Self::AiClient(message) | Self::Send(message) => write!(formatter, "{message}"),
+            Self::AiClient(message) => write!(formatter, "{message}"),
         }
     }
 }
@@ -44,11 +41,5 @@ impl Error for AgentFactoryError {}
 impl From<AiClientError> for AgentFactoryError {
     fn from(error: AiClientError) -> Self {
         Self::AiClient(error.to_string())
-    }
-}
-
-impl From<SendError<String>> for AgentFactoryError {
-    fn from(error: SendError<String>) -> Self {
-        Self::Send(error.to_string())
     }
 }

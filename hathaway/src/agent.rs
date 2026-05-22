@@ -4,7 +4,6 @@ use crate::{Error, ai_client::AiClient, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;
 use opentelemetry::metrics::{Counter, Meter};
-use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::info;
 
 /// An agent.
@@ -29,17 +28,14 @@ impl Agent {
     }
 
     /// Runs a loop.
-    pub async fn run(&self, mut messages: UnboundedReceiver<String>) -> Result<(), Error> {
+    pub async fn run(&self) -> Result<(), Error> {
         // TODO Log an agent ID.
         info!("starting agentic loop");
 
         let mut outputs = vec![];
 
         loop {
-            let response = self
-                .ai_client
-                .send(&Self::drain_messages(&mut messages), &outputs)
-                .await?;
+            let response = self.ai_client.send("", &outputs).await?;
 
             info!(text = response.text(), "received text");
             info!(inputs = response.inputs().len(), "received tool inputs");
@@ -56,16 +52,6 @@ impl Agent {
             info!("cycle finished");
         }
     }
-
-    fn drain_messages(messages: &mut UnboundedReceiver<String>) -> String {
-        let mut parts = vec![];
-
-        while let Ok(message) = messages.try_recv() {
-            parts.push(message);
-        }
-
-        parts.join("\n\n")
-    }
 }
 
 #[cfg(test)]
@@ -77,9 +63,7 @@ mod tests {
         TimeInForce, TotalValueCalculator, TursoChatStore, TursoContractStore,
         TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
         TursoSizeTickStore, TursoTradeStore,
-        agent_factory::AgentFactory,
         ai_client::{AiClientError, AiResponse, StubAiClient},
-        ai_client_factory::StubAiClientFactory,
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
@@ -92,7 +76,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
     use rust_decimal::Decimal;
-    use tokio::{sync::mpsc::unbounded_channel, task::yield_now, time::Duration};
+    use tokio::{task::yield_now, time::Duration};
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -260,7 +244,6 @@ mod tests {
                 trade_store,
                 memory_store,
                 chat_store,
-                AgentFactory::new(Arc::new(StubAiClientFactory::new(vec![])), 8, meter.clone()),
                 Arc::new(PermanentJobProcessor::new()),
                 executor_config,
                 &meter,
@@ -640,9 +623,7 @@ mod tests {
             &opentelemetry::global::meter("hathaway"),
         );
 
-        let (_sender, receiver) = unbounded_channel();
-
-        let error = agent.run(receiver).await.unwrap_err();
+        let error = agent.run().await.unwrap_err();
 
         assert!(error.to_string().contains("transient error"));
     }
@@ -670,9 +651,7 @@ mod tests {
             &opentelemetry::global::meter("hathaway"),
         );
 
-        let (_sender, receiver) = unbounded_channel();
-
-        agent.run(receiver).await.unwrap_err();
+        agent.run().await.unwrap_err();
 
         let received = received_outputs.lock().await;
 
@@ -685,36 +664,5 @@ mod tests {
         ));
         assert_eq!(received[2].len(), 1);
         assert_eq!(*received[2][0].value(), ToolOutput::SleepCommand(Ok(())));
-    }
-
-    #[tokio::test]
-    async fn forward_queued_messages_to_next_send() {
-        let (executor, _) = create_test_executor(
-            usd_cash(Decimal::new(100_000_00, 2)),
-            sample_positions(),
-            sample_price_ticks(),
-            sample_size_ticks(),
-            default_executor_config(),
-        )
-        .await;
-
-        let ai_client = StubAiClient::new(vec![Err(AiClientError::new("stop"))]);
-        let received_texts = ai_client.received_texts();
-
-        let agent = Agent::new(
-            executor,
-            Box::new(ai_client),
-            &opentelemetry::global::meter("hathaway"),
-        );
-
-        let (sender, receiver) = unbounded_channel();
-        sender.send("first".into()).unwrap();
-        sender.send("second".into()).unwrap();
-
-        agent.run(receiver).await.unwrap_err();
-
-        let received = received_texts.lock().await;
-
-        assert_eq!(received.as_slice(), &["first\n\nsecond"]);
     }
 }
