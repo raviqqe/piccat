@@ -8,23 +8,15 @@ use async_trait::async_trait;
 pub struct OpenaiAiClientFactory {
     api_key: String,
     model: String,
-    // TODO Inject system prompts dynamically.
-    system_prompt: String,
     temperature: Option<f32>,
 }
 
 impl OpenaiAiClientFactory {
     /// Creates an AI client factory.
-    pub const fn new(
-        api_key: String,
-        model: String,
-        system_prompt: String,
-        temperature: Option<f32>,
-    ) -> Self {
+    pub const fn new(api_key: String, model: String, temperature: Option<f32>) -> Self {
         Self {
             api_key,
             model,
-            system_prompt,
             temperature,
         }
     }
@@ -32,12 +24,15 @@ impl OpenaiAiClientFactory {
 
 #[async_trait]
 impl AiClientFactory for OpenaiAiClientFactory {
-    async fn create(&self) -> Result<Box<dyn AiClient + Send + Sync>, AiClientError> {
+    async fn create(
+        &self,
+        system_prompt: &str,
+    ) -> Result<Box<dyn AiClient + Send + Sync>, AiClientError> {
         Ok(Box::new(JsonAiClientAdapter::new(Box::new(
             OpenaiClient::new(
                 self.api_key.clone(),
                 self.model.clone(),
-                self.system_prompt.clone(),
+                system_prompt.into(),
                 self.temperature,
             ),
         ))))
