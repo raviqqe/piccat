@@ -1,6 +1,6 @@
 //! A tool error.
 
-use crate::{JobError, agent_factory::AgentFactoryError, broker::BrokerError, store::StoreError};
+use crate::{JobError, broker::BrokerError, store::StoreError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -28,8 +28,6 @@ pub enum ToolError {
     OutOfRange(String),
     /// A store error.
     Store(String),
-    /// An agent factory error.
-    AgentFactory(AgentFactoryError),
     /// An unknown order.
     UnknownOrder(Uuid),
     /// An unknown tool.
@@ -46,7 +44,6 @@ impl Display for ToolError {
             | Self::Json(message)
             | Self::OutOfRange(message)
             | Self::Store(message) => write!(formatter, "{message}"),
-            Self::AgentFactory(error) => write!(formatter, "{error}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
             Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),
             Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
@@ -89,11 +86,5 @@ impl From<serde_json::Error> for ToolError {
 impl From<JobError> for ToolError {
     fn from(error: JobError) -> Self {
         Self::Job(error.to_string())
-    }
-}
-
-impl From<AgentFactoryError> for ToolError {
-    fn from(error: AgentFactoryError) -> Self {
-        Self::AgentFactory(error)
     }
 }

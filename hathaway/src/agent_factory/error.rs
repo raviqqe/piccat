@@ -14,8 +14,6 @@ use uuid::Uuid;
 pub enum AgentFactoryError {
     /// A capacity limit reached.
     CapacityExceeded(usize),
-    /// A duplicate agent ID.
-    DuplicateAgent(Uuid),
     /// A tool executor dropped.
     ExecutorDropped,
     /// An unknown agent.
@@ -28,7 +26,6 @@ impl Display for AgentFactoryError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::CapacityExceeded(max) => write!(formatter, "agent capacity exceeded: {max}"),
-            Self::DuplicateAgent(id) => write!(formatter, "duplicate agent: {id}"),
             Self::ExecutorDropped => write!(formatter, "tool executor dropped"),
             Self::UnknownAgent(id) => write!(formatter, "unknown agent: {id}"),
             Self::AiClient(message) => write!(formatter, "{message}"),
