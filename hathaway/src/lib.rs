@@ -95,7 +95,7 @@ pub use self::{
     portfolio_monitor::PortfolioMonitor,
     position::Position,
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
-    prompt::{DEFAULT_PROMPT, DEFAULT_SUB_AGENT_PROMPT, build_system_prompt},
+    prompt::{DEFAULT_PROMPT, build_system_prompt},
     report_client::{LogReportClient, ReportClient, ReportClientError},
     reporter::{ReportError, Reporter},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},

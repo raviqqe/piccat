@@ -59,8 +59,6 @@ impl AgentFactory {
 
         if agents.len() >= self.max_agents {
             return Err(AgentFactoryError::CapacityExceeded(self.max_agents));
-        } else if agents.contains_key(&id) {
-            return Err(AgentFactoryError::DuplicateAgent(id));
         }
 
         let agent = Agent::new(
