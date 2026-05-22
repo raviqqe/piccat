@@ -30,6 +30,7 @@
     "healthcheck",
     "ibapi",
     "ibgateway",
+    "idempotently",
     "insta",
     "intraday",
     "isready",
