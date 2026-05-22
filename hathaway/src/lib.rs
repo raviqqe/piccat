@@ -69,7 +69,7 @@ pub use self::{
     },
     ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
     bar::Bar,
-    bar_builder::BarBuilder,
+    bar_builder::{BarBuilder, BarBuilderError},
     bar_interval::{BarInterval, BarIntervalError},
     bar_store::{BarStore, TursoBarStore},
     broker::{Broker, BrokerError},

@@ -10,7 +10,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use turso::{Database, Row};
+use turso::{Database, Row, Value};
 
 /// A bar store by Turso.
 pub struct TursoBarStore {
@@ -54,6 +54,7 @@ impl BarStore for TursoBarStore {
         &self,
         contract_id: ContractId,
         interval: BarInterval,
+        since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError> {
         let mut rows = self
             .database
@@ -62,8 +63,15 @@ impl BarStore for TursoBarStore {
                 "select opened_at, open, high, low, close, volume, trade_count \
                  from bars \
                  where contract_id = ?1 and interval = ?2 \
+                   and (?3 is null or opened_at >= ?3) \
                  order by opened_at desc limit 1",
-                (i64::from(contract_id.value()), sqlite_modifier(interval)),
+                (
+                    i64::from(contract_id.value()),
+                    sqlite_modifier(interval),
+                    since
+                        .map(|time| Value::Text(format_timestamp(time)))
+                        .unwrap_or(Value::Null),
+                ),
             )
             .await?;
 
