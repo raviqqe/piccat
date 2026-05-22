@@ -5,6 +5,32 @@ use alloc::collections::BTreeSet;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");
+/// A fundamentals analyst prompt.
+pub const FUNDAMENTALS_ANALYST_PROMPT: &str = include_str!("./prompt/fundamentals_analyst.md");
+/// A sentiment analyst prompt.
+pub const SENTIMENT_ANALYST_PROMPT: &str = include_str!("./prompt/sentiment_analyst.md");
+/// A news analyst prompt.
+pub const NEWS_ANALYST_PROMPT: &str = include_str!("./prompt/news_analyst.md");
+/// A technical analyst prompt.
+pub const TECHNICAL_ANALYST_PROMPT: &str = include_str!("./prompt/technical_analyst.md");
+/// A bull researcher prompt.
+pub const BULL_RESEARCHER_PROMPT: &str = include_str!("./prompt/bull_researcher.md");
+/// A bear researcher prompt.
+pub const BEAR_RESEARCHER_PROMPT: &str = include_str!("./prompt/bear_researcher.md");
+/// A research manager prompt.
+pub const RESEARCH_MANAGER_PROMPT: &str = include_str!("./prompt/research_manager.md");
+/// A trader prompt.
+pub const TRADER_PROMPT: &str = include_str!("./prompt/trader.md");
+/// An aggressive risk debater prompt.
+pub const AGGRESSIVE_RISK_DEBATER_PROMPT: &str =
+    include_str!("./prompt/aggressive_risk_debater.md");
+/// A conservative risk debater prompt.
+pub const CONSERVATIVE_RISK_DEBATER_PROMPT: &str =
+    include_str!("./prompt/conservative_risk_debater.md");
+/// A neutral risk debater prompt.
+pub const NEUTRAL_RISK_DEBATER_PROMPT: &str = include_str!("./prompt/neutral_risk_debater.md");
+/// A portfolio manager prompt.
+pub const PORTFOLIO_MANAGER_PROMPT: &str = include_str!("./prompt/portfolio_manager.md");
 
 const GENERAL_PROMPT: &str = include_str!("./prompt/general.md");
 const PROFILE_PROMPT: &str = include_str!("./prompt/profile.md");
