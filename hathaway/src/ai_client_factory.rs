@@ -14,5 +14,8 @@ use async_trait::async_trait;
 #[async_trait]
 pub trait AiClientFactory {
     /// Creates an AI client.
-    async fn create(&self) -> Result<Box<dyn AiClient + Send + Sync>, AiClientError>;
+    async fn create(
+        &self,
+        system_prompt: &str,
+    ) -> Result<Box<dyn AiClient + Send + Sync>, AiClientError>;
 }

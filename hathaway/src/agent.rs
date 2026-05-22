@@ -1,5 +1,8 @@
 //! An agent.
 
+mod profile;
+
+pub use self::profile::AgentProfile;
 use crate::{Error, ai_client::AiClient, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;

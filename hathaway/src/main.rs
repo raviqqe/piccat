@@ -2,15 +2,19 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeSet, sync::Arc};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, Broker, Cache, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient,
-    JsonAiClientAdapter, MemoryStore, OpenaiClient, PermanentJobProcessor, PortfolioMonitor,
-    Reporter, SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
-    TransientJobProcessor, build_system_prompt, health_check,
+    Agent, AgentProfile, AgentTopology, AgentTopologyEntry, AiClientFactory, Broker, Cache,
+    ChatStore, ClockTimer, Currency, DEFAULT_PROMPT, InteractiveBrokersBrokerClient, MemoryStore,
+    OpenaiAiClientFactory, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
+    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
+    build_system_prompt, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -40,6 +44,7 @@ use tokio::select;
 use tracing::{error, info};
 #[cfg(feature = "otel")]
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
+use uuid::Uuid;
 
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
@@ -147,9 +152,9 @@ struct Arguments {
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
-    /// A prompt.
-    #[arg(long, env, default_value = DEFAULT_PROMPT, hide_default_value = true)]
-    prompt: String,
+    /// A JSON-encoded agent topology.
+    #[arg(long, env)]
+    agent_topology: Option<String>,
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
@@ -431,6 +436,13 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
+    let topology = arguments
+        .agent_topology
+        .as_deref()
+        .map(str::parse::<AgentTopology>)
+        .transpose()?
+        .unwrap_or_else(default_topology);
+    let chat_group_ids = resolve_chat_groups(chat_store.as_ref(), &topology).await?;
     let executor = Arc::new(
         ToolExecutor::try_new(
             broker,
@@ -450,27 +462,27 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         )
         .await?,
     );
+    let ai_client_factory = OpenaiAiClientFactory::new(
+        openai_api_key,
+        arguments.openai_model,
+        arguments.openai_temperature,
+    );
+    let memories = memory_store.list(arguments.memory_snapshot_size).await?;
 
-    let system_prompt = build_system_prompt(
-        &arguments.prompt,
+    spawn_agents(
+        &topology,
         &currencies,
         arguments.min_rationale_length,
-        &memory_store.list(arguments.memory_snapshot_size).await?,
-    );
-
-    let agent = Agent::new(
+        &memories,
+        &chat_group_ids,
+        &ai_client_factory,
         executor,
-        Box::new(JsonAiClientAdapter::new(Box::new(OpenaiClient::new(
-            openai_api_key,
-            arguments.openai_model,
-            system_prompt,
-            arguments.openai_temperature,
-        )))),
         &meter,
-    );
+        &permanent_job_processor,
+    )
+    .await?;
 
     select! {
-        result = agent.run() => result?,
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,
@@ -479,6 +491,91 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
+}
+
+async fn resolve_chat_groups(
+    chat_store: &(dyn ChatStore + Send + Sync),
+    topology: &AgentTopology,
+) -> Result<BTreeMap<String, Uuid>, Box<dyn Error>> {
+    let mut groups = BTreeMap::new();
+
+    for name in topology.chat_groups() {
+        let id = if let Some(id) = chat_store.find_group(name).await? {
+            id
+        } else {
+            info!(name = name, "creating chat group");
+            chat_store.create_group(name).await?
+        };
+
+        groups.insert(name.to_owned(), id);
+    }
+
+    Ok(groups)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn spawn_agents(
+    topology: &AgentTopology,
+    currencies: &BTreeSet<Currency>,
+    min_rationale_length: usize,
+    memories: &[hathaway::Memory],
+    chat_group_ids: &BTreeMap<String, Uuid>,
+    ai_client_factory: &(dyn AiClientFactory + Send + Sync),
+    executor: Arc<ToolExecutor>,
+    meter: &opentelemetry::metrics::Meter,
+    permanent_job_processor: &PermanentJobProcessor,
+) -> Result<(), Box<dyn Error>> {
+    for (name, entry) in topology.agents() {
+        info!(name = name.as_str(), "spawning topology agent");
+
+        let agent = Agent::new(
+            executor.clone(),
+            ai_client_factory
+                .create(&build_system_prompt(
+                    topology
+                        .agent_prompt(name)
+                        .expect("validated at topology construction"),
+                    currencies,
+                    min_rationale_length,
+                    memories,
+                    &build_profile(name, entry, chat_group_ids),
+                ))
+                .await?,
+            meter,
+        );
+
+        permanent_job_processor.spawn(async move { agent.run().await })?;
+    }
+
+    Ok(())
+}
+
+fn build_profile(
+    name: &str,
+    entry: &AgentTopologyEntry,
+    chat_group_ids: &BTreeMap<String, Uuid>,
+) -> AgentProfile {
+    AgentProfile::new(
+        name.into(),
+        entry
+            .chat_groups()
+            .iter()
+            .filter_map(|name| chat_group_ids.get(name).map(|id| (name.clone(), *id)))
+            .collect(),
+    )
+}
+
+fn default_topology() -> AgentTopology {
+    AgentTopology::try_new(
+        [("main".into(), DEFAULT_PROMPT.into())].into(),
+        [(
+            "main".into(),
+            AgentTopologyEntry::new("main".into(), Default::default()),
+        )]
+        .into(),
+        Default::default(),
+    )
+    .expect("default topology is valid")
 }
 
 #[cfg(test)]

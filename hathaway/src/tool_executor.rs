@@ -87,6 +87,7 @@ pub struct ToolExecutor {
     metrics: Arc<Metrics>,
 }
 
+// TODO Limit capabilities per agent.
 impl ToolExecutor {
     /// Creates a tool executor.
     #[allow(clippy::too_many_arguments)]
@@ -538,6 +539,8 @@ impl ToolExecutor {
             "sending chat message",
         );
 
+        // TODO Authenticate a sender.
+        // TODO Validate a group ID and membership.
         Ok(self
             .chat_store
             .send_message(input.group_id, &input.sender, &input.content)

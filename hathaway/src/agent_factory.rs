@@ -46,7 +46,7 @@ impl AgentFactory {
     }
 
     /// Starts an agent.
-    pub async fn start(&self) -> Result<Uuid, AgentFactoryError> {
+    pub async fn start(&self, system_prompt: &str) -> Result<Uuid, AgentFactoryError> {
         let executor = self
             .executor
             .lock()
@@ -63,7 +63,7 @@ impl AgentFactory {
 
         let agent = Agent::new(
             executor,
-            self.ai_client_factory.create().await?,
+            self.ai_client_factory.create(system_prompt).await?,
             &self.meter,
         );
         agents.insert(id, spawn(async move { agent.run().await }));
@@ -104,7 +104,7 @@ mod tests {
     #[tokio::test]
     async fn fail_starting_without_executor() {
         assert_eq!(
-            create_factory().start().await,
+            create_factory().start("you are an agent").await,
             Err(AgentFactoryError::ExecutorDropped),
         );
     }
