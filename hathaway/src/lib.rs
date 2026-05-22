@@ -7,6 +7,10 @@ mod agent_factory;
 mod agent_topology;
 mod ai_client;
 mod ai_client_factory;
+mod bar;
+mod bar_builder;
+mod bar_interval;
+mod bar_store;
 mod broker;
 mod broker_client;
 mod broker_kind;
@@ -64,6 +68,10 @@ pub use self::{
         JsonToolOutput, OpenaiClient,
     },
     ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
+    bar::Bar,
+    bar_builder::BarBuilder,
+    bar_interval::{BarInterval, BarIntervalError},
+    bar_store::{BarStore, TursoBarStore},
     broker::{Broker, BrokerError},
     broker_client::{
         BrokerClient, BrokerClientError, ExternalOrder, InteractiveBrokersBrokerClient,
@@ -116,10 +124,11 @@ pub use self::{
 
 #[cfg(feature = "postgres")]
 pub use self::{
-    chat_store::PostgresChatStore, contract_store::PostgresContractStore,
-    external_order_store::PostgresExternalOrderStore, memory_store::PostgresMemoryStore,
-    news_store::PostgresNewsStore, price_tick_store::PostgresPriceTickStore,
-    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
+    bar_store::PostgresBarStore, chat_store::PostgresChatStore,
+    contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
+    memory_store::PostgresMemoryStore, news_store::PostgresNewsStore,
+    price_tick_store::PostgresPriceTickStore, size_tick_store::PostgresSizeTickStore,
+    trade_store::PostgresTradeStore,
 };
 
 #[cfg(feature = "valkey")]
