@@ -5,11 +5,10 @@ mod config;
 pub use self::config::ToolExecutorConfig;
 use crate::{
     ChatMessage, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
-    Memory, NewsArticle, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue,
-    Portfolio, Position, TotalValueCalculator,
-    broker::{Broker, BrokerError},
+    Memory, NewsArticle, OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position,
+    TotalValueCalculator,
+    broker::Broker,
     chat_store::ChatStore,
-    job::PermanentJobProcessor,
     memory_store::MemoryStore,
     timer::Timer,
     tool::{
@@ -26,7 +25,7 @@ use crate::{
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
-use futures::{Stream, StreamExt, future::try_join_all, pin_mut};
+use futures::future::try_join_all;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
@@ -45,13 +44,9 @@ struct Metrics {
     orders: Counter<u64>,
     orders_submitted: Counter<u64>,
     orders_failed: Counter<u64>,
-    orders_fulfilled: Counter<u64>,
-    orders_cancelled: Counter<u64>,
     order_quantity: Counter<f64>,
     order_quantity_submitted: Counter<f64>,
     order_quantity_failed: Counter<f64>,
-    order_quantity_fulfilled: Counter<f64>,
-    order_quantity_cancelled: Counter<f64>,
 }
 
 impl Metrics {
@@ -64,13 +59,9 @@ impl Metrics {
             orders: meter.u64_counter("orders").build(),
             orders_submitted: meter.u64_counter("orders.submitted").build(),
             orders_failed: meter.u64_counter("orders.failed").build(),
-            orders_fulfilled: meter.u64_counter("orders.fulfilled").build(),
-            orders_cancelled: meter.u64_counter("orders.cancelled").build(),
             order_quantity: meter.f64_counter("order_quantity").build(),
             order_quantity_submitted: meter.f64_counter("order_quantity.submitted").build(),
             order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
-            order_quantity_fulfilled: meter.f64_counter("order_quantity.fulfilled").build(),
-            order_quantity_cancelled: meter.f64_counter("order_quantity.cancelled").build(),
         }
     }
 }
@@ -87,31 +78,20 @@ pub struct ToolExecutor {
     metrics: Arc<Metrics>,
 }
 
-// TODO Limit capabilities per agent.
 impl ToolExecutor {
     /// Creates a tool executor.
     #[allow(clippy::too_many_arguments)]
-    pub async fn try_new(
+    pub fn new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
         chat_store: Arc<dyn ChatStore + Send + Sync>,
-        permanent_job_processor: Arc<PermanentJobProcessor>,
         config: ToolExecutorConfig,
         meter: &Meter,
-    ) -> Result<Self, BrokerError> {
-        let metrics = Arc::new(Metrics::new(meter));
-
-        permanent_job_processor.spawn(Self::process_order_results(
-            broker.order_results().await?,
-            broker.clone(),
-            trade_store.clone(),
-            metrics.clone(),
-        ))?;
-
-        Ok(Self {
+    ) -> Self {
+        Self {
             broker,
             total_value_calculator,
             timer,
@@ -119,66 +99,8 @@ impl ToolExecutor {
             memory_store,
             chat_store,
             config,
-            metrics,
-        })
-    }
-
-    async fn process_order_results(
-        stream: impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>>,
-        broker: Arc<Broker>,
-        trade_store: Arc<dyn TradeStore + Send + Sync>,
-        metrics: Arc<Metrics>,
-    ) -> Result<(), ToolError> {
-        pin_mut!(stream);
-
-        while let Some((order_id, result)) = stream.next().await.transpose()? {
-            if !trade_store.update_order_result(order_id, &result).await? {
-                continue;
-            }
-
-            let (order, _) = trade_store
-                .order_result(order_id)
-                .await?
-                .ok_or(ToolError::UnknownOrder(order_id))?;
-            let contract = broker.get_contract(order.contract_id()).await?;
-            let attributes = [
-                KeyValue::new("symbol", contract.symbol().to_owned()),
-                KeyValue::new("exchange", contract.exchange().to_owned()),
-                KeyValue::new("side", order.side().to_string()),
-            ];
-
-            match &result {
-                Ok(fulfillment) => {
-                    metrics.orders_fulfilled.add(1, &attributes);
-                    metrics
-                        .order_quantity_fulfilled
-                        .add(fulfillment.quantity().try_into()?, &attributes);
-
-                    info!(
-                        order_id = %order.id(),
-                        price = %fulfillment.price(),
-                        quantity = %fulfillment.quantity(),
-                        commission = %fulfillment.commission(),
-                        commission_currency = %fulfillment.commission_currency(),
-                        "order fulfillment succeeded",
-                    );
-                }
-                Err(error) => {
-                    metrics.orders_cancelled.add(1, &attributes);
-                    metrics
-                        .order_quantity_cancelled
-                        .add(order.quantity().try_into()?, &attributes);
-
-                    warn!(
-                        order_id = %order.id(),
-                        %error,
-                        "order fulfillment failed",
-                    );
-                }
-            }
+            metrics: Arc::new(Metrics::new(meter)),
         }
-
-        Ok(())
     }
 
     /// Executes a tool.
@@ -861,9 +783,9 @@ mod tests {
     use super::*;
     use crate::{
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
-        PriceTickStore, Tick, TickType, TimeInForce, TursoChatStore, TursoContractStore,
-        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
-        TursoSizeTickStore, TursoTradeStore,
+        OrderFulfillment, OrderResultProcessor, PriceTickStore, Tick, TickType, TimeInForce,
+        TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
+        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient,
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
@@ -1007,26 +929,21 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store.clone(),
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                meter,
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store.clone(),
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            meter,
+        ));
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -1566,8 +1483,6 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1619,24 +1534,17 @@ mod tests {
             .unwrap(),
         );
 
-        let _executor = ToolExecutor::try_new(
-            broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
-            timer,
-            trade_store.clone(),
-            memory_store.clone(),
-            chat_store,
-            Arc::new(PermanentJobProcessor::new()),
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await
-        .unwrap();
+        let permanent_job_processor = PermanentJobProcessor::new();
+        permanent_job_processor
+            .spawn(
+                OrderResultProcessor::new(
+                    broker.clone(),
+                    trade_store.clone(),
+                    &opentelemetry::global::meter("hathaway"),
+                )
+                .run(),
+            )
+            .unwrap();
 
         assert_eq!(
             wait_for_order_result(&trade_store, order.id()).await,
@@ -1649,8 +1557,6 @@ mod tests {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
         let external_order_store = Arc::new(TursoExternalOrderStore::new(
             database.clone(),
             timer.clone(),
@@ -1696,24 +1602,17 @@ mod tests {
             .unwrap(),
         );
 
-        let _executor = ToolExecutor::try_new(
-            broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
-            timer,
-            trade_store.clone(),
-            memory_store.clone(),
-            chat_store,
-            Arc::new(PermanentJobProcessor::new()),
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await
-        .unwrap();
+        let permanent_job_processor = PermanentJobProcessor::new();
+        permanent_job_processor
+            .spawn(
+                OrderResultProcessor::new(
+                    broker.clone(),
+                    trade_store.clone(),
+                    &opentelemetry::global::meter("hathaway"),
+                )
+                .run(),
+            )
+            .unwrap();
 
         assert_eq!(
             wait_for_order_result(&trade_store, order.id()).await,
@@ -1820,26 +1719,21 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         populate_sample_price_ticks(&price_tick_store).await;
 
@@ -1919,26 +1813,21 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Jpy, Currency::Usd].into(),
-                    50,
-                    max_position_ratio,
-                    min_cash_reserve_ratio,
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Jpy, Currency::Usd].into(),
+                50,
+                max_position_ratio,
+                min_cash_reserve_ratio,
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         for contract_id in [sample_contract().id(), jpy_contract().id()] {
             price_tick_store
@@ -2080,26 +1969,21 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         let output = executor
             .execute(&ToolCall::new(
@@ -2283,26 +2167,21 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         let output = executor
             .execute(&sell_order_input(Decimal::new(1, 0)))
@@ -2621,26 +2500,21 @@ mod tests {
             .unwrap(),
         );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer.clone(),
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer.clone(),
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
         let input = ToolCall::new(
             "call-6".into(),
             ToolInput::SleepCommand(SleepInput {
@@ -2809,26 +2683,21 @@ mod tests {
             .unwrap(),
         );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store.clone(),
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                default_executor_config(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store.clone(),
+            chat_store,
+            default_executor_config(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         (executor, memory_store)
     }
@@ -2990,29 +2859,24 @@ mod tests {
             .unwrap(),
         );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store,
-                chat_store.clone(),
-                Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                    "test_sender".into(),
-                    [group_id].into(),
-                    all_tool_names(),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store,
+            chat_store.clone(),
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+                "test_sender".into(),
+                [group_id].into(),
+                all_tool_names(),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         (executor, chat_store, group_id)
     }
@@ -3116,29 +2980,24 @@ mod tests {
             .unwrap(),
         );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store,
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                    "test_sender".into(),
-                    [group_id].into(),
-                    all_tool_names(),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store,
+            chat_store,
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+                "test_sender".into(),
+                [group_id].into(),
+                all_tool_names(),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         let output = executor
             .execute(&ToolCall::new(
@@ -3227,29 +3086,24 @@ mod tests {
             .unwrap(),
         );
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                timer,
-                trade_store,
-                memory_store,
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
-                    [Currency::Usd].into(),
-                    50,
-                    Decimal::new(5, 2),
-                    Decimal::new(5, 2),
-                    "test_sender".into(),
-                    BTreeSet::new(),
-                    BTreeSet::new(),
-                ),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            timer,
+            trade_store,
+            memory_store,
+            chat_store,
+            ToolExecutorConfig::new(
+                [Currency::Usd].into(),
+                50,
+                Decimal::new(5, 2),
+                Decimal::new(5, 2),
+                "test_sender".into(),
+                BTreeSet::new(),
+                BTreeSet::new(),
+            ),
+            &opentelemetry::global::meter("hathaway"),
+        ));
 
         let output = executor
             .execute(&ToolCall::new(

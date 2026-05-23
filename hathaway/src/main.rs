@@ -10,11 +10,11 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentProfile, AgentTopology, AgentTopologyEntry, AiClientFactory, Broker, Cache,
-    ChatStore, ClockTimer, Currency, InteractiveBrokersBrokerClient, MemoryStore,
-    OpenaiAiClientFactory, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
+    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, Cache, ChatStore,
+    ClockTimer, Currency, InteractiveBrokersBrokerClient, MemoryStore, OpenaiAiClientFactory,
+    OrderResultProcessor, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, default_topology, health_check, tool_names,
+    build_system_prompt, default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -65,7 +65,6 @@ const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
-const DEFAULT_SENDER: &str = "hathaway";
 const SCOPE_NAME: &str = "hathaway";
 
 #[cfg(feature = "otel")]
@@ -146,9 +145,6 @@ struct Arguments {
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
-    /// A sender identifier attached to outgoing chat messages.
-    #[arg(long, env, default_value = DEFAULT_SENDER)]
-    sender: String,
     /// A maximum number of memories included in the system prompt snapshot at
     /// startup.
     #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
@@ -436,6 +432,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.report_interval.into(),
     );
 
+    let order_result_processor =
+        OrderResultProcessor::new(broker.clone(), trade_store.clone(), &meter);
+
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
@@ -446,29 +445,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         default_topology()?
     };
     let chat_group_ids = resolve_chat_groups(chat_store.as_ref(), &topology).await?;
-    let executor = Arc::new(
-        ToolExecutor::try_new(
-            broker,
-            total_value_calculator,
-            timer.clone(),
-            trade_store,
-            memory_store.clone(),
-            chat_store,
-            permanent_job_processor.clone(),
-            ToolExecutorConfig::new(
-                currencies.clone(),
-                arguments.min_rationale_length,
-                arguments.max_position_size,
-                arguments.min_cash_reserve,
-                arguments.sender,
-                // TODO Instantiate a tool executor per agent.
-                chat_group_ids.values().copied().collect(),
-                tool_names(),
-            ),
-            &meter,
-        )
-        .await?,
-    );
     let ai_client_factory = OpenaiAiClientFactory::new(
         openai_api_key,
         arguments.openai_model,
@@ -476,24 +452,59 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
     let memories = memory_store.list(arguments.memory_snapshot_size).await?;
 
-    spawn_agents(
-        &topology,
-        &currencies,
-        arguments.min_rationale_length,
-        &memories,
-        &chat_group_ids,
-        &ai_client_factory,
-        executor,
-        &meter,
-        &permanent_job_processor,
-    )
-    .await?;
+    for (name, entry) in topology.agents() {
+        info!(name = name.as_str(), "spawning topology agent");
+
+        let role = topology
+            .roles()
+            .get(entry.role())
+            .expect("validated at topology construction");
+        let profile = build_profile(name, role, &chat_group_ids);
+        let executor = Arc::new(ToolExecutor::new(
+            broker.clone(),
+            total_value_calculator.clone(),
+            timer.clone(),
+            trade_store.clone(),
+            memory_store.clone(),
+            chat_store.clone(),
+            ToolExecutorConfig::new(
+                currencies.clone(),
+                arguments.min_rationale_length,
+                arguments.max_position_size,
+                arguments.min_cash_reserve,
+                name.clone(),
+                role.chat_groups()
+                    .iter()
+                    .filter_map(|name| chat_group_ids.get(name).copied())
+                    .collect(),
+                role.tools().clone(),
+            ),
+            &meter,
+        ));
+
+        let agent = Agent::new(
+            executor,
+            ai_client_factory
+                .create(&build_system_prompt(
+                    role.prompt(),
+                    &currencies,
+                    arguments.min_rationale_length,
+                    &memories,
+                    &profile,
+                ))
+                .await?,
+            &meter,
+        );
+
+        permanent_job_processor.spawn(async move { agent.run().await })?;
+    }
 
     select! {
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,
         result = reporter.run() => result?,
+        result = order_result_processor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 
@@ -520,52 +531,14 @@ async fn resolve_chat_groups(
     Ok(groups)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn spawn_agents(
-    topology: &AgentTopology,
-    currencies: &BTreeSet<Currency>,
-    min_rationale_length: usize,
-    memories: &[hathaway::Memory],
-    chat_group_ids: &BTreeMap<String, Uuid>,
-    ai_client_factory: &(dyn AiClientFactory + Send + Sync),
-    executor: Arc<ToolExecutor>,
-    meter: &opentelemetry::metrics::Meter,
-    permanent_job_processor: &PermanentJobProcessor,
-) -> Result<(), Box<dyn Error>> {
-    for (name, entry) in topology.agents() {
-        info!(name = name.as_str(), "spawning topology agent");
-
-        let agent = Agent::new(
-            executor.clone(),
-            ai_client_factory
-                .create(&build_system_prompt(
-                    topology
-                        .agent_prompt(name)
-                        .expect("validated at topology construction"),
-                    currencies,
-                    min_rationale_length,
-                    memories,
-                    &build_profile(name, entry, chat_group_ids),
-                ))
-                .await?,
-            meter,
-        );
-
-        permanent_job_processor.spawn(async move { agent.run().await })?;
-    }
-
-    Ok(())
-}
-
 fn build_profile(
     name: &str,
-    entry: &AgentTopologyEntry,
+    role: &AgentRole,
     chat_group_ids: &BTreeMap<String, Uuid>,
 ) -> AgentProfile {
     AgentProfile::new(
         name.into(),
-        entry
-            .chat_groups()
+        role.chat_groups()
             .iter()
             .filter_map(|name| chat_group_ids.get(name).map(|id| (name.clone(), *id)))
             .collect(),
