@@ -16,7 +16,9 @@ pub enum ToolError {
     Broker(String),
     /// A decimal error.
     Decimal(String),
-    /// A tool disallowed by the executor configuration.
+    /// A disallowed chat group.
+    DisallowedChatGroup(Uuid),
+    /// A disallowed tool.
     DisallowedTool(String),
     /// A tool execution error.
     Execution(String),
@@ -46,6 +48,7 @@ impl Display for ToolError {
             | Self::Json(message)
             | Self::OutOfRange(message)
             | Self::Store(message) => write!(formatter, "{message}"),
+            Self::DisallowedChatGroup(id) => write!(formatter, "disallowed chat group: {id}"),
             Self::DisallowedTool(name) => write!(formatter, "disallowed tool: {name}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
             Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),

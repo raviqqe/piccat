@@ -1,6 +1,6 @@
 //! A tool output.
 
-use super::ToolError;
+use super::{ToolError, ToolInput};
 use crate::{
     ChatMessage, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
     NewsArticle, Order, OrderAnalysis, OrderFulfillment, Portfolio,
@@ -66,6 +66,76 @@ pub enum ToolOutput {
 }
 
 impl ToolOutput {
+    /// Returns a name.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::ChatMessageListQuery(_) => "chat_message_list_query",
+            Self::ChatMessageSendCommand(_) => "chat_message_send_command",
+            Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
+            Self::ContractNewsSubscriptionCommand(_) => "contract_news_subscription_command",
+            Self::ContractSearchQuery(_) => "contract_search_query",
+            Self::ContractResolutionQuery(_) => "contract_resolution_query",
+            Self::MarketDataHistoryQuery(_) => "market_data_history_query",
+            Self::MarketDataQuery(_) => "market_data_query",
+            Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
+            Self::MarketDepthQuery(_) => "market_depth_query",
+            Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
+            Self::MarketDepthUnsubscriptionCommand(_) => "market_depth_unsubscription_command",
+            Self::MemoryCreationCommand(_) => "memory_creation_command",
+            Self::MemoryDeletionCommand(_) => "memory_deletion_command",
+            Self::MemoryKeyListQuery(_) => "memory_key_list_query",
+            Self::MemoryRecallQuery(_) => "memory_recall_query",
+            Self::NewsArticleQuery(_) => "news_article_query",
+            Self::OrderAnalysisQuery(_) => "order_analysis_query",
+            Self::OrderCancellationCommand(_) => "order_cancellation_command",
+            Self::OrderResultListQuery(_) => "order_result_list_query",
+            Self::OrderResultQuery(_) => "order_result_query",
+            Self::OrderSubmissionCommand(_) => "order_submission_command",
+            Self::PortfolioQuery(_) => "portfolio_query",
+            Self::SleepCommand(_) => "sleep_command",
+            Self::TotalValueQuery(_) => "total_value_query",
+        }
+    }
+
+    /// Creates an error.
+    pub const fn with_error(input: &ToolInput, error: ToolError) -> Self {
+        match input {
+            ToolInput::ChatMessageListQuery(_) => Self::ChatMessageListQuery(Err(error)),
+            ToolInput::ChatMessageSendCommand(_) => Self::ChatMessageSendCommand(Err(error)),
+            ToolInput::ContractNewsArticleQuery(_) => Self::ContractNewsArticleQuery(Err(error)),
+            ToolInput::ContractNewsSubscriptionCommand(_) => {
+                Self::ContractNewsSubscriptionCommand(Err(error))
+            }
+            ToolInput::ContractSearchQuery(_) => Self::ContractSearchQuery(Err(error)),
+            ToolInput::ContractResolutionQuery(_) => Self::ContractResolutionQuery(Err(error)),
+            ToolInput::MarketDataHistoryQuery(_) => Self::MarketDataHistoryQuery(Err(error)),
+            ToolInput::MarketDataQuery(_) => Self::MarketDataQuery(Err(error)),
+            ToolInput::MarketDataSubscriptionCommand(_) => {
+                Self::MarketDataSubscriptionCommand(Err(error))
+            }
+            ToolInput::MarketDepthQuery(_) => Self::MarketDepthQuery(Err(error)),
+            ToolInput::MarketDepthSubscriptionCommand(_) => {
+                Self::MarketDepthSubscriptionCommand(Err(error))
+            }
+            ToolInput::MarketDepthUnsubscriptionCommand(_) => {
+                Self::MarketDepthUnsubscriptionCommand(Err(error))
+            }
+            ToolInput::MemoryCreationCommand(_) => Self::MemoryCreationCommand(Err(error)),
+            ToolInput::MemoryDeletionCommand(_) => Self::MemoryDeletionCommand(Err(error)),
+            ToolInput::MemoryKeyListQuery => Self::MemoryKeyListQuery(Err(error)),
+            ToolInput::MemoryRecallQuery(_) => Self::MemoryRecallQuery(Err(error)),
+            ToolInput::NewsArticleQuery(_) => Self::NewsArticleQuery(Err(error)),
+            ToolInput::OrderAnalysisQuery(_) => Self::OrderAnalysisQuery(Err(error)),
+            ToolInput::OrderCancellationCommand(_) => Self::OrderCancellationCommand(Err(error)),
+            ToolInput::OrderResultListQuery(_) => Self::OrderResultListQuery(Err(error)),
+            ToolInput::OrderResultQuery(_) => Self::OrderResultQuery(Err(error)),
+            ToolInput::OrderSubmissionCommand(_) => Self::OrderSubmissionCommand(Err(error)),
+            ToolInput::PortfolioQuery => Self::PortfolioQuery(Err(error)),
+            ToolInput::SleepCommand(_) => Self::SleepCommand(Err(error)),
+            ToolInput::TotalValueQuery => Self::TotalValueQuery(Err(error)),
+        }
+    }
+
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
@@ -137,6 +207,110 @@ pub struct OrderResultOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        ContractId, OrderSide, OrderType, OrderValue, TimeInForce,
+        tool::{
+            ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+            ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
+            MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
+            MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+            MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+            OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
+        },
+    };
+    use alloc::collections::BTreeSet;
+    use core::time::Duration;
+    use uuid::Uuid;
+
+    fn sample_order() -> OrderValue {
+        OrderValue::new(
+            ContractId::new(1),
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::ONE,
+            TimeInForce::FillOrKill,
+        )
+    }
+
+    fn sample_inputs() -> Vec<ToolInput> {
+        vec![
+            ToolInput::ChatMessageListQuery(ChatMessageListInput {
+                group_id: Uuid::nil(),
+                limit: 1,
+            }),
+            ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
+                group_id: Uuid::nil(),
+                content: "x".into(),
+            }),
+            ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                contract_id: ContractId::new(1),
+                duration: Duration::ZERO,
+            }),
+            ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::ContractSearchQuery(ContractSearchInput {
+                symbol: "x".into(),
+                currency: Currency::Usd,
+            }),
+            ToolInput::ContractResolutionQuery(ContractResolutionInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
+                contract_id: ContractId::new(1),
+                duration: Duration::ZERO,
+                price_tick_types: BTreeSet::new(),
+                size_tick_types: BTreeSet::new(),
+            }),
+            ToolInput::MarketDataQuery(MarketDataInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MarketDepthQuery(MarketDepthInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
+            ToolInput::MemoryCreationCommand(MemoryCreationInput {
+                key: "x".into(),
+                value: "y".into(),
+            }),
+            ToolInput::MemoryDeletionCommand(MemoryDeletionInput { key: "x".into() }),
+            ToolInput::MemoryKeyListQuery,
+            ToolInput::MemoryRecallQuery(MemoryRecallInput { key: "x".into() }),
+            ToolInput::NewsArticleQuery(NewsArticleInput {
+                duration: Duration::ZERO,
+            }),
+            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
+                order: sample_order(),
+                rationale: "x".into(),
+            }),
+            ToolInput::OrderCancellationCommand(OrderCancellationInput {
+                order_id: Uuid::nil(),
+            }),
+            ToolInput::OrderResultListQuery(OrderResultListInput {
+                duration: Duration::ZERO,
+            }),
+            ToolInput::OrderResultQuery(OrderResultInput {
+                order_id: Uuid::nil(),
+            }),
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                order: sample_order(),
+                rationale: "x".into(),
+            }),
+            ToolInput::PortfolioQuery,
+            ToolInput::SleepCommand(SleepInput {
+                duration: Duration::ZERO,
+            }),
+            ToolInput::TotalValueQuery,
+        ]
+    }
 
     #[test]
     fn return_error_on_failure() {
@@ -149,5 +323,25 @@ mod tests {
     #[test]
     fn return_none_on_success() {
         assert_eq!(ToolOutput::SleepCommand(Ok(())).error(), None);
+    }
+
+    #[test]
+    fn route_with_error_to_matching_variant() {
+        for input in sample_inputs() {
+            let output = ToolOutput::with_error(&input, ToolError::Execution("e".into()));
+
+            assert_eq!(
+                output.name(),
+                input.name(),
+                "with_error routed {} to {}",
+                input.name(),
+                output.name(),
+            );
+        }
+    }
+
+    #[test]
+    fn cover_every_tool_in_sample_inputs() {
+        assert_eq!(sample_inputs().len(), tool_names().len());
     }
 }
