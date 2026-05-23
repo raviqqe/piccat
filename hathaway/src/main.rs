@@ -449,7 +449,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     for (name, entry) in topology.agents() {
-        info!(name = name.as_str(), "spawning topology agent");
+        info!(name = name.as_str(), "spawning agent");
 
         let role = topology
             .roles()
