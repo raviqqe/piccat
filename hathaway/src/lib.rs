@@ -124,7 +124,7 @@ pub use self::{
     tick_type::{TickType, TickTypeError},
     time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
-    tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput},
+    tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput, tool_names},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
     total_value_calculator::TotalValueCalculator,
     trade_store::{TradeStore, TursoTradeStore},

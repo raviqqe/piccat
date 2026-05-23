@@ -50,6 +50,11 @@ impl Tool {
     }
 }
 
+/// Returns tool names.
+pub fn tool_names() -> alloc::collections::BTreeSet<String> {
+    tools().iter().map(|tool| tool.name().to_owned()).collect()
+}
+
 pub(crate) fn tools() -> [Tool; 25] {
     [
         Tool {
@@ -61,10 +66,9 @@ pub(crate) fn tools() -> [Tool; 25] {
         },
         Tool {
             name: "chat_message_send_command",
-            description: "Send a message into a chat group identified by its UUID. The sender \
-                          field is a free-form identifier for the originating agent so that \
-                          recipients can attribute each message. Fails if the chat group does \
-                          not exist.",
+            description: "Send a message into a chat group identified by its UUID. The sender is \
+                          attributed automatically from the executor configuration. Fails if the \
+                          chat group does not exist or is not accessible to the executor.",
             parameters: Some(json_schema::<ChatMessageSendInput>()),
         },
         Tool {

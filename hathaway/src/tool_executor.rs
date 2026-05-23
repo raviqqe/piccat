@@ -191,7 +191,44 @@ impl ToolExecutor {
 
         let start_time = Instant::now();
 
-        let output = match input.value() {
+        let output = self.compute_output(input.value()).await;
+
+        let attributes = [KeyValue::new("name", input.value().name())];
+
+        self.metrics.tools.add(1, &attributes);
+
+        if !matches!(input.value(), ToolInput::SleepCommand(_)) {
+            self.metrics
+                .tool_duration
+                .record(start_time.elapsed().as_secs_f64() * 1000.0, &attributes);
+        }
+
+        if let Some(error) = output.error() {
+            self.metrics.tools_failed.add(1, &attributes);
+            error!(
+                tool = input.value().name(),
+                id = input.id(),
+                %error,
+                "tool failed",
+            );
+        } else {
+            self.metrics.tools_succeeded.add(1, &attributes);
+            info!(
+                tool = input.value().name(),
+                id = input.id(),
+                "tool succeeded",
+            );
+        }
+
+        ToolCall::new(input.id().into(), output)
+    }
+
+    async fn compute_output(&self, input: &ToolInput) -> ToolOutput {
+        if !self.config.allowed_tools().contains(input.name()) {
+            return Self::disallowed_output(input);
+        }
+
+        match input {
             ToolInput::ChatMessageListQuery(value) => {
                 ToolOutput::ChatMessageListQuery(self.list_chat_messages(value).await)
             }
@@ -265,36 +302,60 @@ impl ToolExecutor {
             ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(self.portfolio().await),
             ToolInput::SleepCommand(value) => ToolOutput::SleepCommand(self.sleep(value).await),
             ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
-        };
-
-        let attributes = [KeyValue::new("name", input.value().name())];
-
-        self.metrics.tools.add(1, &attributes);
-
-        if !matches!(input.value(), ToolInput::SleepCommand(_)) {
-            self.metrics
-                .tool_duration
-                .record(start_time.elapsed().as_secs_f64() * 1000.0, &attributes);
         }
+    }
 
-        if let Some(error) = output.error() {
-            self.metrics.tools_failed.add(1, &attributes);
-            error!(
-                tool = input.value().name(),
-                id = input.id(),
-                %error,
-                "tool failed",
-            );
-        } else {
-            self.metrics.tools_succeeded.add(1, &attributes);
-            info!(
-                tool = input.value().name(),
-                id = input.id(),
-                "tool succeeded",
-            );
+    // TODO Refactor this in some way...
+    fn disallowed_output(input: &ToolInput) -> ToolOutput {
+        let error = || ToolError::DisallowedTool(input.name().into());
+
+        match input {
+            ToolInput::ChatMessageListQuery(_) => ToolOutput::ChatMessageListQuery(Err(error())),
+            ToolInput::ChatMessageSendCommand(_) => {
+                ToolOutput::ChatMessageSendCommand(Err(error()))
+            }
+            ToolInput::ContractNewsArticleQuery(_) => {
+                ToolOutput::ContractNewsArticleQuery(Err(error()))
+            }
+            ToolInput::ContractNewsSubscriptionCommand(_) => {
+                ToolOutput::ContractNewsSubscriptionCommand(Err(error()))
+            }
+            ToolInput::ContractSearchQuery(_) => ToolOutput::ContractSearchQuery(Err(error())),
+            ToolInput::ContractResolutionQuery(_) => {
+                ToolOutput::ContractResolutionQuery(Err(error()))
+            }
+            ToolInput::MarketDataHistoryQuery(_) => {
+                ToolOutput::MarketDataHistoryQuery(Err(error()))
+            }
+            ToolInput::MarketDataQuery(_) => ToolOutput::MarketDataQuery(Err(error())),
+            ToolInput::MarketDataSubscriptionCommand(_) => {
+                ToolOutput::MarketDataSubscriptionCommand(Err(error()))
+            }
+            ToolInput::MarketDepthQuery(_) => ToolOutput::MarketDepthQuery(Err(error())),
+            ToolInput::MarketDepthSubscriptionCommand(_) => {
+                ToolOutput::MarketDepthSubscriptionCommand(Err(error()))
+            }
+            ToolInput::MarketDepthUnsubscriptionCommand(_) => {
+                ToolOutput::MarketDepthUnsubscriptionCommand(Err(error()))
+            }
+            ToolInput::MemoryCreationCommand(_) => ToolOutput::MemoryCreationCommand(Err(error())),
+            ToolInput::MemoryDeletionCommand(_) => ToolOutput::MemoryDeletionCommand(Err(error())),
+            ToolInput::MemoryKeyListQuery => ToolOutput::MemoryKeyListQuery(Err(error())),
+            ToolInput::MemoryRecallQuery(_) => ToolOutput::MemoryRecallQuery(Err(error())),
+            ToolInput::NewsArticleQuery(_) => ToolOutput::NewsArticleQuery(Err(error())),
+            ToolInput::OrderAnalysisQuery(_) => ToolOutput::OrderAnalysisQuery(Err(error())),
+            ToolInput::OrderCancellationCommand(_) => {
+                ToolOutput::OrderCancellationCommand(Err(error()))
+            }
+            ToolInput::OrderResultListQuery(_) => ToolOutput::OrderResultListQuery(Err(error())),
+            ToolInput::OrderResultQuery(_) => ToolOutput::OrderResultQuery(Err(error())),
+            ToolInput::OrderSubmissionCommand(_) => {
+                ToolOutput::OrderSubmissionCommand(Err(error()))
+            }
+            ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(Err(error())),
+            ToolInput::SleepCommand(_) => ToolOutput::SleepCommand(Err(error())),
+            ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(Err(error())),
         }
-
-        ToolCall::new(input.id().into(), output)
     }
 
     async fn contracts(&self, input: &ContractSearchInput) -> Result<Vec<Contract>, ToolError> {
@@ -536,15 +597,15 @@ impl ToolExecutor {
     ) -> Result<Box<ChatMessage>, ToolError> {
         info!(
             group_id = %input.group_id,
-            sender = input.sender,
+            sender = self.config.sender(),
             "sending chat message",
         );
 
-        // TODO Authenticate a sender.
-        // TODO Validate a group ID and membership.
+        self.validate_chat_group(input.group_id)?;
+
         Ok(self
             .chat_store
-            .send_message(input.group_id, &input.sender, &input.content)
+            .send_message(input.group_id, self.config.sender(), &input.content)
             .await?
             .into())
     }
@@ -559,10 +620,22 @@ impl ToolExecutor {
             "listing chat messages",
         );
 
+        self.validate_chat_group(input.group_id)?;
+
         Ok(self
             .chat_store
             .messages(input.group_id, input.limit)
             .await?)
+    }
+
+    fn validate_chat_group(&self, group_id: Uuid) -> Result<(), ToolError> {
+        if !self.config.chat_groups().contains(&group_id) {
+            return Err(ToolError::Execution(format!(
+                "chat group {group_id} not accessible"
+            )));
+        }
+
+        Ok(())
     }
 
     async fn delete_memory(&self, input: &MemoryDeletionInput) -> Result<(), ToolError> {
@@ -850,7 +923,10 @@ mod tests {
         job::{PermanentJobProcessor, TransientJobProcessor},
         store::turso::create_test_database,
         timer::StubTimer,
-        tool::{MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderResultListInput},
+        tool::{
+            MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderResultListInput,
+            tools,
+        },
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::{DateTime, Utc};
@@ -906,6 +982,27 @@ mod tests {
         }
 
         database
+    }
+
+    fn all_tool_names() -> BTreeSet<String> {
+        tools().iter().map(|tool| tool.name().to_owned()).collect()
+    }
+
+    fn default_executor_config(
+        currencies: BTreeSet<Currency>,
+        min_rationale_length: usize,
+        max_position_ratio: Decimal,
+        min_cash_reserve_ratio: Decimal,
+    ) -> ToolExecutorConfig {
+        ToolExecutorConfig::new(
+            currencies,
+            min_rationale_length,
+            max_position_ratio,
+            min_cash_reserve_ratio,
+            "test_sender".into(),
+            BTreeSet::new(),
+            all_tool_names(),
+        )
     }
 
     async fn create_executor(
@@ -974,7 +1071,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -1585,7 +1682,7 @@ mod tests {
             memory_store.clone(),
             chat_store,
             Arc::new(PermanentJobProcessor::new()),
-            ToolExecutorConfig::new(
+            default_executor_config(
                 [Currency::Usd].into(),
                 50,
                 Decimal::new(5, 2),
@@ -1662,7 +1759,7 @@ mod tests {
             memory_store.clone(),
             chat_store,
             Arc::new(PermanentJobProcessor::new()),
-            ToolExecutorConfig::new(
+            default_executor_config(
                 [Currency::Usd].into(),
                 50,
                 Decimal::new(5, 2),
@@ -1787,7 +1884,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -1886,7 +1983,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Jpy, Currency::Usd].into(),
                     50,
                     max_position_ratio,
@@ -2047,7 +2144,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -2250,7 +2347,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -2588,7 +2685,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -2776,7 +2873,7 @@ mod tests {
                 memory_store.clone(),
                 chat_store,
                 Arc::new(PermanentJobProcessor::new()),
-                ToolExecutorConfig::new(
+                default_executor_config(
                     [Currency::Usd].into(),
                     50,
                     Decimal::new(5, 2),
@@ -2919,12 +3016,13 @@ mod tests {
         assert_eq!(*output.value(), ToolOutput::MemoryDeletionCommand(Ok(())));
     }
 
-    async fn create_executor_with_chat_store() -> (Arc<ToolExecutor>, Arc<TursoChatStore>) {
+    async fn create_executor_with_chat_store() -> (Arc<ToolExecutor>, Arc<TursoChatStore>, Uuid) {
         let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let group_id = chat_store.create_group("traders").await.unwrap();
         let broker = Arc::new(
             Broker::try_new(
                 Arc::new(StubBrokerClient::new(
@@ -2961,6 +3059,9 @@ mod tests {
                     50,
                     Decimal::new(5, 2),
                     Decimal::new(5, 2),
+                    "test_sender".into(),
+                    [group_id].into(),
+                    all_tool_names(),
                 ),
                 &opentelemetry::global::meter("hathaway"),
             )
@@ -2968,21 +3069,18 @@ mod tests {
             .unwrap(),
         );
 
-        (executor, chat_store)
+        (executor, chat_store, group_id)
     }
 
     #[tokio::test]
     async fn send_chat_message_command_persists_message() {
-        let (executor, store) = create_executor_with_chat_store().await;
-
-        let group_id = store.create_group("traders").await.unwrap();
+        let (executor, store, group_id) = create_executor_with_chat_store().await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send".into(),
                 ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
                     group_id,
-                    sender: "trader_a".into(),
                     content: "hello team".into(),
                 }),
             ))
@@ -2991,26 +3089,25 @@ mod tests {
         let ToolOutput::ChatMessageSendCommand(Ok(message)) = output.value() else {
             panic!("expected chat message send success");
         };
-        assert_eq!(message.sender(), "trader_a");
+        assert_eq!(message.sender(), "test_sender");
         assert_eq!(message.content(), "hello team");
 
         let listed = store.messages(group_id, 10).await.unwrap();
 
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].sender(), "trader_a");
+        assert_eq!(listed[0].sender(), "test_sender");
         assert_eq!(listed[0].content(), "hello team");
     }
 
     #[tokio::test]
-    async fn send_chat_message_fails_for_unknown_group() {
-        let (executor, _) = create_executor_with_chat_store().await;
+    async fn reject_chat_message_send_for_disallowed_group() {
+        let (executor, _, _) = create_executor_with_chat_store().await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send-missing".into(),
                 ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
                     group_id: Uuid::now_v7(),
-                    sender: "trader_a".into(),
                     content: "hello".into(),
                 }),
             ))
@@ -3019,14 +3116,32 @@ mod tests {
         let ToolOutput::ChatMessageSendCommand(Err(error)) = output.value() else {
             panic!("expected chat message send failure");
         };
-        assert!(error.to_string().contains("not found"));
+        assert!(error.to_string().contains("not accessible"));
+    }
+
+    #[tokio::test]
+    async fn reject_chat_message_list_for_disallowed_group() {
+        let (executor, _, _) = create_executor_with_chat_store().await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-chat-list-missing".into(),
+                ToolInput::ChatMessageListQuery(crate::tool::ChatMessageListInput {
+                    group_id: Uuid::now_v7(),
+                    limit: 10,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ChatMessageListQuery(Err(error)) = output.value() else {
+            panic!("expected chat message list failure");
+        };
+        assert!(error.to_string().contains("not accessible"));
     }
 
     #[tokio::test]
     async fn list_chat_messages_query_returns_oldest_first() {
-        let (executor, store) = create_executor_with_chat_store().await;
-
-        let group_id = store.create_group("traders").await.unwrap();
+        let (executor, _, group_id) = create_executor_with_chat_store().await;
 
         for content in ["first", "second", "third"] {
             executor
@@ -3034,7 +3149,6 @@ mod tests {
                     format!("call-chat-send-{content}"),
                     ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
                         group_id,
-                        sender: "trader_a".into(),
                         content: content.into(),
                     }),
                 ))
@@ -3061,6 +3175,72 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["first", "second", "third"],
         );
+    }
+
+    #[tokio::test]
+    async fn reject_disallowed_tool() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let executor = Arc::new(
+            ToolExecutor::try_new(
+                broker,
+                total_value_calculator,
+                timer,
+                trade_store,
+                memory_store,
+                chat_store,
+                Arc::new(PermanentJobProcessor::new()),
+                ToolExecutorConfig::new(
+                    [Currency::Usd].into(),
+                    50,
+                    Decimal::new(5, 2),
+                    Decimal::new(5, 2),
+                    "test_sender".into(),
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                ),
+                &opentelemetry::global::meter("hathaway"),
+            )
+            .await
+            .unwrap(),
+        );
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-portfolio".into(),
+                ToolInput::PortfolioQuery,
+            ))
+            .await;
+
+        let ToolOutput::PortfolioQuery(Err(error)) = output.value() else {
+            panic!("expected disallowed portfolio query");
+        };
+        assert!(matches!(error, ToolError::DisallowedTool(name) if name == "portfolio_query"));
     }
 
     mod tool_duration_metric {

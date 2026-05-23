@@ -112,8 +112,6 @@ pub struct ChatMessageListInput {
 pub struct ChatMessageSendInput {
     /// A UUID of a chat group.
     pub group_id: Uuid,
-    /// A sender's identifier.
-    pub sender: String,
     /// A message content.
     pub content: String,
 }
@@ -306,7 +304,6 @@ mod tests {
         assert_eq!(
             ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                 group_id: Uuid::nil(),
-                sender: "trader_a".into(),
                 content: "hello".into(),
             })
             .name(),
@@ -450,7 +447,6 @@ mod tests {
         let input: ChatMessageSendInput = serde_json::from_str(
             r#"{
                 "group_id": "00000000-0000-0000-0000-000000000001",
-                "sender": "trader_a",
                 "content": "hello"
             }"#,
         )
@@ -460,7 +456,6 @@ mod tests {
             input.group_id,
             Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
         );
-        assert_eq!(input.sender, "trader_a");
         assert_eq!(input.content, "hello");
     }
 

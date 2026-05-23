@@ -73,6 +73,7 @@ mod tests {
         timer::StubTimer,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
+            tools,
         },
         tool_executor::ToolExecutorConfig,
     };
@@ -127,10 +128,29 @@ mod tests {
         )]
     }
 
-    fn default_executor_config() -> ToolExecutorConfig {
+    fn all_tool_names() -> alloc::collections::BTreeSet<String> {
+        tools().iter().map(|tool| tool.name().to_owned()).collect()
+    }
+
+    fn test_executor_config(
+        currencies: alloc::collections::BTreeSet<Currency>,
+        max_position_ratio: Decimal,
+        min_cash_reserve_ratio: Decimal,
+    ) -> ToolExecutorConfig {
         ToolExecutorConfig::new(
-            [Currency::Usd].into(),
+            currencies,
             50,
+            max_position_ratio,
+            min_cash_reserve_ratio,
+            "test_sender".into(),
+            alloc::collections::BTreeSet::new(),
+            all_tool_names(),
+        )
+    }
+
+    fn default_executor_config() -> ToolExecutorConfig {
+        test_executor_config(
+            [Currency::Usd].into(),
             Decimal::new(5, 2),
             Decimal::new(5, 2),
         )
@@ -426,9 +446,8 @@ mod tests {
             .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new(
+            test_executor_config(
                 [Currency::Usd].into(),
-                50,
                 Decimal::new(10, 2),
                 Decimal::new(5, 2),
             ),
@@ -470,9 +489,8 @@ mod tests {
             .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new(
+            test_executor_config(
                 [Currency::Usd].into(),
-                50,
                 Decimal::new(10, 2),
                 Decimal::new(5, 2),
             ),
@@ -582,9 +600,8 @@ mod tests {
             .into(),
             vec![close_price_tick(Decimal::new(100_00, 2))],
             vec![],
-            ToolExecutorConfig::new(
+            test_executor_config(
                 [Currency::Usd].into(),
-                50,
                 Decimal::new(50, 2),
                 Decimal::new(50, 2),
             ),
