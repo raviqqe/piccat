@@ -23,26 +23,28 @@ impl PostgresMemoryStore {
 
 #[async_trait]
 impl MemoryStore for PostgresMemoryStore {
-    async fn create(&self, key: &str, value: &str) -> Result<(), StoreError> {
-        debug!(key, "creating memory");
+    async fn create(&self, agent: &str, key: &str, value: &str) -> Result<(), StoreError> {
+        debug!(agent, key, "creating memory");
 
         let now = self.timer.now().await;
         let mut transaction = self.pool.begin().await?;
 
         sqlx::query(
             "update memories set deleted_at = $1 \
-             where key = $2 and deleted_at is null",
+             where agent = $2 and key = $3 and deleted_at is null",
         )
         .bind(now)
+        .bind(agent)
         .bind(key)
         .execute(&mut *transaction)
         .await?;
 
         sqlx::query(
-            "insert into memories (id, key, value, created_at) \
-             values ($1, $2, $3, $4)",
+            "insert into memories (id, agent, key, value, created_at) \
+             values ($1, $2, $3, $4, $5)",
         )
         .bind(Uuid::now_v7())
+        .bind(agent)
         .bind(key)
         .bind(value)
         .bind(now)
@@ -54,16 +56,17 @@ impl MemoryStore for PostgresMemoryStore {
         Ok(())
     }
 
-    async fn list(&self, limit: usize) -> Result<Vec<Memory>, StoreError> {
-        debug!(limit, "listing memories");
+    async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError> {
+        debug!(agent, limit, "listing memories");
 
         sqlx::query(
             "select key, value, created_at \
              from memories \
-             where deleted_at is null \
+             where agent = $1 and deleted_at is null \
              order by created_at desc, id desc \
-             limit $1",
+             limit $2",
         )
+        .bind(agent)
         .bind(i64::try_from(limit)?)
         .fetch_all(&self.pool)
         .await?
@@ -78,14 +81,15 @@ impl MemoryStore for PostgresMemoryStore {
         .collect()
     }
 
-    async fn keys(&self) -> Result<Vec<String>, StoreError> {
-        debug!("listing memory keys");
+    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError> {
+        debug!(agent, "listing memory keys");
 
         sqlx::query(
             "select key from memories \
-             where deleted_at is null \
+             where agent = $1 and deleted_at is null \
              order by created_at desc, id desc",
         )
+        .bind(agent)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
@@ -93,14 +97,15 @@ impl MemoryStore for PostgresMemoryStore {
         .collect()
     }
 
-    async fn get(&self, key: &str) -> Result<Option<Memory>, StoreError> {
-        debug!(key, "fetching memory");
+    async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError> {
+        debug!(agent, key, "fetching memory");
 
         sqlx::query(
             "select key, value, created_at \
              from memories \
-             where key = $1 and deleted_at is null",
+             where agent = $1 and key = $2 and deleted_at is null",
         )
+        .bind(agent)
         .bind(key)
         .fetch_optional(&self.pool)
         .await?
@@ -114,14 +119,15 @@ impl MemoryStore for PostgresMemoryStore {
         .transpose()
     }
 
-    async fn delete(&self, key: &str) -> Result<(), StoreError> {
-        debug!(key, "deleting memory");
+    async fn delete(&self, agent: &str, key: &str) -> Result<(), StoreError> {
+        debug!(agent, key, "deleting memory");
 
         sqlx::query(
             "update memories set deleted_at = $1 \
-             where key = $2 and deleted_at is null",
+             where agent = $2 and key = $3 and deleted_at is null",
         )
         .bind(self.timer.now().await)
+        .bind(agent)
         .bind(key)
         .execute(&self.pool)
         .await?;
