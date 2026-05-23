@@ -484,7 +484,6 @@ mod tests {
                     .prompt(),
                 &Default::default(),
                 50,
-                &[],
                 &AgentProfile::new(name.into(), BTreeMap::new()),
             );
 
