@@ -11,7 +11,7 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, Cache, ChatStore,
-    ClockTimer, Currency, InteractiveBrokersBrokerClient, MemoryStore, OpenaiAiClientFactory,
+    ClockTimer, Currency, InteractiveBrokersBrokerClient, OpenaiAiClientFactory,
     OrderResultProcessor, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
     build_system_prompt, default_topology, health_check,
@@ -63,7 +63,6 @@ const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
-const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
 
@@ -145,10 +144,6 @@ struct Arguments {
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
-    /// A maximum number of memories included in the system prompt snapshot at
-    /// startup.
-    #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
-    memory_snapshot_size: usize,
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
@@ -461,9 +456,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             .get(entry.role())
             .expect("validated at topology construction");
         let profile = build_profile(name, role, &chat_group_ids);
-        let memories = memory_store
-            .list(name, arguments.memory_snapshot_size)
-            .await?;
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             total_value_calculator.clone(),
@@ -493,7 +485,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     role.prompt(),
                     &currencies,
                     arguments.min_rationale_length,
-                    &memories,
                     &profile,
                 ))
                 .await?,

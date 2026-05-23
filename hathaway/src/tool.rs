@@ -155,21 +155,22 @@ pub(crate) fn tools() -> [Tool; 25] {
                           soft-deleted for audit). Reserve memories for high-value, reusable \
                           observations: strategy lessons, regime calls, mistake postmortems, or \
                           instrument-specific intelligence. Use short, stable, snake_case keys and \
-                          consult the startup snapshot to reuse keys you already have.",
+                          discover existing keys via memory_key_list_query before introducing new \
+                          ones.",
             parameters: Some(json_schema::<MemoryCreationInput>()),
         },
         Tool {
             name: "memory_deletion_command",
             description: "Delete a memory by its key. Deletions are stored as a soft delete: the \
-                          row is kept for audit but no longer surfaces via memory_recall_query, \
-                          memory_key_list_query, or the startup snapshot. Deleting a key that does \
-                          not exist or is already deleted is a silent no-op.",
+                          row is kept for audit but no longer surfaces via memory_recall_query or \
+                          memory_key_list_query. Deleting a key that does not exist or is already \
+                          deleted is a silent no-op.",
             parameters: Some(json_schema::<MemoryDeletionInput>()),
         },
         Tool {
             name: "memory_key_list_query",
-            description: "List all active memory keys, newest first. Use this to discover keys \
-                          beyond the startup snapshot before recalling specific memories with \
+            description: "List all active memory keys, newest first. Use this to discover the \
+                          keys available before recalling specific memories with \
                           memory_recall_query.",
             parameters: None,
         },

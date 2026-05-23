@@ -1,6 +1,6 @@
 //! Prompts for the AI trading model.
 
-use crate::{AgentProfile, Currency, Memory};
+use crate::{AgentProfile, Currency};
 use alloc::collections::BTreeSet;
 
 /// A default prompt.
@@ -34,10 +34,8 @@ pub const PORTFOLIO_MANAGER_PROMPT: &str = include_str!("./prompt/portfolio_mana
 
 const GENERAL_PROMPT: &str = include_str!("./prompt/general.md");
 const PROFILE_PROMPT: &str = include_str!("./prompt/profile.md");
-const MEMORY_PROMPT: &str = include_str!("./prompt/memory.md");
 const TOOL_PROMPT: &str = include_str!("./prompt/tool.md");
 const COMPLIANCE_PROMPT: &str = include_str!("./prompt/compliance.md");
-const EMPTY_MEMORY_SNAPSHOT: &str = "_(no memories recorded yet)_";
 const EMPTY_CHAT_GROUP_LIST: &str =
     "You are not a member of any chat group; do not call the chat tools.";
 
@@ -46,7 +44,6 @@ pub fn build_system_prompt(
     prompt: &str,
     currencies: &BTreeSet<Currency>,
     min_rationale_length: usize,
-    memories: &[Memory],
     profile: &AgentProfile,
 ) -> String {
     [
@@ -60,7 +57,6 @@ pub fn build_system_prompt(
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
-        MEMORY_PROMPT.replace("_MEMORY_SNAPSHOT_", &format_memory_snapshot(memories)),
         TOOL_PROMPT.replace("_MIN_RATIONALE_LENGTH_", &min_rationale_length.to_string()),
         COMPLIANCE_PROMPT.into(),
     ]
@@ -86,40 +82,17 @@ fn format_chat_groups(profile: &AgentProfile) -> String {
         .join("\n")
 }
 
-fn format_memory_snapshot(memories: &[Memory]) -> String {
-    if memories.is_empty() {
-        return EMPTY_MEMORY_SNAPSHOT.into();
-    }
-
-    memories
-        .iter()
-        .map(|memory| format!("### `{}`\n\n{}", memory.key(), memory.value()))
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tool::tools;
     use alloc::collections::BTreeMap;
-    use chrono::DateTime;
     use insta::assert_snapshot;
     use regex::Regex;
     use uuid::Uuid;
 
     fn sample_currencies() -> BTreeSet<Currency> {
         [Currency::Usd, Currency::Jpy].into()
-    }
-
-    fn sample_memory(key: &str, value: &str) -> Memory {
-        Memory::restore(
-            key.into(),
-            value.into(),
-            DateTime::parse_from_rfc3339("2026-05-08T12:00:00Z")
-                .unwrap()
-                .into(),
-        )
     }
 
     fn sample_profile(chat_groups: BTreeMap<String, Uuid>) -> AgentProfile {
@@ -143,7 +116,6 @@ mod tests {
             DEFAULT_PROMPT,
             &sample_currencies(),
             50,
-            &[],
             &sample_profile([("traders".into(), Uuid::nil())].into()),
         );
 
@@ -158,7 +130,6 @@ mod tests {
             DEFAULT_PROMPT,
             &sample_currencies(),
             50,
-            &[],
             &empty_profile(),
         ));
     }
@@ -169,7 +140,6 @@ mod tests {
             "You are a custom trading agent.",
             &sample_currencies(),
             50,
-            &[],
             &empty_profile(),
         );
 
@@ -178,13 +148,8 @@ mod tests {
 
     #[test]
     fn mention_every_registered_tool() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[],
-            &empty_profile(),
-        );
+        let prompt =
+            build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50, &empty_profile());
 
         for tool in tools() {
             assert!(
@@ -196,68 +161,11 @@ mod tests {
     }
 
     #[test]
-    fn render_memory_snapshot_when_memories_exist() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[sample_memory("earnings_run", "fade by day three")],
-            &empty_profile(),
-        );
-
-        assert!(prompt.contains("### `earnings_run`"));
-        assert!(prompt.contains("fade by day three"));
-    }
-
-    #[test]
-    fn fall_back_to_placeholder_when_no_memories() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[],
-            &empty_profile(),
-        );
-
-        assert!(prompt.contains(EMPTY_MEMORY_SNAPSHOT));
-    }
-
-    #[test]
-    fn render_each_memory_as_its_own_section() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[
-                sample_memory("first", "one"),
-                sample_memory("second", "two"),
-            ],
-            &empty_profile(),
-        );
-
-        assert!(prompt.contains("### `first`"));
-        assert!(prompt.contains("### `second`"));
-    }
-
-    #[test]
-    fn pass_multiline_value_through_unchanged() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[sample_memory("checklist", "- step one\n- step two")],
-            &empty_profile(),
-        );
-
-        assert!(prompt.contains("- step one\n- step two"));
-    }
-
-    #[test]
     fn render_profile_section() {
         let group_id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
         let profile = sample_profile([("traders".into(), group_id)].into());
 
-        let prompt = build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50, &[], &profile);
+        let prompt = build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50, &profile);
 
         assert!(prompt.contains("## Profile"));
         assert!(prompt.contains("Your name is `alpha`"));
@@ -270,7 +178,6 @@ mod tests {
             DEFAULT_PROMPT,
             &sample_currencies(),
             50,
-            &[],
             &sample_profile(
                 [
                     ("traders".into(), Uuid::nil()),
@@ -288,13 +195,8 @@ mod tests {
 
     #[test]
     fn render_empty_chat_group_message_when_none_joined() {
-        let prompt = build_system_prompt(
-            DEFAULT_PROMPT,
-            &sample_currencies(),
-            50,
-            &[],
-            &empty_profile(),
-        );
+        let prompt =
+            build_system_prompt(DEFAULT_PROMPT, &sample_currencies(), 50, &empty_profile());
 
         assert!(prompt.contains(EMPTY_CHAT_GROUP_LIST));
     }
@@ -305,7 +207,6 @@ mod tests {
             "You are a custom trading agent.",
             &sample_currencies(),
             50,
-            &[],
             &empty_profile(),
         );
 
