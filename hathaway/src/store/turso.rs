@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260518000000_add_contract_id_to_news_articles.sql"),
     include_str!("../../migrations/turso/20260520000000_create_chat_groups.sql"),
     include_str!("../../migrations/turso/20260522000000_create_bars.sql"),
+    include_str!("../../migrations/turso/20260523000000_shard_memories_by_agent.sql"),
 ];
 
 /// Applies all Turso migrations to a database.

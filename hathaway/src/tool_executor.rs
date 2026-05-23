@@ -396,7 +396,11 @@ impl ToolExecutor {
     ) -> Result<Option<Box<Memory>>, ToolError> {
         info!(key = input.key, "recalling memory");
 
-        Ok(self.memory_store.get(&input.key).await?.map(Box::new))
+        Ok(self
+            .memory_store
+            .get(self.config.agent(), &input.key)
+            .await?
+            .map(Box::new))
     }
 
     async fn news_articles(&self, input: &NewsArticleInput) -> Result<Vec<NewsArticle>, ToolError> {
@@ -450,14 +454,16 @@ impl ToolExecutor {
     async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
         info!("listing memory keys");
 
-        Ok(self.memory_store.keys().await?)
+        Ok(self.memory_store.keys(self.config.agent()).await?)
     }
 
     async fn create_memory(&self, input: &MemoryCreationInput) -> Result<(), ToolError> {
         info!(key = input.key, "creating memory");
 
-        // TODO Shard memory per agent.
-        Ok(self.memory_store.create(&input.key, &input.value).await?)
+        Ok(self
+            .memory_store
+            .create(self.config.agent(), &input.key, &input.value)
+            .await?)
     }
 
     async fn send_chat_message(
@@ -466,7 +472,7 @@ impl ToolExecutor {
     ) -> Result<Box<ChatMessage>, ToolError> {
         info!(
             group_id = %input.group_id,
-            sender = self.config.sender(),
+            sender = self.config.agent(),
             "sending chat message",
         );
 
@@ -474,7 +480,7 @@ impl ToolExecutor {
 
         Ok(self
             .chat_store
-            .send_message(input.group_id, self.config.sender(), &input.content)
+            .send_message(input.group_id, self.config.agent(), &input.content)
             .await?
             .into())
     }
@@ -508,7 +514,10 @@ impl ToolExecutor {
     async fn delete_memory(&self, input: &MemoryDeletionInput) -> Result<(), ToolError> {
         info!(key = input.key, "deleting memory");
 
-        Ok(self.memory_store.delete(&input.key).await?)
+        Ok(self
+            .memory_store
+            .delete(self.config.agent(), &input.key)
+            .await?)
     }
 
     async fn submit_order(
@@ -866,7 +875,7 @@ mod tests {
             min_rationale_length,
             max_position_ratio,
             min_cash_reserve_ratio,
-            "test_sender".into(),
+            "test_agent".into(),
             BTreeSet::new(),
             all_tool_names(),
         )
@@ -2725,7 +2734,11 @@ mod tests {
 
         assert_eq!(*output.value(), ToolOutput::MemoryCreationCommand(Ok(())));
 
-        let memory = store.get("earnings_run").await.unwrap().unwrap();
+        let memory = store
+            .get("test_agent", "earnings_run")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(memory.value(), "earnings momentum holds two days");
     }
 
@@ -2799,7 +2812,7 @@ mod tests {
     async fn delete_memory_removes_active_record() {
         let (executor, store) = create_executor_with_memory_store().await;
 
-        store.create("doomed", "value").await.unwrap();
+        store.create("test_agent", "doomed", "value").await.unwrap();
 
         let output = executor
             .execute(&ToolCall::new(
@@ -2811,7 +2824,7 @@ mod tests {
             .await;
 
         assert_eq!(*output.value(), ToolOutput::MemoryDeletionCommand(Ok(())));
-        assert!(store.get("doomed").await.unwrap().is_none());
+        assert!(store.get("test_agent", "doomed").await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -2871,7 +2884,7 @@ mod tests {
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
-                "test_sender".into(),
+                "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
             ),
@@ -2898,13 +2911,13 @@ mod tests {
         let ToolOutput::ChatMessageSendCommand(Ok(message)) = output.value() else {
             panic!("expected chat message send success");
         };
-        assert_eq!(message.sender(), "test_sender");
+        assert_eq!(message.sender(), "test_agent");
         assert_eq!(message.content(), "hello team");
 
         let listed = store.messages(group_id, 10).await.unwrap();
 
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].sender(), "test_sender");
+        assert_eq!(listed[0].sender(), "test_agent");
         assert_eq!(listed[0].content(), "hello team");
     }
 
@@ -2992,7 +3005,7 @@ mod tests {
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
-                "test_sender".into(),
+                "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
             ),
@@ -3098,7 +3111,7 @@ mod tests {
                 50,
                 Decimal::new(5, 2),
                 Decimal::new(5, 2),
-                "test_sender".into(),
+                "test_agent".into(),
                 BTreeSet::new(),
                 BTreeSet::new(),
             ),

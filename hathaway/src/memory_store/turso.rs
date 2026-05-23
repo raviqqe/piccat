@@ -32,7 +32,7 @@ impl TursoMemoryStore {
 
 #[async_trait]
 impl MemoryStore for TursoMemoryStore {
-    async fn create(&self, key: &str, value: &str) -> Result<(), StoreError> {
+    async fn create(&self, agent: &str, key: &str, value: &str) -> Result<(), StoreError> {
         let now = format_timestamp(self.timer.now().await);
         let mut connection = self.database.connect()?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
@@ -40,17 +40,18 @@ impl MemoryStore for TursoMemoryStore {
         transaction
             .execute(
                 "update memories set deleted_at = ?1 \
-                 where key = ?2 and deleted_at is null",
-                (now.clone(), key.to_owned()),
+                 where agent = ?2 and key = ?3 and deleted_at is null",
+                (now.clone(), agent.to_owned(), key.to_owned()),
             )
             .await?;
 
         transaction
             .execute(
-                "insert into memories (id, key, value, created_at) \
-                 values (?1, ?2, ?3, ?4)",
+                "insert into memories (id, agent, key, value, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5)",
                 (
                     Uuid::now_v7().to_string(),
+                    agent.to_owned(),
                     key.to_owned(),
                     value.to_owned(),
                     now,
@@ -63,17 +64,17 @@ impl MemoryStore for TursoMemoryStore {
         Ok(())
     }
 
-    async fn list(&self, limit: usize) -> Result<Vec<Memory>, StoreError> {
+    async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select key, value, created_at \
                  from memories \
-                 where deleted_at is null \
+                 where agent = ?1 and deleted_at is null \
                  order by created_at desc, id desc \
-                 limit ?1",
-                [limit as i64],
+                 limit ?2",
+                (agent.to_owned(), limit as i64),
             )
             .await?;
 
@@ -86,15 +87,15 @@ impl MemoryStore for TursoMemoryStore {
         Ok(memories)
     }
 
-    async fn keys(&self) -> Result<Vec<String>, StoreError> {
+    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select key from memories \
-                 where deleted_at is null \
+                 where agent = ?1 and deleted_at is null \
                  order by created_at desc, id desc",
-                (),
+                [agent.to_owned()],
             )
             .await?;
 
@@ -107,28 +108,32 @@ impl MemoryStore for TursoMemoryStore {
         Ok(keys)
     }
 
-    async fn get(&self, key: &str) -> Result<Option<Memory>, StoreError> {
+    async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select key, value, created_at \
                  from memories \
-                 where key = ?1 and deleted_at is null",
-                [key.to_owned()],
+                 where agent = ?1 and key = ?2 and deleted_at is null",
+                (agent.to_owned(), key.to_owned()),
             )
             .await?;
 
         rows.next().await?.map(Memory::try_from).transpose()
     }
 
-    async fn delete(&self, key: &str) -> Result<(), StoreError> {
+    async fn delete(&self, agent: &str, key: &str) -> Result<(), StoreError> {
         self.database
             .connect()?
             .execute(
                 "update memories set deleted_at = ?1 \
-                 where key = ?2 and deleted_at is null",
-                (format_timestamp(self.timer.now().await), key.to_owned()),
+                 where agent = ?2 and key = ?3 and deleted_at is null",
+                (
+                    format_timestamp(self.timer.now().await),
+                    agent.to_owned(),
+                    key.to_owned(),
+                ),
             )
             .await?;
 

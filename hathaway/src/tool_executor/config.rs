@@ -12,7 +12,7 @@ pub struct ToolExecutorConfig {
     min_rationale_length: usize,
     max_position_ratio: Decimal,
     min_cash_reserve_ratio: Decimal,
-    sender: String,
+    agent: String,
     chat_groups: BTreeSet<Uuid>,
     allowed_tools: BTreeSet<String>,
 }
@@ -25,7 +25,7 @@ impl ToolExecutorConfig {
         min_rationale_length: usize,
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
-        sender: String,
+        agent: String,
         chat_groups: BTreeSet<Uuid>,
         allowed_tools: BTreeSet<String>,
     ) -> Self {
@@ -34,7 +34,7 @@ impl ToolExecutorConfig {
             min_rationale_length,
             max_position_ratio,
             min_cash_reserve_ratio,
-            sender,
+            agent,
             chat_groups,
             allowed_tools,
         }
@@ -60,9 +60,9 @@ impl ToolExecutorConfig {
         self.min_cash_reserve_ratio
     }
 
-    /// Returns a sender identifier attached to outgoing chat messages.
-    pub fn sender(&self) -> &str {
-        &self.sender
+    /// Returns an agent name.
+    pub fn agent(&self) -> &str {
+        &self.agent
     }
 
     /// Returns chat group UUIDs the executor is permitted to interact with.

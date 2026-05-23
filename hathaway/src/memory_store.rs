@@ -16,17 +16,17 @@ use async_trait::async_trait;
 #[async_trait]
 pub trait MemoryStore {
     /// Creates or updates a memory.
-    async fn create(&self, key: &str, value: &str) -> Result<(), StoreError>;
+    async fn create(&self, agent: &str, key: &str, value: &str) -> Result<(), StoreError>;
 
     /// Lists memories.
-    async fn list(&self, limit: usize) -> Result<Vec<Memory>, StoreError>;
+    async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError>;
 
     /// Lists memory keys.
-    async fn keys(&self) -> Result<Vec<String>, StoreError>;
+    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError>;
 
-    /// Returns a memory by key.
-    async fn get(&self, key: &str) -> Result<Option<Memory>, StoreError>;
+    /// Returns a memory.
+    async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError>;
 
     /// Deletes a memory.
-    async fn delete(&self, key: &str) -> Result<(), StoreError>;
+    async fn delete(&self, agent: &str, key: &str) -> Result<(), StoreError>;
 }

@@ -143,7 +143,7 @@ mod tests {
             50,
             max_position_ratio,
             min_cash_reserve_ratio,
-            "test_sender".into(),
+            "test_agent".into(),
             alloc::collections::BTreeSet::new(),
             all_tool_names(),
         )

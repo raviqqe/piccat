@@ -410,6 +410,12 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &meter,
     );
 
+    let topology = if let Some(value) = arguments.agent_topology.as_deref() {
+        value.parse::<AgentTopology>()?
+    } else {
+        default_topology()?
+    };
+
     let reporter = Reporter::new(
         broker.clone(),
         total_value_calculator.clone(),
@@ -430,6 +436,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         },
         timer.clone(),
         arguments.report_interval.into(),
+        topology.agents().keys().cloned().collect(),
     );
 
     let order_result_processor =
@@ -439,18 +446,12 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let openai_api_key = secret_store.get("openai_api_key").await?;
 
-    let topology = if let Some(value) = arguments.agent_topology.as_deref() {
-        value.parse::<AgentTopology>()?
-    } else {
-        default_topology()?
-    };
     let chat_group_ids = resolve_chat_groups(chat_store.as_ref(), &topology).await?;
     let ai_client_factory = OpenaiAiClientFactory::new(
         openai_api_key,
         arguments.openai_model,
         arguments.openai_temperature,
     );
-    let memories = memory_store.list(arguments.memory_snapshot_size).await?;
 
     for (name, entry) in topology.agents() {
         info!(name = name.as_str(), "spawning topology agent");
@@ -460,6 +461,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             .get(entry.role())
             .expect("validated at topology construction");
         let profile = build_profile(name, role, &chat_group_ids);
+        let memories = memory_store
+            .list(name, arguments.memory_snapshot_size)
+            .await?;
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             total_value_calculator.clone(),

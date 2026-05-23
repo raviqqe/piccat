@@ -10,7 +10,10 @@ use crate::{
     TotalValueCalculator, broker::Broker, memory_store::MemoryStore, order::Order,
     report_client::ReportClient, timer::Timer, trade_store::TradeStore,
 };
-use alloc::{collections::BTreeMap, sync::Arc};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use chrono::{DateTime, Utc};
 use comrak::{
     Arena, Options, format_commonmark,
@@ -43,10 +46,12 @@ pub struct Reporter {
     report_client: Arc<dyn ReportClient + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
+    agents: BTreeSet<String>,
 }
 
 impl Reporter {
     /// Creates a reporter.
+    #[allow(clippy::too_many_arguments)]
     pub const fn new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
@@ -55,6 +60,7 @@ impl Reporter {
         report_client: Arc<dyn ReportClient + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
+        agents: BTreeSet<String>,
     ) -> Self {
         Self {
             broker,
@@ -64,6 +70,7 @@ impl Reporter {
             report_client,
             timer,
             interval,
+            agents,
         }
     }
 
@@ -106,6 +113,15 @@ impl Reporter {
             .map(|contract| (contract.id(), contract))
             .collect::<HashMap<_, _>>();
 
+        let mut memories = BTreeMap::new();
+
+        for agent in &self.agents {
+            memories.insert(
+                agent.clone(),
+                self.memory_store.list(agent, MEMORY_LIMIT).await?,
+            );
+        }
+
         self.report_client
             .send(&build_report(
                 now,
@@ -115,7 +131,7 @@ impl Reporter {
                 &contracts,
                 &self.total_value_calculator.total_values(&portfolio).await?,
                 &order_results,
-                &self.memory_store.list(MEMORY_LIMIT).await?,
+                &memories,
             )?)
             .await?;
 
@@ -132,7 +148,7 @@ fn build_report(
     contracts: &HashMap<ContractId, Contract>,
     total_values: &BTreeMap<Currency, Decimal>,
     order_results: &[(Order, Result<OrderFulfillment, String>)],
-    memories: &[Memory],
+    memories: &BTreeMap<String, Vec<Memory>>,
 ) -> Result<String, ReportError> {
     let arena = Arena::new();
     let document = node(&arena, NodeValue::Document);
@@ -150,7 +166,7 @@ fn build_report(
         activity_block(&arena, order_results, contracts)?,
         heading(&arena, 2, [text(&arena, "Memories")]),
     ]);
-    document.extend(memory_blocks(&arena, memories));
+    document.extend(memory_section(&arena, memories));
 
     let mut buffer = String::new();
     format_commonmark(document, &serialize_options(), &mut buffer)
@@ -277,20 +293,28 @@ fn activity_block<'a>(
     ))
 }
 
-fn memory_blocks<'a>(arena: &'a Arena<'a>, memories: &[Memory]) -> Vec<&'a AstNode<'a>> {
-    if memories.is_empty() {
+fn memory_section<'a>(
+    arena: &'a Arena<'a>,
+    agent_memories: &BTreeMap<String, Vec<Memory>>,
+) -> Vec<&'a AstNode<'a>> {
+    if agent_memories.values().all(Vec::is_empty) {
         return vec![paragraph(
             arena,
             [emphasis(arena, [text(arena, EMPTY_MEMORIES)])],
         )];
     }
 
-    memories
+    agent_memories
         .iter()
-        .flat_map(|memory| {
-            [heading(arena, 3, [code(arena, memory.key().to_owned())])]
+        .filter(|(_, memories)| !memories.is_empty())
+        .flat_map(|(agent, memories)| {
+            [heading(arena, 3, [code(arena, agent.clone())])]
                 .into_iter()
-                .chain(parse_blocks(arena, memory.value()))
+                .chain(memories.iter().flat_map(|memory| {
+                    [heading(arena, 4, [code(arena, memory.key().to_owned())])]
+                        .into_iter()
+                        .chain(parse_blocks(arena, memory.value()))
+                }))
         })
         .collect()
 }
@@ -552,6 +576,7 @@ mod tests {
                 report_client.clone(),
                 timer.clone(),
                 interval,
+                ["alpha".into()].into(),
             ),
             report_client,
             trade_store,
@@ -709,7 +734,7 @@ mod tests {
 
         fixture
             .memory_store
-            .create("earnings_run", "fade by day three")
+            .create("alpha", "earnings_run", "fade by day three")
             .await
             .unwrap();
 
@@ -717,7 +742,8 @@ mod tests {
 
         let report = fixture.report_client.sent().await[0].clone();
 
-        assert!(report.contains("### `earnings_run`"));
+        assert!(report.contains("### `alpha`"));
+        assert!(report.contains("#### `earnings_run`"));
         assert!(report.contains("fade by day three"));
     }
 
@@ -810,7 +836,7 @@ mod tests {
                     &Default::default(),
                     &Default::default(),
                     &[],
-                    &[],
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -848,7 +874,7 @@ mod tests {
                     ]
                     .into(),
                     &[],
-                    &[],
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -882,7 +908,7 @@ mod tests {
                             Currency::Usd,
                         )),
                     )],
-                    &[],
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -913,7 +939,7 @@ mod tests {
                         ),
                         Err("insufficient liquidity".into()),
                     )],
-                    &[],
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -979,7 +1005,7 @@ mod tests {
                             Err("insufficient liquidity".into()),
                         ),
                     ],
-                    &[],
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -999,22 +1025,37 @@ mod tests {
                     &contracts(),
                     &[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
                     &[],
-                    &[
-                        Memory::restore(
-                            "earnings_run".into(),
-                            "fade by day three".into(),
-                            DateTime::parse_from_rfc3339("2026-05-15T09:30:00Z")
-                                .unwrap()
-                                .into(),
+                    &BTreeMap::from([
+                        (
+                            "alpha".into(),
+                            vec![
+                                Memory::restore(
+                                    "earnings_run".into(),
+                                    "fade by day three".into(),
+                                    DateTime::parse_from_rfc3339("2026-05-15T09:30:00Z")
+                                        .unwrap()
+                                        .into(),
+                                ),
+                                Memory::restore(
+                                    "macro_outlook".into(),
+                                    "- watch FOMC minutes\n- copper rolling over".into(),
+                                    DateTime::parse_from_rfc3339("2026-05-14T18:00:00Z")
+                                        .unwrap()
+                                        .into(),
+                                ),
+                            ],
                         ),
-                        Memory::restore(
-                            "macro_outlook".into(),
-                            "- watch FOMC minutes\n- copper rolling over".into(),
-                            DateTime::parse_from_rfc3339("2026-05-14T18:00:00Z")
-                                .unwrap()
-                                .into(),
+                        (
+                            "beta".into(),
+                            vec![Memory::restore(
+                                "earnings_run".into(),
+                                "rotates into staples".into(),
+                                DateTime::parse_from_rfc3339("2026-05-15T08:00:00Z")
+                                    .unwrap()
+                                    .into(),
+                            )],
                         ),
-                    ],
+                    ]),
                 )
                 .unwrap()
             );

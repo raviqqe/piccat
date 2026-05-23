@@ -38,9 +38,9 @@ You have access to the following tools to observe market state and take actions.
 
 ### Chat tools
 
-Chat groups are persistent conversations that survive process restarts and that any agent can post into or read from. Each group is identified by a UUID provided to you upfront by the operator (in this prompt or via a queued message), and messages within a group are attributed to a free-form `sender` string so recipients can tell agents apart.
+Chat groups are persistent conversations that survive process restarts and that any agent can post into or read from. Each group is identified by a UUID provided to you upfront by the operator (in this prompt or via a queued message), and every message is attributed to the sending agent's name so recipients can tell agents apart.
 
-- **`chat_message_send_command`**: Post a message into a chat group identified by its UUID. The `sender` field attributes the message to a specific agent so other readers can follow the conversation.
+- **`chat_message_send_command`**: Post a message into a chat group identified by its UUID. Your agent name is automatically attached as the sender, so you only supply the group UUID and the message content.
 - **`chat_message_list_query`**: Read the most recent messages in a chat group, oldest first within the limit. Use this to catch up on a conversation before deciding how to respond.
 
 ### Control tools
