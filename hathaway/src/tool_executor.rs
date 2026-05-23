@@ -225,7 +225,7 @@ impl ToolExecutor {
 
     async fn compute_output(&self, input: &ToolInput) -> ToolOutput {
         if !self.config.allowed_tools().contains(input.name()) {
-            return Self::disallowed_output(input);
+            return ToolOutput::with_error(input, ToolError::DisallowedTool(input.name().into()));
         }
 
         match input {
@@ -302,59 +302,6 @@ impl ToolExecutor {
             ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(self.portfolio().await),
             ToolInput::SleepCommand(value) => ToolOutput::SleepCommand(self.sleep(value).await),
             ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(self.total_values().await),
-        }
-    }
-
-    // TODO Refactor this in some way...
-    fn disallowed_output(input: &ToolInput) -> ToolOutput {
-        let error = || ToolError::DisallowedTool(input.name().into());
-
-        match input {
-            ToolInput::ChatMessageListQuery(_) => ToolOutput::ChatMessageListQuery(Err(error())),
-            ToolInput::ChatMessageSendCommand(_) => {
-                ToolOutput::ChatMessageSendCommand(Err(error()))
-            }
-            ToolInput::ContractNewsArticleQuery(_) => {
-                ToolOutput::ContractNewsArticleQuery(Err(error()))
-            }
-            ToolInput::ContractNewsSubscriptionCommand(_) => {
-                ToolOutput::ContractNewsSubscriptionCommand(Err(error()))
-            }
-            ToolInput::ContractSearchQuery(_) => ToolOutput::ContractSearchQuery(Err(error())),
-            ToolInput::ContractResolutionQuery(_) => {
-                ToolOutput::ContractResolutionQuery(Err(error()))
-            }
-            ToolInput::MarketDataHistoryQuery(_) => {
-                ToolOutput::MarketDataHistoryQuery(Err(error()))
-            }
-            ToolInput::MarketDataQuery(_) => ToolOutput::MarketDataQuery(Err(error())),
-            ToolInput::MarketDataSubscriptionCommand(_) => {
-                ToolOutput::MarketDataSubscriptionCommand(Err(error()))
-            }
-            ToolInput::MarketDepthQuery(_) => ToolOutput::MarketDepthQuery(Err(error())),
-            ToolInput::MarketDepthSubscriptionCommand(_) => {
-                ToolOutput::MarketDepthSubscriptionCommand(Err(error()))
-            }
-            ToolInput::MarketDepthUnsubscriptionCommand(_) => {
-                ToolOutput::MarketDepthUnsubscriptionCommand(Err(error()))
-            }
-            ToolInput::MemoryCreationCommand(_) => ToolOutput::MemoryCreationCommand(Err(error())),
-            ToolInput::MemoryDeletionCommand(_) => ToolOutput::MemoryDeletionCommand(Err(error())),
-            ToolInput::MemoryKeyListQuery => ToolOutput::MemoryKeyListQuery(Err(error())),
-            ToolInput::MemoryRecallQuery(_) => ToolOutput::MemoryRecallQuery(Err(error())),
-            ToolInput::NewsArticleQuery(_) => ToolOutput::NewsArticleQuery(Err(error())),
-            ToolInput::OrderAnalysisQuery(_) => ToolOutput::OrderAnalysisQuery(Err(error())),
-            ToolInput::OrderCancellationCommand(_) => {
-                ToolOutput::OrderCancellationCommand(Err(error()))
-            }
-            ToolInput::OrderResultListQuery(_) => ToolOutput::OrderResultListQuery(Err(error())),
-            ToolInput::OrderResultQuery(_) => ToolOutput::OrderResultQuery(Err(error())),
-            ToolInput::OrderSubmissionCommand(_) => {
-                ToolOutput::OrderSubmissionCommand(Err(error()))
-            }
-            ToolInput::PortfolioQuery => ToolOutput::PortfolioQuery(Err(error())),
-            ToolInput::SleepCommand(_) => ToolOutput::SleepCommand(Err(error())),
-            ToolInput::TotalValueQuery => ToolOutput::TotalValueQuery(Err(error())),
         }
     }
 
@@ -630,9 +577,7 @@ impl ToolExecutor {
 
     fn validate_chat_group(&self, group_id: Uuid) -> Result<(), ToolError> {
         if !self.config.chat_groups().contains(&group_id) {
-            return Err(ToolError::Execution(format!(
-                "chat group {group_id} not accessible"
-            )));
+            return Err(ToolError::DisallowedChatGroup(group_id));
         }
 
         Ok(())
@@ -3102,12 +3047,13 @@ mod tests {
     #[tokio::test]
     async fn reject_chat_message_send_for_disallowed_group() {
         let (executor, _, _) = create_executor_with_chat_store().await;
+        let group_id = Uuid::now_v7();
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send-missing".into(),
                 ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
-                    group_id: Uuid::now_v7(),
+                    group_id,
                     content: "hello".into(),
                 }),
             ))
@@ -3116,18 +3062,19 @@ mod tests {
         let ToolOutput::ChatMessageSendCommand(Err(error)) = output.value() else {
             panic!("expected chat message send failure");
         };
-        assert!(error.to_string().contains("not accessible"));
+        assert_eq!(error, &ToolError::DisallowedChatGroup(group_id));
     }
 
     #[tokio::test]
     async fn reject_chat_message_list_for_disallowed_group() {
         let (executor, _, _) = create_executor_with_chat_store().await;
+        let group_id = Uuid::now_v7();
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-list-missing".into(),
                 ToolInput::ChatMessageListQuery(crate::tool::ChatMessageListInput {
-                    group_id: Uuid::now_v7(),
+                    group_id,
                     limit: 10,
                 }),
             ))
@@ -3136,7 +3083,81 @@ mod tests {
         let ToolOutput::ChatMessageListQuery(Err(error)) = output.value() else {
             panic!("expected chat message list failure");
         };
-        assert!(error.to_string().contains("not accessible"));
+        assert_eq!(error, &ToolError::DisallowedChatGroup(group_id));
+    }
+
+    #[tokio::test]
+    async fn surface_store_error_for_chat_group_missing_from_store() {
+        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let timer = Arc::new(StubTimer::new(vec![]));
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let group_id = Uuid::now_v7();
+        let broker = Arc::new(
+            Broker::try_new(
+                Arc::new(StubBrokerClient::new(
+                    sample_cash(),
+                    sample_positions(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let executor = Arc::new(
+            ToolExecutor::try_new(
+                broker,
+                total_value_calculator,
+                timer,
+                trade_store,
+                memory_store,
+                chat_store,
+                Arc::new(PermanentJobProcessor::new()),
+                ToolExecutorConfig::new(
+                    [Currency::Usd].into(),
+                    50,
+                    Decimal::new(5, 2),
+                    Decimal::new(5, 2),
+                    "test_sender".into(),
+                    [group_id].into(),
+                    all_tool_names(),
+                ),
+                &opentelemetry::global::meter("hathaway"),
+            )
+            .await
+            .unwrap(),
+        );
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-chat-send-unregistered".into(),
+                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                    group_id,
+                    content: "hello".into(),
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ChatMessageSendCommand(Err(error)) = output.value() else {
+            panic!("expected chat message send failure");
+        };
+        let ToolError::Store(message) = error else {
+            panic!("expected store error, got {error:?}");
+        };
+
+        assert!(message.contains("not found"));
     }
 
     #[tokio::test]
