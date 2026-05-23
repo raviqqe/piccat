@@ -1,8 +1,9 @@
 //! An agent.
 
 mod profile;
+mod role;
 
-pub use self::profile::AgentProfile;
+pub use self::{profile::AgentProfile, role::AgentRole};
 use crate::{Error, ai_client::AiClient, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;
@@ -68,7 +69,7 @@ mod tests {
         TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
-        job::{PermanentJobProcessor, TransientJobProcessor},
+        job::TransientJobProcessor,
         store::turso::create_test_database,
         timer::StubTimer,
         tool::{
@@ -259,21 +260,16 @@ mod tests {
 
         let meter = opentelemetry::global::meter("hathaway");
 
-        let executor = Arc::new(
-            ToolExecutor::try_new(
-                broker,
-                total_value_calculator,
-                Arc::new(StubTimer::new(vec![])),
-                trade_store,
-                memory_store,
-                chat_store,
-                Arc::new(PermanentJobProcessor::new()),
-                executor_config,
-                &meter,
-            )
-            .await
-            .unwrap(),
-        );
+        let executor = Arc::new(ToolExecutor::new(
+            broker,
+            total_value_calculator,
+            Arc::new(StubTimer::new(vec![])),
+            trade_store,
+            memory_store,
+            chat_store,
+            executor_config,
+            &meter,
+        ));
 
         for (contract_id, tick) in price_ticks {
             price_tick_store

@@ -8,46 +8,55 @@ use core::{
 /// An agent topology error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum AgentTopologyError {
-    /// An invalid prompt name.
-    InvalidPromptName(String),
     /// An invalid agent name.
     InvalidAgentName(String),
     /// An invalid chat group name.
     InvalidChatGroupName(String),
-    /// An unknown prompt.
-    UnknownPrompt {
-        /// An agent name.
-        agent: String,
-        /// A prompt name.
-        prompt: String,
-    },
+    /// An invalid role name.
+    InvalidRoleName(String),
+    /// A JSON parse failure.
+    Parse(String),
     /// An unknown chat group.
     UnknownChatGroup {
-        /// An agent name.
-        agent: String,
+        /// A role name.
+        role: String,
         /// A chat group name.
         chat_group: String,
     },
-    /// A JSON parse failure.
-    Parse(String),
+    /// An unknown role.
+    UnknownRole {
+        /// An agent name.
+        agent: String,
+        /// A role name.
+        role: String,
+    },
+    /// An unknown tool.
+    UnknownTool {
+        /// A role name.
+        role: String,
+        /// A tool name.
+        tool: String,
+    },
 }
 
 impl Display for AgentTopologyError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::InvalidPromptName(name) => write!(formatter, "invalid prompt name: {name}"),
             Self::InvalidAgentName(name) => write!(formatter, "invalid agent name: {name}"),
             Self::InvalidChatGroupName(name) => {
                 write!(formatter, "invalid chat group name: {name}")
             }
-            Self::UnknownPrompt { agent, prompt } => {
-                write!(formatter, "unknown prompt {prompt} for agent {agent}")
-            }
-            Self::UnknownChatGroup { agent, chat_group } => write!(
-                formatter,
-                "unknown chat group {chat_group} for agent {agent}",
-            ),
+            Self::InvalidRoleName(name) => write!(formatter, "invalid role name: {name}"),
             Self::Parse(message) => write!(formatter, "{message}"),
+            Self::UnknownChatGroup { role, chat_group } => {
+                write!(formatter, "unknown chat group {chat_group} for role {role}")
+            }
+            Self::UnknownRole { agent, role } => {
+                write!(formatter, "unknown role {role} for agent {agent}")
+            }
+            Self::UnknownTool { role, tool } => {
+                write!(formatter, "unknown tool {tool} for role {role}")
+            }
         }
     }
 }
@@ -63,14 +72,6 @@ impl From<serde_json::Error> for AgentTopologyError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn display_invalid_prompt_name() {
-        assert_eq!(
-            AgentTopologyError::InvalidPromptName("bad name".into()).to_string(),
-            "invalid prompt name: bad name",
-        );
-    }
 
     #[test]
     fn display_invalid_agent_name() {
@@ -89,26 +90,10 @@ mod tests {
     }
 
     #[test]
-    fn display_unknown_prompt() {
+    fn display_invalid_role_name() {
         assert_eq!(
-            AgentTopologyError::UnknownPrompt {
-                agent: "alpha".into(),
-                prompt: "trader".into(),
-            }
-            .to_string(),
-            "unknown prompt trader for agent alpha",
-        );
-    }
-
-    #[test]
-    fn display_unknown_chat_group() {
-        assert_eq!(
-            AgentTopologyError::UnknownChatGroup {
-                agent: "alpha".into(),
-                chat_group: "traders".into(),
-            }
-            .to_string(),
-            "unknown chat group traders for agent alpha",
+            AgentTopologyError::InvalidRoleName("bad name".into()).to_string(),
+            "invalid role name: bad name",
         );
     }
 
@@ -117,6 +102,42 @@ mod tests {
         assert_eq!(
             AgentTopologyError::Parse("invalid syntax".into()).to_string(),
             "invalid syntax",
+        );
+    }
+
+    #[test]
+    fn display_unknown_chat_group() {
+        assert_eq!(
+            AgentTopologyError::UnknownChatGroup {
+                role: "trader".into(),
+                chat_group: "traders".into(),
+            }
+            .to_string(),
+            "unknown chat group traders for role trader",
+        );
+    }
+
+    #[test]
+    fn display_unknown_role() {
+        assert_eq!(
+            AgentTopologyError::UnknownRole {
+                agent: "alpha".into(),
+                role: "trader".into(),
+            }
+            .to_string(),
+            "unknown role trader for agent alpha",
+        );
+    }
+
+    #[test]
+    fn display_unknown_tool() {
+        assert_eq!(
+            AgentTopologyError::UnknownTool {
+                role: "trader".into(),
+                tool: "portfolio_query".into(),
+            }
+            .to_string(),
+            "unknown tool portfolio_query for role trader",
         );
     }
 

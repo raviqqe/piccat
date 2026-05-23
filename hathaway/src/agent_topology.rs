@@ -4,6 +4,7 @@ mod entry;
 mod error;
 
 pub use self::{entry::AgentTopologyEntry, error::AgentTopologyError};
+use crate::{AgentRole, tool_names};
 use alloc::collections::{BTreeMap, BTreeSet};
 use core::str::FromStr;
 use serde::Deserialize;
@@ -14,7 +15,7 @@ const MAX_NAME_LENGTH: usize = 64;
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AgentTopology {
-    prompts: BTreeMap<String, String>,
+    roles: BTreeMap<String, AgentRole>,
     agents: BTreeMap<String, AgentTopologyEntry>,
     chat_groups: BTreeSet<String>,
 }
@@ -22,12 +23,12 @@ pub struct AgentTopology {
 impl AgentTopology {
     /// Creates a topology.
     pub fn try_new(
-        prompts: BTreeMap<String, String>,
+        roles: BTreeMap<String, AgentRole>,
         agents: BTreeMap<String, AgentTopologyEntry>,
         chat_groups: BTreeSet<String>,
     ) -> Result<Self, AgentTopologyError> {
         let topology = Self {
-            prompts,
+            roles,
             agents,
             chat_groups,
         };
@@ -37,9 +38,9 @@ impl AgentTopology {
         Ok(topology)
     }
 
-    /// Returns prompts by name.
-    pub const fn prompts(&self) -> &BTreeMap<String, String> {
-        &self.prompts
+    /// Returns roles by name.
+    pub const fn roles(&self) -> &BTreeMap<String, AgentRole> {
+        &self.roles
     }
 
     /// Returns agent entries by name.
@@ -52,18 +53,11 @@ impl AgentTopology {
         &self.chat_groups
     }
 
-    /// Returns a prompt of an agent.
-    pub fn agent_prompt(&self, agent: &str) -> Option<&str> {
-        self.prompts
-            .get(self.agents.get(agent)?.prompt())
-            .map(String::as_str)
-    }
-
     /// Validates a topology.
     pub fn validate(&self) -> Result<(), AgentTopologyError> {
-        for name in self.prompts.keys() {
+        for name in self.roles.keys() {
             if !is_valid_name(name) {
-                return Err(AgentTopologyError::InvalidPromptName(name.clone()));
+                return Err(AgentTopologyError::InvalidRoleName(name.clone()));
             }
         }
 
@@ -79,22 +73,37 @@ impl AgentTopology {
             }
         }
 
-        for (agent, entry) in &self.agents {
-            if !self.prompts.contains_key(entry.prompt()) {
-                return Err(AgentTopologyError::UnknownPrompt {
-                    agent: agent.clone(),
-                    prompt: entry.prompt().into(),
-                });
-            }
+        let known_tools = tool_names();
 
-            if let Some(chat_group) = entry
+        for (role_name, role) in &self.roles {
+            if let Some(chat_group) = role
                 .chat_groups()
                 .iter()
                 .find(|chat_group| !self.chat_groups.contains(chat_group.as_str()))
             {
                 return Err(AgentTopologyError::UnknownChatGroup {
-                    agent: agent.clone(),
+                    role: role_name.clone(),
                     chat_group: chat_group.clone(),
+                });
+            }
+
+            if let Some(tool) = role
+                .tools()
+                .iter()
+                .find(|tool| !known_tools.contains(*tool))
+            {
+                return Err(AgentTopologyError::UnknownTool {
+                    role: role_name.clone(),
+                    tool: tool.clone(),
+                });
+            }
+        }
+
+        for (agent, entry) in &self.agents {
+            if !self.roles.contains_key(entry.role()) {
+                return Err(AgentTopologyError::UnknownRole {
+                    agent: agent.clone(),
+                    role: entry.role().into(),
                 });
             }
         }
@@ -130,17 +139,26 @@ impl FromStr for AgentTopology {
 mod tests {
     use super::*;
 
-    fn sample_entry(prompt: &str, chat_groups: &[&str]) -> AgentTopologyEntry {
-        AgentTopologyEntry::new(
+    fn sample_role(prompt: &str, chat_groups: &[&str], tools: &[&str]) -> AgentRole {
+        AgentRole::new(
             prompt.into(),
             chat_groups.iter().map(|name| (*name).into()).collect(),
+            tools.iter().map(|name| (*name).into()).collect(),
         )
+    }
+
+    fn sample_entry(role: &str) -> AgentTopologyEntry {
+        AgentTopologyEntry::new(role.into())
     }
 
     fn sample_topology() -> AgentTopology {
         AgentTopology::try_new(
-            [("trader".into(), "act".into())].into(),
-            [("alpha".into(), sample_entry("trader", &["traders"]))].into(),
+            [(
+                "trader".into(),
+                sample_role("Trade.", &["traders"], &["sleep_command"]),
+            )]
+            .into(),
+            [("alpha".into(), sample_entry("trader"))].into(),
             ["traders".into()].into(),
         )
         .unwrap()
@@ -152,18 +170,22 @@ mod tests {
             AgentTopology::try_new(Default::default(), Default::default(), Default::default())
                 .unwrap();
 
-        assert!(topology.prompts().is_empty());
+        assert!(topology.roles().is_empty());
         assert!(topology.agents().is_empty());
         assert!(topology.chat_groups().is_empty());
     }
 
     #[test]
-    fn build_with_multiple_agents_sharing_prompt() {
+    fn build_with_multiple_agents_sharing_role() {
         let topology = AgentTopology::try_new(
-            [("trader".into(), "act".into())].into(),
+            [(
+                "trader".into(),
+                sample_role("Trade.", &["traders"], &["sleep_command"]),
+            )]
+            .into(),
             [
-                ("alpha".into(), sample_entry("trader", &["traders"])),
-                ("beta".into(), sample_entry("trader", &["traders"])),
+                ("alpha".into(), sample_entry("trader")),
+                ("beta".into(), sample_entry("trader")),
             ]
             .into(),
             ["traders".into()].into(),
@@ -171,21 +193,21 @@ mod tests {
         .unwrap();
 
         assert_eq!(topology.agents().len(), 2);
-        assert_eq!(topology.prompts().len(), 1);
+        assert_eq!(topology.roles().len(), 1);
     }
 
     #[test]
-    fn reject_unknown_prompt() {
+    fn reject_unknown_role() {
         assert_eq!(
             AgentTopology::try_new(
                 Default::default(),
-                [("alpha".into(), sample_entry("missing", &[]))].into(),
+                [("alpha".into(), sample_entry("missing"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
-            AgentTopologyError::UnknownPrompt {
+            AgentTopologyError::UnknownRole {
                 agent: "alpha".into(),
-                prompt: "missing".into(),
+                role: "missing".into(),
             },
         );
     }
@@ -194,69 +216,121 @@ mod tests {
     fn reject_unknown_chat_group() {
         assert_eq!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("alpha".into(), sample_entry("trader", &["missing"]))].into(),
+                [("trader".into(), sample_role("Trade.", &["missing"], &[]))].into(),
+                Default::default(),
                 Default::default(),
             )
             .unwrap_err(),
             AgentTopologyError::UnknownChatGroup {
-                agent: "alpha".into(),
+                role: "trader".into(),
                 chat_group: "missing".into(),
             },
         );
     }
 
     #[test]
-    fn allow_orphan_prompts_and_chat_groups() {
+    fn reject_unknown_tool() {
+        assert_eq!(
+            AgentTopology::try_new(
+                [("trader".into(), sample_role("Trade.", &[], &["bogus_tool"]),)].into(),
+                Default::default(),
+                Default::default(),
+            )
+            .unwrap_err(),
+            AgentTopologyError::UnknownTool {
+                role: "trader".into(),
+                tool: "bogus_tool".into(),
+            },
+        );
+    }
+
+    #[test]
+    fn allow_orphan_roles_and_chat_groups() {
         let topology = AgentTopology::try_new(
             [
-                ("trader".into(), "act".into()),
-                ("analyst".into(), "analyze".into()),
+                (
+                    "trader".into(),
+                    sample_role("Trade.", &["traders"], &["sleep_command"]),
+                ),
+                (
+                    "analyst".into(),
+                    sample_role("Analyze.", &["analysts"], &["sleep_command"]),
+                ),
             ]
             .into(),
-            [("alpha".into(), sample_entry("trader", &["traders"]))].into(),
+            [("alpha".into(), sample_entry("trader"))].into(),
             ["traders".into(), "analysts".into()].into(),
         )
         .unwrap();
 
-        assert_eq!(topology.prompts().len(), 2);
+        assert_eq!(topology.roles().len(), 2);
         assert_eq!(topology.chat_groups().len(), 2);
     }
 
     #[test]
-    fn resolve_agent_prompt() {
-        assert_eq!(sample_topology().agent_prompt("alpha"), Some("act"));
+    fn resolve_agent_role() {
+        let topology = sample_topology();
+        let role = topology
+            .roles()
+            .get(topology.agents().get("alpha").unwrap().role())
+            .unwrap();
+
+        assert_eq!(role.prompt(), "Trade.");
+        assert_eq!(role.chat_groups(), &["traders".into()].into());
+        assert_eq!(role.tools(), &["sleep_command".into()].into());
     }
 
     #[test]
-    fn resolve_unknown_agent_prompt_as_none() {
-        assert_eq!(sample_topology().agent_prompt("missing"), None);
+    fn resolve_unknown_agent_as_none() {
+        let topology = sample_topology();
+
+        assert!(topology.agents().get("missing").is_none());
     }
 
     #[test]
     fn parse_from_json() {
         let topology: AgentTopology = r#"{
-            "prompts": {"trader": "act"},
-            "agents": {"alpha": {"prompt": "trader", "chat_groups": ["traders"]}},
+            "roles": {
+                "trader": {
+                    "prompt": "Trade.",
+                    "chat_groups": ["traders"],
+                    "tools": ["sleep_command"]
+                }
+            },
+            "agents": {"alpha": {"role": "trader"}},
             "chat_groups": ["traders"]
         }"#
         .parse()
         .unwrap();
 
-        assert_eq!(topology.agent_prompt("alpha"), Some("act"));
-        assert_eq!(
-            topology.agents()["alpha"].chat_groups(),
-            &["traders".into()].into(),
-        );
+        let role = topology
+            .roles()
+            .get(topology.agents().get("alpha").unwrap().role())
+            .unwrap();
+
+        assert_eq!(role.prompt(), "Trade.");
+        assert_eq!(role.chat_groups(), &["traders".into()].into());
+        assert_eq!(role.tools(), &["sleep_command".into()].into());
     }
 
     #[test]
     fn parse_with_multiple_agents_from_json() {
         let topology: AgentTopology = r#"{
-            "prompts": {"trader": "act", "analyst": "analyze"},
+            "roles": {
+                "trader": {
+                    "prompt": "Trade.",
+                    "chat_groups": ["traders"],
+                    "tools": ["sleep_command"]
+                },
+                "analyst": {
+                    "prompt": "Analyze.",
+                    "chat_groups": ["traders", "analysts"],
+                    "tools": ["sleep_command"]
+                }
+            },
             "agents": {
-                "alpha": {"prompt": "trader", "chat_groups": ["traders"]},
-                "beta": {"prompt": "analyst", "chat_groups": ["traders", "analysts"]}
+                "alpha": {"role": "trader"},
+                "beta": {"role": "analyst"}
             },
             "chat_groups": ["traders", "analysts"]
         }"#
@@ -264,23 +338,37 @@ mod tests {
         .unwrap();
 
         assert_eq!(topology.agents().len(), 2);
-        assert_eq!(topology.agent_prompt("alpha"), Some("act"));
-        assert_eq!(topology.agent_prompt("beta"), Some("analyze"));
+        assert_eq!(
+            topology
+                .roles()
+                .get(topology.agents().get("alpha").unwrap().role())
+                .unwrap()
+                .prompt(),
+            "Trade.",
+        );
+        assert_eq!(
+            topology
+                .roles()
+                .get(topology.agents().get("beta").unwrap().role())
+                .unwrap()
+                .prompt(),
+            "Analyze.",
+        );
     }
 
     #[test]
-    fn reject_unknown_prompt_from_json() {
+    fn reject_unknown_role_from_json() {
         assert_eq!(
             r#"{
-                "prompts": {},
-                "agents": {"alpha": {"prompt": "missing", "chat_groups": []}},
+                "roles": {},
+                "agents": {"alpha": {"role": "missing"}},
                 "chat_groups": []
             }"#
             .parse::<AgentTopology>()
             .unwrap_err(),
-            AgentTopologyError::UnknownPrompt {
+            AgentTopologyError::UnknownRole {
                 agent: "alpha".into(),
-                prompt: "missing".into(),
+                role: "missing".into(),
             },
         );
     }
@@ -289,14 +377,20 @@ mod tests {
     fn reject_unknown_chat_group_from_json() {
         assert_eq!(
             r#"{
-                "prompts": {"trader": "act"},
-                "agents": {"alpha": {"prompt": "trader", "chat_groups": ["missing"]}},
+                "roles": {
+                    "trader": {
+                        "prompt": "Trade.",
+                        "chat_groups": ["missing"],
+                        "tools": []
+                    }
+                },
+                "agents": {},
                 "chat_groups": []
             }"#
             .parse::<AgentTopology>()
             .unwrap_err(),
             AgentTopologyError::UnknownChatGroup {
-                agent: "alpha".into(),
+                role: "trader".into(),
                 chat_group: "missing".into(),
             },
         );
@@ -311,15 +405,15 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_prompt_name() {
+    fn reject_invalid_role_name() {
         assert_eq!(
             AgentTopology::try_new(
-                [("bad name".into(), "act".into())].into(),
+                [("bad name".into(), sample_role("Trade.", &[], &[]))].into(),
                 Default::default(),
                 Default::default(),
             )
             .unwrap_err(),
-            AgentTopologyError::InvalidPromptName("bad name".into()),
+            AgentTopologyError::InvalidRoleName("bad name".into()),
         );
     }
 
@@ -327,8 +421,8 @@ mod tests {
     fn reject_invalid_agent_name() {
         assert_eq!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("bad name".into(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [("bad name".into(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -340,8 +434,8 @@ mod tests {
     fn reject_invalid_chat_group_name() {
         assert_eq!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("alpha".into(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [("alpha".into(), sample_entry("trader"))].into(),
                 ["bad name".into()].into(),
             )
             .unwrap_err(),
@@ -353,8 +447,8 @@ mod tests {
     fn reject_agent_name_with_backtick() {
         assert!(matches!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("alpha`bob".into(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [("alpha`bob".into(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -366,8 +460,8 @@ mod tests {
     fn reject_agent_name_with_newline() {
         assert!(matches!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("alpha\nbeta".into(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [("alpha\nbeta".into(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -379,8 +473,8 @@ mod tests {
     fn reject_empty_agent_name() {
         assert_eq!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [(String::new(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [(String::new(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -392,8 +486,8 @@ mod tests {
     fn reject_agent_name_starting_with_digit() {
         assert!(matches!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [("1alpha".into(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [("1alpha".into(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -407,8 +501,8 @@ mod tests {
 
         assert!(matches!(
             AgentTopology::try_new(
-                [("trader".into(), "act".into())].into(),
-                [(name.clone(), sample_entry("trader", &[]))].into(),
+                [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+                [(name.clone(), sample_entry("trader"))].into(),
                 Default::default(),
             )
             .unwrap_err(),
@@ -419,8 +513,8 @@ mod tests {
     #[test]
     fn accept_agent_name_with_hyphen_and_underscore() {
         AgentTopology::try_new(
-            [("trader".into(), "act".into())].into(),
-            [("macro-trader_v2".into(), sample_entry("trader", &[]))].into(),
+            [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+            [("macro-trader_v2".into(), sample_entry("trader"))].into(),
             Default::default(),
         )
         .unwrap();
@@ -431,8 +525,8 @@ mod tests {
         let name = "a".repeat(MAX_NAME_LENGTH);
 
         AgentTopology::try_new(
-            [("trader".into(), "act".into())].into(),
-            [(name.clone(), sample_entry("trader", &[]))].into(),
+            [("trader".into(), sample_role("Trade.", &[], &[]))].into(),
+            [(name.clone(), sample_entry("trader"))].into(),
             Default::default(),
         )
         .unwrap();
@@ -442,7 +536,7 @@ mod tests {
     fn reject_unknown_top_level_field() {
         assert!(
             r#"{
-                "prompts": {},
+                "roles": {},
                 "agents": {},
                 "chat_groups": [],
                 "extra": "x"

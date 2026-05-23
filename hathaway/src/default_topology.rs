@@ -1,121 +1,229 @@
 //! The default agent topology.
 
 use crate::{
-    AGGRESSIVE_RISK_DEBATER_PROMPT, AgentTopology, AgentTopologyEntry, AgentTopologyError,
-    BEAR_RESEARCHER_PROMPT, BULL_RESEARCHER_PROMPT, CONSERVATIVE_RISK_DEBATER_PROMPT,
-    FUNDAMENTALS_ANALYST_PROMPT, NEUTRAL_RISK_DEBATER_PROMPT, NEWS_ANALYST_PROMPT,
-    PORTFOLIO_MANAGER_PROMPT, RESEARCH_MANAGER_PROMPT, SENTIMENT_ANALYST_PROMPT,
-    TECHNICAL_ANALYST_PROMPT, TRADER_PROMPT,
+    AGGRESSIVE_RISK_DEBATER_PROMPT, AgentRole, AgentTopology, AgentTopologyEntry,
+    AgentTopologyError, BEAR_RESEARCHER_PROMPT, BULL_RESEARCHER_PROMPT,
+    CONSERVATIVE_RISK_DEBATER_PROMPT, FUNDAMENTALS_ANALYST_PROMPT, NEUTRAL_RISK_DEBATER_PROMPT,
+    NEWS_ANALYST_PROMPT, PORTFOLIO_MANAGER_PROMPT, RESEARCH_MANAGER_PROMPT,
+    SENTIMENT_ANALYST_PROMPT, TECHNICAL_ANALYST_PROMPT, TRADER_PROMPT,
 };
+use alloc::collections::BTreeSet;
 
 const ANALYST_DESK: &str = "analyst_desk";
 const RESEARCH_DEBATE: &str = "research_debate";
 const TRADING_FLOOR: &str = "trading_floor";
 const RISK_DEBATE: &str = "risk_debate";
 
+const COMMON_TOOLS: &[&str] = &[
+    "chat_message_list_query",
+    "chat_message_send_command",
+    "contract_resolution_query",
+    "contract_search_query",
+    "memory_creation_command",
+    "memory_deletion_command",
+    "memory_key_list_query",
+    "memory_recall_query",
+    "portfolio_query",
+    "sleep_command",
+    "total_value_query",
+];
+
+const MARKET_DATA_TOOLS: &[&str] = &[
+    "market_data_history_query",
+    "market_data_query",
+    "market_data_subscription_command",
+    "market_depth_query",
+    "market_depth_subscription_command",
+    "market_depth_unsubscription_command",
+];
+
+const NEWS_TOOLS: &[&str] = &[
+    "contract_news_article_query",
+    "contract_news_subscription_command",
+    "news_article_query",
+];
+
+const ORDER_INSPECTION_TOOLS: &[&str] = &[
+    "order_analysis_query",
+    "order_result_list_query",
+    "order_result_query",
+];
+
+const ORDER_EXECUTION_TOOLS: &[&str] = &["order_cancellation_command", "order_submission_command"];
+
+fn tools(groups: &[&[&str]]) -> BTreeSet<String> {
+    groups
+        .iter()
+        .flat_map(|group| group.iter().map(|name| (*name).to_owned()))
+        .collect()
+}
+
+fn role(prompt: &str, chat_groups: &[&str], tools_value: BTreeSet<String>) -> AgentRole {
+    AgentRole::new(
+        prompt.into(),
+        chat_groups.iter().map(|name| (*name).into()).collect(),
+        tools_value,
+    )
+}
+
 /// Builds a default agent topology.
 pub fn default_topology() -> Result<AgentTopology, AgentTopologyError> {
-    // TODO Limit capabilities per role.
+    let analyst_tools = tools(&[COMMON_TOOLS, MARKET_DATA_TOOLS, NEWS_TOOLS]);
+    let researcher_tools = tools(&[COMMON_TOOLS, MARKET_DATA_TOOLS, NEWS_TOOLS]);
+    let research_manager_tools = tools(&[COMMON_TOOLS]);
+    let trader_tools = tools(&[
+        COMMON_TOOLS,
+        MARKET_DATA_TOOLS,
+        NEWS_TOOLS,
+        ORDER_INSPECTION_TOOLS,
+    ]);
+    let risk_debater_tools = tools(&[
+        COMMON_TOOLS,
+        MARKET_DATA_TOOLS,
+        NEWS_TOOLS,
+        ORDER_INSPECTION_TOOLS,
+    ]);
+    let portfolio_manager_tools = tools(&[
+        COMMON_TOOLS,
+        MARKET_DATA_TOOLS,
+        NEWS_TOOLS,
+        ORDER_INSPECTION_TOOLS,
+        ORDER_EXECUTION_TOOLS,
+    ]);
+
     AgentTopology::try_new(
         [
             (
                 "fundamentals_analyst".into(),
-                FUNDAMENTALS_ANALYST_PROMPT.into(),
+                role(
+                    FUNDAMENTALS_ANALYST_PROMPT,
+                    &[ANALYST_DESK],
+                    analyst_tools.clone(),
+                ),
             ),
-            ("sentiment_analyst".into(), SENTIMENT_ANALYST_PROMPT.into()),
-            ("news_analyst".into(), NEWS_ANALYST_PROMPT.into()),
-            ("technical_analyst".into(), TECHNICAL_ANALYST_PROMPT.into()),
-            ("bull_researcher".into(), BULL_RESEARCHER_PROMPT.into()),
-            ("bear_researcher".into(), BEAR_RESEARCHER_PROMPT.into()),
-            ("research_manager".into(), RESEARCH_MANAGER_PROMPT.into()),
-            ("trader".into(), TRADER_PROMPT.into()),
+            (
+                "sentiment_analyst".into(),
+                role(
+                    SENTIMENT_ANALYST_PROMPT,
+                    &[ANALYST_DESK],
+                    analyst_tools.clone(),
+                ),
+            ),
+            (
+                "news_analyst".into(),
+                role(NEWS_ANALYST_PROMPT, &[ANALYST_DESK], analyst_tools.clone()),
+            ),
+            (
+                "technical_analyst".into(),
+                role(TECHNICAL_ANALYST_PROMPT, &[ANALYST_DESK], analyst_tools),
+            ),
+            (
+                "bull_researcher".into(),
+                role(
+                    BULL_RESEARCHER_PROMPT,
+                    &[ANALYST_DESK, RESEARCH_DEBATE],
+                    researcher_tools.clone(),
+                ),
+            ),
+            (
+                "bear_researcher".into(),
+                role(
+                    BEAR_RESEARCHER_PROMPT,
+                    &[ANALYST_DESK, RESEARCH_DEBATE],
+                    researcher_tools,
+                ),
+            ),
+            (
+                "research_manager".into(),
+                role(
+                    RESEARCH_MANAGER_PROMPT,
+                    &[RESEARCH_DEBATE, TRADING_FLOOR],
+                    research_manager_tools,
+                ),
+            ),
+            (
+                "trader".into(),
+                role(TRADER_PROMPT, &[TRADING_FLOOR, RISK_DEBATE], trader_tools),
+            ),
             (
                 "aggressive_risk_debater".into(),
-                AGGRESSIVE_RISK_DEBATER_PROMPT.into(),
+                role(
+                    AGGRESSIVE_RISK_DEBATER_PROMPT,
+                    &[RISK_DEBATE],
+                    risk_debater_tools.clone(),
+                ),
             ),
             (
                 "conservative_risk_debater".into(),
-                CONSERVATIVE_RISK_DEBATER_PROMPT.into(),
+                role(
+                    CONSERVATIVE_RISK_DEBATER_PROMPT,
+                    &[RISK_DEBATE],
+                    risk_debater_tools.clone(),
+                ),
             ),
             (
                 "neutral_risk_debater".into(),
-                NEUTRAL_RISK_DEBATER_PROMPT.into(),
+                role(
+                    NEUTRAL_RISK_DEBATER_PROMPT,
+                    &[RISK_DEBATE],
+                    risk_debater_tools,
+                ),
             ),
-            ("portfolio_manager".into(), PORTFOLIO_MANAGER_PROMPT.into()),
+            (
+                "portfolio_manager".into(),
+                role(
+                    PORTFOLIO_MANAGER_PROMPT,
+                    &[RISK_DEBATE, TRADING_FLOOR],
+                    portfolio_manager_tools,
+                ),
+            ),
         ]
         .into(),
         [
             (
                 "fundamentals_analyst".into(),
-                AgentTopologyEntry::new(
-                    "fundamentals_analyst".into(),
-                    [ANALYST_DESK.into()].into(),
-                ),
+                AgentTopologyEntry::new("fundamentals_analyst".into()),
             ),
             (
                 "sentiment_analyst".into(),
-                AgentTopologyEntry::new("sentiment_analyst".into(), [ANALYST_DESK.into()].into()),
+                AgentTopologyEntry::new("sentiment_analyst".into()),
             ),
             (
                 "news_analyst".into(),
-                AgentTopologyEntry::new("news_analyst".into(), [ANALYST_DESK.into()].into()),
+                AgentTopologyEntry::new("news_analyst".into()),
             ),
             (
                 "technical_analyst".into(),
-                AgentTopologyEntry::new("technical_analyst".into(), [ANALYST_DESK.into()].into()),
+                AgentTopologyEntry::new("technical_analyst".into()),
             ),
             (
                 "bull_researcher".into(),
-                AgentTopologyEntry::new(
-                    "bull_researcher".into(),
-                    [ANALYST_DESK.into(), RESEARCH_DEBATE.into()].into(),
-                ),
+                AgentTopologyEntry::new("bull_researcher".into()),
             ),
             (
                 "bear_researcher".into(),
-                AgentTopologyEntry::new(
-                    "bear_researcher".into(),
-                    [ANALYST_DESK.into(), RESEARCH_DEBATE.into()].into(),
-                ),
+                AgentTopologyEntry::new("bear_researcher".into()),
             ),
             (
                 "research_manager".into(),
-                AgentTopologyEntry::new(
-                    "research_manager".into(),
-                    [RESEARCH_DEBATE.into(), TRADING_FLOOR.into()].into(),
-                ),
+                AgentTopologyEntry::new("research_manager".into()),
             ),
-            (
-                "trader".into(),
-                AgentTopologyEntry::new(
-                    "trader".into(),
-                    [TRADING_FLOOR.into(), RISK_DEBATE.into()].into(),
-                ),
-            ),
+            ("trader".into(), AgentTopologyEntry::new("trader".into())),
             (
                 "aggressive_risk_debater".into(),
-                AgentTopologyEntry::new(
-                    "aggressive_risk_debater".into(),
-                    [RISK_DEBATE.into()].into(),
-                ),
+                AgentTopologyEntry::new("aggressive_risk_debater".into()),
             ),
             (
                 "conservative_risk_debater".into(),
-                AgentTopologyEntry::new(
-                    "conservative_risk_debater".into(),
-                    [RISK_DEBATE.into()].into(),
-                ),
+                AgentTopologyEntry::new("conservative_risk_debater".into()),
             ),
             (
                 "neutral_risk_debater".into(),
-                AgentTopologyEntry::new("neutral_risk_debater".into(), [RISK_DEBATE.into()].into()),
+                AgentTopologyEntry::new("neutral_risk_debater".into()),
             ),
             (
                 "portfolio_manager".into(),
-                AgentTopologyEntry::new(
-                    "portfolio_manager".into(),
-                    [RISK_DEBATE.into(), TRADING_FLOOR.into()].into(),
-                ),
+                AgentTopologyEntry::new("portfolio_manager".into()),
             ),
         ]
         .into(),
@@ -163,10 +271,14 @@ mod tests {
         let topology = default_topology().unwrap();
 
         for name in agent_names() {
-            assert!(topology.agents().contains_key(name), "missing agent {name}");
+            let entry = topology
+                .agents()
+                .get(name)
+                .unwrap_or_else(|| panic!("missing agent {name}"));
+
             assert!(
-                topology.agent_prompt(name).is_some(),
-                "missing prompt for {name}",
+                topology.roles().contains_key(entry.role()),
+                "missing role for {name}",
             );
         }
     }
@@ -196,7 +308,11 @@ mod tests {
             "technical_analyst",
         ] {
             assert_eq!(
-                topology.agents()[name].chat_groups(),
+                topology
+                    .roles()
+                    .get(topology.agents().get(name).unwrap().role())
+                    .unwrap()
+                    .chat_groups(),
                 &[ANALYST_DESK.into()].into(),
             );
         }
@@ -208,7 +324,11 @@ mod tests {
 
         for name in ["bull_researcher", "bear_researcher"] {
             assert_eq!(
-                topology.agents()[name].chat_groups(),
+                topology
+                    .roles()
+                    .get(topology.agents().get(name).unwrap().role())
+                    .unwrap()
+                    .chat_groups(),
                 &[ANALYST_DESK.into(), RESEARCH_DEBATE.into()].into(),
             );
         }
@@ -216,16 +336,28 @@ mod tests {
 
     #[test]
     fn place_research_manager_between_debate_and_trading_floor() {
+        let topology = default_topology().unwrap();
+
         assert_eq!(
-            default_topology().unwrap().agents()["research_manager"].chat_groups(),
+            topology
+                .roles()
+                .get(topology.agents().get("research_manager").unwrap().role())
+                .unwrap()
+                .chat_groups(),
             &[RESEARCH_DEBATE.into(), TRADING_FLOOR.into()].into(),
         );
     }
 
     #[test]
     fn place_trader_between_trading_floor_and_risk_debate() {
+        let topology = default_topology().unwrap();
+
         assert_eq!(
-            default_topology().unwrap().agents()["trader"].chat_groups(),
+            topology
+                .roles()
+                .get(topology.agents().get("trader").unwrap().role())
+                .unwrap()
+                .chat_groups(),
             &[TRADING_FLOOR.into(), RISK_DEBATE.into()].into(),
         );
     }
@@ -240,7 +372,11 @@ mod tests {
             "neutral_risk_debater",
         ] {
             assert_eq!(
-                topology.agents()[name].chat_groups(),
+                topology
+                    .roles()
+                    .get(topology.agents().get(name).unwrap().role())
+                    .unwrap()
+                    .chat_groups(),
                 &[RISK_DEBATE.into()].into(),
                 "{name} should not leak past the risk debate",
             );
@@ -249,18 +385,24 @@ mod tests {
 
     #[test]
     fn place_portfolio_manager_between_risk_debate_and_trading_floor() {
+        let topology = default_topology().unwrap();
+
         assert_eq!(
-            default_topology().unwrap().agents()["portfolio_manager"].chat_groups(),
+            topology
+                .roles()
+                .get(topology.agents().get("portfolio_manager").unwrap().role())
+                .unwrap()
+                .chat_groups(),
             &[RISK_DEBATE.into(), TRADING_FLOOR.into()].into(),
         );
     }
 
     #[test]
-    fn restrict_each_agent_to_the_layers_adjacent_to_its_role() {
+    fn restrict_each_role_to_the_layers_adjacent_to_its_step() {
         let topology = default_topology().unwrap();
 
-        for (name, entry) in topology.agents() {
-            for chat_group in entry.chat_groups() {
+        for (name, role) in topology.roles() {
+            for chat_group in role.chat_groups() {
                 assert!(
                     topology.chat_groups().contains(chat_group.as_str()),
                     "{name} references unknown chat group {chat_group}",
@@ -270,34 +412,61 @@ mod tests {
     }
 
     #[test]
-    fn keep_every_agent_under_the_pipeline_neighbor_cap() {
+    fn keep_every_role_under_the_pipeline_neighbor_cap() {
         let topology = default_topology().unwrap();
 
-        for (name, entry) in topology.agents() {
+        for (name, role) in topology.roles() {
             assert!(
-                entry.chat_groups().len() <= 2,
+                role.chat_groups().len() <= 2,
                 "{name} has {} chat groups; the pipeline grants at most two per role",
-                entry.chat_groups().len(),
+                role.chat_groups().len(),
             );
         }
     }
 
     #[test]
-    fn forbid_order_execution_outside_the_portfolio_manager() {
+    fn restrict_order_execution_to_the_portfolio_manager() {
         let topology = default_topology().unwrap();
 
         for name in agent_names() {
+            let role = topology
+                .roles()
+                .get(topology.agents().get(name).unwrap().role())
+                .unwrap();
+            let allowed_to_execute = role.tools().contains("order_submission_command")
+                || role.tools().contains("order_cancellation_command");
+
             if name == "portfolio_manager" {
-                continue;
+                assert!(
+                    allowed_to_execute,
+                    "portfolio_manager must own order execution tools",
+                );
+            } else {
+                assert!(
+                    !allowed_to_execute,
+                    "{name} must not be granted order execution tools",
+                );
             }
+        }
+    }
 
-            let prompt = topology.agent_prompt(name).unwrap();
+    #[test]
+    fn grant_every_role_the_common_operational_tools() {
+        let topology = default_topology().unwrap();
 
-            assert!(
-                prompt.contains("order_submission_command")
-                    && prompt.contains("order_cancellation_command"),
-                "{name} must explicitly bar order_submission_command and order_cancellation_command",
-            );
+        for name in agent_names() {
+            let allowed = topology
+                .roles()
+                .get(topology.agents().get(name).unwrap().role())
+                .unwrap()
+                .tools();
+
+            for tool in COMMON_TOOLS {
+                assert!(
+                    allowed.contains(*tool),
+                    "{name} is missing the common tool {tool}",
+                );
+            }
         }
     }
 
@@ -308,7 +477,11 @@ mod tests {
 
         for name in agent_names() {
             let prompt = build_system_prompt(
-                topology.agent_prompt(name).unwrap(),
+                topology
+                    .roles()
+                    .get(topology.agents().get(name).unwrap().role())
+                    .unwrap()
+                    .prompt(),
                 &Default::default(),
                 50,
                 &[],
@@ -328,7 +501,11 @@ mod tests {
         let mut seen = alloc::collections::BTreeSet::new();
 
         for name in agent_names() {
-            let prompt = topology.agent_prompt(name).unwrap();
+            let prompt = topology
+                .roles()
+                .get(topology.agents().get(name).unwrap().role())
+                .unwrap()
+                .prompt();
 
             assert!(
                 seen.insert(prompt),
