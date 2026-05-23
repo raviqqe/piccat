@@ -756,14 +756,12 @@ mod tests {
                 "chat_message_send_command",
                 r#"{
                     "group_id": "00000000-0000-0000-0000-000000000001",
-                    "sender": "trader_a",
                     "content": "hello"
                 }"#,
             )
             .unwrap(),
             ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                 group_id: uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-                sender: "trader_a".into(),
                 content: "hello".into(),
             }),
         );

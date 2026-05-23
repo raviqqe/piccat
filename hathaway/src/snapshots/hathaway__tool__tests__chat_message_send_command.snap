@@ -15,15 +15,10 @@ expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(pa
       "description": "A UUID of a chat group.",
       "format": "uuid",
       "type": "string"
-    },
-    "sender": {
-      "description": "A sender's identifier.",
-      "type": "string"
     }
   },
   "required": [
     "group_id",
-    "sender",
     "content"
   ],
   "title": "ChatMessageSendInput",

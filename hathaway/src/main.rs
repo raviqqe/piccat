@@ -14,7 +14,7 @@ use hathaway::{
     ChatStore, ClockTimer, Currency, InteractiveBrokersBrokerClient, MemoryStore,
     OpenaiAiClientFactory, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
     ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, default_topology, health_check,
+    build_system_prompt, default_topology, health_check, tool_names,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -65,6 +65,7 @@ const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_MEMORY_SNAPSHOT_SIZE: usize = 32;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
+const DEFAULT_SENDER: &str = "hathaway";
 const SCOPE_NAME: &str = "hathaway";
 
 #[cfg(feature = "otel")]
@@ -145,6 +146,9 @@ struct Arguments {
     /// A minimum rationale length in characters.
     #[arg(long, env, default_value_t = DEFAULT_MIN_RATIONALE_LENGTH)]
     min_rationale_length: usize,
+    /// A sender identifier attached to outgoing chat messages.
+    #[arg(long, env, default_value = DEFAULT_SENDER)]
+    sender: String,
     /// A maximum number of memories included in the system prompt snapshot at
     /// startup.
     #[arg(long, env, default_value_t = DEFAULT_MEMORY_SNAPSHOT_SIZE)]
@@ -456,6 +460,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 arguments.min_rationale_length,
                 arguments.max_position_size,
                 arguments.min_cash_reserve,
+                arguments.sender,
+                // TODO Instantiate a tool executor per agent.
+                chat_group_ids.values().copied().collect(),
+                tool_names(),
             ),
             &meter,
         )
