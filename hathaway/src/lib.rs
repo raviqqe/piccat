@@ -3,7 +3,6 @@
 extern crate alloc;
 
 mod agent;
-mod agent_factory;
 mod agent_topology;
 mod ai_client;
 mod ai_client_factory;
@@ -63,7 +62,6 @@ mod trade_store;
 
 pub use self::{
     agent::{Agent, AgentProfile, AgentRole},
-    agent_factory::{AgentFactory, AgentFactoryError},
     agent_topology::{AgentTopology, AgentTopologyEntry, AgentTopologyError},
     ai_client::{
         AiClient, AiClientError, AiResponse, JsonAiClient, JsonAiClientAdapter, JsonToolInput,

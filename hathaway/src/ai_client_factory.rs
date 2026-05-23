@@ -5,8 +5,6 @@ mod openai;
 mod stub;
 
 pub use self::openai::OpenaiAiClientFactory;
-#[cfg(test)]
-pub use self::stub::StubAiClientFactory;
 use crate::ai_client::{AiClient, AiClientError};
 use async_trait::async_trait;
 
