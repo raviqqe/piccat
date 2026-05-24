@@ -1,5 +1,7 @@
 //! An AI client.
 
+#[cfg(feature = "claude")]
+mod claude;
 mod error;
 mod json;
 mod json_adapter;
@@ -8,6 +10,8 @@ mod response;
 #[cfg(test)]
 mod stub;
 
+#[cfg(feature = "claude")]
+pub use self::claude::ClaudeClient;
 #[cfg(test)]
 pub use self::stub::StubAiClient;
 pub use self::{

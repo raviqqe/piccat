@@ -11,10 +11,10 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, Cache, ChatStore,
-    ClockTimer, Currency, InteractiveBrokersBrokerClient, OpenaiAiClientFactory,
-    OrderResultProcessor, PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore,
-    ToolExecutor, ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor,
-    build_system_prompt, default_topology, health_check,
+    ClockTimer, Currency, InteractiveBrokersBrokerClient, OrderResultProcessor,
+    PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore, ToolExecutor,
+    ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor, build_system_prompt,
+    default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -47,7 +47,12 @@ use tracing::{error, info};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 use uuid::Uuid;
 
+#[cfg(not(feature = "claude"))]
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
+#[cfg(feature = "claude")]
+const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
+#[cfg(feature = "claude")]
+const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 #[cfg(feature = "postgres")]
@@ -79,11 +84,25 @@ enum OtelExporter {
 #[command(about = "The asset management agent", version)]
 struct Arguments {
     /// The OpenAI model to use.
+    #[cfg(not(feature = "claude"))]
     #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
     openai_model: String,
     /// The OpenAI model temperature.
+    #[cfg(not(feature = "claude"))]
     #[arg(long, env)]
     openai_temperature: Option<f32>,
+    /// The Claude model to use.
+    #[cfg(feature = "claude")]
+    #[arg(long, env, default_value = DEFAULT_CLAUDE_MODEL)]
+    claude_model: String,
+    /// The Claude model temperature.
+    #[cfg(feature = "claude")]
+    #[arg(long, env)]
+    claude_temperature: Option<f32>,
+    /// The Claude maximum number of tokens per response.
+    #[cfg(feature = "claude")]
+    #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
+    claude_max_tokens: u32,
     /// The TWS or IB Gateway address (host:port).
     #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
     ib_gateway_address: String,
@@ -361,7 +380,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     info!(
-        model = arguments.openai_model.as_str(),
+        model = cfg_select! {
+            feature = "claude" => { arguments.claude_model.as_str() }
+            _ => { arguments.openai_model.as_str() }
+        },
         "initializing agent",
     );
 
@@ -444,14 +466,24 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
-    let openai_api_key = secret_store.get("openai_api_key").await?;
-
     let chat_group_ids = resolve_chat_groups(chat_store.as_ref(), &topology).await?;
-    let ai_client_factory = OpenaiAiClientFactory::new(
-        openai_api_key,
-        arguments.openai_model,
-        arguments.openai_temperature,
-    );
+    let ai_client_factory = cfg_select! {
+        feature = "claude" => {{
+            hathaway::ClaudeAiClientFactory::new(
+                secret_store.get("claude_api_key").await?,
+                arguments.claude_model,
+                arguments.claude_temperature,
+                arguments.claude_max_tokens,
+            )
+        }}
+        _ => {{
+            hathaway::OpenaiAiClientFactory::new(
+                secret_store.get("openai_api_key").await?,
+                arguments.openai_model,
+                arguments.openai_temperature,
+            )
+        }}
+    };
 
     for (name, entry) in topology.agents() {
         info!(name = name.as_str(), "spawning agent");

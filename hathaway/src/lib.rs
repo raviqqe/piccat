@@ -141,5 +141,7 @@ pub use self::{
 
 #[cfg(feature = "valkey")]
 pub use self::cache::ValkeyCache;
+#[cfg(feature = "claude")]
+pub use self::{ai_client::ClaudeClient, ai_client_factory::ClaudeAiClientFactory};
 #[cfg(feature = "aws")]
 pub use self::{report_client::AwsReportClient, secret_store::AwsSecretStore};

@@ -1,9 +1,13 @@
 //! An AI client factory.
 
+#[cfg(feature = "claude")]
+mod claude;
 mod openai;
 #[cfg(test)]
 mod stub;
 
+#[cfg(feature = "claude")]
+pub use self::claude::ClaudeAiClientFactory;
 pub use self::openai::OpenaiAiClientFactory;
 use crate::ai_client::{AiClient, AiClientError};
 use async_trait::async_trait;
