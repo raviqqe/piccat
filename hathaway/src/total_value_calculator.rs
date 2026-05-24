@@ -130,11 +130,11 @@ mod tests {
         let contract_id = *portfolio.positions().keys().next().unwrap();
         let calculator = TotalValueCalculator::new(broker.clone());
 
-        assert!(!broker.is_subscribed(contract_id).await);
+        assert!(!broker.is_market_data_subscribed(contract_id).await);
 
         calculator.total_values(&portfolio).await.unwrap();
 
-        assert!(broker.is_subscribed(contract_id).await);
+        assert!(broker.is_market_data_subscribed(contract_id).await);
     }
 
     #[tokio::test]
