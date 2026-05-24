@@ -121,7 +121,7 @@ impl Broker {
     }
 
     /// Returns whether a contract is subscribed to market data.
-    pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
+    pub async fn is_market_data_subscribed(&self, contract_id: ContractId) -> bool {
         self.market_data_subscriptions
             .contains_async(&contract_id)
             .await
@@ -1891,7 +1891,11 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert!(broker.is_subscribed(sample_contract().id()).await);
+            assert!(
+                broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
         }
     }
 
@@ -2979,14 +2983,18 @@ mod tests {
         assert_eq!(client.subscription_count(), 1);
     }
 
-    mod is_subscribed {
+    mod is_market_data_subscribed {
         use super::*;
 
         #[tokio::test]
         async fn return_false_initially() {
             let (broker, ..) = create_broker().await;
 
-            assert!(!broker.is_subscribed(sample_contract().id()).await);
+            assert!(
+                !broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
         }
 
         #[tokio::test]
@@ -2998,7 +3006,11 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert!(broker.is_subscribed(sample_contract().id()).await);
+            assert!(
+                broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
         }
 
         #[tokio::test]
@@ -3010,7 +3022,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert!(!broker.is_subscribed(ContractId::new(999)).await);
+            assert!(!broker.is_market_data_subscribed(ContractId::new(999)).await);
         }
     }
 

@@ -633,7 +633,11 @@ impl ToolExecutor {
                 "negative order quantity: {}",
                 order.quantity()
             )));
-        } else if !self.broker.is_subscribed(order.contract_id()).await {
+        } else if !self
+            .broker
+            .is_market_data_subscribed(order.contract_id())
+            .await
+        {
             return Err(ToolError::Execution(format!(
                 "contract {} not subscribed",
                 order.contract_id()
