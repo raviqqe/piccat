@@ -29,7 +29,7 @@ impl BarBuilder {
         self.interval
     }
 
-    /// Records a trade and returns finalized bars on bucket rollover.
+    /// Updates itself with a trade.
     pub fn update(
         &mut self,
         price: Decimal,

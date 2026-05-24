@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{
-    ContractId, ContractValue, JobError, PortfolioError, StoreError,
+    BarBuilderError, ContractId, ContractValue, JobError, PortfolioError, StoreError,
     broker_client::BrokerClientError,
 };
 use core::{
@@ -14,6 +14,8 @@ use uuid::Uuid;
 /// A broker error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum BrokerError {
+    /// A bar builder error.
+    BarBuilder(BarBuilderError),
     /// A broker client error.
     Client(BrokerClientError),
     /// Contract news has not been subscribed to.
@@ -43,6 +45,7 @@ impl Error for BrokerError {}
 impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
+            Self::BarBuilder(error) => write!(formatter, "{error}"),
             Self::Client(error) => write!(formatter, "{error}"),
             Self::ContractNewsNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} news not subscribed")
@@ -69,6 +72,12 @@ impl Display for BrokerError {
             Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
+    }
+}
+
+impl From<BarBuilderError> for BrokerError {
+    fn from(error: BarBuilderError) -> Self {
+        Self::BarBuilder(error)
     }
 }
 
@@ -105,6 +114,20 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_bar_builder() {
+        use chrono::TimeZone;
+
+        let time = chrono::Utc
+            .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
+            .unwrap();
+
+        assert_eq!(
+            BrokerError::BarBuilder(BarBuilderError::OutOfOrder(time)).to_string(),
+            "out-of-order trade at 2026-05-21 14:37:30 UTC",
+        );
+    }
 
     #[test]
     fn display_client() {
