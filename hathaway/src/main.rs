@@ -18,13 +18,14 @@ use hathaway::{
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
-    PostgresChatStore, PostgresContractStore, PostgresExternalOrderStore, PostgresMemoryStore,
-    PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
+    PostgresBarStore, PostgresChatStore, PostgresContractStore, PostgresExternalOrderStore,
+    PostgresMemoryStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore,
+    PostgresTradeStore,
 };
 #[cfg(not(feature = "postgres"))]
 use hathaway::{
-    TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore,
-    TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
+    TursoBarStore, TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
 };
 #[cfg(feature = "otel")]
 use opentelemetry::trace::TracerProvider;
@@ -301,6 +302,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store,
         price_tick_store,
         size_tick_store,
+        bar_store,
         trade_store,
         external_order_store,
         memory_store,
@@ -328,6 +330,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresContractStore::new(pool.clone())),
                 Arc::new(PostgresPriceTickStore::new(pool.clone())),
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
+                Arc::new(PostgresBarStore::new(pool.clone())),
                 Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
@@ -347,6 +350,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
@@ -385,6 +389,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             contract_store,
             price_tick_store,
             size_tick_store,
+            bar_store,
             external_order_store,
             news_store,
             transient_job_processor.clone(),

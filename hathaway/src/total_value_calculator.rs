@@ -58,9 +58,9 @@ impl TotalValueCalculator {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Position, PriceTickStore, Tick, TickType, TursoContractStore,
-        TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-        broker_client::StubBrokerClient, job::TransientJobProcessor,
+        ContractStore, ContractValue, Position, PriceTickStore, Tick, TickType, TursoBarStore,
+        TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
+        TursoSizeTickStore, broker_client::StubBrokerClient, job::TransientJobProcessor,
         store::turso::create_test_database, timer::ClockTimer,
     };
     use chrono::Utc;
@@ -106,6 +106,7 @@ mod tests {
                 Arc::new(TursoContractStore::new(database.clone())),
                 price_tick_store.clone(),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(
                     database.clone(),
                     timer.clone(),
