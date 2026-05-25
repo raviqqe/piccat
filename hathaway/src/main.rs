@@ -27,23 +27,14 @@ use hathaway::{
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
 };
 #[cfg(feature = "otel")]
-use opentelemetry::trace::TracerProvider;
-#[cfg(feature = "otel")]
-use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-#[cfg(feature = "otel")]
-use opentelemetry_sdk::{
-    logs::SdkLoggerProvider,
-    metrics::{PeriodicReader, SdkMeterProvider},
-    trace::SdkTracerProvider,
-};
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
 use tokio::select;
 use tracing::{error, info};
-#[cfg(feature = "otel")]
-use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 #[cfg(not(feature = "claude"))]
@@ -172,18 +163,10 @@ struct Arguments {
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
-    /// The OpenTelemetry logs exporter.
-    #[cfg(feature = "otel")]
-    #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
-    otel_logs_exporter: OtelExporter,
     /// The OpenTelemetry metrics exporter.
     #[cfg(feature = "otel")]
     #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
     otel_metrics_exporter: OtelExporter,
-    /// The OpenTelemetry traces exporter.
-    #[cfg(feature = "otel")]
-    #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
-    otel_traces_exporter: OtelExporter,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -223,15 +206,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    #[cfg(feature = "otel")]
-    let _providers = initialize_telemetry(
-        arguments.otel_logs_exporter,
-        arguments.otel_metrics_exporter,
-        arguments.otel_traces_exporter,
-    )?;
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(EnvFilter::from_default_env())
+        .init();
 
-    #[cfg(not(feature = "otel"))]
-    tracing_subscriber::fmt::init();
+    #[cfg(feature = "otel")]
+    let _meter_provider = initialize_metrics(arguments.otel_metrics_exporter)?;
 
     let result = run(arguments).await;
 
@@ -243,31 +224,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "otel")]
-fn initialize_telemetry(
-    logs_exporter: OtelExporter,
-    metrics_exporter: OtelExporter,
-    traces_exporter: OtelExporter,
-) -> Result<(SdkLoggerProvider, SdkMeterProvider, SdkTracerProvider), Box<dyn Error>> {
-    let mut logger_builder = SdkLoggerProvider::builder();
+fn initialize_metrics(exporter: OtelExporter) -> Result<SdkMeterProvider, Box<dyn Error>> {
+    let mut builder = SdkMeterProvider::builder();
 
-    logger_builder = match logs_exporter {
-        OtelExporter::Otlp => logger_builder.with_batch_exporter(
-            opentelemetry_otlp::LogExporter::builder()
-                .with_tonic()
-                .build()?,
-        ),
-        OtelExporter::Console => {
-            logger_builder.with_simple_exporter(opentelemetry_stdout::LogExporter::default())
-        }
-        OtelExporter::None => logger_builder,
-    };
-
-    let logger_provider = logger_builder.build();
-
-    let mut meter_builder = SdkMeterProvider::builder();
-
-    meter_builder = match metrics_exporter {
-        OtelExporter::Otlp => meter_builder.with_reader(
+    builder = match exporter {
+        OtelExporter::Otlp => builder.with_reader(
             PeriodicReader::builder(
                 opentelemetry_otlp::MetricExporter::builder()
                     .with_tonic()
@@ -275,37 +236,16 @@ fn initialize_telemetry(
             )
             .build(),
         ),
-        OtelExporter::Console => meter_builder.with_reader(
+        OtelExporter::Console => builder.with_reader(
             PeriodicReader::builder(opentelemetry_stdout::MetricExporter::default()).build(),
         ),
-        OtelExporter::None => meter_builder,
+        OtelExporter::None => builder,
     };
 
-    let meter_provider = meter_builder.build();
-    opentelemetry::global::set_meter_provider(meter_provider.clone());
+    let provider = builder.build();
+    opentelemetry::global::set_meter_provider(provider.clone());
 
-    let mut tracer_builder = SdkTracerProvider::builder();
-
-    tracer_builder = match traces_exporter {
-        OtelExporter::Otlp => tracer_builder.with_batch_exporter(
-            opentelemetry_otlp::SpanExporter::builder()
-                .with_tonic()
-                .build()?,
-        ),
-        // No console output for traces.
-        OtelExporter::Console | OtelExporter::None => tracer_builder,
-    };
-
-    let tracer_provider = tracer_builder.build();
-
-    tracing_subscriber::registry()
-        .with(EnvFilter::from_default_env())
-        .with(tracing_subscriber::fmt::layer().json())
-        .with(OpenTelemetryTracingBridge::new(&logger_provider))
-        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer(SCOPE_NAME)))
-        .init();
-
-    Ok((logger_provider, meter_provider, tracer_provider))
+    Ok(provider)
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
