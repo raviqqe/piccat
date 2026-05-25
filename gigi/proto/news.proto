@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package gigi;
+
+import "common.proto";
+
+message NewsArticle {
+  string provider = 1;
+  string headline = 2;
+  string body = 3;
+  Timestamp time = 4;
+}

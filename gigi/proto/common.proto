@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package gigi;
+
+message Decimal {
+  sint64 mantissa = 1;
+  uint32 scale = 2;
+}
+
+message Timestamp {
+  uint64 millis = 1;
+}
+
+message Uuid {
+  bytes value = 1;
+}
+
+message ContractId {
+  uint32 value = 1;
+}
+
+enum Currency {
+  CURRENCY_UNSPECIFIED = 0;
+  CURRENCY_CAD = 1;
+  CURRENCY_EUR = 2;
+  CURRENCY_JPY = 3;
+  CURRENCY_USD = 4;
+}
+
+enum TickType {
+  TICK_TYPE_UNSPECIFIED = 0;
+  TICK_TYPE_ASK = 1;
+  TICK_TYPE_AVERAGE_VOLUME = 2;
+  TICK_TYPE_BID = 3;
+  TICK_TYPE_CLOSE = 4;
+  TICK_TYPE_FIFTY_TWO_WEEK_HIGH = 5;
+  TICK_TYPE_FIFTY_TWO_WEEK_LOW = 6;
+  TICK_TYPE_FIVE_MINUTE_VOLUME = 7;
+  TICK_TYPE_HIGH = 8;
+  TICK_TYPE_HISTORICAL_VOLATILITY = 9;
+  TICK_TYPE_IMPLIED_VOLATILITY = 10;
+  TICK_TYPE_LAST = 11;
+  TICK_TYPE_LOW = 12;
+  TICK_TYPE_OPEN = 13;
+  TICK_TYPE_TEN_MINUTE_VOLUME = 14;
+  TICK_TYPE_THIRTEEN_WEEK_HIGH = 15;
+  TICK_TYPE_THIRTEEN_WEEK_LOW = 16;
+  TICK_TYPE_THREE_MINUTE_VOLUME = 17;
+  TICK_TYPE_TWENTY_SIX_WEEK_HIGH = 18;
+  TICK_TYPE_TWENTY_SIX_WEEK_LOW = 19;
+  TICK_TYPE_VOLUME = 20;
+  TICK_TYPE_VWAP = 21;
+}

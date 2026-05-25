@@ -25,6 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - run: cargo fmt -- --check
+  proto_format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+      - run: buf format --diff --exit-code gigi/proto
   sql_format:
     strategy:
       matrix:
@@ -73,6 +79,7 @@ jobs:
     needs:
       - clippy
       - rust_format
+      - proto_format
       - sql_format
       - javascript
       - toml

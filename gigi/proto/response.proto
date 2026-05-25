@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package gigi;
+
+import "common.proto";
+import "contract.proto";
+import "market_data.proto";
+import "news.proto";
+import "order.proto";
+import "portfolio.proto";
+
+message IsPaperResponse {
+  bool paper = 1;
+}
+
+message GetContractResponse {
+  Contract contract = 1;
+}
+
+message ListContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message IsMarketDataSubscribedResponse {
+  bool subscribed = 1;
+}
+
+message ListSubscribedContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message SubscribeMarketDataResponse {}
+
+message SubscribeMarketDepthResponse {}
+
+message UnsubscribeMarketDepthResponse {}
+
+message ListNewsArticlesResponse {
+  repeated NewsArticle articles = 1;
+}
+
+message SubscribeContractNewsResponse {}
+
+message ListContractNewsArticlesResponse {
+  repeated NewsArticle articles = 1;
+}
+
+message SearchContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message GetPortfolioResponse {
+  Portfolio portfolio = 1;
+}
+
+message GetMarketDataResponse {
+  MarketData market_data = 1;
+}
+
+message GetMarketDataHistoryResponse {
+  MarketDataHistory history = 1;
+}
+
+message GetMarketDepthResponse {
+  MarketDepth depth = 1;
+}
+
+message SubmitOrderResponse {}
+
+message StreamOrderResultsResponse {
+  Uuid order_id = 1;
+  oneof result {
+    OrderFulfillment fulfillment = 2;
+    string error = 3;
+  }
+}
+
+message CancelOrderResponse {}
+
+message AnalyzeOrderResponse {
+  OrderAnalysis analysis = 1;
+}

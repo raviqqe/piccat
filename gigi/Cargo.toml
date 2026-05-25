@@ -1,0 +1,73 @@
+[package]
+name = "gigi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.cargo-machete]
+ignored = ["tonic-prost"]
+
+[dependencies]
+async-trait = "0.1.89"
+chrono = { version = "0.4.41", features = ["serde"] }
+clap = { version = "4.5.60", features = ["derive", "env"] }
+futures = "0.3.32"
+hathaway = { path = "../hathaway" }
+prost = "0.14.3"
+rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
+rustls = "0.23.40"
+sqlx = {
+  version = "0.8.6",
+  default-features = false,
+  features = [
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio-rustls",
+  ],
+  optional = true
+}
+tokio = {
+  version = "1.52.3",
+  features = [
+    "macros",
+    "net",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+  ]
+}
+tonic = {
+  version = "0.14.5",
+  default-features = false,
+  features = [
+    "codegen",
+    "router",
+    "server",
+    "transport",
+  ]
+}
+tonic-prost = "0.14.5"
+tracing = { version = "0.1.44", features = ["valuable"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+turso = { version = "0.6.0", default-features = false }
+uuid = { version = "1.23.1", features = ["serde", "v7"] }
+
+[dev-dependencies]
+async-trait = "0.1.89"
+serde_json = "1.0.150"
+tokio = { version = "1.52.3", features = ["test-util"] }
+
+[build-dependencies]
+glob = "0.3.3"
+tonic-prost-build = "0.14.5"
+
+[features]
+default = []
+aws = ["hathaway/aws"]
+postgres = ["dep:sqlx", "hathaway/postgres"]
+valkey = ["hathaway/valkey"]
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package gigi;
+
+import "request.proto";
+import "response.proto";
+
+service Broker {
+  rpc IsPaper(IsPaperRequest) returns (IsPaperResponse);
+  rpc GetContract(GetContractRequest) returns (GetContractResponse);
+  rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
+  rpc IsMarketDataSubscribed(IsMarketDataSubscribedRequest) returns (IsMarketDataSubscribedResponse);
+  rpc ListSubscribedContracts(ListSubscribedContractsRequest) returns (ListSubscribedContractsResponse);
+  rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (SubscribeMarketDataResponse);
+  rpc SubscribeMarketDepth(SubscribeMarketDepthRequest) returns (SubscribeMarketDepthResponse);
+  rpc UnsubscribeMarketDepth(UnsubscribeMarketDepthRequest) returns (UnsubscribeMarketDepthResponse);
+  rpc ListNewsArticles(ListNewsArticlesRequest) returns (ListNewsArticlesResponse);
+  rpc SubscribeContractNews(SubscribeContractNewsRequest) returns (SubscribeContractNewsResponse);
+  rpc ListContractNewsArticles(ListContractNewsArticlesRequest) returns (ListContractNewsArticlesResponse);
+  rpc SearchContracts(SearchContractsRequest) returns (SearchContractsResponse);
+  rpc GetPortfolio(GetPortfolioRequest) returns (GetPortfolioResponse);
+  rpc GetMarketData(GetMarketDataRequest) returns (GetMarketDataResponse);
+  rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
+  rpc GetMarketDepth(GetMarketDepthRequest) returns (GetMarketDepthResponse);
+  rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+  rpc StreamOrderResults(StreamOrderResultsRequest) returns (stream StreamOrderResultsResponse);
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+  rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
+}
