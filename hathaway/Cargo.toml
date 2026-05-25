@@ -78,7 +78,7 @@ tokio = { version = "1.52.3", features = [
 ] }
 tracing = { version = "0.1.44", features = ["valuable"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
-turso = { version = "0.6.0", default-features = false }
+turso = { version = "0.6.1", default-features = false }
 uuid = { version = "1.23.1", features = ["serde", "v7"] }
 
 [dev-dependencies]
