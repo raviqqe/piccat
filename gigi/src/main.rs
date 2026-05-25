@@ -18,18 +18,19 @@ cfg_select! {
     feature = "postgres" => {
         use hathaway::{
             PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore,
-            PostgresPriceTickStore, PostgresSizeTickStore,
+            PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
         };
         use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
     }
     _ => {
         use hathaway::{
             TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-            TursoPriceTickStore, TursoSizeTickStore, run_turso_migrations,
+            TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
         };
     }
 }
 
+const SCOPE_NAME: &str = "gigi";
 const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
@@ -120,6 +121,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         size_tick_store,
         bar_store,
         external_order_store,
+        trade_store,
         news_store,
     ) = cfg_select! {
         feature = "postgres" => {{
@@ -145,6 +147,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
                 Arc::new(PostgresBarStore::new(pool.clone())),
                 Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
+                Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresNewsStore::new(pool, timer.clone())),
             )
         }}
@@ -162,6 +165,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
             )
         }}
@@ -198,9 +202,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             size_tick_store,
             bar_store,
             external_order_store,
+            trade_store,
             news_store,
             transient_job_processor.clone(),
             timer,
+            &opentelemetry::global::meter(SCOPE_NAME),
         )
         .await?,
     );

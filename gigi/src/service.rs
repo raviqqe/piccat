@@ -1,19 +1,13 @@
 //! A broker service.
 
 use crate::{
-    conversion::{decode_currency, decode_tick_type, order_result_to_proto},
+    conversion::{decode_currency, decode_tick_type},
     error::{ConversionError, broker_error_to_status},
     proto,
 };
 use alloc::sync::Arc;
-use core::pin::Pin;
-use futures::{Stream, StreamExt};
-use hathaway::{Broker, Order, OrderValue};
+use hathaway::{Broker, OrderValue};
 use tonic::{Request, Response, Status, async_trait};
-
-/// A stream of order results.
-pub type OrderResultStream =
-    Pin<Box<dyn Stream<Item = Result<proto::StreamOrderResultsResponse, Status>> + Send>>;
 
 /// A broker service.
 pub struct BrokerService {
@@ -359,39 +353,24 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::SubmitOrderRequest>,
     ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
-        let order = Order::try_from(
-            request
-                .into_inner()
-                .order
-                .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
-        )?;
+        let request = request.into_inner();
 
-        self.broker
-            .submit_order(&order)
-            .await
-            .map_err(broker_error_to_status)?;
-
-        Ok(Response::new(proto::SubmitOrderResponse {}))
-    }
-
-    type StreamOrderResultsStream = OrderResultStream;
-
-    async fn stream_order_results(
-        &self,
-        _request: Request<proto::StreamOrderResultsRequest>,
-    ) -> Result<Response<Self::StreamOrderResultsStream>, Status> {
-        Ok(Response::new(Box::pin(
-            self.broker
-                .order_results()
-                .await
-                .map_err(broker_error_to_status)?
-                .map(|item| match item {
-                    Ok((order_id, result)) => {
-                        order_result_to_proto(order_id, result).map_err(Into::into)
-                    }
-                    Err(error) => Err(broker_error_to_status(error)),
-                }),
-        )))
+        Ok(Response::new(proto::SubmitOrderResponse {
+            order: Some(
+                self.broker
+                    .submit_order(
+                        &OrderValue::try_from(
+                            request
+                                .order
+                                .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
+                        )?,
+                        &request.rationale,
+                    )
+                    .await
+                    .map_err(broker_error_to_status)?
+                    .try_into()?,
+            ),
+        }))
     }
 
     async fn cancel_order(
@@ -444,14 +423,14 @@ mod tests {
         pin::Pin,
         sync::atomic::{AtomicUsize, Ordering},
     };
-    use futures::{StreamExt, stream};
+    use futures::{Stream, stream};
     use hathaway::{
         BrokerClient, BrokerClientError, BrokerKind, ClockTimer, Contract, ContractStore,
         ContractValue, Currency, ExternalOrder, MarketDepthUpdate, NewsArticle, Order,
         OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Position, TickSet,
         TimeInForce, TransientJobProcessor, TursoBarStore, TursoContractStore,
         TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-        run_turso_migrations,
+        TursoTradeStore, run_turso_migrations,
     };
     use rust_decimal::Decimal;
     use serde_json::Value as JsonValue;
@@ -510,11 +489,6 @@ mod tests {
                 quantity,
                 average_cost,
             ));
-            self
-        }
-
-        fn with_order_result(self, entry: OrderResultEntry) -> Self {
-            self.order_results.lock().unwrap().push(entry);
             self
         }
 
@@ -691,9 +665,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap(),
@@ -1153,16 +1129,13 @@ mod tests {
         }
     }
 
-    fn sample_order() -> proto::Order {
-        Order::restore(
-            Uuid::now_v7(),
+    fn sample_order_value() -> proto::OrderValue {
+        OrderValue::new(
             hathaway::ContractId::new(1),
             OrderSide::Buy,
             OrderType::Market,
             Decimal::new(10, 0),
             TimeInForce::Day,
-            true,
-            sample_time(),
         )
         .try_into()
         .unwrap()
@@ -1175,14 +1148,17 @@ mod tests {
         async fn submit_order() {
             let (service, stub) = create_service(Arc::new(StubClient::new())).await;
 
-            service
+            let response = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
-                    order: Some(sample_order()),
+                    order: Some(sample_order_value()),
+                    rationale: "submitting a sample order".into(),
                 }))
                 .await
-                .unwrap();
+                .unwrap()
+                .into_inner();
 
             assert_eq!(stub.submitted_count(), 1);
+            assert!(response.order.is_some());
         }
 
         #[tokio::test]
@@ -1205,19 +1181,20 @@ mod tests {
         async fn propagate_cancellation_to_client() {
             let (service, stub) = create_service(Arc::new(StubClient::new())).await;
 
-            let order = sample_order();
-            let id = order.id.clone().unwrap();
-
-            service
+            let order = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
-                    order: Some(order),
+                    order: Some(sample_order_value()),
+                    rationale: "submitting before cancellation".into(),
                 }))
                 .await
+                .unwrap()
+                .into_inner()
+                .order
                 .unwrap();
 
             service
                 .cancel_order(Request::new(proto::CancelOrderRequest {
-                    order_id: Some(id),
+                    order_id: order.id,
                 }))
                 .await
                 .unwrap();
@@ -1275,58 +1252,6 @@ mod tests {
                     .code(),
                 tonic::Code::InvalidArgument,
             );
-        }
-    }
-
-    mod order_results {
-        use super::*;
-
-        #[tokio::test]
-        async fn stream_empty_when_no_results_queued() {
-            let service = create_default_service().await;
-
-            let mut stream = service
-                .stream_order_results(Request::new(proto::StreamOrderResultsRequest {}))
-                .await
-                .unwrap()
-                .into_inner();
-
-            assert!(stream.next().await.is_none());
-        }
-
-        #[tokio::test]
-        async fn stream_fulfillment_for_submitted_order() {
-            let (service, _) = create_service(Arc::new(StubClient::new().with_order_result((
-                "ext-1".into(),
-                Ok(OrderFulfillment::new(
-                    Decimal::new(15000, 2),
-                    Decimal::new(10, 0),
-                    Decimal::ZERO,
-                    Currency::Usd,
-                )),
-            ))))
-            .await;
-
-            service
-                .submit_order(Request::new(proto::SubmitOrderRequest {
-                    order: Some(sample_order()),
-                }))
-                .await
-                .unwrap();
-
-            let mut stream = service
-                .stream_order_results(Request::new(proto::StreamOrderResultsRequest {}))
-                .await
-                .unwrap()
-                .into_inner();
-
-            let result = stream.next().await.unwrap().unwrap();
-
-            assert!(result.order_id.is_some());
-            assert!(matches!(
-                result.result,
-                Some(proto::stream_order_results_response::Result::Fulfillment(_)),
-            ));
         }
     }
 }

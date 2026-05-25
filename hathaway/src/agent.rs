@@ -236,6 +236,7 @@ mod tests {
             timer.clone(),
         ));
         let news_store = Arc::new(TursoNewsStore::new(database, timer.clone()));
+        let meter = opentelemetry::global::meter("hathaway");
 
         let broker = Arc::new(
             Broker::try_new(
@@ -245,9 +246,11 @@ mod tests {
                 size_tick_store.clone(),
                 bar_store,
                 external_order_store,
+                trade_store,
                 news_store,
                 Arc::new(TransientJobProcessor::new()),
                 timer,
+                &meter,
             )
             .await
             .unwrap(),
@@ -260,13 +263,10 @@ mod tests {
 
         let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
-        let meter = opentelemetry::global::meter("hathaway");
-
         let executor = Arc::new(ToolExecutor::new(
             broker,
             total_value_calculator,
             Arc::new(StubTimer::new(vec![])),
-            trade_store,
             memory_store,
             chat_store,
             executor_config,

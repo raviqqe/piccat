@@ -24,6 +24,8 @@ pub enum BrokerError {
     ContractNotAvailable(ContractValue),
     /// A contract not subscribed.
     ContractNotSubscribed(ContractId),
+    /// A decimal conversion error.
+    Decimal(String),
     /// An external order not found.
     ExternalOrderNotFound(String),
     /// A job error.
@@ -32,8 +34,12 @@ pub enum BrokerError {
     Join(String),
     /// The broad tape news stream from the broker client ended unexpectedly.
     NewsStreamEnded,
+    /// An order has already completed.
+    OrderAlreadyCompleted(Uuid),
     /// An order not found.
     OrderNotFound(Uuid),
+    /// The order result stream from the broker client ended unexpectedly.
+    OrderResultStreamEnded,
     /// A portfolio error.
     Portfolio(PortfolioError),
     /// A store error.
@@ -60,15 +66,20 @@ impl Display for BrokerError {
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
+            Self::Decimal(message) => write!(formatter, "{message}"),
             Self::ExternalOrderNotFound(id) => {
                 write!(formatter, "external order {id} not found")
             }
             Self::Job(error) => write!(formatter, "job: {error}"),
             Self::Join(message) => write!(formatter, "join: {message}"),
             Self::NewsStreamEnded => write!(formatter, "news stream ended"),
+            Self::OrderAlreadyCompleted(id) => {
+                write!(formatter, "order {id} already completed")
+            }
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
             }
+            Self::OrderResultStreamEnded => write!(formatter, "order result stream ended"),
             Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
@@ -84,6 +95,12 @@ impl From<BarBuilderError> for BrokerError {
 impl From<BrokerClientError> for BrokerError {
     fn from(error: BrokerClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+impl From<rust_decimal::Error> for BrokerError {
+    fn from(error: rust_decimal::Error) -> Self {
+        Self::Decimal(error.to_string())
     }
 }
 
@@ -167,6 +184,14 @@ mod tests {
     }
 
     #[test]
+    fn display_decimal() {
+        assert_eq!(
+            BrokerError::Decimal("number too large".into()).to_string(),
+            "number too large",
+        );
+    }
+
+    #[test]
     fn display_external_order_not_found() {
         assert_eq!(
             BrokerError::ExternalOrderNotFound("ext-1".into()).to_string(),
@@ -191,12 +216,30 @@ mod tests {
     }
 
     #[test]
+    fn display_order_already_completed() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderAlreadyCompleted(id).to_string(),
+            format!("order {id} already completed"),
+        );
+    }
+
+    #[test]
     fn display_order_not_found() {
         let id = Uuid::now_v7();
 
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
+        );
+    }
+
+    #[test]
+    fn display_order_result_stream_ended() {
+        assert_eq!(
+            BrokerError::OrderResultStreamEnded.to_string(),
+            "order result stream ended",
         );
     }
 

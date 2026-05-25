@@ -343,9 +343,13 @@ impl BrokerClient for StubBrokerClient {
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
-        let results = take(&mut *self.order_results.lock().await);
+        let items = stream::iter(take(&mut *self.order_results.lock().await));
 
-        Ok(Box::pin(stream::iter(results)))
+        Ok(if self.close_streams_after_items {
+            Box::pin(items)
+        } else {
+            Box::pin(items.chain(stream::pending()))
+        })
     }
 
     async fn submit_order(

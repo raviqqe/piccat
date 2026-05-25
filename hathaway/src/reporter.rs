@@ -8,7 +8,7 @@ pub use self::error::ReportError;
 use crate::{
     Contract, ContractId, Currency, Error, Memory, OrderFulfillment, Portfolio,
     TotalValueCalculator, broker::Broker, memory_store::MemoryStore, order::Order,
-    report_client::ReportClient, timer::Timer, trade_store::TradeStore,
+    report_client::ReportClient, timer::Timer,
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -41,7 +41,6 @@ const MEMORY_LIMIT: usize = 64;
 pub struct Reporter {
     broker: Arc<Broker>,
     total_value_calculator: Arc<TotalValueCalculator>,
-    trade_store: Arc<dyn TradeStore + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
     report_client: Arc<dyn ReportClient + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
@@ -55,7 +54,6 @@ impl Reporter {
     pub const fn new(
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
-        trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
         report_client: Arc<dyn ReportClient + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
@@ -65,7 +63,6 @@ impl Reporter {
         Self {
             broker,
             total_value_calculator,
-            trade_store,
             memory_store,
             report_client,
             timer,
@@ -90,10 +87,7 @@ impl Reporter {
     async fn report(&self) -> Result<(), ReportError> {
         let now = self.timer.now().await;
         let portfolio = self.broker.portfolio().await?;
-        let order_results = self
-            .trade_store
-            .order_results(now - self.interval, now)
-            .await?;
+        let order_results = self.broker.order_results(now - self.interval, now).await?;
 
         let mut contract_ids = portfolio
             .positions()
@@ -480,10 +474,11 @@ mod tests {
     use super::*;
     use crate::{
         ContractStore, ContractValue, OrderSide, OrderType, OrderValue, Position, PriceTickStore,
-        Tick, TickType, TimeInForce, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, job::TransientJobProcessor,
-        report_client::StubReportClient, store::turso::create_test_database, timer::StubTimer,
+        Tick, TickType, TimeInForce, TradeStore, TursoBarStore, TursoContractStore,
+        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
+        TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job::TransientJobProcessor, report_client::StubReportClient,
+        store::turso::create_test_database, timer::StubTimer,
     };
     use alloc::collections::BTreeSet;
 
@@ -544,9 +539,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -572,7 +569,6 @@ mod tests {
             reporter: Reporter::new(
                 broker.clone(),
                 Arc::new(TotalValueCalculator::new(broker)),
-                trade_store.clone(),
                 memory_store.clone(),
                 report_client.clone(),
                 timer.clone(),

@@ -69,12 +69,10 @@ message GetMarketDepthRequest {
   ContractId contract_id = 1;
 }
 
-// TODO Use `OrderValue`.
 message SubmitOrderRequest {
-  Order order = 1;
+  OrderValue order = 1;
+  string rationale = 2;
 }
-
-message StreamOrderResultsRequest {}
 
 message CancelOrderRequest {
   Uuid order_id = 1;
