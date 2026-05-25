@@ -35,7 +35,6 @@ mod news_store;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
-mod order_result_processor;
 mod order_side;
 mod order_type;
 mod portfolio;
@@ -100,7 +99,6 @@ pub use self::{
     order::{Order, OrderValue},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
-    order_result_processor::OrderResultProcessor,
     order_side::OrderSide,
     order_type::OrderType,
     portfolio::{Portfolio, PortfolioError},

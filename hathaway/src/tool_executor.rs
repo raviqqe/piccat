@@ -20,7 +20,6 @@ use crate::{
         OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
         SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
-    trade_store::TradeStore,
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
@@ -33,7 +32,7 @@ use opentelemetry::{
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
 use tokio::try_join;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use uuid::Uuid;
 
 struct Metrics {
@@ -41,12 +40,6 @@ struct Metrics {
     tools_succeeded: Counter<u64>,
     tools_failed: Counter<u64>,
     tool_duration: Histogram<f64>,
-    orders: Counter<u64>,
-    orders_submitted: Counter<u64>,
-    orders_failed: Counter<u64>,
-    order_quantity: Counter<f64>,
-    order_quantity_submitted: Counter<f64>,
-    order_quantity_failed: Counter<f64>,
 }
 
 impl Metrics {
@@ -56,12 +49,6 @@ impl Metrics {
             tools_succeeded: meter.u64_counter("tools.succeeded").build(),
             tools_failed: meter.u64_counter("tools.failed").build(),
             tool_duration: meter.f64_histogram("tool.duration").with_unit("ms").build(),
-            orders: meter.u64_counter("orders").build(),
-            orders_submitted: meter.u64_counter("orders.submitted").build(),
-            orders_failed: meter.u64_counter("orders.failed").build(),
-            order_quantity: meter.f64_counter("order_quantity").build(),
-            order_quantity_submitted: meter.f64_counter("order_quantity.submitted").build(),
-            order_quantity_failed: meter.f64_counter("order_quantity.failed").build(),
         }
     }
 }
@@ -71,7 +58,6 @@ pub struct ToolExecutor {
     broker: Arc<Broker>,
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
-    trade_store: Arc<dyn TradeStore + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
     chat_store: Arc<dyn ChatStore + Send + Sync>,
     config: ToolExecutorConfig,
@@ -85,7 +71,6 @@ impl ToolExecutor {
         broker: Arc<Broker>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
-        trade_store: Arc<dyn TradeStore + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
         chat_store: Arc<dyn ChatStore + Send + Sync>,
         config: ToolExecutorConfig,
@@ -95,7 +80,6 @@ impl ToolExecutor {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store,
             chat_store,
             config,
@@ -335,22 +319,7 @@ impl ToolExecutor {
     async fn cancel_order(&self, input: &OrderCancellationInput) -> Result<(), ToolError> {
         info!(order_id = %input.order_id, "cancelling order");
 
-        let (_, result) = self
-            .trade_store
-            .order_result(input.order_id)
-            .await?
-            .ok_or_else(|| ToolError::Execution(format!("order {} not found", input.order_id)))?;
-
-        if result.is_some() {
-            return Err(ToolError::Execution(format!(
-                "order {} already completed",
-                input.order_id,
-            )));
-        }
-
-        self.broker.cancel_order(input.order_id).await?;
-
-        Ok(())
+        Ok(self.broker.cancel_order(input.order_id).await?)
     }
 
     async fn order_results(
@@ -363,7 +332,7 @@ impl ToolExecutor {
         );
 
         Ok(self
-            .trade_store
+            .broker
             .order_results(self.since(input.duration).await?, self.timer.now().await)
             .await?
             .into_iter()
@@ -380,7 +349,7 @@ impl ToolExecutor {
     ) -> Result<Box<OrderResultOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
 
-        if let Some((order, result)) = self.trade_store.order_result(input.order_id).await? {
+        if let Some((order, result)) = self.broker.order_result(input.order_id).await? {
             Ok(OrderResultOutput { order, result }.into())
         } else {
             Err(ToolError::Execution(format!(
@@ -534,61 +503,11 @@ impl ToolExecutor {
 
         self.validate_order(input).await?;
 
-        let order = self
-            .trade_store
-            .create_order(&input.order, &input.rationale, self.broker.paper())
-            .await?;
-
-        let contract = self.broker.get_contract(order.contract_id()).await?;
-        let attributes = [
-            KeyValue::new("symbol", contract.symbol().to_owned()),
-            KeyValue::new("exchange", contract.exchange().to_owned()),
-            KeyValue::new("side", order.side().to_string()),
-        ];
-        let quantity = order.quantity().try_into()?;
-
-        self.metrics.orders.add(1, &attributes);
-        self.metrics.order_quantity.add(quantity, &attributes);
-
-        if let Err(error) = self.broker.submit_order(&order).await {
-            self.trade_store
-                .update_order_result(order.id(), &Err(error.to_string()))
-                .await?;
-
-            self.metrics.orders_failed.add(1, &attributes);
-            self.metrics
-                .order_quantity_failed
-                .add(quantity, &attributes);
-
-            warn!(
-                contract_id = %order.contract_id(),
-                order_id = %order.id(),
-                quantity = %order.quantity(),
-                side = %order.side(),
-                type = %order.r#type(),
-                %error,
-                "order submission failed",
-            );
-
-            return Err(error.into());
-        }
-
-        self.metrics.orders_submitted.add(1, &attributes);
-        self.metrics
-            .order_quantity_submitted
-            .add(quantity, &attributes);
-
-        info!(
-            contract_id = %order.contract_id(),
-            order_id = %order.id(),
-            quantity = %order.quantity(),
-            side = %order.side(),
-            type = %order.r#type(),
-            "order submission succeeded",
-        );
-
         Ok(OrderResultOutput {
-            order,
+            order: self
+                .broker
+                .submit_order(&input.order, &input.rationale)
+                .await?,
             result: None,
         }
         .into())
@@ -796,11 +715,11 @@ mod tests {
     use super::*;
     use crate::{
         BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
-        OrderFulfillment, OrderResultProcessor, PriceTickStore, Tick, TickType, TimeInForce,
-        TursoBarStore, TursoChatStore, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        PriceTickStore, Tick, TickType, TimeInForce, TradeStore, TursoBarStore, TursoChatStore,
+        TursoContractStore, TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         broker_client::StubBrokerClient,
-        job::{PermanentJobProcessor, TransientJobProcessor},
+        job::TransientJobProcessor,
         store::turso::create_test_database,
         timer::StubTimer,
         tool::{
@@ -928,9 +847,11 @@ mod tests {
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoBarStore::new(database.clone())),
                 external_order_store.clone(),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -947,7 +868,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store.clone(),
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -962,21 +882,6 @@ mod tests {
         populate_sample_price_ticks(&price_tick_store).await;
 
         (executor, trade_store, external_order_store)
-    }
-
-    async fn wait_for_order_result(
-        store: &TursoTradeStore,
-        order_id: uuid::Uuid,
-    ) -> Result<OrderFulfillment, String> {
-        for _ in 0..100 {
-            if let Some((_, Some(result))) = store.order_result(order_id).await.unwrap() {
-                return result;
-            }
-
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-
-        panic!("timed out waiting for order result");
     }
 
     #[tokio::test]
@@ -1493,150 +1398,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persist_order_result_from_broker_stream() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(
-            database.clone(),
-            timer.clone(),
-        ));
-
-        let order = trade_store
-            .create_order(
-                &OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                "registering an order to test the broker order result stream consumer",
-                false,
-            )
-            .await
-            .unwrap();
-        external_order_store
-            .create(
-                order.id(),
-                &ExternalOrder::new("ext-stream".into(), BrokerKind::Stub, Default::default()),
-            )
-            .await
-            .unwrap();
-
-        let fulfillment = OrderFulfillment::new(
-            Decimal::new(150_25, 2),
-            Decimal::new(1, 0),
-            Decimal::new(1_25, 2),
-            Currency::Usd,
-        );
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(
-                    StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                        .enqueue_order_result(Ok(("ext-stream".into(), Ok(fulfillment.clone())))),
-                ),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                external_order_store,
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-            )
-            .await
-            .unwrap(),
-        );
-
-        let permanent_job_processor = PermanentJobProcessor::new();
-        permanent_job_processor
-            .spawn(
-                OrderResultProcessor::new(
-                    broker.clone(),
-                    trade_store.clone(),
-                    &opentelemetry::global::meter("hathaway"),
-                )
-                .run(),
-            )
-            .unwrap();
-
-        assert_eq!(
-            wait_for_order_result(&trade_store, order.id()).await,
-            Ok(fulfillment),
-        );
-    }
-
-    #[tokio::test]
-    async fn persist_order_failure_from_broker_stream() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let timer = Arc::new(StubTimer::new(vec![Utc::now(); 3]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(
-            database.clone(),
-            timer.clone(),
-        ));
-
-        let order = trade_store
-            .create_order(
-                &OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                "registering an order to test the failure path of the broker order result stream",
-                false,
-            )
-            .await
-            .unwrap();
-        external_order_store
-            .create(
-                order.id(),
-                &ExternalOrder::new("ext-failure".into(), BrokerKind::Stub, Default::default()),
-            )
-            .await
-            .unwrap();
-
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(
-                    StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                        .enqueue_order_result(Ok(("ext-failure".into(), Err("cancelled".into())))),
-                ),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                external_order_store,
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-            )
-            .await
-            .unwrap(),
-        );
-
-        let permanent_job_processor = PermanentJobProcessor::new();
-        permanent_job_processor
-            .spawn(
-                OrderResultProcessor::new(
-                    broker.clone(),
-                    trade_store.clone(),
-                    &opentelemetry::global::meter("hathaway"),
-                )
-                .run(),
-            )
-            .unwrap();
-
-        assert_eq!(
-            wait_for_order_result(&trade_store, order.id()).await,
-            Err("cancelled".into()),
-        );
-    }
-
-    #[tokio::test]
     async fn update_order_result_on_submission_failure() {
         let from = Utc::now();
         let (executor, store, _) = create_executor_with_client(
@@ -1721,9 +1482,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -1740,7 +1503,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -1816,9 +1578,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -1835,7 +1599,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -1973,9 +1736,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -1992,7 +1757,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -2172,9 +1936,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -2191,7 +1957,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -2513,9 +2278,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -2525,7 +2292,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer.clone(),
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -2697,9 +2463,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -2709,7 +2477,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store.clone(),
             chat_store,
             default_executor_config(
@@ -2878,9 +2645,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -2890,7 +2659,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store,
             chat_store.clone(),
             ToolExecutorConfig::new(
@@ -3000,9 +2768,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -3012,7 +2782,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store,
             chat_store,
             ToolExecutorConfig::new(
@@ -3107,9 +2876,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer.clone(),
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
@@ -3119,7 +2890,6 @@ mod tests {
             broker,
             total_value_calculator,
             timer,
-            trade_store,
             memory_store,
             chat_store,
             ToolExecutorConfig::new(

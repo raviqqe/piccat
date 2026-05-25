@@ -267,42 +267,6 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
     }
 }
 
-/// Builds a stream-order-results response.
-pub fn order_result_to_proto(
-    order_id: Uuid,
-    result: Result<OrderFulfillment, String>,
-) -> Result<proto::StreamOrderResultsResponse, ConversionError> {
-    Ok(proto::StreamOrderResultsResponse {
-        order_id: Some(order_id.into()),
-        result: Some(match result {
-            Ok(fulfillment) => {
-                proto::stream_order_results_response::Result::Fulfillment(fulfillment.try_into()?)
-            }
-            Err(message) => proto::stream_order_results_response::Result::Error(message),
-        }),
-    })
-}
-
-/// Parses a stream-order-results response.
-#[cfg(test)]
-fn order_result_from_proto(
-    message: proto::StreamOrderResultsResponse,
-) -> Result<(Uuid, Result<OrderFulfillment, String>), ConversionError> {
-    Ok((
-        Uuid::try_from(message.order_id.ok_or(ConversionError::MissingField(
-            "stream_order_results_response.order_id",
-        ))?)?,
-        match message.result.ok_or(ConversionError::MissingField(
-            "stream_order_results_response.result",
-        ))? {
-            proto::stream_order_results_response::Result::Fulfillment(fulfillment) => {
-                Ok(fulfillment.try_into()?)
-            }
-            proto::stream_order_results_response::Result::Error(message) => Err(message),
-        },
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -580,71 +544,6 @@ mod tests {
                 })
                 .unwrap_err(),
                 ConversionError::MissingField("order_fulfillment.price"),
-            );
-        }
-    }
-
-    mod order_result {
-        use super::*;
-
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
-            )
-        }
-
-        #[test]
-        fn round_trip_fulfillment() {
-            let id = Uuid::now_v7();
-
-            assert_eq!(
-                order_result_from_proto(
-                    order_result_to_proto(id, Ok(sample_fulfillment())).unwrap(),
-                )
-                .unwrap(),
-                (id, Ok(sample_fulfillment())),
-            );
-        }
-
-        #[test]
-        fn round_trip_error() {
-            let id = Uuid::now_v7();
-
-            assert_eq!(
-                order_result_from_proto(
-                    order_result_to_proto(id, Err("rejected".into())).unwrap(),
-                )
-                .unwrap(),
-                (id, Err("rejected".into())),
-            );
-        }
-
-        #[test]
-        fn reject_missing_order_id() {
-            assert_eq!(
-                order_result_from_proto(proto::StreamOrderResultsResponse {
-                    order_id: None,
-                    result: Some(proto::stream_order_results_response::Result::Error(
-                        "rejected".into(),
-                    )),
-                })
-                .unwrap_err(),
-                ConversionError::MissingField("stream_order_results_response.order_id"),
-            );
-        }
-
-        #[test]
-        fn reject_missing_result() {
-            assert_eq!(
-                order_result_from_proto(proto::StreamOrderResultsResponse {
-                    order_id: Some(Uuid::now_v7().into()),
-                    result: None,
-                })
-                .unwrap_err(),
-                ConversionError::MissingField("stream_order_results_response.result"),
             );
         }
     }

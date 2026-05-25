@@ -11,10 +11,9 @@ use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, Cache, ChatStore,
-    ClockTimer, Currency, InteractiveBrokersBrokerClient, OrderResultProcessor,
-    PermanentJobProcessor, PortfolioMonitor, Reporter, SecretStore, ToolExecutor,
-    ToolExecutorConfig, TotalValueCalculator, TransientJobProcessor, build_system_prompt,
-    default_topology, health_check,
+    ClockTimer, Currency, InteractiveBrokersBrokerClient, PermanentJobProcessor, PortfolioMonitor,
+    Reporter, SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
+    TransientJobProcessor, build_system_prompt, default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -394,6 +393,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let transient_job_processor = Arc::new(TransientJobProcessor::new());
+    let meter = opentelemetry::global::meter(SCOPE_NAME);
 
     let broker = Arc::new(
         Broker::try_new(
@@ -413,14 +413,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             size_tick_store,
             bar_store,
             external_order_store,
+            trade_store,
             news_store,
             transient_job_processor.clone(),
             timer.clone(),
+            &meter,
         )
         .await?,
     );
-
-    let meter = opentelemetry::global::meter(SCOPE_NAME);
 
     let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
@@ -441,7 +441,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let reporter = Reporter::new(
         broker.clone(),
         total_value_calculator.clone(),
-        trade_store.clone(),
         memory_store.clone(),
         cfg_select! {
             feature = "aws" => {
@@ -460,9 +459,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         arguments.report_interval.into(),
         topology.agents().keys().cloned().collect(),
     );
-
-    let order_result_processor =
-        OrderResultProcessor::new(broker.clone(), trade_store.clone(), &meter);
 
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();
 
@@ -497,7 +493,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             broker.clone(),
             total_value_calculator.clone(),
             timer.clone(),
-            trade_store.clone(),
             memory_store.clone(),
             chat_store.clone(),
             ToolExecutorConfig::new(
@@ -536,7 +531,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = permanent_job_processor.run() => result?,
         result = transient_job_processor.run() => result?,
         result = reporter.run() => result?,
-        result = order_result_processor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 

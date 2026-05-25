@@ -76,14 +76,16 @@ pub fn broker_error_to_status(error: BrokerError) -> tonic::Status {
         | BrokerError::ContractNotSubscribed(_)
         | BrokerError::ExternalOrderNotFound(_)
         | BrokerError::OrderNotFound(_) => tonic::Status::not_found(error.to_string()),
-        BrokerError::ContractNotAvailable(_) => {
+        BrokerError::ContractNotAvailable(_) | BrokerError::OrderAlreadyCompleted(_) => {
             tonic::Status::failed_precondition(error.to_string())
         }
         BrokerError::BarBuilder(_)
         | BrokerError::Client(_)
+        | BrokerError::Decimal(_)
         | BrokerError::Job(_)
         | BrokerError::Join(_)
         | BrokerError::NewsStreamEnded
+        | BrokerError::OrderResultStreamEnded
         | BrokerError::Portfolio(_)
         | BrokerError::Store(_) => tonic::Status::internal(error.to_string()),
     }

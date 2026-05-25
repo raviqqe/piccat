@@ -60,8 +60,8 @@ mod tests {
     use crate::{
         ContractStore, ContractValue, Position, PriceTickStore, Tick, TickType, TursoBarStore,
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-        TursoSizeTickStore, broker_client::StubBrokerClient, job::TransientJobProcessor,
-        store::turso::create_test_database, timer::ClockTimer,
+        TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
+        job::TransientJobProcessor, store::turso::create_test_database, timer::ClockTimer,
     };
     use chrono::Utc;
 
@@ -111,9 +111,11 @@ mod tests {
                     database.clone(),
                     timer.clone(),
                 )),
+                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
+                &opentelemetry::global::meter("hathaway"),
             )
             .await
             .unwrap(),
