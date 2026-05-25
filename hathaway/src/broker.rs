@@ -522,6 +522,9 @@ impl Broker {
 
     /// Submits an order.
     pub async fn submit_order(&self, order: &Order) -> Result<(), BrokerError> {
+        // TODO Create and persist an order here.
+        // TODO Route a paper order to a paper account.
+
         let external_order = self
             .client
             .submit_order(order, &self.contract_store.get(order.contract_id()).await?)
@@ -549,6 +552,7 @@ impl Broker {
         impl Stream<Item = Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>> + 'static,
         BrokerError,
     > {
+        // TODO Filter by an account ID.
         Ok(Box::pin(stream::unfold(
             (
                 self.client.order_results().await?,

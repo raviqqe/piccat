@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package gigi;
+
+import "common.proto";
+
+message Position {
+  Decimal quantity = 1;
+  Decimal average_cost = 2;
+}
+
+message CashBalance {
+  Currency currency = 1;
+  Decimal amount = 2;
+}
+
+message PortfolioPosition {
+  ContractId contract_id = 1;
+  Position position = 2;
+}
+
+message Portfolio {
+  repeated CashBalance cash = 1;
+  repeated PortfolioPosition positions = 2;
+}

@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package gigi;
+
+import "common.proto";
+
+message Contract {
+  ContractId id = 1;
+  string symbol = 2;
+  Currency currency = 3;
+  string exchange = 4;
+}
