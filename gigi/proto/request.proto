@@ -74,6 +74,15 @@ message SubmitOrderRequest {
   string rationale = 2;
 }
 
+message GetOrderResultRequest {
+  Uuid order_id = 1;
+}
+
+message ListOrderResultsRequest {
+  Timestamp from = 1;
+  Timestamp to = 2;
+}
+
 message CancelOrderRequest {
   Uuid order_id = 1;
 }

@@ -1,4 +1,5 @@
-use crate::{error::ConversionError, proto};
+use super::ConversionError;
+use crate::proto;
 use chrono::{DateTime, Utc};
 use hathaway::{ContractId, Currency, TickType};
 use rust_decimal::Decimal;

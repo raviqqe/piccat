@@ -69,6 +69,14 @@ message SubmitOrderResponse {
   Order order = 1;
 }
 
+message GetOrderResultResponse {
+  OrderResult result = 1;
+}
+
+message ListOrderResultsResponse {
+  repeated OrderResult results = 1;
+}
+
 message CancelOrderResponse {}
 
 message AnalyzeOrderResponse {

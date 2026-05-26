@@ -1,8 +1,10 @@
 //! A broker service.
 
+mod error;
+
+use self::error::broker_error_to_status;
 use crate::{
-    conversion::{decode_currency, decode_tick_type},
-    error::{ConversionError, broker_error_to_status},
+    conversion::{ConversionError, decode_currency, decode_tick_type, encode_order_result},
     proto,
 };
 use alloc::sync::Arc;
@@ -373,6 +375,54 @@ impl proto::broker_server::Broker for BrokerService {
         }))
     }
 
+    async fn get_order_result(
+        &self,
+        request: Request<proto::GetOrderResultRequest>,
+    ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
+        Ok(Response::new(proto::GetOrderResultResponse {
+            result: self
+                .broker
+                .order_result(
+                    request
+                        .into_inner()
+                        .order_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
+                        .try_into()?,
+                )
+                .await
+                .map_err(broker_error_to_status)?
+                .map(|(order, result)| encode_order_result(order, result))
+                .transpose()?,
+        }))
+    }
+
+    async fn list_order_results(
+        &self,
+        request: Request<proto::ListOrderResultsRequest>,
+    ) -> Result<Response<proto::ListOrderResultsResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::ListOrderResultsResponse {
+            results: self
+                .broker
+                .order_results(
+                    request
+                        .from
+                        .ok_or_else(|| Status::invalid_argument("missing field: from"))?
+                        .try_into()?,
+                    request
+                        .to
+                        .ok_or_else(|| Status::invalid_argument("missing field: to"))?
+                        .try_into()?,
+                )
+                .await
+                .map_err(broker_error_to_status)?
+                .into_iter()
+                .map(|(order, result)| encode_order_result(order, Some(result)))
+                .collect::<Result<_, ConversionError>>()?,
+        }))
+    }
+
     async fn cancel_order(
         &self,
         request: Request<proto::CancelOrderRequest>,
@@ -415,276 +465,11 @@ impl proto::broker_server::Broker for BrokerService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::broker_server::Broker as _;
-    use alloc::collections::BTreeMap;
-    use async_trait::async_trait;
-    use chrono::{DateTime, Utc};
-    use core::{
-        pin::Pin,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
-    use futures::{Stream, stream};
-    use hathaway::{
-        BrokerClient, BrokerClientError, BrokerKind, ClockTimer, Contract, ContractStore,
-        ContractValue, Currency, ExternalOrder, MarketDepthUpdate, NewsArticle, Order,
-        OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Position, TickSet,
-        TimeInForce, TransientJobProcessor, TursoBarStore, TursoContractStore,
-        TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-        TursoTradeStore, run_turso_migrations,
-    };
+    use crate::{proto::broker_server::Broker as _, test::*};
+    use chrono::Utc;
+    use hathaway::{Currency, OrderAnalysis, OrderFulfillment, OrderType, TradeStore};
     use rust_decimal::Decimal;
-    use serde_json::Value as JsonValue;
-    use std::sync::Mutex;
     use uuid::Uuid;
-
-    type OrderResultEntry = (String, Result<OrderFulfillment, String>);
-
-    const SAMPLE_SYMBOL: &str = "AAPL";
-    const SAMPLE_EXCHANGE: &str = "SMART";
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
-    }
-
-    struct StubClient {
-        cash: Vec<(Currency, Decimal)>,
-        positions: Vec<(String, Currency, String, Decimal, Decimal)>,
-        order_results: Mutex<Vec<OrderResultEntry>>,
-        analysis: Mutex<Option<OrderAnalysis>>,
-        submitted: AtomicUsize,
-        cancelled: Mutex<Vec<String>>,
-    }
-
-    impl StubClient {
-        fn new() -> Self {
-            Self {
-                cash: vec![],
-                positions: vec![],
-                order_results: Mutex::new(vec![]),
-                analysis: Mutex::new(None),
-                submitted: AtomicUsize::new(0),
-                cancelled: Mutex::new(vec![]),
-            }
-        }
-
-        fn with_cash(mut self, currency: Currency, amount: Decimal) -> Self {
-            self.cash.push((currency, amount));
-            self
-        }
-
-        fn with_position(
-            mut self,
-            symbol: &str,
-            currency: Currency,
-            exchange: &str,
-            quantity: Decimal,
-            average_cost: Decimal,
-        ) -> Self {
-            self.positions.push((
-                symbol.into(),
-                currency,
-                exchange.into(),
-                quantity,
-                average_cost,
-            ));
-            self
-        }
-
-        fn with_analysis(self, analysis: OrderAnalysis) -> Self {
-            *self.analysis.lock().unwrap() = Some(analysis);
-            self
-        }
-
-        fn cancelled_ids(&self) -> Vec<String> {
-            self.cancelled.lock().unwrap().clone()
-        }
-
-        fn submitted_count(&self) -> usize {
-            self.submitted.load(Ordering::Relaxed)
-        }
-    }
-
-    #[async_trait]
-    impl BrokerClient for StubClient {
-        fn paper(&self) -> bool {
-            true
-        }
-
-        async fn contracts(
-            &self,
-            symbol: &str,
-            currency: Currency,
-            exchange: Option<&str>,
-        ) -> Result<Vec<ContractValue>, BrokerClientError> {
-            Ok(vec![ContractValue::new(
-                symbol.into(),
-                currency,
-                exchange.unwrap_or(SAMPLE_EXCHANGE).into(),
-            )])
-        }
-
-        async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
-            Ok(self.cash.iter().copied().collect())
-        }
-
-        async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
-            Ok(self
-                .positions
-                .iter()
-                .map(|(symbol, currency, exchange, quantity, average_cost)| {
-                    (
-                        ContractValue::new(symbol.clone(), *currency, exchange.clone()),
-                        Position::new(*quantity, *average_cost),
-                    )
-                })
-                .collect())
-        }
-
-        async fn subscribe_market_data(
-            &self,
-            _contract: &Contract,
-        ) -> Result<
-            Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
-            BrokerClientError,
-        > {
-            Ok(Box::pin(stream::pending()))
-        }
-
-        async fn subscribe_market_depth(
-            &self,
-            _contract: &Contract,
-            _levels: usize,
-        ) -> Result<
-            Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, BrokerClientError>> + Send>>,
-            BrokerClientError,
-        > {
-            Ok(Box::pin(stream::pending()))
-        }
-
-        async fn subscribe_news(
-            &self,
-        ) -> Result<
-            Option<Pin<Box<dyn Stream<Item = Result<NewsArticle, BrokerClientError>> + Send>>>,
-            BrokerClientError,
-        > {
-            Ok(None)
-        }
-
-        async fn subscribe_contract_news(
-            &self,
-            _contract: &Contract,
-        ) -> Result<
-            Pin<Box<dyn Stream<Item = Result<NewsArticle, BrokerClientError>> + Send>>,
-            BrokerClientError,
-        > {
-            Ok(Box::pin(stream::pending()))
-        }
-
-        async fn submit_order(
-            &self,
-            _order: &Order,
-            _contract: &Contract,
-        ) -> Result<ExternalOrder, BrokerClientError> {
-            let index = self.submitted.fetch_add(1, Ordering::Relaxed) + 1;
-
-            Ok(ExternalOrder::new(
-                format!("ext-{index}"),
-                BrokerKind::InteractiveBrokers,
-                JsonValue::Null,
-            ))
-        }
-
-        async fn order_results(
-            &self,
-        ) -> Result<
-            Pin<Box<dyn Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send>>,
-            BrokerClientError,
-        > {
-            Ok(Box::pin(stream::iter(
-                core::mem::take(&mut *self.order_results.lock().unwrap())
-                    .into_iter()
-                    .map(Ok),
-            )))
-        }
-
-        async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
-            self.cancelled.lock().unwrap().push(external_id.into());
-
-            Ok(())
-        }
-
-        async fn analyze_order(
-            &self,
-            _order: &OrderValue,
-            contract: &Contract,
-        ) -> Result<OrderAnalysis, BrokerClientError> {
-            Ok(self
-                .analysis
-                .lock()
-                .unwrap()
-                .take()
-                .unwrap_or_else(|| OrderAnalysis::new(Decimal::ZERO, contract.currency())))
-        }
-    }
-
-    async fn create_database() -> turso::Database {
-        let database = turso::Builder::new_local(":memory:")
-            .experimental_custom_types(true)
-            .build()
-            .await
-            .unwrap();
-
-        run_turso_migrations(&database).await.unwrap();
-
-        database
-    }
-
-    async fn seed_contract(database: &turso::Database) -> Contract {
-        let store = TursoContractStore::new(database.clone());
-        let value = ContractValue::new(SAMPLE_SYMBOL.into(), Currency::Usd, SAMPLE_EXCHANGE.into());
-
-        store.create(&value).await.unwrap()
-    }
-
-    async fn create_service(client: Arc<StubClient>) -> (BrokerService, Arc<StubClient>) {
-        let database = create_database().await;
-
-        seed_contract(&database).await;
-
-        let timer = Arc::new(ClockTimer::new());
-        let broker = Arc::new(
-            Broker::try_new(
-                client.clone(),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        (BrokerService::new(broker), client)
-    }
-
-    async fn create_default_service() -> BrokerService {
-        create_service(Arc::new(StubClient::new())).await.0
-    }
-
-    fn sample_contract_id() -> proto::ContractId {
-        proto::ContractId { value: 1 }
-    }
 
     mod paper {
         use super::*;
@@ -1087,7 +872,7 @@ mod tests {
         #[tokio::test]
         async fn return_cash_balances() {
             let (service, _) = create_service(Arc::new(
-                StubClient::new().with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
+                StubBrokerClient::new().with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
             ))
             .await;
 
@@ -1105,7 +890,7 @@ mod tests {
 
         #[tokio::test]
         async fn return_positions() {
-            let (service, _) = create_service(Arc::new(StubClient::new().with_position(
+            let (service, _) = create_service(Arc::new(StubBrokerClient::new().with_position(
                 SAMPLE_SYMBOL,
                 Currency::Usd,
                 SAMPLE_EXCHANGE,
@@ -1129,28 +914,16 @@ mod tests {
         }
     }
 
-    fn sample_order_value() -> proto::OrderValue {
-        OrderValue::new(
-            hathaway::ContractId::new(1),
-            OrderSide::Buy,
-            OrderType::Market,
-            Decimal::new(10, 0),
-            TimeInForce::Day,
-        )
-        .try_into()
-        .unwrap()
-    }
-
     mod orders {
         use super::*;
 
         #[tokio::test]
         async fn submit_order() {
-            let (service, stub) = create_service(Arc::new(StubClient::new())).await;
+            let (service, stub) = create_service(Arc::new(StubBrokerClient::new())).await;
 
             let response = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
-                    order: Some(sample_order_value()),
+                    order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting a sample order".into(),
                 }))
                 .await
@@ -1179,11 +952,11 @@ mod tests {
 
         #[tokio::test]
         async fn propagate_cancellation_to_client() {
-            let (service, stub) = create_service(Arc::new(StubClient::new())).await;
+            let (service, stub) = create_service(Arc::new(StubBrokerClient::new())).await;
 
             let order = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
-                    order: Some(sample_order_value()),
+                    order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting before cancellation".into(),
                 }))
                 .await
@@ -1205,7 +978,7 @@ mod tests {
         #[tokio::test]
         async fn analyze_order() {
             let (service, _) = create_service(Arc::new(
-                StubClient::new()
+                StubBrokerClient::new()
                     .with_analysis(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd)),
             ))
             .await;
@@ -1246,6 +1019,153 @@ mod tests {
                             quantity: Some(Decimal::ONE.try_into().unwrap()),
                             time_in_force: proto::TimeInForce::Day as i32,
                         }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod order_results {
+        use super::*;
+
+        fn sample_fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
+                Decimal::new(15000, 2),
+                Decimal::new(10, 0),
+                Decimal::new(125, 2),
+                Currency::Usd,
+            )
+        }
+
+        #[tokio::test]
+        async fn return_pending_result_for_submitted_order() {
+            let service = create_default_service().await;
+            let order = service
+                .submit_order(Request::new(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            let result = service
+                .get_order_result(Request::new(proto::GetOrderResultRequest {
+                    order_id: order.id.clone(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .result
+                .unwrap();
+
+            assert_eq!(result.order.unwrap().id, order.id);
+            assert!(result.result.is_none());
+        }
+
+        #[tokio::test]
+        async fn return_absent_result_for_unknown_order() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                        order_id: Some(Uuid::now_v7().into()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_get_with_missing_order_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                        order_id: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_fulfilled_result() {
+            let (broker, trade_store) = create_broker(Arc::new(StubBrokerClient::new())).await;
+            let service = BrokerService::new(broker);
+            let order = service
+                .submit_order(Request::new(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            trade_store
+                .update_order_result(
+                    order.id.clone().unwrap().try_into().unwrap(),
+                    &Ok(sample_fulfillment()),
+                )
+                .await
+                .unwrap();
+
+            assert!(matches!(
+                service
+                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                        order_id: order.id,
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .unwrap()
+                    .result,
+                Some(proto::order_result::Result::Fulfillment(_)),
+            ));
+        }
+
+        #[tokio::test]
+        async fn return_empty_list_without_completed_orders() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .list_order_results(Request::new(proto::ListOrderResultsRequest {
+                        from: Some(sample_time().try_into().unwrap()),
+                        to: Some(Utc::now().try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .results
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_list_with_missing_from() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_order_results(Request::new(proto::ListOrderResultsRequest {
+                        from: None,
+                        to: Some(Utc::now().try_into().unwrap()),
                     }))
                     .await
                     .unwrap_err()

@@ -2,13 +2,15 @@
 
 extern crate alloc;
 
+mod client;
 mod conversion;
-mod error;
 mod proto;
 mod service;
+#[cfg(test)]
+mod test;
 
 pub use self::{
-    error::{ConversionError, broker_error_to_status},
+    client::{BrokerClient, ClientError},
     proto::broker_server::BrokerServer,
     service::BrokerService,
 };

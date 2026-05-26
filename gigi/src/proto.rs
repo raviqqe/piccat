@@ -1,5 +1,3 @@
-//! Generated protobuf code.
-
 #![allow(
     missing_docs,
     clippy::alloc_instead_of_core,

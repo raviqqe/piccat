@@ -1,5 +1,5 @@
-use super::common::decode_currency;
-use crate::{error::ConversionError, proto};
+use super::{ConversionError, common::decode_currency};
+use crate::proto;
 use hathaway::Contract;
 
 impl From<Contract> for proto::Contract {

@@ -63,3 +63,11 @@ message OrderFulfillment {
   Decimal quantity = 2;
   Commission commission = 3;
 }
+
+message OrderResult {
+  Order order = 1;
+  oneof result {
+    OrderFulfillment fulfillment = 2;
+    string error = 3;
+  }
+}

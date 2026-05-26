@@ -1,5 +1,5 @@
-use super::common::decode_tick_type;
-use crate::{error::ConversionError, proto};
+use super::{ConversionError, common::decode_tick_type};
+use crate::proto;
 use hathaway::{MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
 
