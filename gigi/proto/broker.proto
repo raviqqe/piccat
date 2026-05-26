@@ -23,6 +23,8 @@ service Broker {
   rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
   rpc GetMarketDepth(GetMarketDepthRequest) returns (GetMarketDepthResponse);
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+  rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
+  rpc ListOrderResults(ListOrderResultsRequest) returns (ListOrderResultsResponse);
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
   rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
 }

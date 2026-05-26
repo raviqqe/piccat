@@ -1,0 +1,757 @@
+//! A broker client.
+
+mod error;
+
+pub use self::error::ClientError;
+use crate::{
+    conversion::{ConversionError, decode_completed_order_result, decode_order_result},
+    proto,
+};
+use alloc::collections::BTreeSet;
+use chrono::{DateTime, Utc};
+use hathaway::{
+    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
+    OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+};
+use tonic::transport::Channel;
+use uuid::Uuid;
+
+/// A broker client.
+#[derive(Debug)]
+pub struct BrokerClient {
+    client: proto::broker_client::BrokerClient<Channel>,
+}
+
+impl BrokerClient {
+    /// Creates a client.
+    pub fn new(channel: Channel) -> Self {
+        Self {
+            client: proto::broker_client::BrokerClient::new(channel),
+        }
+    }
+
+    /// Returns `true` if the broker account is a paper trading account.
+    pub async fn paper(&self) -> Result<bool, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .is_paper(proto::IsPaperRequest {})
+            .await?
+            .into_inner()
+            .paper)
+    }
+
+    /// Returns a contract.
+    pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_contract(proto::GetContractRequest {
+                id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .contract
+            .ok_or(ConversionError::MissingField(
+                "get_contract_response.contract",
+            ))?
+            .try_into()?)
+    }
+
+    /// Returns contracts by IDs.
+    pub async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_contracts(proto::ListContractsRequest {
+                ids: ids.iter().copied().map(Into::into).collect(),
+            })
+            .await?
+            .into_inner()
+            .contracts
+            .into_iter()
+            .map(Contract::try_from)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Returns whether a contract is subscribed to market data.
+    pub async fn is_market_data_subscribed(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<bool, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .is_market_data_subscribed(proto::IsMarketDataSubscribedRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .subscribed)
+    }
+
+    /// Returns subscribed contracts.
+    pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_subscribed_contracts(proto::ListSubscribedContractsRequest {})
+            .await?
+            .into_inner()
+            .contracts
+            .into_iter()
+            .map(Contract::try_from)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Subscribes to market data for given contracts.
+    pub async fn subscribe_market_data(
+        &self,
+        contract_ids: &BTreeSet<ContractId>,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .subscribe_market_data(proto::SubscribeMarketDataRequest {
+                contract_ids: contract_ids.iter().copied().map(Into::into).collect(),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    /// Subscribes to market depth updates for a contract.
+    pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .subscribe_market_depth(proto::SubscribeMarketDepthRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    /// Unsubscribes from market depth updates for a contract.
+    pub async fn unsubscribe_market_depth(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .unsubscribe_market_depth(proto::UnsubscribeMarketDepthRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    /// Returns news articles.
+    pub async fn news_articles(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<NewsArticle>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_news_articles(proto::ListNewsArticlesRequest {
+                since: Some(since.try_into()?),
+            })
+            .await?
+            .into_inner()
+            .articles
+            .into_iter()
+            .map(NewsArticle::try_from)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Subscribes to news for a contract.
+    pub async fn subscribe_contract_news(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .subscribe_contract_news(proto::SubscribeContractNewsRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    /// Returns news articles for a contract.
+    pub async fn contract_news_articles(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<NewsArticle>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_contract_news_articles(proto::ListContractNewsArticlesRequest {
+                contract_id: Some(contract_id.into()),
+                since: Some(since.try_into()?),
+            })
+            .await?
+            .into_inner()
+            .articles
+            .into_iter()
+            .map(NewsArticle::try_from)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Returns contracts.
+    pub async fn contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .search_contracts(proto::SearchContractsRequest {
+                symbol: symbol.into(),
+                currency: proto::Currency::from(currency) as i32,
+                exchange: exchange.map(Into::into),
+            })
+            .await?
+            .into_inner()
+            .contracts
+            .into_iter()
+            .map(Contract::try_from)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Returns a portfolio.
+    pub async fn portfolio(&self) -> Result<Portfolio, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_portfolio(proto::GetPortfolioRequest {})
+            .await?
+            .into_inner()
+            .portfolio
+            .ok_or(ConversionError::MissingField(
+                "get_portfolio_response.portfolio",
+            ))?
+            .try_into()?)
+    }
+
+    /// Returns market data.
+    pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_market_data(proto::GetMarketDataRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .market_data
+            .ok_or(ConversionError::MissingField(
+                "get_market_data_response.market_data",
+            ))?
+            .try_into()?)
+    }
+
+    /// Returns a market data history.
+    pub async fn market_data_history(
+        &self,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
+        price_tick_types: &[TickType],
+        size_tick_types: &[TickType],
+    ) -> Result<MarketDataHistory, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_market_data_history(proto::GetMarketDataHistoryRequest {
+                contract_id: Some(contract_id.into()),
+                since: Some(since.try_into()?),
+                price_tick_types: price_tick_types
+                    .iter()
+                    .copied()
+                    .map(|tick_type| proto::TickType::from(tick_type) as i32)
+                    .collect(),
+                size_tick_types: size_tick_types
+                    .iter()
+                    .copied()
+                    .map(|tick_type| proto::TickType::from(tick_type) as i32)
+                    .collect(),
+            })
+            .await?
+            .into_inner()
+            .history
+            .ok_or(ConversionError::MissingField(
+                "get_market_data_history_response.history",
+            ))?
+            .try_into()?)
+    }
+
+    /// Returns a market depth snapshot.
+    pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_market_depth(proto::GetMarketDepthRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .depth
+            .ok_or(ConversionError::MissingField(
+                "get_market_depth_response.depth",
+            ))?
+            .try_into()?)
+    }
+
+    /// Submits an order.
+    pub async fn submit_order(
+        &self,
+        order: &OrderValue,
+        rationale: &str,
+    ) -> Result<Order, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .submit_order(proto::SubmitOrderRequest {
+                order: Some(order.try_into()?),
+                rationale: rationale.into(),
+            })
+            .await?
+            .into_inner()
+            .order
+            .ok_or(ConversionError::MissingField("submit_order_response.order"))?
+            .try_into()?)
+    }
+
+    /// Returns an order result.
+    pub async fn order_result(
+        &self,
+        order_id: Uuid,
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_order_result(proto::GetOrderResultRequest {
+                order_id: Some(order_id.into()),
+            })
+            .await?
+            .into_inner()
+            .result
+            .map(decode_order_result)
+            .transpose()?)
+    }
+
+    /// Returns order results.
+    pub async fn order_results(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_order_results(proto::ListOrderResultsRequest {
+                from: Some(from.try_into()?),
+                to: Some(to.try_into()?),
+            })
+            .await?
+            .into_inner()
+            .results
+            .into_iter()
+            .map(decode_completed_order_result)
+            .collect::<Result<_, ConversionError>>()?)
+    }
+
+    /// Cancels an order.
+    pub async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .cancel_order(proto::CancelOrderRequest {
+                order_id: Some(order_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    /// Analyzes an order.
+    pub async fn analyze_order(&self, order: &OrderValue) -> Result<OrderAnalysis, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .analyze_order(proto::AnalyzeOrderRequest {
+                order: Some(order.try_into()?),
+            })
+            .await?
+            .into_inner()
+            .analysis
+            .ok_or(ConversionError::MissingField(
+                "analyze_order_response.analysis",
+            ))?
+            .try_into()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        BrokerServer, BrokerService,
+        test::{
+            SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubBrokerClient, create_broker, sample_order_value,
+            sample_time,
+        },
+    };
+    use alloc::sync::Arc;
+    use hathaway::{Broker, TradeStore};
+    use rust_decimal::Decimal;
+    use tokio::spawn;
+    use tonic::transport::{Server, server::TcpIncoming};
+
+    fn sample_fulfillment() -> OrderFulfillment {
+        OrderFulfillment::new(
+            Decimal::new(15000, 2),
+            Decimal::new(10, 0),
+            Decimal::new(125, 2),
+            Currency::Usd,
+        )
+    }
+
+    async fn connect(broker: Arc<Broker>) -> BrokerClient {
+        let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = incoming.local_addr().unwrap();
+
+        spawn(async move {
+            Server::builder()
+                .add_service(BrokerServer::new(BrokerService::new(broker)))
+                .serve_with_incoming(incoming)
+                .await
+                .unwrap();
+        });
+
+        BrokerClient::new(
+            Channel::from_shared(format!("http://{address}"))
+                .unwrap()
+                .connect()
+                .await
+                .unwrap(),
+        )
+    }
+
+    async fn connect_default() -> BrokerClient {
+        connect(create_broker(Arc::new(StubBrokerClient::new())).await.0).await
+    }
+
+    mod paper {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_true_for_paper_account() {
+            assert!(connect_default().await.paper().await.unwrap());
+        }
+    }
+
+    mod contracts {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn get_seeded_contract() {
+            let contract = connect_default()
+                .await
+                .get_contract(ContractId::new(1))
+                .await
+                .unwrap();
+
+            assert_eq!(contract.symbol(), SAMPLE_SYMBOL);
+            assert_eq!(contract.currency(), Currency::Usd);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn surface_unknown_contract_as_status_error() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .get_contract(ContractId::new(999))
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::Internal);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn list_seeded_contracts() {
+            assert_eq!(
+                connect_default()
+                    .await
+                    .list_contracts(&[ContractId::new(1)])
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn search_contracts() {
+            assert_eq!(
+                connect_default()
+                    .await
+                    .contracts(SAMPLE_SYMBOL, Currency::Usd, Some(SAMPLE_EXCHANGE))
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+            );
+        }
+    }
+
+    mod market_data {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_report_subscription() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            assert!(
+                client
+                    .is_market_data_subscribed(ContractId::new(1))
+                    .await
+                    .unwrap(),
+            );
+            assert_eq!(client.subscribed_contracts().await.unwrap().len(), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn report_unsubscribed_before_subscription() {
+            assert!(
+                !connect_default()
+                    .await
+                    .is_market_data_subscribed(ContractId::new(1))
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_query_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .market_data(ContractId::new(1))
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_history_query_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .market_data_history(
+                    ContractId::new(1),
+                    sample_time(),
+                    &[TickType::Last],
+                    &[TickType::Volume],
+                )
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+    }
+
+    mod market_depth {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_unsubscribe() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_market_depth(ContractId::new(1))
+                .await
+                .unwrap();
+            client
+                .unsubscribe_market_depth(ContractId::new(1))
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_query_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .market_depth(ContractId::new(1))
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+    }
+
+    mod news {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_empty_for_new_broker() {
+            assert!(
+                connect_default()
+                    .await
+                    .news_articles(sample_time())
+                    .await
+                    .unwrap()
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_return_empty_contract_news() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_contract_news(ContractId::new(1))
+                .await
+                .unwrap();
+
+            assert!(
+                client
+                    .contract_news_articles(ContractId::new(1), sample_time())
+                    .await
+                    .unwrap()
+                    .is_empty(),
+            );
+        }
+    }
+
+    mod portfolio {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_cash_balances() {
+            let client = connect(
+                create_broker(Arc::new(
+                    StubBrokerClient::new().with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
+                ))
+                .await
+                .0,
+            )
+            .await;
+
+            assert_eq!(client.portfolio().await.unwrap().cash().len(), 1);
+        }
+    }
+
+    mod orders {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn submit_then_query_pending_result() {
+            let client = connect_default().await;
+
+            let order = client
+                .submit_order(&sample_order_value(), "submitting an order")
+                .await
+                .unwrap();
+
+            let (returned, result) = client.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(returned.id(), order.id());
+            assert!(result.is_none());
+            assert!(
+                client
+                    .order_results(sample_time(), Utc::now())
+                    .await
+                    .unwrap()
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn query_unknown_order_result_as_absent() {
+            assert!(
+                connect_default()
+                    .await
+                    .order_result(Uuid::now_v7())
+                    .await
+                    .unwrap()
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_fulfilled_result() {
+            let (broker, trade_store) = create_broker(Arc::new(StubBrokerClient::new())).await;
+            let client = connect(broker).await;
+
+            let order = client
+                .submit_order(&sample_order_value(), "submitting an order")
+                .await
+                .unwrap();
+
+            trade_store
+                .update_order_result(order.id(), &Ok(sample_fulfillment()))
+                .await
+                .unwrap();
+
+            let (returned, result) = client.order_result(order.id()).await.unwrap().unwrap();
+
+            assert_eq!(returned.id(), order.id());
+            assert_eq!(result.unwrap().unwrap(), sample_fulfillment());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn analyze_order() {
+            let client = connect(
+                create_broker(Arc::new(StubBrokerClient::new().with_analysis(
+                    OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd),
+                )))
+                .await
+                .0,
+            )
+            .await;
+
+            assert_eq!(
+                client
+                    .analyze_order(&sample_order_value())
+                    .await
+                    .unwrap()
+                    .commission_currency(),
+                Currency::Usd,
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_cancel_for_unknown_order() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .cancel_order(Uuid::now_v7())
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+    }
+}

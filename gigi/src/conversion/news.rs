@@ -1,4 +1,5 @@
-use crate::{error::ConversionError, proto};
+use super::ConversionError;
+use crate::proto;
 use hathaway::NewsArticle;
 
 impl TryFrom<NewsArticle> for proto::NewsArticle {

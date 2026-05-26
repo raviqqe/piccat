@@ -1,5 +1,5 @@
-use super::common::decode_currency;
-use crate::{error::ConversionError, proto};
+use super::{ConversionError, common::decode_currency};
+use crate::proto;
 use hathaway::{
     Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };
@@ -143,10 +143,10 @@ impl TryFrom<proto::Order> for Order {
     }
 }
 
-impl TryFrom<OrderValue> for proto::OrderValue {
+impl TryFrom<&OrderValue> for proto::OrderValue {
     type Error = ConversionError;
 
-    fn try_from(value: OrderValue) -> Result<Self, Self::Error> {
+    fn try_from(value: &OrderValue) -> Result<Self, Self::Error> {
         Ok(Self {
             contract_id: Some(value.contract_id().into()),
             side: proto::OrderSide::from(value.side()) as i32,
@@ -154,6 +154,14 @@ impl TryFrom<OrderValue> for proto::OrderValue {
             quantity: Some(value.quantity().try_into()?),
             time_in_force: proto::TimeInForce::from(value.time_in_force()) as i32,
         })
+    }
+}
+
+impl TryFrom<OrderValue> for proto::OrderValue {
+    type Error = ConversionError;
+
+    fn try_from(value: OrderValue) -> Result<Self, Self::Error> {
+        Self::try_from(&value)
     }
 }
 
@@ -265,6 +273,62 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
             commission_currency,
         ))
     }
+}
+
+/// Builds an order-result message.
+pub fn encode_order_result(
+    order: Order,
+    result: Option<Result<OrderFulfillment, String>>,
+) -> Result<proto::OrderResult, ConversionError> {
+    Ok(proto::OrderResult {
+        order: Some(order.try_into()?),
+        result: result
+            .map(|result| {
+                Ok::<_, ConversionError>(match result {
+                    Ok(fulfillment) => {
+                        proto::order_result::Result::Fulfillment(fulfillment.try_into()?)
+                    }
+                    Err(message) => proto::order_result::Result::Error(message),
+                })
+            })
+            .transpose()?,
+    })
+}
+
+/// Parses an order-result message.
+pub fn decode_order_result(
+    message: proto::OrderResult,
+) -> Result<(Order, Option<Result<OrderFulfillment, String>>), ConversionError> {
+    Ok((
+        Order::try_from(
+            message
+                .order
+                .ok_or(ConversionError::MissingField("order_result.order"))?,
+        )?,
+        message
+            .result
+            .map(|result| {
+                Ok::<_, ConversionError>(match result {
+                    proto::order_result::Result::Fulfillment(fulfillment) => {
+                        Ok(fulfillment.try_into()?)
+                    }
+                    proto::order_result::Result::Error(message) => Err(message),
+                })
+            })
+            .transpose()?,
+    ))
+}
+
+/// Parses an order-result message that must carry a result.
+pub fn decode_completed_order_result(
+    message: proto::OrderResult,
+) -> Result<(Order, Result<OrderFulfillment, String>), ConversionError> {
+    let (order, result) = decode_order_result(message)?;
+
+    Ok((
+        order,
+        result.ok_or(ConversionError::MissingField("order_result.result"))?,
+    ))
 }
 
 #[cfg(test)]
@@ -471,6 +535,14 @@ mod tests {
         }
 
         #[test]
+        fn convert_from_reference() {
+            assert_eq!(
+                proto::OrderValue::try_from(&sample()).unwrap(),
+                proto::OrderValue::try_from(sample()).unwrap(),
+            );
+        }
+
+        #[test]
         fn reject_missing_contract_id() {
             assert_eq!(
                 OrderValue::try_from(proto::OrderValue {
@@ -544,6 +616,105 @@ mod tests {
                 })
                 .unwrap_err(),
                 ConversionError::MissingField("order_fulfillment.price"),
+            );
+        }
+    }
+
+    mod order_result {
+        use super::*;
+
+        fn sample_order() -> Order {
+            Order::restore(
+                Uuid::from_u128(1),
+                ContractId::new(1),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(10, 0),
+                TimeInForce::Day,
+                true,
+                Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
+            )
+        }
+
+        fn sample_fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
+                Decimal::new(15000, 2),
+                Decimal::new(10, 0),
+                Decimal::new(125, 2),
+                Currency::Usd,
+            )
+        }
+
+        #[test]
+        fn round_trip_fulfillment() {
+            assert_eq!(
+                decode_order_result(
+                    encode_order_result(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
+                )
+                .unwrap(),
+                (sample_order(), Some(Ok(sample_fulfillment()))),
+            );
+        }
+
+        #[test]
+        fn round_trip_error() {
+            assert_eq!(
+                decode_order_result(
+                    encode_order_result(sample_order(), Some(Err("rejected".into()))).unwrap(),
+                )
+                .unwrap(),
+                (sample_order(), Some(Err("rejected".into()))),
+            );
+        }
+
+        #[test]
+        fn round_trip_pending() {
+            assert_eq!(
+                decode_order_result(encode_order_result(sample_order(), None).unwrap()).unwrap(),
+                (sample_order(), None),
+            );
+        }
+
+        #[test]
+        fn decode_completed_fulfillment() {
+            assert_eq!(
+                decode_completed_order_result(
+                    encode_order_result(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
+                )
+                .unwrap(),
+                (sample_order(), Ok(sample_fulfillment())),
+            );
+        }
+
+        #[test]
+        fn decode_completed_error() {
+            assert_eq!(
+                decode_completed_order_result(
+                    encode_order_result(sample_order(), Some(Err("rejected".into()))).unwrap(),
+                )
+                .unwrap(),
+                (sample_order(), Err("rejected".into())),
+            );
+        }
+
+        #[test]
+        fn reject_missing_order() {
+            assert_eq!(
+                decode_order_result(proto::OrderResult {
+                    order: None,
+                    result: Some(proto::order_result::Result::Error("rejected".into())),
+                })
+                .unwrap_err(),
+                ConversionError::MissingField("order_result.order"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_result_when_completed() {
+            assert_eq!(
+                decode_completed_order_result(encode_order_result(sample_order(), None).unwrap())
+                    .unwrap_err(),
+                ConversionError::MissingField("order_result.result"),
             );
         }
     }

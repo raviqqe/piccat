@@ -1,5 +1,5 @@
-use super::common::decode_currency;
-use crate::{error::ConversionError, proto};
+use super::{ConversionError, common::decode_currency};
+use crate::proto;
 use hathaway::{Portfolio, Position};
 use rust_decimal::Decimal;
 
