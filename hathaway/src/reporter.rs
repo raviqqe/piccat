@@ -36,6 +36,7 @@ const ACTIVITY_TABLE_HEADERS: [&str; 7] = [
 ];
 const ORIGIN: LineColumn = LineColumn { line: 1, column: 1 };
 const MEMORY_LIMIT: usize = 64;
+const INITIAL_REPORT_DELAY: Duration = Duration::from_hours(1);
 
 /// A reporter.
 pub struct Reporter {
@@ -77,6 +78,8 @@ impl Reporter {
             interval_seconds = self.interval.as_secs(),
             "starting reporter",
         );
+
+        self.timer.sleep(INITIAL_REPORT_DELAY).await;
 
         loop {
             self.report().await?;
