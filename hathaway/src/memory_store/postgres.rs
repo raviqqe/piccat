@@ -4,7 +4,7 @@ use super::MemoryStore;
 use crate::Memory;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use mafty::{store::StoreError, timer::Timer};
+use mafty::{Timer, store::StoreError};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;

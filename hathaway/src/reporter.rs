@@ -23,9 +23,7 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
-use mafty::{
-    Contract, ContractId, Currency, OrderFulfillment, Portfolio, order::Order, timer::Timer,
-};
+use mafty::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
@@ -485,8 +483,8 @@ mod tests {
     };
     use alloc::collections::BTreeSet;
     use mafty::{
-        ContractValue, OrderSide, OrderType, OrderValue, Position, Tick, TickType, TimeInForce,
-        job::TransientJobProcessor, timer::StubTimer,
+        ContractValue, OrderSide, OrderType, OrderValue, Position, StubTimer, Tick, TickType,
+        TimeInForce, TransientJobProcessor,
     };
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {

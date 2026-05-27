@@ -6,7 +6,7 @@ use core::{
     fmt::{self, Display, Formatter},
     num::{ParseIntError, TryFromIntError},
 };
-use mafty::{CacheError, currency::CurrencyError};
+use mafty::{CacheError, CurrencyError};
 use pdf_extract::OutputError;
 use rust_decimal::Error as DecimalError;
 use tokio::{task::JoinError, time::error::Elapsed};

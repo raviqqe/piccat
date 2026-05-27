@@ -78,8 +78,7 @@ mod tests {
     use chrono::{DateTime, Utc};
     use mafty::{
         ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType,
-        OrderValue, Position, Tick, TickType, TimeInForce, job::TransientJobProcessor,
-        timer::StubTimer,
+        OrderValue, Position, StubTimer, Tick, TickType, TimeInForce, TransientJobProcessor,
     };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
