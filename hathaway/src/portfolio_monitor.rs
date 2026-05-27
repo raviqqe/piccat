@@ -3,7 +3,7 @@
 use crate::{Error, TotalValueCalculator, broker::Broker};
 use alloc::sync::Arc;
 use core::time::Duration;
-use mafty::{StoreError, timer::Timer};
+use mafty::{StoreError, Timer};
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
@@ -109,8 +109,7 @@ mod tests {
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
     use mafty::{
-        ContractValue, Currency, Position, Tick, TickType, job::TransientJobProcessor,
-        timer::StubTimer,
+        ContractValue, Currency, Position, StubTimer, Tick, TickType, TransientJobProcessor,
     };
     use rust_decimal::Decimal;
 

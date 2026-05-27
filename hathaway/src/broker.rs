@@ -31,7 +31,7 @@ use futures::{StreamExt, future::try_join_all};
 use mafty::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
     NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
-    job::TransientJobProcessor, timer::Timer,
+    Timer, TransientJobProcessor,
 };
 use opentelemetry::{
     KeyValue,

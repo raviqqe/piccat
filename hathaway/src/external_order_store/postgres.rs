@@ -4,7 +4,7 @@ use super::ExternalOrderStore;
 use crate::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use mafty::{store::StoreError, timer::Timer};
+use mafty::{Timer, store::StoreError};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
 use tracing::debug;

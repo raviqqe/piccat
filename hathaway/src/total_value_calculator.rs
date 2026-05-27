@@ -61,9 +61,7 @@ mod tests {
         broker_client::StubBrokerClient, store::turso::create_test_database,
     };
     use chrono::Utc;
-    use mafty::{
-        ContractValue, Position, Tick, TickType, job::TransientJobProcessor, timer::ClockTimer,
-    };
+    use mafty::{ClockTimer, ContractValue, Position, Tick, TickType, TransientJobProcessor};
 
     fn sample_aapl_contract() -> ContractValue {
         ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())

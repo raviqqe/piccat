@@ -4,7 +4,7 @@ use super::NewsStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{ContractId, NewsArticle, store::StoreError, timer::Timer};
+use mafty::{ContractId, NewsArticle, Timer, store::StoreError};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;

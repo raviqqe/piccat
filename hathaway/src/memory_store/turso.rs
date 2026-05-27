@@ -5,11 +5,11 @@ use crate::Memory;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use mafty::{
+    Timer,
     store::{
         StoreError,
         turso::{format_timestamp, parse_timestamp, text_column},
     },
-    timer::Timer,
 };
 use turso::{
     Database, Row,

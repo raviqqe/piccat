@@ -6,8 +6,7 @@ use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
-    timer::Timer,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row, postgres::PgRow};

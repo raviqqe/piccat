@@ -24,7 +24,7 @@ use core::time::Duration;
 use futures::future::try_join_all;
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, timer::Timer,
+    OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, Timer,
 };
 use opentelemetry::{
     KeyValue,
@@ -729,8 +729,8 @@ mod tests {
     use chrono::{DateTime, Utc};
     use core::time::Duration;
     use mafty::{
-        BrokerKind, ContractValue, Currency, Tick, TickType, TimeInForce,
-        job::TransientJobProcessor, timer::StubTimer,
+        BrokerKind, ContractValue, Currency, StubTimer, Tick, TickType, TimeInForce,
+        TransientJobProcessor,
     };
     use rust_decimal::Decimal;
     use turso::Database;
