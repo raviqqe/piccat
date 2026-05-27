@@ -10,10 +10,9 @@ use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
 use hathaway::{
-    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, Cache, ChatStore,
-    ClockTimer, Currency, InteractiveBrokersBrokerClient, PermanentJobProcessor, PortfolioMonitor,
-    Reporter, SecretStore, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
-    TransientJobProcessor, build_system_prompt, default_topology, health_check,
+    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, ChatStore,
+    InteractiveBrokersBrokerClient, PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig,
+    TotalValueCalculator, build_system_prompt, default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{
@@ -25,6 +24,9 @@ use hathaway::{
 use hathaway::{
     TursoBarStore, TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
+};
+use mafty::{
+    Cache, ClockTimer, Currency, PermanentJobProcessor, SecretStore, TransientJobProcessor,
 };
 #[cfg(feature = "otel")]
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
@@ -250,8 +252,8 @@ fn initialize_metrics(exporter: OtelExporter) -> Result<SdkMeterProvider, Box<dy
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let secret_store = cfg_select! {
-        feature = "aws" => { hathaway::AwsSecretStore::try_new().await? }
-        _ => { hathaway::EnvironmentSecretStore::new() }
+        feature = "aws" => { mafty::AwsSecretStore::try_new().await? }
+        _ => { mafty::EnvironmentSecretStore::new() }
     };
 
     let timer = Arc::new(ClockTimer::new());
@@ -327,8 +329,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
-        feature = "valkey" => { Arc::new(hathaway::ValkeyCache::try_new(&arguments.valkey_url).await?) }
-        _ => { Arc::new(hathaway::MemoryCache::new()) }
+        feature = "valkey" => { Arc::new(mafty::ValkeyCache::try_new(&arguments.valkey_url).await?) }
+        _ => { Arc::new(mafty::MemoryCache::new()) }
     };
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());

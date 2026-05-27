@@ -62,16 +62,12 @@ impl Agent {
 mod tests {
     use super::*;
     use crate::{
-        Broker, ClockTimer, Contract, ContractId, ContractStore, ContractValue, Currency,
-        OrderSide, OrderType, OrderValue, Position, PriceTickStore, SizeTickStore, Tick, TickType,
-        TimeInForce, TotalValueCalculator, TursoBarStore, TursoChatStore, TursoContractStore,
-        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
-        TursoSizeTickStore, TursoTradeStore,
+        Broker, ContractStore, PriceTickStore, SizeTickStore, TotalValueCalculator, TursoBarStore,
+        TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
+        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         broker_client::StubBrokerClient,
-        job::TransientJobProcessor,
         store::turso::create_test_database,
-        timer::StubTimer,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
             tools,
@@ -80,6 +76,11 @@ mod tests {
     };
     use alloc::collections::BTreeMap;
     use chrono::{DateTime, Utc};
+    use mafty::{
+        ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType,
+        OrderValue, Position, Tick, TickType, TimeInForce, job::TransientJobProcessor,
+        timer::StubTimer,
+    };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
 

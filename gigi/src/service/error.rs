@@ -26,7 +26,7 @@ pub fn broker_error_to_status(error: BrokerError) -> tonic::Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hathaway::ContractId;
+    use mafty::ContractId;
 
     #[test]
     fn map_contract_not_subscribed_to_not_found() {

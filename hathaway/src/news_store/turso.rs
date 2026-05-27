@@ -1,7 +1,10 @@
 //! A Turso news store.
 
 use super::NewsStore;
-use crate::{
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use mafty::{
     ContractId, NewsArticle,
     store::{
         StoreError,
@@ -9,9 +12,6 @@ use crate::{
     },
     timer::Timer,
 };
-use alloc::sync::Arc;
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use turso::{Database, Row, Value};
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ impl NewsStore for TursoNewsStore {
         let mut articles = vec![];
 
         while let Some(row) = rows.next().await? {
-            articles.push(row.try_into()?);
+            articles.push(decode_news_article(row)?);
         }
 
         Ok(articles)
@@ -115,30 +115,27 @@ impl NewsStore for TursoNewsStore {
         let mut articles = vec![];
 
         while let Some(row) = rows.next().await? {
-            articles.push(row.try_into()?);
+            articles.push(decode_news_article(row)?);
         }
 
         Ok(articles)
     }
 }
 
-impl TryFrom<Row> for NewsArticle {
-    type Error = StoreError;
-
-    fn try_from(row: Row) -> Result<Self, Self::Error> {
-        Ok(Self::new(
-            text_column(&row, 0)?,
-            text_column(&row, 1)?,
-            text_column(&row, 2)?,
-            parse_timestamp(&text_column(&row, 3)?)?,
-        ))
-    }
+fn decode_news_article(row: Row) -> Result<NewsArticle, StoreError> {
+    Ok(NewsArticle::new(
+        text_column(&row, 0)?,
+        text_column(&row, 1)?,
+        text_column(&row, 2)?,
+        parse_timestamp(&text_column(&row, 3)?)?,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{super::test::news_store_tests, *};
-    use crate::{ClockTimer, TursoContractStore, store::turso::create_test_database};
+    use crate::{TursoContractStore, store::turso::create_test_database};
+    use mafty::ClockTimer;
 
     news_store_tests!({
         let database = create_test_database().await;

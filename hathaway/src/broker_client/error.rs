@@ -1,12 +1,12 @@
 //! A broker client error.
 
-use crate::{CacheError, currency::CurrencyError};
 use base64::DecodeError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
     num::{ParseIntError, TryFromIntError},
 };
+use mafty::{CacheError, currency::CurrencyError};
 use pdf_extract::OutputError;
 use rust_decimal::Error as DecimalError;
 use tokio::{task::JoinError, time::error::Elapsed};

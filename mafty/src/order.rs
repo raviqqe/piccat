@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A trade order.
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Order {
     id: Uuid,

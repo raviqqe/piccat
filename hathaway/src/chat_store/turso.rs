@@ -1,16 +1,16 @@
 //! A Turso chat store.
 
 use super::ChatStore;
-use crate::{
-    ChatMessage,
+use crate::ChatMessage;
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use mafty::{
     store::{
         StoreError,
         turso::{format_timestamp, parse_timestamp, text_column},
     },
     timer::Timer,
 };
-use alloc::sync::Arc;
-use async_trait::async_trait;
 use turso::{Database, Row};
 use uuid::Uuid;
 
@@ -147,7 +147,8 @@ fn parse_uuid(value: &str) -> Result<Uuid, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::{super::test::chat_store_tests, *};
-    use crate::{ClockTimer, store::turso::create_test_database};
+    use crate::store::turso::create_test_database;
+    use mafty::ClockTimer;
 
     chat_store_tests!(TursoChatStore::new(
         create_test_database().await,

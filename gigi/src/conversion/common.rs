@@ -1,7 +1,7 @@
 use super::ConversionError;
 use crate::proto;
 use chrono::{DateTime, Utc};
-use hathaway::{ContractId, Currency, TickType};
+use mafty::{ContractId, Currency, TickType};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 

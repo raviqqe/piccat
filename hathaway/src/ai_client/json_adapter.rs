@@ -189,7 +189,7 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
 mod tests {
     use super::*;
     use crate::{
-        ContractId, Currency, JsonToolInput,
+        JsonToolInput,
         tool::{
             ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
             MarketDataSubscriptionInput, MarketDepthSubscriptionInput,
@@ -199,6 +199,8 @@ mod tests {
     };
     use alloc::sync::Arc;
     use core::time::Duration;
+    use mafty::{ContractId, Currency, TickType};
+    use rust_decimal::Decimal;
 
     struct FakeJsonAiClient {
         responses: Mutex<Vec<Result<AiResponse<JsonToolInput>, AiClientError>>>,
@@ -485,7 +487,7 @@ mod tests {
         assert_eq!(
             serialize_output(&ToolOutput::TotalValueQuery(Ok([(
                 Currency::Usd,
-                rust_decimal::Decimal::new(123, 0),
+                Decimal::new(123, 0),
             )]
             .into())))
             .unwrap(),
@@ -519,8 +521,8 @@ mod tests {
             ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
                 contract_id: ContractId::new(42),
                 duration: Duration::from_secs(3_600),
-                price_tick_types: [crate::TickType::Last].into(),
-                size_tick_types: [crate::TickType::Volume].into(),
+                price_tick_types: [TickType::Last].into(),
+                size_tick_types: [TickType::Volume].into(),
             }),
         );
     }

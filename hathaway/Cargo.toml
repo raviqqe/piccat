@@ -5,77 +5,98 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-async-openai = { version = "0.35.0", default-features = false, features = [
-  "responses",
-  "rustls-webpki-roots",
-] }
+async-openai = {
+  version = "0.35.0",
+  default-features = false,
+  features = [
+    "responses",
+    "rustls-webpki-roots",
+  ]
+}
 async-trait = "0.1.89"
-base64 = "0.22.1"
 aws-config = { version = "1.8.17", optional = true }
-aws-sdk-secretsmanager = { version = "1.105.0", optional = true }
 aws-sdk-sesv2 = { version = "1.119.0", optional = true }
-aws-smithy-http-client = { version = "1.1.12", default-features = false, features = [
-  "default-client",
-  "rustls-aws-lc",
-], optional = true }
+aws-smithy-http-client = {
+  version = "1.1.12",
+  default-features = false,
+  features = [
+    "default-client",
+    "rustls-aws-lc",
+  ],
+  optional = true
+}
+base64 = "0.22.1"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 comrak = { version = "0.52.0", default-features = false }
 duration-string = "0.5.3"
 futures = "0.3.32"
 ibapi = "2.12.0"
-moka = { version = "0.12.15", features = ["future"] }
+mafty = { path = "../mafty" }
 opentelemetry = "0.32.0"
-opentelemetry-otlp = { version = "0.32.0", features = [
-  "grpc-tonic",
-  "metrics",
-], optional = true }
-opentelemetry_sdk = { version = "0.32.0", features = [
-  "metrics",
-  "rt-tokio",
-], optional = true }
+opentelemetry-otlp = {
+  version = "0.32.0",
+  features = [
+    "grpc-tonic",
+    "metrics",
+  ],
+  optional = true
+}
+opentelemetry_sdk = {
+  version = "0.32.0",
+  features = [
+    "metrics",
+    "rt-tokio",
+  ],
+  optional = true
+}
+opentelemetry-stdout = {
+  version = "0.32.0",
+  default-features = false,
+  features = [
+    "metrics",
+  ],
+  optional = true
+}
 pdf-extract = "0.10.0"
-opentelemetry-stdout = { version = "0.32.0", default-features = false, features = [
-  "metrics",
-], optional = true }
-redis = { version = "1.2.1", default-features = false, features = [
-  "aio",
-  "connection-manager",
-  "tls-rustls-webpki-roots",
-  "tokio-rustls-comp",
-], optional = true }
-reqwest = { version = "0.12.28", default-features = false, features = [
-  "http2",
-  "json",
-  "rustls-tls-webpki-roots-no-provider",
-], optional = true }
+reqwest = {
+  version = "0.12.28",
+  default-features = false,
+  features = [
+    "http2",
+    "json",
+    "rustls-tls-webpki-roots-no-provider",
+  ],
+  optional = true
+}
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
 scc = "3.7.1"
-schemars = { version = "1.2.1", features = [
-  "chrono04",
-  "rust_decimal1",
-  "uuid1"
-] }
+schemars = {
+  version = "1.2.1",
+  features = ["chrono04", "rust_decimal1", "uuid1"]
+}
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 serde_json = "1.0.150"
-sqlx = { version = "0.8.6", default-features = false, features = [
-  "chrono",
-  "json",
-  "macros",
-  "migrate",
-  "postgres",
-  "runtime-tokio-rustls",
-  "rust_decimal",
-  "uuid",
-], optional = true }
-tokio = { version = "1.52.3", features = [
-  "macros",
-  "net",
-  "rt-multi-thread",
-  "signal",
-  "time"
-] }
+sqlx = {
+  version = "0.8.6",
+  default-features = false,
+  features = [
+    "chrono",
+    "json",
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio-rustls",
+    "rust_decimal",
+    "uuid",
+  ],
+  optional = true
+}
+tokio = {
+  version = "1.52.3",
+  features = ["macros", "net", "rt-multi-thread", "signal", "time"]
+}
 tracing = { version = "0.1.44", features = ["valuable"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 turso = { version = "0.6.1", default-features = false }
@@ -84,6 +105,7 @@ uuid = { version = "1.23.1", features = ["serde", "v7"] }
 [dev-dependencies]
 insta = "1.47.2"
 jsonschema = "0.46.5"
+mafty = { path = "../mafty", features = ["test"] }
 opentelemetry_sdk = { version = "0.32.0", features = ["metrics", "testing"] }
 pretty_assertions = "1.4.1"
 regex = "1.11.1"
@@ -92,9 +114,9 @@ regex = "1.11.1"
 default = []
 aws = [
   "dep:aws-config",
-  "dep:aws-sdk-secretsmanager",
   "dep:aws-sdk-sesv2",
   "dep:aws-smithy-http-client",
+  "mafty/aws",
 ]
 claude = ["dep:reqwest"]
 interactive-brokers-test = []
@@ -103,9 +125,9 @@ otel = [
   "dep:opentelemetry_sdk",
   "dep:opentelemetry-stdout",
 ]
-postgres = ["dep:sqlx"]
+postgres = ["dep:sqlx", "mafty/postgres"]
 postgres-test = ["postgres"]
-valkey = ["dep:redis"]
+valkey = ["mafty/valkey"]
 
 [lints]
 workspace = true

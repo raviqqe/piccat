@@ -1,9 +1,10 @@
 //! A PostgreSQL chat store.
 
 use super::ChatStore;
-use crate::{ChatMessage, store::StoreError, timer::Timer};
+use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use mafty::{store::StoreError, timer::Timer};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
@@ -118,7 +119,8 @@ impl ChatStore for PostgresChatStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::chat_store_tests, *};
-    use crate::{ClockTimer, postgres_test::create_pool};
+    use crate::postgres_test::create_pool;
+    use mafty::ClockTimer;
 
     chat_store_tests!(PostgresChatStore::new(
         create_pool().await,

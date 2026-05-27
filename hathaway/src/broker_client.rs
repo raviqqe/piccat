@@ -12,14 +12,14 @@ pub use self::{
     error::BrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersBrokerClient,
 };
-use crate::{
-    Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order, OrderAnalysis,
-    OrderFulfillment, OrderValue, Position, TickSet,
-};
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
+use mafty::{
+    Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order, OrderAnalysis,
+    OrderFulfillment, OrderValue, Position, TickSet,
+};
 use rust_decimal::Decimal;
 
 /// An order result entry.

@@ -1,7 +1,10 @@
 //! A Turso trade store.
 
 use super::TradeStore;
-use crate::{
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use mafty::{
     ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
     store::{
         StoreError,
@@ -11,9 +14,6 @@ use crate::{
     },
     timer::Timer,
 };
-use alloc::sync::Arc;
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use tracing::{debug, warn};
 use turso::{
     Database, Row,
@@ -376,7 +376,8 @@ fn order_result_from_row(
 #[cfg(test)]
 mod tests {
     use super::{super::test::trade_store_tests, *};
-    use crate::{ClockTimer, TursoContractStore, store::turso::create_test_database};
+    use crate::{TursoContractStore, store::turso::create_test_database};
+    use mafty::ClockTimer;
 
     trade_store_tests!({
         let database = create_test_database().await;

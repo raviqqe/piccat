@@ -1,7 +1,8 @@
 macro_rules! price_tick_store_tests {
     ($create_stores:expr) => {
-        use crate::{ContractStore, ContractValue, Currency, PriceTickStore, Tick, TickType};
+        use crate::{ContractStore, PriceTickStore};
         use chrono::{DateTime, Utc};
+        use mafty::{ContractValue, Currency, Tick, TickType};
         use rust_decimal::Decimal;
 
         fn time(seconds: i64) -> DateTime<Utc> {

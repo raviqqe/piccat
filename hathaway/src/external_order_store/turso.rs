@@ -1,16 +1,17 @@
 //! A Turso external order store.
 
 use super::ExternalOrderStore;
-use crate::{
-    BrokerKind, ExternalOrder,
+use crate::ExternalOrder;
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use mafty::{
+    BrokerKind,
     store::{
         StoreError,
         turso::{format_timestamp, text_column},
     },
     timer::Timer,
 };
-use alloc::sync::Arc;
-use async_trait::async_trait;
 use turso::Database;
 use uuid::Uuid;
 
@@ -98,9 +99,8 @@ impl ExternalOrderStore for TursoExternalOrderStore {
 #[cfg(test)]
 mod tests {
     use super::{super::test::external_order_store_tests, *};
-    use crate::{
-        ClockTimer, TursoContractStore, TursoTradeStore, store::turso::create_test_database,
-    };
+    use crate::{TursoContractStore, TursoTradeStore, store::turso::create_test_database};
+    use mafty::ClockTimer;
 
     external_order_store_tests!({
         let database = create_test_database().await;

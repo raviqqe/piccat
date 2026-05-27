@@ -1,10 +1,11 @@
 //! A tool error.
 
-use crate::{JobError, broker::BrokerError, store::StoreError};
+use crate::broker::BrokerError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use mafty::{JobError, store::StoreError};
 use serde::Serialize;
 use uuid::Uuid;
 

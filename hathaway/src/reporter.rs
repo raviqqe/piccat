@@ -6,9 +6,8 @@ mod error;
 
 pub use self::error::ReportError;
 use crate::{
-    Contract, ContractId, Currency, Error, Memory, OrderFulfillment, Portfolio,
-    TotalValueCalculator, broker::Broker, memory_store::MemoryStore, order::Order,
-    report_client::ReportClient, timer::Timer,
+    Error, Memory, TotalValueCalculator, broker::Broker, memory_store::MemoryStore,
+    report_client::ReportClient,
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -24,6 +23,9 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
+use mafty::{
+    Contract, ContractId, Currency, OrderFulfillment, Portfolio, order::Order, timer::Timer,
+};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
@@ -476,14 +478,16 @@ fn serialize_options() -> Options<'static> {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, OrderSide, OrderType, OrderValue, Position, PriceTickStore,
-        Tick, TickType, TimeInForce, TradeStore, TursoBarStore, TursoContractStore,
+        ContractStore, PriceTickStore, TradeStore, TursoBarStore, TursoContractStore,
         TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
         TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job::TransientJobProcessor, report_client::StubReportClient,
-        store::turso::create_test_database, timer::StubTimer,
+        report_client::StubReportClient, store::turso::create_test_database,
     };
     use alloc::collections::BTreeSet;
+    use mafty::{
+        ContractValue, OrderSide, OrderType, OrderValue, Position, Tick, TickType, TimeInForce,
+        job::TransientJobProcessor, timer::StubTimer,
+    };
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
@@ -765,9 +769,9 @@ mod tests {
 
     mod snapshots {
         use super::*;
-        use crate::Contract;
         use chrono::DateTime;
         use insta::assert_snapshot;
+        use mafty::Contract;
         use uuid::Uuid;
 
         const AAPL: ContractId = ContractId::new(1);

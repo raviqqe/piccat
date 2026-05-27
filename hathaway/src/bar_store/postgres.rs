@@ -1,9 +1,10 @@
 //! A PostgreSQL bar store.
 
 use super::BarStore;
-use crate::{Bar, BarInterval, ContractId, store::StoreError};
+use crate::{Bar, BarInterval};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{ContractId, store::StoreError};
 use rust_decimal::Decimal;
 use sqlx::{
     PgPool, Row,

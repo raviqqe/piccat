@@ -1,7 +1,8 @@
 //! Prompts for the AI trading model.
 
-use crate::{AgentProfile, Currency};
+use crate::AgentProfile;
 use alloc::collections::BTreeSet;
+use mafty::Currency;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");

@@ -1,7 +1,8 @@
 macro_rules! news_store_tests {
     ($create_stores:expr) => {
-        use crate::{ContractStore, ContractValue, Currency, NewsArticle, NewsStore};
+        use crate::{ContractStore, NewsStore};
         use chrono::{DateTime, TimeZone, Utc};
+        use mafty::{ContractId, ContractValue, Currency, NewsArticle};
 
         fn sample_time() -> DateTime<Utc> {
             Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()
@@ -15,10 +16,7 @@ macro_rules! news_store_tests {
             Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap()
         }
 
-        async fn create_contract(
-            store: &(impl ContractStore + Sync),
-            symbol: &str,
-        ) -> crate::ContractId {
+        async fn create_contract(store: &(impl ContractStore + Sync), symbol: &str) -> ContractId {
             store
                 .create(&ContractValue::new(
                     symbol.into(),

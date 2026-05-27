@@ -1,13 +1,14 @@
 //! A PostgreSQL trade store.
 
 use super::StoreError;
-use crate::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
-    timer::Timer, trade_store::TradeStore,
-};
+use crate::trade_store::TradeStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    timer::Timer,
+};
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row, postgres::PgRow};
 use tracing::{debug, warn};
@@ -149,7 +150,7 @@ impl TradeStore for PostgresTradeStore {
         .fetch_all(&self.pool)
         .await?
         .iter()
-        .map(Order::try_from)
+        .map(decode_order)
         .collect()
     }
 
@@ -189,7 +190,7 @@ impl TradeStore for PostgresTradeStore {
         .fetch_all(&self.pool)
         .await?
         .iter()
-        .map(|row| Ok((row.try_into()?, order_result_from_row(row)?)))
+        .map(|row| Ok((decode_order(row)?, order_result_from_row(row)?)))
         .collect::<Result<Vec<_>, StoreError>>()?
         .into_iter()
         .filter_map(|(order, result)| result.map(|result| (order, result)))
@@ -229,7 +230,7 @@ impl TradeStore for PostgresTradeStore {
         .await?;
 
         match row {
-            Some(row) => Ok(Some((Order::try_from(&row)?, order_result_from_row(&row)?))),
+            Some(row) => Ok(Some((decode_order(&row)?, order_result_from_row(&row)?))),
             None => Ok(None),
         }
     }
@@ -328,35 +329,32 @@ fn order_result_from_row(
     }
 }
 
-impl TryFrom<&PgRow> for Order {
-    type Error = StoreError;
-
-    fn try_from(row: &PgRow) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
-            row.try_get("id")?,
-            ContractId::new(row.try_get::<i32, _>("contract_id")? as u32),
-            if row.try_get::<bool, _>("buy")? {
-                OrderSide::Buy
-            } else {
-                OrderSide::Sell
-            },
-            match row.try_get::<Option<Decimal>, _>("limit_price")? {
-                Some(price) => OrderType::Limit { price },
-                None => OrderType::Market,
-            },
-            row.try_get("quantity")?,
-            row.try_get::<String, _>("time_in_force")?
-                .parse::<TimeInForce>()?,
-            row.try_get("paper")?,
-            row.try_get("created_at")?,
-        ))
-    }
+fn decode_order(row: &PgRow) -> Result<Order, StoreError> {
+    Ok(Order::restore(
+        row.try_get("id")?,
+        ContractId::new(row.try_get::<i32, _>("contract_id")? as u32),
+        if row.try_get::<bool, _>("buy")? {
+            OrderSide::Buy
+        } else {
+            OrderSide::Sell
+        },
+        match row.try_get::<Option<Decimal>, _>("limit_price")? {
+            Some(price) => OrderType::Limit { price },
+            None => OrderType::Market,
+        },
+        row.try_get("quantity")?,
+        row.try_get::<String, _>("time_in_force")?
+            .parse::<TimeInForce>()?,
+        row.try_get("paper")?,
+        row.try_get("created_at")?,
+    ))
 }
 
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::trade_store_tests, *};
-    use crate::{ClockTimer, PostgresContractStore, postgres_test::create_pool};
+    use crate::{PostgresContractStore, postgres_test::create_pool};
+    use mafty::ClockTimer;
 
     trade_store_tests!({
         let pool = create_pool().await;

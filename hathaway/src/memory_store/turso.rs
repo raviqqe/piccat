@@ -1,16 +1,16 @@
 //! A Turso memory store.
 
 use super::MemoryStore;
-use crate::{
-    Memory,
+use crate::Memory;
+use alloc::sync::Arc;
+use async_trait::async_trait;
+use mafty::{
     store::{
         StoreError,
         turso::{format_timestamp, parse_timestamp, text_column},
     },
     timer::Timer,
 };
-use alloc::sync::Arc;
-use async_trait::async_trait;
 use turso::{
     Database, Row,
     transaction::{Transaction, TransactionBehavior},
@@ -156,7 +156,8 @@ impl TryFrom<Row> for Memory {
 #[cfg(test)]
 mod tests {
     use super::{super::test::memory_store_tests, *};
-    use crate::{ClockTimer, store::turso::create_test_database};
+    use crate::store::turso::create_test_database;
+    use mafty::ClockTimer;
 
     memory_store_tests!(TursoMemoryStore::new(
         create_test_database().await,

@@ -1,8 +1,9 @@
 //! A portfolio monitor.
 
-use crate::{Error, StoreError, TotalValueCalculator, broker::Broker, timer::Timer};
+use crate::{Error, TotalValueCalculator, broker::Broker};
 use alloc::sync::Arc;
 use core::time::Duration;
+use mafty::{StoreError, timer::Timer};
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
@@ -101,13 +102,16 @@ impl PortfolioMonitor {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Currency, Position, PriceTickStore, Tick, TickType,
-        TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job::TransientJobProcessor, store::turso::create_test_database, timer::StubTimer,
+        ContractStore, PriceTickStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient, store::turso::create_test_database,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
+    use mafty::{
+        ContractValue, Currency, Position, Tick, TickType, job::TransientJobProcessor,
+        timer::StubTimer,
+    };
     use rust_decimal::Decimal;
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {

@@ -1,6 +1,6 @@
 use super::{ConversionError, common::decode_tick_type};
 use crate::proto;
-use hathaway::{MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
+use mafty::{MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
 
 impl TryFrom<Tick<Decimal>> for proto::PriceTick {
@@ -274,7 +274,7 @@ impl TryFrom<proto::MarketDepth> for MarketDepth {
 mod tests {
     use super::*;
     use chrono::{DateTime, TimeZone, Utc};
-    use hathaway::{ContractId, TickType};
+    use mafty::{ContractId, TickType};
 
     fn sample_time() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()

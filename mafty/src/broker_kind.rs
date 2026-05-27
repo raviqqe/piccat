@@ -14,7 +14,7 @@ pub enum BrokerKind {
     /// Interactive Brokers.
     InteractiveBrokers,
     /// A stub broker.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test"))]
     Stub,
 }
 
@@ -22,7 +22,7 @@ impl Display for BrokerKind {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str(match self {
             Self::InteractiveBrokers => "interactive_brokers",
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test"))]
             Self::Stub => "stub",
         })
     }
@@ -51,7 +51,7 @@ impl FromStr for BrokerKind {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Ok(match value {
             "interactive_brokers" => Self::InteractiveBrokers,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test"))]
             "stub" => Self::Stub,
             _ => return Err(BrokerKindError::Parse(value.into())),
         })

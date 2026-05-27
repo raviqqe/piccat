@@ -1,13 +1,11 @@
 //! Error types.
 
-use crate::{
-    AiClientError, BrokerError, CacheError, JobError, PortfolioError, SecretError, StoreError,
-    reporter::ReportError,
-};
+use crate::{AiClientError, BrokerError, reporter::ReportError};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
 };
+use mafty::{CacheError, JobError, PortfolioError, SecretError, StoreError};
 use rust_decimal::Decimal;
 
 /// An error.

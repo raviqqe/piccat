@@ -4,6 +4,7 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::env;
 use uuid::Uuid;
 
+/// Creates a test pool.
 pub async fn create_pool() -> PgPool {
     let url = env::var("POSTGRES_URL").unwrap();
     let schema = format!("test_{}", Uuid::now_v7().simple());

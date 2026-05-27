@@ -9,9 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresPriceTickStore;
 pub use self::turso::TursoPriceTickStore;
-use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 
 /// A price tick store.

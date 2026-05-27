@@ -1,14 +1,14 @@
 //! A Turso contract store.
 
 use super::ContractStore;
-use crate::{
+use async_trait::async_trait;
+use mafty::{
     Contract, ContractId, ContractValue,
     store::{
         StoreError,
         turso::{integer_column, text_column},
     },
 };
-use async_trait::async_trait;
 use turso::{
     Database, Row, params_from_iter,
     transaction::{Transaction, TransactionBehavior},

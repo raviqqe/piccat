@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A portfolio consisting of cash and held positions.
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Portfolio {
     cash: BTreeMap<Currency, Decimal>,

@@ -9,8 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresMemoryStore;
 pub use self::turso::TursoMemoryStore;
-use crate::{Memory, store::StoreError};
+use crate::Memory;
 use async_trait::async_trait;
+use mafty::store::StoreError;
 
 /// A memory store.
 #[async_trait]

@@ -9,7 +9,7 @@ use crate::{
 };
 use alloc::collections::BTreeSet;
 use chrono::{DateTime, Utc};
-use hathaway::{
+use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };

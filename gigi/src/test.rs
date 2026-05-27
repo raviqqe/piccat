@@ -8,11 +8,14 @@ use core::{
 };
 use futures::{Stream, stream};
 use hathaway::{
-    Broker, BrokerClient, BrokerClientError, BrokerKind, ClockTimer, Contract, ContractId,
-    ContractStore, ContractValue, Currency, ExternalOrder, MarketDepthUpdate, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, Position, TickSet,
-    TimeInForce, TransientJobProcessor, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
+    Broker, BrokerClient, BrokerClientError, ContractStore, ExternalOrder, TursoBarStore,
+    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
+    TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
+};
+use mafty::{
+    BrokerKind, ClockTimer, Contract, ContractId, ContractValue, Currency, MarketDepthUpdate,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue,
+    Position, TickSet, TimeInForce, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use serde_json::Value as JsonValue;

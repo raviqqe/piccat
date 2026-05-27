@@ -1,6 +1,6 @@
 use super::{ConversionError, common::decode_currency};
 use crate::proto;
-use hathaway::{Portfolio, Position};
+use mafty::{Portfolio, Position};
 use rust_decimal::Decimal;
 
 impl TryFrom<Position> for proto::Position {
@@ -106,7 +106,7 @@ impl TryFrom<proto::Portfolio> for Portfolio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hathaway::{ContractId, Currency};
+    use mafty::{ContractId, Currency};
 
     mod position {
         use super::*;

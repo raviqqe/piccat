@@ -1,7 +1,7 @@
 //! A tool executor configuration.
 
-use crate::Currency;
 use alloc::collections::BTreeSet;
+use mafty::Currency;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
