@@ -1,10 +1,9 @@
-//! Turso database helpers.
+//! Turso migrations.
 
-use super::StoreError;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use mafty::StoreError;
 #[cfg(test)]
 use turso::Builder;
-use turso::{Database, Row, Value};
+use turso::Database;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20250101000000_create_contracts.sql"),
@@ -26,7 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260523000000_shard_memories_by_agent.sql"),
 ];
 
-/// Applies all Turso migrations to a database.
+/// Runs migrations.
 pub async fn run_turso_migrations(database: &Database) -> Result<(), StoreError> {
     let connection = database.connect()?;
 
@@ -37,49 +36,12 @@ pub async fn run_turso_migrations(database: &Database) -> Result<(), StoreError>
     Ok(())
 }
 
-pub(crate) fn text_column(row: &Row, index: usize) -> Result<String, StoreError> {
-    match row.get_value(index)? {
-        Value::Text(value) => Ok(value),
-        other => Err(StoreError::new(format!(
-            "expected text at column {index}, got {other:?}"
-        ))),
-    }
-}
-
-pub(crate) fn integer_column(row: &Row, index: usize) -> Result<i64, StoreError> {
-    match row.get_value(index)? {
-        Value::Integer(value) => Ok(value),
-        other => Err(StoreError::new(format!(
-            "expected integer at column {index}, got {other:?}"
-        ))),
-    }
-}
-
-pub(crate) fn optional_text_column(row: &Row, index: usize) -> Result<Option<String>, StoreError> {
-    match row.get_value(index)? {
-        Value::Null => Ok(None),
-        Value::Text(value) => Ok(Some(value)),
-        other => Err(StoreError::new(format!(
-            "expected text or null at column {index}, got {other:?}"
-        ))),
-    }
-}
-
-pub(crate) fn format_timestamp(time: DateTime<Utc>) -> String {
-    time.format("%Y-%m-%d %H:%M:%S").to_string()
-}
-
-pub(crate) fn parse_timestamp(value: &str) -> Result<DateTime<Utc>, StoreError> {
-    NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S")
-        .map(|naive| naive.and_utc())
-        .map_err(|error| StoreError::new(format!("invalid timestamp: {error}")))
-}
-
 #[cfg(test)]
 fn builder(path: &str) -> Builder {
     Builder::new_local(path).experimental_custom_types(true)
 }
 
+/// Creates a test database.
 #[cfg(test)]
 pub async fn create_test_database() -> Database {
     let database = builder(":memory:").build().await.unwrap();

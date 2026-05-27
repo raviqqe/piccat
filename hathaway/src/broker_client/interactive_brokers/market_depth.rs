@@ -1,14 +1,12 @@
 use super::notice::process_notice;
-use crate::{
-    MarketDepthOperation, MarketDepthSide, MarketDepthUpdate,
-    broker_client::{BrokerClientError, MarketDepthStream},
-};
+use crate::broker_client::{BrokerClientError, MarketDepthStream};
 use chrono::{DateTime, Utc};
 use futures::stream;
 use ibapi::{
     market_data::realtime::{MarketDepth, MarketDepthL2, MarketDepths},
     subscriptions::Subscription,
 };
+use mafty::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
 use rust_decimal::Decimal;
 
 pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDepthStream {
@@ -50,8 +48,8 @@ fn convert_market_depth(
     time: DateTime<Utc>,
 ) -> Result<MarketDepthUpdate, BrokerClientError> {
     Ok(MarketDepthUpdate::new(
-        depth.side.try_into()?,
-        depth.operation.try_into()?,
+        decode_market_depth_side(depth.side)?,
+        decode_market_depth_operation(depth.operation)?,
         depth.position.try_into()?,
         depth.price.try_into()?,
         Decimal::try_from(depth.size)?.try_into()?,
@@ -65,8 +63,8 @@ fn convert_market_depth_l2(
     time: DateTime<Utc>,
 ) -> Result<MarketDepthUpdate, BrokerClientError> {
     Ok(MarketDepthUpdate::new(
-        depth.side.try_into()?,
-        depth.operation.try_into()?,
+        decode_market_depth_side(depth.side)?,
+        decode_market_depth_operation(depth.operation)?,
         depth.position.try_into()?,
         depth.price.try_into()?,
         Decimal::try_from(depth.size)?.try_into()?,
@@ -75,32 +73,24 @@ fn convert_market_depth_l2(
     ))
 }
 
-impl TryFrom<i32> for MarketDepthSide {
-    type Error = BrokerClientError;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self::Ask),
-            1 => Ok(Self::Bid),
-            _ => Err(BrokerClientError::new(format!(
-                "invalid depth side: {value}",
-            ))),
-        }
+fn decode_market_depth_side(value: i32) -> Result<MarketDepthSide, BrokerClientError> {
+    match value {
+        0 => Ok(MarketDepthSide::Ask),
+        1 => Ok(MarketDepthSide::Bid),
+        _ => Err(BrokerClientError::new(format!(
+            "invalid depth side: {value}"
+        ))),
     }
 }
 
-impl TryFrom<i32> for MarketDepthOperation {
-    type Error = BrokerClientError;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self::Insert),
-            1 => Ok(Self::Update),
-            2 => Ok(Self::Delete),
-            _ => Err(BrokerClientError::new(format!(
-                "invalid depth operation: {value}",
-            ))),
-        }
+fn decode_market_depth_operation(value: i32) -> Result<MarketDepthOperation, BrokerClientError> {
+    match value {
+        0 => Ok(MarketDepthOperation::Insert),
+        1 => Ok(MarketDepthOperation::Update),
+        2 => Ok(MarketDepthOperation::Delete),
+        _ => Err(BrokerClientError::new(format!(
+            "invalid depth operation: {value}"
+        ))),
     }
 }
 
@@ -116,38 +106,38 @@ mod tests {
 
     #[test]
     fn convert_ask_side() {
-        assert_eq!(MarketDepthSide::try_from(0).unwrap(), MarketDepthSide::Ask);
+        assert_eq!(decode_market_depth_side(0).unwrap(), MarketDepthSide::Ask);
     }
 
     #[test]
     fn convert_bid_side() {
-        assert_eq!(MarketDepthSide::try_from(1).unwrap(), MarketDepthSide::Bid);
+        assert_eq!(decode_market_depth_side(1).unwrap(), MarketDepthSide::Bid);
     }
 
     #[test]
     fn reject_unknown_side() {
-        assert!(MarketDepthSide::try_from(2).is_err());
+        assert!(decode_market_depth_side(2).is_err());
     }
 
     #[test]
     fn convert_operations() {
         assert_eq!(
-            MarketDepthOperation::try_from(0).unwrap(),
+            decode_market_depth_operation(0).unwrap(),
             MarketDepthOperation::Insert,
         );
         assert_eq!(
-            MarketDepthOperation::try_from(1).unwrap(),
+            decode_market_depth_operation(1).unwrap(),
             MarketDepthOperation::Update,
         );
         assert_eq!(
-            MarketDepthOperation::try_from(2).unwrap(),
+            decode_market_depth_operation(2).unwrap(),
             MarketDepthOperation::Delete,
         );
     }
 
     #[test]
     fn reject_unknown_operation() {
-        assert!(MarketDepthOperation::try_from(7).is_err());
+        assert!(decode_market_depth_operation(7).is_err());
     }
 
     #[test]

@@ -1,10 +1,8 @@
 //! A total value calculator.
 
-use crate::{
-    Currency, Portfolio, PortfolioError,
-    broker::{Broker, BrokerError},
-};
+use crate::broker::{Broker, BrokerError};
 use alloc::{collections::BTreeMap, sync::Arc};
+use mafty::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -58,12 +56,14 @@ impl TotalValueCalculator {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ContractValue, Position, PriceTickStore, Tick, TickType, TursoBarStore,
-        TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-        TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        job::TransientJobProcessor, store::turso::create_test_database, timer::ClockTimer,
+        ContractStore, PriceTickStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        broker_client::StubBrokerClient, store::turso::create_test_database,
     };
     use chrono::Utc;
+    use mafty::{
+        ContractValue, Position, Tick, TickType, job::TransientJobProcessor, timer::ClockTimer,
+    };
 
     fn sample_aapl_contract() -> ContractValue {
         ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())

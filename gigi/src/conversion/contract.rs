@@ -1,6 +1,6 @@
 use super::{ConversionError, common::decode_currency};
 use crate::proto;
-use hathaway::Contract;
+use mafty::Contract;
 
 impl From<Contract> for proto::Contract {
     fn from(contract: Contract) -> Self {
@@ -32,7 +32,7 @@ impl TryFrom<proto::Contract> for Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hathaway::{ContractId, Currency};
+    use mafty::{ContractId, Currency};
 
     fn sample() -> Contract {
         Contract::restore(

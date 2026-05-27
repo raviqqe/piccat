@@ -1,6 +1,6 @@
 //! An external order.
 
-use crate::BrokerKind;
+use mafty::BrokerKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

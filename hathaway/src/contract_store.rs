@@ -9,8 +9,8 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresContractStore;
 pub use self::turso::TursoContractStore;
-use crate::{Contract, ContractId, ContractValue, store::StoreError};
 use async_trait::async_trait;
+use mafty::{Contract, ContractId, ContractValue, store::StoreError};
 
 /// A store for tradeable contracts.
 #[async_trait]

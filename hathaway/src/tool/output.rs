@@ -1,11 +1,12 @@
 //! A tool output.
 
 use super::{ToolError, ToolInput};
-use crate::{
-    ChatMessage, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, Memory,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, Portfolio,
-};
+use crate::{ChatMessage, Memory};
 use alloc::collections::BTreeMap;
+use mafty::{
+    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
+    OrderAnalysis, OrderFulfillment, Portfolio,
+};
 use rust_decimal::Decimal;
 use serde::Serialize;
 
@@ -207,19 +208,17 @@ pub struct OrderResultOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ContractId, OrderSide, OrderType, OrderValue, TimeInForce,
-        tool::{
-            ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
-            ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
-            MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
-            MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
-            MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-            OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
-        },
+    use crate::tool::{
+        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
+        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
     };
     use alloc::collections::BTreeSet;
     use core::time::Duration;
+    use mafty::{ContractId, OrderSide, OrderType, OrderValue, TimeInForce};
     use uuid::Uuid;
 
     fn sample_order() -> OrderValue {

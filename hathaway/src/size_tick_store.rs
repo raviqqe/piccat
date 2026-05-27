@@ -9,9 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresSizeTickStore;
 pub use self::turso::TursoSizeTickStore;
-use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{ContractId, Tick, TickType, store::StoreError};
 
 /// A size tick store.
 #[async_trait]

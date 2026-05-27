@@ -1,13 +1,11 @@
 //! A broker error.
 
-use crate::{
-    BarBuilderError, ContractId, ContractValue, JobError, PortfolioError, StoreError,
-    broker_client::BrokerClientError,
-};
+use crate::{BarBuilderError, broker_client::BrokerClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use mafty::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use tokio::task::JoinError;
 use uuid::Uuid;
 
@@ -131,6 +129,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mafty::Currency;
 
     #[test]
     fn display_bar_builder() {
@@ -167,7 +166,7 @@ mod tests {
         assert_eq!(
             BrokerError::ContractNotAvailable(ContractValue::new(
                 "AAPL".into(),
-                crate::Currency::Usd,
+                Currency::Usd,
                 "SMART".into(),
             ))
             .to_string(),

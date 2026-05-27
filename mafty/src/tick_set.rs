@@ -4,7 +4,7 @@ use crate::Tick;
 use rust_decimal::Decimal;
 
 /// A tick set.
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct TickSet {
     prices: Vec<Tick<Decimal>>,

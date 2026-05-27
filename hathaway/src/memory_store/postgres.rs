@@ -1,9 +1,10 @@
 //! A PostgreSQL memory store.
 
 use super::MemoryStore;
-use crate::{Memory, store::StoreError, timer::Timer};
+use crate::Memory;
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use mafty::{store::StoreError, timer::Timer};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
@@ -139,7 +140,8 @@ impl MemoryStore for PostgresMemoryStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::memory_store_tests, *};
-    use crate::{ClockTimer, postgres_test::create_pool};
+    use crate::postgres_test::create_pool;
+    use mafty::ClockTimer;
 
     memory_store_tests!(PostgresMemoryStore::new(
         create_pool().await,

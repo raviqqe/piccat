@@ -1,4 +1,5 @@
-use crate::{MarketDepth, broker_client::BrokerClientError};
+use crate::broker_client::BrokerClientError;
+use mafty::MarketDepth;
 use tokio::task::AbortHandle;
 
 pub struct MarketDepthSubscription {

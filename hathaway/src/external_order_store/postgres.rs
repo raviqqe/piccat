@@ -1,9 +1,10 @@
 //! A PostgreSQL external order store.
 
 use super::ExternalOrderStore;
-use crate::{ExternalOrder, store::StoreError, timer::Timer};
+use crate::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use mafty::{store::StoreError, timer::Timer};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
 use tracing::debug;
@@ -90,9 +91,8 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::external_order_store_tests, *};
-    use crate::{
-        ClockTimer, PostgresContractStore, PostgresTradeStore, postgres_test::create_pool,
-    };
+    use crate::{PostgresContractStore, PostgresTradeStore, postgres_test::create_pool};
+    use mafty::ClockTimer;
 
     external_order_store_tests!({
         let pool = create_pool().await;

@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A fulfillment of an order.
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct OrderFulfillment {
     price: Decimal,

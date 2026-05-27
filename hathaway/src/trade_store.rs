@@ -9,9 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresTradeStore;
 pub use self::turso::TursoTradeStore;
-use crate::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use uuid::Uuid;
 
 /// A trade store.

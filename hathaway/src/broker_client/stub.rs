@@ -1,10 +1,8 @@
 //! A stub broker client.
 
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
-use crate::{
-    BrokerKind, Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order,
-    OrderAnalysis, OrderValue, Position, TickSet,
-    broker_client::{MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream},
+use crate::broker_client::{
+    MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream,
 };
 use alloc::collections::{BTreeMap, VecDeque};
 use async_trait::async_trait;
@@ -14,6 +12,10 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use futures::{Stream, StreamExt, stream};
+use mafty::{
+    BrokerKind, Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order,
+    OrderAnalysis, OrderValue, Position, TickSet,
+};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use tokio::sync::Mutex;

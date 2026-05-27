@@ -6,9 +6,8 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{BrokerServer, BrokerService};
-use hathaway::{
-    Broker, Cache, ClockTimer, InteractiveBrokersBrokerClient, SecretStore, TransientJobProcessor,
-};
+use hathaway::{Broker, InteractiveBrokersBrokerClient};
+use mafty::{Cache, ClockTimer, SecretStore, TransientJobProcessor};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
 use tonic::transport::Server;
@@ -16,17 +15,11 @@ use tracing::{error, info};
 
 cfg_select! {
     feature = "postgres" => {
-        use hathaway::{
-            PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore,
-            PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore,
-        };
+        use hathaway::{PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
         use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
     }
     _ => {
-        use hathaway::{
-            TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-            TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
-        };
+        use hathaway::{TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
     }
 }
 
@@ -109,8 +102,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     // TODO Support paper accounts simultaneously.
 
     let secret_store = cfg_select! {
-        feature = "aws" => { hathaway::AwsSecretStore::try_new().await? }
-        _ => { hathaway::EnvironmentSecretStore::new() }
+        feature = "aws" => { mafty::AwsSecretStore::try_new().await? }
+        _ => { mafty::EnvironmentSecretStore::new() }
     };
 
     let timer = Arc::new(ClockTimer::new());
@@ -172,8 +165,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
-        feature = "valkey" => { Arc::new(hathaway::ValkeyCache::try_new(&arguments.valkey_url).await?) }
-        _ => { Arc::new(hathaway::MemoryCache::new()) }
+        feature = "valkey" => { Arc::new(mafty::ValkeyCache::try_new(&arguments.valkey_url).await?) }
+        _ => { Arc::new(mafty::MemoryCache::new()) }
     };
 
     let transient_job_processor = Arc::new(TransientJobProcessor::new());

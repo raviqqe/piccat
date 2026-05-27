@@ -9,8 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresChatStore;
 pub use self::turso::TursoChatStore;
-use crate::{ChatMessage, store::StoreError};
+use crate::ChatMessage;
 use async_trait::async_trait;
+use mafty::store::StoreError;
 use uuid::Uuid;
 
 /// A chat store.

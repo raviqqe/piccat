@@ -1,11 +1,11 @@
 //! A timer.
 
 mod clock;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 mod stub;
 
 pub use self::clock::ClockTimer;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 pub use self::stub::StubTimer;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

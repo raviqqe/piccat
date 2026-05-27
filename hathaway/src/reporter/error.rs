@@ -1,10 +1,11 @@
 //! A report error.
 
-use crate::{BrokerError, ContractId, ReportClientError, StoreError};
+use crate::{BrokerError, ReportClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use mafty::{ContractId, StoreError};
 
 /// A report error.
 #[derive(Debug, Eq, PartialEq)]

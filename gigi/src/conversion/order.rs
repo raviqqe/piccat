@@ -1,8 +1,9 @@
 use super::{ConversionError, common::decode_currency};
 use crate::proto;
-use hathaway::{
-    Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+use mafty::{
+    Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 impl From<OrderSide> for proto::OrderSide {
@@ -189,8 +190,8 @@ impl TryFrom<proto::OrderValue> for OrderValue {
 }
 
 fn encode_commission(
-    amount: rust_decimal::Decimal,
-    currency: hathaway::Currency,
+    amount: Decimal,
+    currency: Currency,
 ) -> Result<proto::Commission, ConversionError> {
     Ok(proto::Commission {
         amount: Some(amount.try_into()?),
@@ -198,9 +199,7 @@ fn encode_commission(
     })
 }
 
-fn decode_commission(
-    message: proto::Commission,
-) -> Result<(rust_decimal::Decimal, hathaway::Currency), ConversionError> {
+fn decode_commission(message: proto::Commission) -> Result<(Decimal, Currency), ConversionError> {
     Ok((
         message
             .amount
@@ -335,8 +334,7 @@ pub fn decode_completed_order_result(
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use hathaway::{ContractId, Currency};
-    use rust_decimal::Decimal;
+    use mafty::ContractId;
 
     mod order_side {
         use super::*;

@@ -1,10 +1,10 @@
 //! A PostgreSQL news store.
 
 use super::NewsStore;
-use crate::{ContractId, NewsArticle, store::StoreError, timer::Timer};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use mafty::{ContractId, NewsArticle, store::StoreError, timer::Timer};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
@@ -122,7 +122,8 @@ impl NewsStore for PostgresNewsStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::news_store_tests, *};
-    use crate::{ClockTimer, PostgresContractStore, postgres_test::create_pool};
+    use crate::{PostgresContractStore, postgres_test::create_pool};
+    use mafty::ClockTimer;
 
     news_store_tests!({
         let pool = create_pool().await;

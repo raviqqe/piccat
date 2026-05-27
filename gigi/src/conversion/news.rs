@@ -1,6 +1,6 @@
 use super::ConversionError;
 use crate::proto;
-use hathaway::NewsArticle;
+use mafty::NewsArticle;
 
 impl TryFrom<NewsArticle> for proto::NewsArticle {
     type Error = ConversionError;

@@ -12,11 +12,7 @@ use self::{
     order_result::convert_order_updates,
 };
 use super::{BrokerClient, BrokerClientError, ExternalOrder};
-use crate::{
-    BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
-    OrderValue, Position, Tick, TickSet, TimeInForce,
-    broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
-};
+use crate::broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream};
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -43,6 +39,10 @@ use ibapi::{
         order_builder::{limit_order, market_order},
     },
     subscriptions::Subscription,
+};
+use mafty::{
+    BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
+    OrderValue, Position, Tick, TickSet, TimeInForce,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -136,17 +136,17 @@ impl InteractiveBrokersBrokerClient {
 
         Ok(Order {
             account: self.account_id.clone(),
-            tif: time_in_force.into(),
+            tif: encode_time_in_force(time_in_force),
             what_if,
             ..match r#type {
                 OrderType::Limit { price } => limit_order(
-                    side.into(),
+                    encode_order_side(side),
                     quantity,
                     price.try_into().map_err(|error| {
                         BrokerClientError::new(format!("invalid limit price: {error}"))
                     })?,
                 ),
-                OrderType::Market => market_order(side.into(), quantity),
+                OrderType::Market => market_order(encode_order_side(side), quantity),
             }
         })
     }
@@ -166,7 +166,7 @@ impl InteractiveBrokersBrokerClient {
     fn convert_ticks(types: TickTypes) -> Result<TickSet, BrokerClientError> {
         macro_rules! try_tick_type {
             ($type:expr) => {
-                match $type.try_into() {
+                match decode_tick_type($type) {
                     Ok(tick_type) => tick_type,
                     Err(TickTypeError::Unsupported(tick_type)) => {
                         debug!(?tick_type, "skipping unsupported tick type");
@@ -220,7 +220,7 @@ impl InteractiveBrokersBrokerClient {
             }
             TickTypes::String(tick) if tick.tick_type == TickType::RtVolume => {
                 if let Some(vwap) = parse_realtime_volume_vwap(&tick.value)? {
-                    prices.push(Tick::new(crate::TickType::Vwap, vwap, now));
+                    prices.push(Tick::new(mafty::TickType::Vwap, vwap, now));
                 }
             }
             TickTypes::Price(_)
@@ -265,12 +265,8 @@ impl Display for TickTypeError {
 
 impl Error for TickTypeError {}
 
-impl TryFrom<&ibapi::contracts::Currency> for Currency {
-    type Error = CurrencyError;
-
-    fn try_from(currency: &ibapi::contracts::Currency) -> Result<Self, Self::Error> {
-        currency.to_string().parse()
-    }
+fn decode_currency(currency: &ibapi::contracts::Currency) -> Result<Currency, CurrencyError> {
+    currency.to_string().parse()
 }
 
 impl From<TickTypeError> for BrokerClientError {
@@ -279,40 +275,37 @@ impl From<TickTypeError> for BrokerClientError {
     }
 }
 
-impl TryFrom<TickType> for crate::TickType {
-    type Error = TickTypeError;
+const fn decode_tick_type(tick_type: TickType) -> Result<mafty::TickType, TickTypeError> {
+    use mafty::TickType as Domain;
 
-    fn try_from(tick_type: TickType) -> Result<Self, Self::Error> {
-        match tick_type {
-            TickType::Open | TickType::DelayedOpen => Ok(Self::Open),
-            TickType::High | TickType::DelayedHigh => Ok(Self::High),
-            TickType::Low | TickType::DelayedLow => Ok(Self::Low),
-            TickType::Close | TickType::DelayedClose => Ok(Self::Close),
-            TickType::Last
-            | TickType::LastSize
-            | TickType::DelayedLast
-            | TickType::DelayedLastSize => Ok(Self::Last),
-            TickType::Bid | TickType::BidSize | TickType::DelayedBid | TickType::DelayedBidSize => {
-                Ok(Self::Bid)
-            }
-            TickType::Ask | TickType::AskSize | TickType::DelayedAsk | TickType::DelayedAskSize => {
-                Ok(Self::Ask)
-            }
-            TickType::High13Week => Ok(Self::ThirteenWeekHigh),
-            TickType::Low13Week => Ok(Self::ThirteenWeekLow),
-            TickType::High26Week => Ok(Self::TwentySixWeekHigh),
-            TickType::Low26Week => Ok(Self::TwentySixWeekLow),
-            TickType::High52Week => Ok(Self::FiftyTwoWeekHigh),
-            TickType::Low52Week => Ok(Self::FiftyTwoWeekLow),
-            TickType::Volume | TickType::DelayedVolume => Ok(Self::Volume),
-            TickType::AvgVolume => Ok(Self::AverageVolume),
-            TickType::OptionHistoricalVol => Ok(Self::HistoricalVolatility),
-            TickType::OptionImpliedVol => Ok(Self::ImpliedVolatility),
-            TickType::ShortTermVolume3Min => Ok(Self::ThreeMinuteVolume),
-            TickType::ShortTermVolume5Min => Ok(Self::FiveMinuteVolume),
-            TickType::ShortTermVolume10Min => Ok(Self::TenMinuteVolume),
-            _ => Err(TickTypeError::Unsupported(tick_type)),
+    match tick_type {
+        TickType::Open | TickType::DelayedOpen => Ok(Domain::Open),
+        TickType::High | TickType::DelayedHigh => Ok(Domain::High),
+        TickType::Low | TickType::DelayedLow => Ok(Domain::Low),
+        TickType::Close | TickType::DelayedClose => Ok(Domain::Close),
+        TickType::Last | TickType::LastSize | TickType::DelayedLast | TickType::DelayedLastSize => {
+            Ok(Domain::Last)
         }
+        TickType::Bid | TickType::BidSize | TickType::DelayedBid | TickType::DelayedBidSize => {
+            Ok(Domain::Bid)
+        }
+        TickType::Ask | TickType::AskSize | TickType::DelayedAsk | TickType::DelayedAskSize => {
+            Ok(Domain::Ask)
+        }
+        TickType::High13Week => Ok(Domain::ThirteenWeekHigh),
+        TickType::Low13Week => Ok(Domain::ThirteenWeekLow),
+        TickType::High26Week => Ok(Domain::TwentySixWeekHigh),
+        TickType::Low26Week => Ok(Domain::TwentySixWeekLow),
+        TickType::High52Week => Ok(Domain::FiftyTwoWeekHigh),
+        TickType::Low52Week => Ok(Domain::FiftyTwoWeekLow),
+        TickType::Volume | TickType::DelayedVolume => Ok(Domain::Volume),
+        TickType::AvgVolume => Ok(Domain::AverageVolume),
+        TickType::OptionHistoricalVol => Ok(Domain::HistoricalVolatility),
+        TickType::OptionImpliedVol => Ok(Domain::ImpliedVolatility),
+        TickType::ShortTermVolume3Min => Ok(Domain::ThreeMinuteVolume),
+        TickType::ShortTermVolume5Min => Ok(Domain::FiveMinuteVolume),
+        TickType::ShortTermVolume10Min => Ok(Domain::TenMinuteVolume),
+        _ => Err(TickTypeError::Unsupported(tick_type)),
     }
 }
 
@@ -343,7 +336,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .map(|details| {
                 Ok(ContractValue::new(
                     details.contract.symbol.to_string(),
-                    (&details.contract.currency).try_into()?,
+                    decode_currency(&details.contract.currency)?,
                     details.contract.exchange.to_string(),
                 ))
             })
@@ -416,7 +409,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                     positions.insert(
                         ContractValue::new(
                             contract.symbol.to_string(),
-                            (&contract.currency).try_into()?,
+                            decode_currency(&contract.currency)?,
                             contract.exchange.to_string(),
                         ),
                         Position::new(
@@ -434,7 +427,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        contract: &crate::Contract,
+        contract: &mafty::Contract,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
         BrokerClientError,
@@ -468,7 +461,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn subscribe_market_depth(
         &self,
-        contract: &crate::Contract,
+        contract: &mafty::Contract,
         levels: usize,
     ) -> Result<MarketDepthStream, BrokerClientError> {
         debug!(
@@ -501,7 +494,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn subscribe_contract_news(
         &self,
-        contract: &crate::Contract,
+        contract: &mafty::Contract,
     ) -> Result<NewsArticleStream, BrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -526,8 +519,8 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
 
     async fn submit_order(
         &self,
-        order: &crate::Order,
-        contract: &crate::Contract,
+        order: &mafty::Order,
+        contract: &mafty::Contract,
     ) -> Result<ExternalOrder, BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
@@ -637,7 +630,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn analyze_order(
         &self,
         order: &OrderValue,
-        contract: &crate::Contract,
+        contract: &mafty::Contract,
     ) -> Result<OrderAnalysis, BrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
@@ -661,7 +654,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     }
 }
 
-fn build_contract(contract: &crate::Contract) -> Contract {
+fn build_contract(contract: &mafty::Contract) -> Contract {
     // We ignore exchanges specified in orders for smart routing by IB.
     Contract::stock(contract.symbol())
         .in_currency(contract.currency().to_string())
@@ -717,22 +710,18 @@ async fn wait_for_analysis(
     )))
 }
 
-impl From<OrderSide> for Action {
-    fn from(side: OrderSide) -> Self {
-        match side {
-            OrderSide::Buy => Self::Buy,
-            OrderSide::Sell => Self::Sell,
-        }
+const fn encode_order_side(side: OrderSide) -> Action {
+    match side {
+        OrderSide::Buy => Action::Buy,
+        OrderSide::Sell => Action::Sell,
     }
 }
 
-impl From<TimeInForce> for IbTimeInForce {
-    fn from(time_in_force: TimeInForce) -> Self {
-        match time_in_force {
-            TimeInForce::Day => Self::Day,
-            TimeInForce::FillOrKill => Self::FillOrKill,
-            TimeInForce::ImmediateOrCancel => Self::ImmediateOrCancel,
-        }
+const fn encode_time_in_force(time_in_force: TimeInForce) -> IbTimeInForce {
+    match time_in_force {
+        TimeInForce::Day => IbTimeInForce::Day,
+        TimeInForce::FillOrKill => IbTimeInForce::FillOrKill,
+        TimeInForce::ImmediateOrCancel => IbTimeInForce::ImmediateOrCancel,
     }
 }
 
@@ -766,87 +755,102 @@ mod tests {
 
     #[test]
     fn convert_buy_side() {
-        assert!(matches!(Into::<Action>::into(OrderSide::Buy), Action::Buy));
+        assert!(matches!(encode_order_side(OrderSide::Buy), Action::Buy));
     }
 
     #[test]
     fn convert_sell_side() {
-        assert!(matches!(
-            Into::<Action>::into(OrderSide::Sell),
-            Action::Sell
-        ));
+        assert!(matches!(encode_order_side(OrderSide::Sell), Action::Sell));
     }
 
     #[test]
     fn convert_price_tick() {
-        assert_eq!(TickType::Open.try_into(), Ok(crate::TickType::Open),);
+        assert_eq!(decode_tick_type(TickType::Open), Ok(mafty::TickType::Open),);
     }
 
     #[test]
     fn convert_size_tick() {
-        assert_eq!(TickType::Volume.try_into(), Ok(crate::TickType::Volume),);
         assert_eq!(
-            TickType::AvgVolume.try_into(),
-            Ok(crate::TickType::AverageVolume),
-        );
-        assert_eq!(TickType::LastSize.try_into(), Ok(crate::TickType::Last),);
-        assert_eq!(
-            TickType::ShortTermVolume3Min.try_into(),
-            Ok(crate::TickType::ThreeMinuteVolume),
+            decode_tick_type(TickType::Volume),
+            Ok(mafty::TickType::Volume),
         );
         assert_eq!(
-            TickType::ShortTermVolume5Min.try_into(),
-            Ok(crate::TickType::FiveMinuteVolume),
+            decode_tick_type(TickType::AvgVolume),
+            Ok(mafty::TickType::AverageVolume),
         );
         assert_eq!(
-            TickType::ShortTermVolume10Min.try_into(),
-            Ok(crate::TickType::TenMinuteVolume),
+            decode_tick_type(TickType::LastSize),
+            Ok(mafty::TickType::Last),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::ShortTermVolume3Min),
+            Ok(mafty::TickType::ThreeMinuteVolume),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::ShortTermVolume5Min),
+            Ok(mafty::TickType::FiveMinuteVolume),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::ShortTermVolume10Min),
+            Ok(mafty::TickType::TenMinuteVolume),
         );
     }
 
     #[test]
     fn convert_generic_tick() {
         assert_eq!(
-            TickType::OptionHistoricalVol.try_into(),
-            Ok(crate::TickType::HistoricalVolatility),
+            decode_tick_type(TickType::OptionHistoricalVol),
+            Ok(mafty::TickType::HistoricalVolatility),
         );
         assert_eq!(
-            TickType::OptionImpliedVol.try_into(),
-            Ok(crate::TickType::ImpliedVolatility),
+            decode_tick_type(TickType::OptionImpliedVol),
+            Ok(mafty::TickType::ImpliedVolatility),
         );
     }
 
     #[test]
     fn convert_delayed_tick() {
-        assert_eq!(TickType::DelayedOpen.try_into(), Ok(crate::TickType::Open));
         assert_eq!(
-            TickType::DelayedClose.try_into(),
-            Ok(crate::TickType::Close),
-        );
-        assert_eq!(TickType::DelayedBid.try_into(), Ok(crate::TickType::Bid));
-        assert_eq!(TickType::DelayedAsk.try_into(), Ok(crate::TickType::Ask));
-        assert_eq!(TickType::DelayedLast.try_into(), Ok(crate::TickType::Last));
-        assert_eq!(
-            TickType::DelayedBidSize.try_into(),
-            Ok(crate::TickType::Bid),
+            decode_tick_type(TickType::DelayedOpen),
+            Ok(mafty::TickType::Open)
         );
         assert_eq!(
-            TickType::DelayedAskSize.try_into(),
-            Ok(crate::TickType::Ask),
+            decode_tick_type(TickType::DelayedClose),
+            Ok(mafty::TickType::Close),
         );
         assert_eq!(
-            TickType::DelayedLastSize.try_into(),
-            Ok(crate::TickType::Last),
+            decode_tick_type(TickType::DelayedBid),
+            Ok(mafty::TickType::Bid)
         );
         assert_eq!(
-            TickType::DelayedVolume.try_into(),
-            Ok(crate::TickType::Volume),
+            decode_tick_type(TickType::DelayedAsk),
+            Ok(mafty::TickType::Ask)
+        );
+        assert_eq!(
+            decode_tick_type(TickType::DelayedLast),
+            Ok(mafty::TickType::Last)
+        );
+        assert_eq!(
+            decode_tick_type(TickType::DelayedBidSize),
+            Ok(mafty::TickType::Bid),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::DelayedAskSize),
+            Ok(mafty::TickType::Ask),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::DelayedLastSize),
+            Ok(mafty::TickType::Last),
+        );
+        assert_eq!(
+            decode_tick_type(TickType::DelayedVolume),
+            Ok(mafty::TickType::Volume),
         );
     }
 
     #[test]
     fn reject_unknown_tick() {
-        assert!(crate::TickType::try_from(TickType::Halted).is_err());
+        assert!(decode_tick_type(TickType::Halted).is_err());
     }
 
     mod realtime_volume {
@@ -902,7 +906,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(ticks.prices().len(), 1);
-            assert_eq!(ticks.prices()[0].r#type(), crate::TickType::Vwap);
+            assert_eq!(ticks.prices()[0].r#type(), mafty::TickType::Vwap);
             assert_eq!(ticks.prices()[0].value(), Decimal::new(15005, 2));
             assert!(ticks.sizes().is_empty());
         }
@@ -924,8 +928,8 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
-        use crate::{ContractId, MemoryCache};
         use futures::StreamExt;
+        use mafty::{ContractId, MemoryCache};
         use tokio::time::timeout;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
@@ -979,7 +983,7 @@ mod tests {
         async fn subscribe_market_data_stream() {
             let client = create_client(102).await;
             let mut stream = client
-                .subscribe_market_data(&crate::Contract::restore(
+                .subscribe_market_data(&mafty::Contract::restore(
                     ContractId::new(0),
                     "AAPL".into(),
                     Currency::Usd,

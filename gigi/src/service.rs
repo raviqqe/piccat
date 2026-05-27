@@ -8,7 +8,8 @@ use crate::{
     proto,
 };
 use alloc::sync::Arc;
-use hathaway::{Broker, OrderValue};
+use hathaway::Broker;
+use mafty::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 
 /// A broker service.
@@ -467,7 +468,8 @@ mod tests {
     use super::*;
     use crate::{proto::broker_server::Broker as _, test::*};
     use chrono::Utc;
-    use hathaway::{Currency, OrderAnalysis, OrderFulfillment, OrderType, TradeStore};
+    use hathaway::TradeStore;
+    use mafty::{Currency, OrderAnalysis, OrderFulfillment, OrderType};
     use rust_decimal::Decimal;
     use uuid::Uuid;
 

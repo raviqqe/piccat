@@ -1,7 +1,4 @@
-use crate::{
-    NewsArticle,
-    broker_client::{BrokerClientError, NewsArticleStream},
-};
+use crate::broker_client::{BrokerClientError, NewsArticleStream};
 use alloc::{collections::BTreeSet, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::DateTime;
@@ -12,6 +9,7 @@ use ibapi::{
     news::{ArticleType, NewsArticle as IbNewsArticle},
     subscriptions::Subscription,
 };
+use mafty::NewsArticle;
 use tokio::task::spawn_blocking;
 use tracing::debug;
 

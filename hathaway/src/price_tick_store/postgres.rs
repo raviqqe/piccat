@@ -1,10 +1,10 @@
 //! A PostgreSQL price tick store.
 
 use super::PriceTickStore;
-use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
+use mafty::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Row};
 

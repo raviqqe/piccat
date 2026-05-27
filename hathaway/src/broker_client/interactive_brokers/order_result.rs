@@ -1,14 +1,12 @@
-use crate::{
-    Cache, Currency, OrderFulfillment,
-    broker_client::{
-        BrokerClientError, OrderResultEntry,
-        interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
-    },
+use crate::broker_client::{
+    BrokerClientError, OrderResultEntry,
+    interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
 };
 use alloc::sync::Arc;
 use core::time::Duration;
 use futures::{Stream, stream};
 use ibapi::{messages::Notice, orders::OrderUpdate, subscriptions::Subscription};
+use mafty::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 
@@ -286,10 +284,10 @@ pub fn convert_order_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemoryCache;
     use ibapi::orders::{
         CommissionReport, Execution, ExecutionData, Order, OrderData, OrderState, OrderStatus,
     };
+    use mafty::MemoryCache;
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_ACCOUNT_ID: &str = "DU0000000";

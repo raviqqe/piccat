@@ -1,9 +1,7 @@
 macro_rules! external_order_store_tests {
     ($create_stores:expr) => {
-        use crate::{
-            BrokerKind, ContractStore, ContractValue, Currency, ExternalOrder, ExternalOrderStore,
-            OrderSide, OrderType, OrderValue, TimeInForce, TradeStore,
-        };
+        use crate::{ContractStore, ExternalOrder, ExternalOrderStore, TradeStore};
+        use mafty::{BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce};
         use rust_decimal::Decimal;
         use serde_json::json;
         use uuid::Uuid;

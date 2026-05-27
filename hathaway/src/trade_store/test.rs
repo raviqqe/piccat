@@ -1,10 +1,11 @@
 macro_rules! trade_store_tests {
     ($create_stores:expr) => {
-        use crate::{
-            ContractStore, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-            OrderValue, TimeInForce, TradeStore,
-        };
+        use crate::{ContractStore, TradeStore};
         use chrono::Utc;
+        use mafty::{
+            ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,
+            TimeInForce,
+        };
         use rust_decimal::Decimal;
         use uuid::Uuid;
 

@@ -9,8 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresExternalOrderStore;
 pub use self::turso::TursoExternalOrderStore;
-use crate::{ExternalOrder, store::StoreError};
+use crate::ExternalOrder;
 use async_trait::async_trait;
+use mafty::store::StoreError;
 use uuid::Uuid;
 
 /// An external order store.

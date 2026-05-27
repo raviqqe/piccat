@@ -13,6 +13,7 @@ chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 futures = "0.3.32"
 hathaway = { path = "../hathaway" }
+mafty = { path = "../mafty" }
 opentelemetry = "0.32.0"
 prost = "0.14.3"
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
@@ -66,9 +67,9 @@ tonic-prost-build = "0.14.5"
 
 [features]
 default = []
-aws = ["hathaway/aws"]
-postgres = ["dep:sqlx", "hathaway/postgres"]
-valkey = ["hathaway/valkey"]
+aws = ["hathaway/aws", "mafty/aws"]
+postgres = ["dep:sqlx", "hathaway/postgres", "mafty/postgres"]
+valkey = ["hathaway/valkey", "mafty/valkey"]
 
 [lints]
 workspace = true

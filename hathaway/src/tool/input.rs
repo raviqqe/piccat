@@ -1,8 +1,8 @@
 //! A tool input.
 
-use crate::{ContractId, Currency, OrderValue, TickType};
 use alloc::collections::BTreeSet;
 use core::time::Duration;
+use mafty::{ContractId, Currency, OrderValue, TickType};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -266,7 +266,7 @@ pub struct MemoryRecallInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{OrderType, TimeInForce};
+    use mafty::{OrderType, TimeInForce};
 
     #[test]
     fn deserialize_submit_order_market() {

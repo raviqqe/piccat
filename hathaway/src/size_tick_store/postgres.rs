@@ -1,10 +1,10 @@
 //! A PostgreSQL size tick store.
 
 use super::SizeTickStore;
-use crate::{ContractId, Tick, TickType, store::StoreError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
+use mafty::{ContractId, Tick, TickType, store::StoreError};
 use sqlx::{PgPool, Row};
 
 /// A size tick store by PostgreSQL.

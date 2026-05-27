@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use core::time::Duration;
 use tokio::sync::Mutex;
 
+/// A stub timer.
 #[derive(Debug)]
 pub struct StubTimer {
     times: Mutex<Vec<DateTime<Utc>>>,
@@ -11,6 +12,7 @@ pub struct StubTimer {
 }
 
 impl StubTimer {
+    /// Creates a stub timer.
     pub fn new(times: Vec<DateTime<Utc>>) -> Self {
         Self {
             times: Mutex::new(times),
@@ -18,6 +20,7 @@ impl StubTimer {
         }
     }
 
+    /// Returns the recorded sleep durations.
     pub async fn sleep_durations(&self) -> Vec<Duration> {
         self.sleep_durations.lock().await.clone()
     }

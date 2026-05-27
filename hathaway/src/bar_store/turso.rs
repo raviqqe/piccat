@@ -1,15 +1,16 @@
 //! A Turso bar store.
 
 use super::BarStore;
-use crate::{
-    Bar, BarInterval, ContractId,
+use crate::{Bar, BarInterval};
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use mafty::{
+    ContractId,
     store::{
         StoreError,
         turso::{format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use turso::{Database, Row, Value};
 
 /// A bar store by Turso.
