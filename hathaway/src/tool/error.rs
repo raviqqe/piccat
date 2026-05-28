@@ -1,10 +1,10 @@
 //! A tool error.
 
-use crate::broker::BrokerError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use gigi::ClientError;
 use mafty::{JobError, store::StoreError};
 use serde::Serialize;
 use uuid::Uuid;
@@ -60,8 +60,8 @@ impl Display for ToolError {
 
 impl Error for ToolError {}
 
-impl From<BrokerError> for ToolError {
-    fn from(error: BrokerError) -> Self {
+impl From<ClientError> for ToolError {
+    fn from(error: ClientError) -> Self {
         Self::Broker(error.to_string())
     }
 }

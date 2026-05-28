@@ -5,8 +5,7 @@ extern crate alloc;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
-use gigi::{BrokerServer, BrokerService};
-use hathaway::{Broker, InteractiveBrokersBrokerClient};
+use gigi::{BrokerServer, BrokerService, InteractiveBrokersBrokerClient, LocalBroker};
 use mafty::{Cache, ClockTimer, SecretStore, TransientJobProcessor};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
@@ -15,11 +14,11 @@ use tracing::{error, info};
 
 cfg_select! {
     feature = "postgres" => {
-        use hathaway::{PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
+        use gigi::{PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
         use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
     }
     _ => {
-        use hathaway::{TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
+        use gigi::{TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
     }
 }
 
@@ -45,7 +44,7 @@ struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]
     port: u16,
-    /// The TWS or IB Gateway address (host:port).
+    /// The IB Gateway address.
     #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
     ib_gateway_address: String,
     /// The TWS API client ID.
@@ -54,7 +53,7 @@ struct Arguments {
     /// Whether Nagle's algorithm is enabled on the TWS API connection.
     #[arg(long, env, default_value_t = false)]
     ib_nagle: bool,
-    /// News provider codes to subscribe to via the TWS API.
+    /// IB news provider codes.
     #[arg(long, env, value_delimiter = ',')]
     ib_news_providers: Vec<String>,
     /// The PostgreSQL database URL.
@@ -65,7 +64,7 @@ struct Arguments {
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
-    /// The Valkey or Redis URL.
+    /// The Valkey URL.
     #[cfg(feature = "valkey")]
     #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
     valkey_url: String,
@@ -96,7 +95,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    // TODO Move in SQL migration scripts and run migrations here.
     // TODO Implement observability.
     // TODO Use TLS.
     // TODO Support paper accounts simultaneously.
@@ -129,7 +127,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             })
             .await?;
 
-            match sqlx::migrate!("../hathaway/migrations/postgres").run(&pool).await {
+            match sqlx::migrate!("migrations/postgres").run(&pool).await {
                 Ok(()) | Err(MigrateError::VersionMissing(_)) => {}
                 Err(error) => return Err(error.into()),
             }
@@ -178,7 +176,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let broker = Arc::new(
-        Broker::try_new(
+        LocalBroker::try_new(
             Arc::new(
                 InteractiveBrokersBrokerClient::try_new(
                     &arguments.ib_gateway_address,

@@ -1,17 +1,18 @@
 //! A report error.
 
-use crate::{BrokerError, ReportClientError};
+use crate::ReportClientError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use gigi::ClientError;
 use mafty::{ContractId, StoreError};
 
 /// A report error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub enum ReportError {
-    /// A broker error.
-    Broker(BrokerError),
+    /// A broker client error.
+    Broker(ClientError),
     /// A report client error.
     Client(ReportClientError),
     /// A contract not found.
@@ -33,8 +34,8 @@ impl Display for ReportError {
 
 impl Error for ReportError {}
 
-impl From<BrokerError> for ReportError {
-    fn from(error: BrokerError) -> Self {
+impl From<ClientError> for ReportError {
+    fn from(error: ClientError) -> Self {
         Self::Broker(error)
     }
 }
@@ -54,14 +55,6 @@ impl From<StoreError> for ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn display_broker() {
-        assert_eq!(
-            ReportError::Broker(BrokerError::OrderNotFound(uuid::Uuid::nil())).to_string(),
-            format!("broker: order {} not found", uuid::Uuid::nil()),
-        );
-    }
 
     #[test]
     fn display_client() {

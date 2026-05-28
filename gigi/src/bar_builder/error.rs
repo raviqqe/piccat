@@ -1,6 +1,6 @@
 //! A bar builder error.
 
-use crate::BarIntervalError;
+use crate::bar_interval::BarIntervalError;
 use chrono::{DateTime, Utc};
 use core::{
     error::Error,

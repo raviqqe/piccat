@@ -1,6 +1,6 @@
 macro_rules! contract_store_tests {
     ($create_store:expr) => {
-        use crate::ContractStore;
+        use crate::contract_store::ContractStore;
         use mafty::{ContractId, ContractValue, Currency};
 
         #[tokio::test]

@@ -1,20 +1,21 @@
 //! Error types.
 
-use crate::{AiClientError, BrokerError, reporter::ReportError};
+use crate::{AiClientError, reporter::ReportError};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
 };
+use gigi::ClientError;
 use mafty::{CacheError, JobError, PortfolioError, SecretError, StoreError};
 use rust_decimal::Decimal;
 
 /// An error.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Error {
     /// An AI client error.
     Ai(AiClientError),
-    /// A broker error.
-    Broker(BrokerError),
+    /// A broker client error.
+    Broker(ClientError),
     /// A cache error.
     Cache(CacheError),
     /// A decimal error.
@@ -112,8 +113,8 @@ impl From<AiClientError> for Error {
     }
 }
 
-impl From<BrokerError> for Error {
-    fn from(error: BrokerError) -> Self {
+impl From<ClientError> for Error {
+    fn from(error: ClientError) -> Self {
         Self::Broker(error)
     }
 }

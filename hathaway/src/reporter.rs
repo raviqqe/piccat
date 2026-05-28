@@ -6,8 +6,7 @@ mod error;
 
 pub use self::error::ReportError;
 use crate::{
-    Error, Memory, TotalValueCalculator, broker::Broker, memory_store::MemoryStore,
-    report_client::ReportClient,
+    Error, Memory, TotalValueCalculator, memory_store::MemoryStore, report_client::ReportClient,
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +22,7 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
+use gigi::Broker;
 use mafty::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ const INITIAL_REPORT_DELAY: Duration = Duration::from_hours(1);
 
 /// A reporter.
 pub struct Reporter {
-    broker: Arc<Broker>,
+    broker: Arc<dyn Broker + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
     report_client: Arc<dyn ReportClient + Send + Sync>,
@@ -53,7 +53,7 @@ impl Reporter {
     /// Creates a reporter.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
-        broker: Arc<Broker>,
+        broker: Arc<dyn Broker + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
         report_client: Arc<dyn ReportClient + Send + Sync>,
@@ -123,7 +123,7 @@ impl Reporter {
             .send(&build_report(
                 now,
                 self.interval,
-                self.broker.paper(),
+                self.broker.paper().await?,
                 &portfolio,
                 &contracts,
                 &self.total_value_calculator.total_values(&portfolio).await?,
@@ -476,99 +476,61 @@ fn serialize_options() -> Options<'static> {
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, PriceTickStore, TradeStore, TursoBarStore, TursoContractStore,
-        TursoExternalOrderStore, TursoMemoryStore, TursoNewsStore, TursoPriceTickStore,
-        TursoSizeTickStore, TursoTradeStore, broker_client::StubBrokerClient,
-        report_client::StubReportClient, store::turso::create_test_database,
+        TursoMemoryStore, report_client::StubReportClient, store::turso::create_test_database,
     };
-    use alloc::collections::BTreeSet;
-    use mafty::{
-        ContractValue, OrderSide, OrderType, OrderValue, Position, StubTimer, Tick, TickType,
-        TimeInForce, TransientJobProcessor,
-    };
+    use gigi::StubBrokerClient;
+    use mafty::{OrderSide, OrderType, Position, StubTimer, TimeInForce};
+
+    const AAPL_ID: ContractId = ContractId::new(1);
+    const MSFT_ID: ContractId = ContractId::new(2);
+
+    fn aapl_contract() -> Contract {
+        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+    }
+
+    fn msft_contract() -> Contract {
+        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+    }
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
-    fn sample_aapl_contract() -> ContractValue {
-        ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
-    }
-
-    fn sample_msft_contract() -> ContractValue {
-        ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into())
-    }
-
-    fn sample_positions() -> BTreeMap<ContractValue, Position> {
+    fn sample_positions() -> BTreeMap<ContractId, Position> {
         [(
-            sample_aapl_contract(),
+            AAPL_ID,
             Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
 
+    fn msft_order(side: OrderSide) -> Order {
+        Order::restore(
+            uuid::Uuid::nil(),
+            MSFT_ID,
+            side,
+            OrderType::Market,
+            Decimal::new(if matches!(side, OrderSide::Buy) { 5 } else { 3 }, 0),
+            TimeInForce::FillOrKill,
+            false,
+            DateTime::parse_from_rfc3339("2026-05-15T10:00:00Z")
+                .unwrap()
+                .into(),
+        )
+    }
+
     struct Fixture {
         reporter: Reporter,
         report_client: Arc<StubReportClient>,
-        trade_store: Arc<TursoTradeStore>,
         memory_store: Arc<TursoMemoryStore>,
-        contract_store: Arc<TursoContractStore>,
     }
 
-    async fn create_fixture(
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
-        interval: Duration,
-    ) -> Fixture {
-        let database = create_test_database().await;
-        let contract_store = Arc::new(TursoContractStore::new(database.clone()));
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
-
-        let mut contract_ids = BTreeSet::new();
-        for value in positions.keys() {
-            contract_ids.insert(contract_store.create(value).await.unwrap().id());
-        }
-
+    async fn create_fixture(stub: StubBrokerClient, interval: Duration) -> Fixture {
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-                contract_store.clone(),
-                price_tick_store.clone(),
-                size_tick_store,
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        for &contract_id in &contract_ids {
-            price_tick_store
-                .create(
-                    contract_id,
-                    &[Tick::new(
-                        TickType::Last,
-                        Decimal::new(16000, 2),
-                        Utc::now(),
-                    )],
-                )
-                .await
-                .unwrap();
-        }
-
+        let database = create_test_database().await;
+        let memory_store = Arc::new(TursoMemoryStore::new(database, timer.clone()));
         let report_client = Arc::new(StubReportClient::new());
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
 
         Fixture {
             reporter: Reporter::new(
@@ -576,22 +538,21 @@ mod tests {
                 Arc::new(TotalValueCalculator::new(broker)),
                 memory_store.clone(),
                 report_client.clone(),
-                timer.clone(),
+                timer,
                 interval,
                 ["alpha".into()].into(),
             ),
             report_client,
-            trade_store,
             memory_store,
-            contract_store,
         }
     }
 
     #[tokio::test]
     async fn send_report_with_empty_portfolio() {
         let fixture = create_fixture(
-            Default::default(),
-            Default::default(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -608,8 +569,10 @@ mod tests {
     #[tokio::test]
     async fn send_report_with_positions_and_cash() {
         let fixture = create_fixture(
-            sample_cash(),
-            sample_positions(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_contracts(vec![aapl_contract()]),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -627,48 +590,22 @@ mod tests {
     #[tokio::test]
     async fn include_order_fulfillment_in_report() {
         let fixture = create_fixture(
-            sample_cash(),
-            sample_positions(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_contracts(vec![aapl_contract(), msft_contract()])
+                .with_order_results(vec![(
+                    msft_order(OrderSide::Buy),
+                    Ok(OrderFulfillment::new(
+                        Decimal::new(30000, 2),
+                        Decimal::new(5, 0),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
+                )]),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
-
-        let contract_id = fixture
-            .contract_store
-            .create(&sample_msft_contract())
-            .await
-            .unwrap()
-            .id();
-
-        let order = fixture
-            .trade_store
-            .create_order(
-                &OrderValue::new(
-                    contract_id,
-                    OrderSide::Buy,
-                    OrderType::Market,
-                    Decimal::new(5, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                "earnings momentum",
-                false,
-            )
-            .await
-            .unwrap();
-
-        fixture
-            .trade_store
-            .update_order_result(
-                order.id(),
-                &Ok(OrderFulfillment::new(
-                    Decimal::new(30000, 2),
-                    Decimal::new(5, 0),
-                    Decimal::new(125, 2),
-                    Currency::Usd,
-                )),
-            )
-            .await
-            .unwrap();
 
         fixture.reporter.report().await.unwrap();
 
@@ -682,40 +619,17 @@ mod tests {
     #[tokio::test]
     async fn include_order_failure_in_report() {
         let fixture = create_fixture(
-            sample_cash(),
-            sample_positions(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_contracts(vec![aapl_contract(), msft_contract()])
+                .with_order_results(vec![(
+                    msft_order(OrderSide::Sell),
+                    Err("insufficient liquidity".into()),
+                )]),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
-
-        let contract_id = fixture
-            .contract_store
-            .create(&sample_msft_contract())
-            .await
-            .unwrap()
-            .id();
-
-        let order = fixture
-            .trade_store
-            .create_order(
-                &OrderValue::new(
-                    contract_id,
-                    OrderSide::Sell,
-                    OrderType::Market,
-                    Decimal::new(3, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                "exit before earnings",
-                false,
-            )
-            .await
-            .unwrap();
-
-        fixture
-            .trade_store
-            .update_order_result(order.id(), &Err("insufficient liquidity".into()))
-            .await
-            .unwrap();
 
         fixture.reporter.report().await.unwrap();
 
@@ -728,8 +642,9 @@ mod tests {
     #[tokio::test]
     async fn include_memories_in_report() {
         let fixture = create_fixture(
-            Default::default(),
-            Default::default(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -752,8 +667,9 @@ mod tests {
     #[tokio::test]
     async fn report_no_memories_fallback() {
         let fixture = create_fixture(
-            Default::default(),
-            Default::default(),
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;

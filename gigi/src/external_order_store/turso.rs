@@ -1,7 +1,7 @@
 //! A Turso external order store.
 
 use super::ExternalOrderStore;
-use crate::ExternalOrder;
+use crate::broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use mafty::{

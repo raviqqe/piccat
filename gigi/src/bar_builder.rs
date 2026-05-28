@@ -3,7 +3,7 @@
 mod error;
 
 pub use self::error::BarBuilderError;
-use crate::{Bar, BarInterval};
+use crate::{bar::Bar, bar_interval::BarInterval};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
@@ -22,11 +22,6 @@ impl BarBuilder {
             current: None,
             last_time: None,
         }
-    }
-
-    /// Returns an interval.
-    pub const fn interval(&self) -> BarInterval {
-        self.interval
     }
 
     /// Updates itself with a trade.

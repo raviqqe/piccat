@@ -1,6 +1,6 @@
 //! A broker error.
 
-use crate::{BarBuilderError, broker_client::BrokerClientError};
+use crate::{bar_builder::BarBuilderError, broker_client::BrokerClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},

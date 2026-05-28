@@ -1,25 +1,26 @@
 //! A broker service.
 
 mod error;
+mod local_broker;
 
 use self::error::broker_error_to_status;
+pub use self::local_broker::{BrokerError, LocalBroker};
 use crate::{
     conversion::{ConversionError, decode_currency, decode_tick_type, encode_order_result},
     proto,
 };
 use alloc::sync::Arc;
-use hathaway::Broker;
 use mafty::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 
 /// A broker service.
 pub struct BrokerService {
-    broker: Arc<Broker>,
+    broker: Arc<LocalBroker>,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(broker: Arc<Broker>) -> Self {
+    pub const fn new(broker: Arc<LocalBroker>) -> Self {
         Self { broker }
     }
 }
@@ -466,9 +467,8 @@ impl proto::broker_server::Broker for BrokerService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{proto::broker_server::Broker as _, test::*};
+    use crate::{proto::broker_server::Broker as _, test::*, trade_store::TradeStore};
     use chrono::Utc;
-    use hathaway::TradeStore;
     use mafty::{Currency, OrderAnalysis, OrderFulfillment, OrderType};
     use rust_decimal::Decimal;
     use uuid::Uuid;

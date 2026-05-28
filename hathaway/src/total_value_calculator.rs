@@ -1,19 +1,19 @@
 //! A total value calculator.
 
-use crate::broker::{Broker, BrokerError};
 use alloc::{collections::BTreeMap, sync::Arc};
+use gigi::{Broker, ClientError};
 use mafty::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
 /// A total value calculator.
 pub struct TotalValueCalculator {
-    broker: Arc<Broker>,
+    broker: Arc<dyn Broker + Send + Sync>,
 }
 
 impl TotalValueCalculator {
     /// Creates a calculator.
-    pub const fn new(broker: Arc<Broker>) -> Self {
+    pub const fn new(broker: Arc<dyn Broker + Send + Sync>) -> Self {
         Self { broker }
     }
 
@@ -21,7 +21,7 @@ impl TotalValueCalculator {
     pub async fn total_values(
         &self,
         portfolio: &Portfolio,
-    ) -> Result<BTreeMap<Currency, Decimal>, BrokerError> {
+    ) -> Result<BTreeMap<Currency, Decimal>, ClientError> {
         self.broker
             .subscribe_market_data(&portfolio.positions().keys().copied().collect())
             .await?;
@@ -55,94 +55,34 @@ impl TotalValueCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ContractStore, PriceTickStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, store::turso::create_test_database,
-    };
     use chrono::Utc;
-    use mafty::{ClockTimer, ContractValue, Position, Tick, TickType, TransientJobProcessor};
+    use gigi::StubBrokerClient;
+    use mafty::{Contract, ContractId, MarketData, Position};
 
-    fn sample_aapl_contract() -> ContractValue {
-        ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
+    const AAPL_ID: ContractId = ContractId::new(1);
+    const TOYOTA_ID: ContractId = ContractId::new(2);
+
+    fn aapl_contract() -> Contract {
+        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
-    fn sample_toyota_contract() -> ContractValue {
-        ContractValue::new("7203".into(), Currency::Jpy, "TEST".into())
-    }
-
-    fn sample_cash() -> BTreeMap<Currency, Decimal> {
-        [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
-    }
-
-    fn sample_positions() -> BTreeMap<ContractValue, Position> {
-        [(
-            sample_aapl_contract(),
-            Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
-        )]
-        .into()
-    }
-
-    async fn create_broker(
-        contracts: &[ContractValue],
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
-    ) -> (Arc<Broker>, Arc<TursoPriceTickStore>) {
-        let database = create_test_database().await;
-        let contract_store = TursoContractStore::new(database.clone());
-
-        for contract in contracts {
-            contract_store.create(contract).await.unwrap();
-        }
-
-        let timer = Arc::new(ClockTimer::new());
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-                Arc::new(TursoContractStore::new(database.clone())),
-                price_tick_store.clone(),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        (broker, price_tick_store)
-    }
-
-    #[tokio::test]
-    async fn subscribe_positions_on_total_values() {
-        let (broker, _) =
-            create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
-        let portfolio = broker.portfolio().await.unwrap();
-        let contract_id = *portfolio.positions().keys().next().unwrap();
-        let calculator = TotalValueCalculator::new(broker.clone());
-
-        assert!(!broker.is_market_data_subscribed(contract_id).await);
-
-        calculator.total_values(&portfolio).await.unwrap();
-
-        assert!(broker.is_market_data_subscribed(contract_id).await);
+    fn toyota_contract() -> Contract {
+        Contract::restore(TOYOTA_ID, "7203".into(), Currency::Jpy, "TEST".into())
     }
 
     #[tokio::test]
     async fn fall_back_to_cost_basis_without_market_data() {
-        let (broker, _) =
-            create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
-        let calculator = TotalValueCalculator::new(broker.clone());
-        let portfolio = broker.portfolio().await.unwrap();
+        let portfolio = Portfolio::new(
+            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+            [(
+                AAPL_ID,
+                Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+            )]
+            .into(),
+        );
+        let calculator = TotalValueCalculator::new(Arc::new(
+            StubBrokerClient::new().with_contracts(vec![aapl_contract()]),
+        ));
 
         assert_eq!(
             calculator.total_values(&portfolio).await.unwrap(),
@@ -156,24 +96,22 @@ mod tests {
 
     #[tokio::test]
     async fn use_latest_market_price_when_available() {
-        let (broker, price_tick_store) =
-            create_broker(&[sample_aapl_contract()], sample_cash(), sample_positions()).await;
-        let calculator = TotalValueCalculator::new(broker.clone());
-
-        let portfolio = broker.portfolio().await.unwrap();
-        let contract_id = *portfolio.positions().keys().next().unwrap();
-
-        price_tick_store
-            .create(
-                contract_id,
-                &[Tick::new(
-                    TickType::Last,
-                    Decimal::new(20000, 2),
-                    Utc::now(),
-                )],
-            )
-            .await
-            .unwrap();
+        let portfolio = Portfolio::new(
+            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+            [(
+                AAPL_ID,
+                Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+            )]
+            .into(),
+        );
+        let calculator = TotalValueCalculator::new(Arc::new(
+            StubBrokerClient::new()
+                .with_contracts(vec![aapl_contract()])
+                .with_market_data(
+                    AAPL_ID,
+                    MarketData::new(AAPL_ID, Utc::now()).with_last(Some(Decimal::new(20000, 2))),
+                ),
+        ));
 
         assert_eq!(
             calculator.total_values(&portfolio).await.unwrap(),
@@ -187,10 +125,11 @@ mod tests {
 
     #[tokio::test]
     async fn return_cash_only_for_empty_positions() {
-        let (broker, _) =
-            create_broker(&[sample_aapl_contract()], sample_cash(), Default::default()).await;
-        let calculator = TotalValueCalculator::new(broker.clone());
-        let portfolio = broker.portfolio().await.unwrap();
+        let portfolio = Portfolio::new(
+            [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+            [].into(),
+        );
+        let calculator = TotalValueCalculator::new(Arc::new(StubBrokerClient::new()));
 
         assert_eq!(
             calculator.total_values(&portfolio).await.unwrap(),
@@ -200,8 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn aggregate_per_currency() {
-        let (broker, _) = create_broker(
-            &[sample_aapl_contract(), sample_toyota_contract()],
+        let portfolio = Portfolio::new(
             [
                 (Currency::Usd, Decimal::new(100_000_00, 2)),
                 (Currency::Jpy, Decimal::new(1_000_000, 0)),
@@ -209,19 +147,19 @@ mod tests {
             .into(),
             [
                 (
-                    sample_aapl_contract(),
+                    AAPL_ID,
                     Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
                 ),
                 (
-                    sample_toyota_contract(),
+                    TOYOTA_ID,
                     Position::new(Decimal::new(20, 0), Decimal::new(25000, 0)),
                 ),
             ]
             .into(),
-        )
-        .await;
-        let calculator = TotalValueCalculator::new(broker.clone());
-        let portfolio = broker.portfolio().await.unwrap();
+        );
+        let calculator = TotalValueCalculator::new(Arc::new(
+            StubBrokerClient::new().with_contracts(vec![aapl_contract(), toyota_contract()]),
+        ));
 
         assert_eq!(
             calculator.total_values(&portfolio).await.unwrap(),

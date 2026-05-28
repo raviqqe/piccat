@@ -9,25 +9,17 @@ use alloc::{
 use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
+use gigi::{Broker, BrokerClient};
 use hathaway::{
-    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, Broker, ChatStore,
-    InteractiveBrokersBrokerClient, PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig,
-    TotalValueCalculator, build_system_prompt, default_topology, health_check,
+    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
+    Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
+    default_topology, health_check,
 };
 #[cfg(feature = "postgres")]
-use hathaway::{
-    PostgresBarStore, PostgresChatStore, PostgresContractStore, PostgresExternalOrderStore,
-    PostgresMemoryStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore,
-    PostgresTradeStore,
-};
+use hathaway::{PostgresChatStore, PostgresMemoryStore};
 #[cfg(not(feature = "postgres"))]
-use hathaway::{
-    TursoBarStore, TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
-    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
-};
-use mafty::{
-    Cache, ClockTimer, Currency, PermanentJobProcessor, SecretStore, TransientJobProcessor,
-};
+use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
+use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore};
 #[cfg(feature = "otel")]
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use rust_decimal::Decimal;
@@ -35,6 +27,7 @@ use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
 use tokio::select;
+use tonic::transport::Endpoint;
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
@@ -45,14 +38,11 @@ const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
 const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
-const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
-const DEFAULT_IB_CLIENT_ID: i32 = 1;
+const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(not(feature = "postgres"))]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
-#[cfg(feature = "valkey")]
-const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
@@ -95,18 +85,9 @@ struct Arguments {
     #[cfg(feature = "claude")]
     #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
     claude_max_tokens: u32,
-    /// The TWS or IB Gateway address (host:port).
-    #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
-    ib_gateway_address: String,
-    /// The TWS API client ID.
-    #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
-    ib_client_id: i32,
-    /// Whether Nagle's algorithm is enabled on the TWS API connection.
-    #[arg(long, env, default_value_t = false)]
-    ib_nagle: bool,
-    /// News provider codes to subscribe to via the TWS API.
-    #[arg(long, env, value_delimiter = ',')]
-    ib_news_providers: Vec<String>,
+    /// The gigi broker service endpoint.
+    #[arg(long, env, default_value = DEFAULT_GIGI_ENDPOINT)]
+    gigi_endpoint: String,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -115,10 +96,6 @@ struct Arguments {
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
-    /// The Valkey or Redis URL.
-    #[cfg(feature = "valkey")]
-    #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
-    valkey_url: String,
     /// A minimum cash reserve as a ratio of cash balance in [0, 1].
     #[arg(
         long,
@@ -189,13 +166,6 @@ fn parse_ratio(value: &str) -> Result<Decimal, String> {
     Ok(number)
 }
 
-fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
-    values
-        .into_iter()
-        .filter(|value| !value.is_empty())
-        .collect()
-}
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     default_provider()
@@ -258,17 +228,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let (
-        contract_store,
-        price_tick_store,
-        size_tick_store,
-        bar_store,
-        trade_store,
-        external_order_store,
-        memory_store,
-        news_store,
-        chat_store,
-    ) = cfg_select! {
+    let (memory_store, chat_store) = cfg_select! {
         feature = "postgres" => {{
             let pool = PgPool::connect_with({
                 let options: PgConnectOptions = arguments.postgres_url.parse()?;
@@ -287,14 +247,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             }
 
             (
-                Arc::new(PostgresContractStore::new(pool.clone())),
-                Arc::new(PostgresPriceTickStore::new(pool.clone())),
-                Arc::new(PostgresSizeTickStore::new(pool.clone())),
-                Arc::new(PostgresBarStore::new(pool.clone())),
-                Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresNewsStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresChatStore::new(pool, timer.clone())),
             )
         }}
@@ -307,20 +260,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             run_turso_migrations(&database).await?;
 
             (
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoChatStore::new(database, timer.clone())),
             )
         }}
     };
 
     info!(
+        endpoint = arguments.gigi_endpoint.as_str(),
         model = cfg_select! {
             feature = "claude" => { arguments.claude_model.as_str() }
             _ => { arguments.openai_model.as_str() }
@@ -328,41 +275,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
-        feature = "valkey" => { Arc::new(mafty::ValkeyCache::try_new(&arguments.valkey_url).await?) }
-        _ => { Arc::new(mafty::MemoryCache::new()) }
-    };
+    let broker: Arc<dyn Broker + Send + Sync> = Arc::new(BrokerClient::new(
+        Endpoint::from_shared(arguments.gigi_endpoint.clone())?
+            .connect()
+            .await?,
+    ));
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
-    let transient_job_processor = Arc::new(TransientJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
-
-    let broker = Arc::new(
-        Broker::try_new(
-            Arc::new(
-                InteractiveBrokersBrokerClient::try_new(
-                    &arguments.ib_gateway_address,
-                    arguments.ib_client_id,
-                    &secret_store.get("ib_account_id").await?,
-                    arguments.ib_nagle,
-                    cache,
-                    parse_news_providers(arguments.ib_news_providers),
-                )
-                .await?,
-            ),
-            contract_store,
-            price_tick_store,
-            size_tick_store,
-            bar_store,
-            external_order_store,
-            trade_store,
-            news_store,
-            transient_job_processor.clone(),
-            timer.clone(),
-            &meter,
-        )
-        .await?,
-    );
 
     let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
 
@@ -471,7 +391,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     select! {
         result = portfolio_monitor.run() => result?,
         result = permanent_job_processor.run() => result?,
-        result = transient_job_processor.run() => result?,
         result = reporter.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
@@ -548,46 +467,6 @@ mod tests {
         #[test]
         fn reject_non_numeric() {
             assert!(parse_ratio("abc").is_err());
-        }
-    }
-
-    mod news_providers {
-        use super::*;
-
-        // cspell: ignore brfg djnl
-
-        #[test]
-        fn parse_none() {
-            assert!(parse_news_providers(vec![]).is_empty());
-        }
-
-        #[test]
-        fn parse_single() {
-            assert_eq!(
-                parse_news_providers(vec!["DJNL".into()]),
-                ["DJNL".to_owned()].into_iter().collect(),
-            );
-        }
-
-        #[test]
-        fn parse_multiple() {
-            assert_eq!(
-                parse_news_providers(vec!["DJNL".into(), "BRFG".into()]),
-                ["BRFG".to_owned(), "DJNL".to_owned()].into_iter().collect(),
-            );
-        }
-
-        #[test]
-        fn drop_blank() {
-            assert!(parse_news_providers(vec![String::new()]).is_empty());
-        }
-
-        #[test]
-        fn drop_blank_among_values() {
-            assert_eq!(
-                parse_news_providers(vec!["DJNL".into(), String::new(), "BRFG".into()]),
-                ["BRFG".to_owned(), "DJNL".to_owned()].into_iter().collect(),
-            );
         }
     }
 }
