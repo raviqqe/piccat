@@ -1,6 +1,6 @@
 //! Error types.
 
-use crate::{AiClientError, reporter::ReportError};
+use crate::{AiClientError, TotalValueError, reporter::ReportError};
 use core::{
     error::Error as StdError,
     fmt::{self, Display, Formatter},
@@ -60,6 +60,8 @@ pub enum Error {
     Secret(SecretError),
     /// A trade store error.
     Store(StoreError),
+    /// A total value calculation error.
+    TotalValue(TotalValueError),
 }
 
 impl StdError for Error {}
@@ -103,6 +105,7 @@ impl Display for Error {
             }
             Self::Secret(error) => write!(formatter, "secret: {error}"),
             Self::Store(error) => write!(formatter, "store: {error}"),
+            Self::TotalValue(error) => write!(formatter, "total value: {error}"),
         }
     }
 }
@@ -158,6 +161,12 @@ impl From<SecretError> for Error {
 impl From<StoreError> for Error {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<TotalValueError> for Error {
+    fn from(error: TotalValueError) -> Self {
+        Self::TotalValue(error)
     }
 }
 

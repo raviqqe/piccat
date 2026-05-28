@@ -194,11 +194,10 @@ impl Broker for StubBrokerClient {
     }
 
     async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, ClientError> {
-        Ok(self
-            .market_data
+        self.market_data
             .get(&contract_id)
             .cloned()
-            .unwrap_or_else(|| MarketData::new(contract_id, Utc::now())))
+            .ok_or_else(|| not_configured("market data"))
     }
 
     async fn market_data_history(

@@ -1,12 +1,12 @@
 //! A report error.
 
-use crate::ReportClientError;
+use crate::{ReportClientError, TotalValueError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
 use gigi::ClientError;
-use mafty::{ContractId, StoreError};
+use mafty::{ContractId, PortfolioError, StoreError};
 
 /// A report error.
 #[derive(Debug)]
@@ -17,6 +17,8 @@ pub enum ReportError {
     Client(ReportClientError),
     /// A contract not found.
     ContractNotFound(ContractId),
+    /// A portfolio error.
+    Portfolio(PortfolioError),
     /// A store error.
     Store(StoreError),
 }
@@ -27,6 +29,7 @@ impl Display for ReportError {
             Self::Broker(error) => write!(formatter, "broker: {error}"),
             Self::Client(error) => write!(formatter, "client: {error}"),
             Self::ContractNotFound(id) => write!(formatter, "contract not found: {id}"),
+            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(error) => write!(formatter, "store: {error}"),
         }
     }
@@ -49,6 +52,15 @@ impl From<ReportClientError> for ReportError {
 impl From<StoreError> for ReportError {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<TotalValueError> for ReportError {
+    fn from(error: TotalValueError) -> Self {
+        match error {
+            TotalValueError::Broker(error) => Self::Broker(error),
+            TotalValueError::Portfolio(error) => Self::Portfolio(error),
+        }
     }
 }
 
