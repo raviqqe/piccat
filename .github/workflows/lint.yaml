@@ -34,6 +34,9 @@ jobs:
   sql_format:
     strategy:
       matrix:
+        crate:
+          - gigi
+          - hathaway
         directory:
           - postgres
           - turso
@@ -43,7 +46,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cargo install --locked sqruff
       - run: sqruff lint
-        working-directory: hathaway/migrations/${{ matrix.directory }}
+        working-directory: ${{ matrix.crate }}/migrations/${{ matrix.directory }}
   javascript:
     runs-on: ubuntu-latest
     steps:
