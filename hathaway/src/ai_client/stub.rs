@@ -23,9 +23,6 @@ impl StubAiClient {
         }
     }
 
-    // TODO Used by `agent::tests` once those are rewritten against
-    // `gigi::StubBrokerClient`.
-    #[allow(dead_code)]
     pub fn received_outputs(&self) -> Arc<Mutex<Vec<Vec<ToolCall<ToolOutput>>>>> {
         self.received_outputs.clone()
     }

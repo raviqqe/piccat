@@ -58,17 +58,12 @@ impl Agent {
     }
 }
 
-// TODO Rewrite tests against `gigi::StubBrokerClient` after the dependency
-// flip.
-#[cfg(any())]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        Broker, ContractStore, PriceTickStore, SizeTickStore, TotalValueCalculator, TursoBarStore,
-        TursoChatStore, TursoContractStore, TursoExternalOrderStore, TursoMemoryStore,
-        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TotalValueCalculator, TursoChatStore, TursoMemoryStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
-        broker_client::StubBrokerClient,
         store::turso::create_test_database,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
@@ -76,67 +71,78 @@ mod tests {
         },
         tool_executor::ToolExecutorConfig,
     };
-    use alloc::collections::BTreeMap;
-    use chrono::{DateTime, Utc};
+    use alloc::collections::{BTreeMap, BTreeSet};
+    use chrono::Utc;
+    use gigi::{Broker, StubBrokerClient};
     use mafty::{
-        ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType,
-        OrderValue, Position, StubTimer, Tick, TickType, TimeInForce, TransientJobProcessor,
+        Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
+        Portfolio, Position, StubTimer, TimeInForce,
     };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
+    use uuid::Uuid;
 
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
+    const AAPL_ID: ContractId = ContractId::new(1);
+    const MSFT_ID: ContractId = ContractId::new(2);
+
+    fn aapl_contract() -> Contract {
+        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
-    fn sample_contract() -> Contract {
-        Contract::restore(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
+    fn msft_contract() -> Contract {
+        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+    }
+
+    fn aapl_market_data(close: Decimal) -> MarketData {
+        MarketData::new(AAPL_ID, Utc::now()).with_close(Some(close))
+    }
+
+    fn msft_market_data(close: Decimal) -> MarketData {
+        MarketData::new(MSFT_ID, Utc::now()).with_close(Some(close))
     }
 
     fn usd_cash(amount: Decimal) -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, amount)].into()
     }
 
-    fn sample_positions() -> BTreeMap<ContractValue, Position> {
+    fn sample_positions() -> BTreeMap<ContractId, Position> {
         [(
-            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            AAPL_ID,
             Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
 
-    fn sample_price_ticks() -> Vec<(ContractId, Tick<Decimal>)> {
-        let time = sample_time();
-        let id = sample_contract().id();
-
-        vec![
-            (id, Tick::new(TickType::Open, Decimal::new(14900, 2), time)),
-            (id, Tick::new(TickType::High, Decimal::new(15200, 2), time)),
-            (id, Tick::new(TickType::Low, Decimal::new(14850, 2), time)),
-            (id, Tick::new(TickType::Close, Decimal::new(15100, 2), time)),
-        ]
+    fn default_stub() -> StubBrokerClient {
+        StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract()])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(
+                usd_cash(Decimal::new(100_000_00, 2)),
+                sample_positions(),
+            ))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)))
     }
 
-    fn sample_size_ticks() -> Vec<(ContractId, Tick<u64>)> {
-        vec![(
-            sample_contract().id(),
-            Tick::new(TickType::Volume, 1_000_000u64, sample_time()),
-        )]
+    fn canned_order(side: OrderSide, order_type: OrderType, quantity: Decimal) -> Order {
+        Order::restore(
+            Uuid::nil(),
+            AAPL_ID,
+            side,
+            order_type,
+            quantity,
+            TimeInForce::FillOrKill,
+            false,
+            Utc::now(),
+        )
     }
 
-    fn all_tool_names() -> alloc::collections::BTreeSet<String> {
+    fn all_tool_names() -> BTreeSet<String> {
         tools().iter().map(|tool| tool.name().to_owned()).collect()
     }
 
     fn test_executor_config(
-        currencies: alloc::collections::BTreeSet<Currency>,
+        currencies: BTreeSet<Currency>,
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
     ) -> ToolExecutorConfig {
@@ -146,7 +152,7 @@ mod tests {
             max_position_ratio,
             min_cash_reserve_ratio,
             "test_agent".into(),
-            alloc::collections::BTreeSet::new(),
+            BTreeSet::new(),
             all_tool_names(),
         )
     }
@@ -163,20 +169,9 @@ mod tests {
         ToolCall::new(format!("call-{}", value.name()), value)
     }
 
-    fn submit_order_value(
-        contract_id: u32,
-        side: OrderSide,
-        order_type: OrderType,
-        quantity: Decimal,
-    ) -> ToolInput {
+    fn submit_order_value(side: OrderSide, order_type: OrderType, quantity: Decimal) -> ToolInput {
         ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-            order: OrderValue::new(
-                ContractId::new(contract_id),
-                side,
-                order_type,
-                quantity,
-                TimeInForce::FillOrKill,
-            ),
+            order: OrderValue::new(AAPL_ID, side, order_type, quantity, TimeInForce::FillOrKill),
             rationale: "Strong cloud revenue growth and expanding enterprise adoption drive upside potential".into(),
         })
     }
@@ -191,140 +186,50 @@ mod tests {
         AiResponse::new(String::new(), inputs)
     }
 
-    async fn create_agent(
-        responses: Vec<Result<AiResponse<ToolCall<ToolInput>>, AiClientError>>,
-    ) -> (Agent, Arc<StubBrokerClient>) {
-        create_agent_with_broker(
-            responses,
-            usd_cash(Decimal::new(100_000_00, 2)),
-            sample_positions(),
-            sample_price_ticks(),
-            sample_size_ticks(),
-            default_executor_config(),
-        )
-        .await
-    }
-
-    async fn create_test_executor(
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
-        price_ticks: Vec<(ContractId, Tick<Decimal>)>,
-        size_ticks: Vec<(ContractId, Tick<u64>)>,
+    async fn create_executor(
+        stub: StubBrokerClient,
         executor_config: ToolExecutorConfig,
-    ) -> (Arc<ToolExecutor>, Arc<StubBrokerClient>) {
+    ) -> Arc<ToolExecutor> {
         let database = create_test_database().await;
-        let contract_store = TursoContractStore::new(database.clone());
-
-        contract_store
-            .create(&ContractValue::new(
-                "AAPL".into(),
-                Currency::Usd,
-                "SMART".into(),
-            ))
-            .await
-            .unwrap();
-
-        let client = Arc::new(StubBrokerClient::new(cash, positions, vec![]));
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
-        let bar_store = Arc::new(TursoBarStore::new(database.clone()));
-
-        let timer = Arc::new(ClockTimer::new());
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let timer = Arc::new(StubTimer::new(vec![]));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(
-            database.clone(),
-            timer.clone(),
-        ));
-        let news_store = Arc::new(TursoNewsStore::new(database, timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let meter = opentelemetry::global::meter("hathaway");
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
 
-        let broker = Arc::new(
-            Broker::try_new(
-                client.clone(),
-                Arc::new(contract_store),
-                price_tick_store.clone(),
-                size_tick_store.clone(),
-                bar_store,
-                external_order_store,
-                trade_store,
-                news_store,
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &meter,
-            )
-            .await
-            .unwrap(),
-        );
-
-        broker
-            .subscribe_market_data(&[sample_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            Arc::new(StubTimer::new(vec![])),
+        Arc::new(ToolExecutor::new(
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
+            timer,
             memory_store,
             chat_store,
             executor_config,
             &meter,
-        ));
-
-        for (contract_id, tick) in price_ticks {
-            price_tick_store
-                .create(
-                    contract_id,
-                    &[Tick::new(tick.r#type(), tick.value(), Utc::now())],
-                )
-                .await
-                .unwrap();
-        }
-
-        for (contract_id, tick) in size_ticks {
-            size_tick_store
-                .create(
-                    contract_id,
-                    &[Tick::new(tick.r#type(), tick.value(), Utc::now())],
-                )
-                .await
-                .unwrap();
-        }
-
-        (executor, client)
+        ))
     }
 
-    async fn create_agent_with_broker(
+    async fn create_agent(
         responses: Vec<Result<AiResponse<ToolCall<ToolInput>>, AiClientError>>,
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
-        price_ticks: Vec<(ContractId, Tick<Decimal>)>,
-        size_ticks: Vec<(ContractId, Tick<u64>)>,
+        stub: StubBrokerClient,
         executor_config: ToolExecutorConfig,
-    ) -> (Agent, Arc<StubBrokerClient>) {
-        let (executor, client) =
-            create_test_executor(cash, positions, price_ticks, size_ticks, executor_config).await;
-
-        (
-            Agent::new(
-                executor,
-                Box::new(StubAiClient::new(responses)),
-                &opentelemetry::global::meter("hathaway"),
-            ),
-            client,
+    ) -> Agent {
+        Agent::new(
+            create_executor(stub, executor_config).await,
+            Box::new(StubAiClient::new(responses)),
+            &opentelemetry::global::meter("hathaway"),
         )
     }
 
     #[tokio::test]
     async fn execute_hold_cycle() {
-        let (agent, client) = create_agent(vec![
-            Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
-            Ok(ai_response(vec![sleep_input(300)])),
-        ])
+        let agent = create_agent(
+            vec![
+                Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
+                Ok(ai_response(vec![sleep_input(300)])),
+            ],
+            default_stub(),
+            default_executor_config(),
+        )
         .await;
 
         let response = agent.ai_client.send("", &[]).await.unwrap();
@@ -351,21 +256,27 @@ mod tests {
         .await;
 
         assert_eq!(*outputs[0].value(), ToolOutput::SleepCommand(Ok(())));
-        assert!(client.submitted_orders().await.is_empty());
     }
 
     #[tokio::test]
     async fn execute_buy_order() {
-        let (agent, client) =
-            create_agent(vec![Ok(ai_response(vec![tool_input(submit_order_value(
-                1,
+        let order_type = OrderType::Limit {
+            price: Decimal::new(40000, 2),
+        };
+        let agent = create_agent(
+            vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(40000, 2),
-                },
+                order_type,
                 Decimal::new(5, 0),
-            ))]))])
-            .await;
+            ))]))],
+            default_stub().with_submitted_order(canned_order(
+                OrderSide::Buy,
+                order_type,
+                Decimal::new(5, 0),
+            )),
+            default_executor_config(),
+        )
+        .await;
 
         let response = agent.ai_client.send("", &[]).await.unwrap();
         let outputs = join_all(
@@ -380,23 +291,26 @@ mod tests {
         let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
             panic!("expected submission output");
         };
-        assert_eq!(output.order.contract_id(), sample_contract().id());
+        assert_eq!(output.order.contract_id(), AAPL_ID);
         assert_eq!(output.order.side(), OrderSide::Buy);
         assert_eq!(output.order.quantity(), Decimal::new(5, 0));
-
-        let submitted = client.submitted_orders().await;
-
-        assert_eq!(submitted.len(), 1);
-        assert_eq!(submitted[0].contract_id(), sample_contract().id());
-        assert_eq!(submitted[0].side(), OrderSide::Buy);
-        assert_eq!(submitted[0].quantity(), Decimal::new(5, 0));
     }
 
     #[tokio::test]
     async fn execute_sell_order() {
-        let (agent, client) = create_agent(vec![Ok(ai_response(vec![tool_input(
-            submit_order_value(1, OrderSide::Sell, OrderType::Market, Decimal::new(5, 0)),
-        )]))])
+        let agent = create_agent(
+            vec![Ok(ai_response(vec![tool_input(submit_order_value(
+                OrderSide::Sell,
+                OrderType::Market,
+                Decimal::new(5, 0),
+            ))]))],
+            default_stub().with_submitted_order(canned_order(
+                OrderSide::Sell,
+                OrderType::Market,
+                Decimal::new(5, 0),
+            )),
+            default_executor_config(),
+        )
         .await;
 
         let response = agent.ai_client.send("", &[]).await.unwrap();
@@ -409,43 +323,47 @@ mod tests {
         .await;
         yield_now().await;
 
-        assert!(matches!(
-            outputs[0].value(),
-            ToolOutput::OrderSubmissionCommand(Ok(_))
-        ));
-
-        let submitted = client.submitted_orders().await;
-
-        assert_eq!(submitted.len(), 1);
-        assert_eq!(submitted[0].side(), OrderSide::Sell);
+        let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
+            panic!("expected submission output");
+        };
+        assert_eq!(output.order.side(), OrderSide::Sell);
     }
 
-    fn close_price_tick(price: Decimal) -> (ContractId, Tick<Decimal>) {
-        (
-            sample_contract().id(),
-            Tick::new(TickType::Close, price, sample_time()),
-        )
+    fn small_portfolio_stub(
+        cash: Decimal,
+        msft_quantity: Decimal,
+        close_price: Decimal,
+    ) -> StubBrokerClient {
+        StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract(), msft_contract()])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(
+                usd_cash(cash),
+                [(
+                    MSFT_ID,
+                    Position::new(msft_quantity, Decimal::new(100_00, 2)),
+                )]
+                .into(),
+            ))
+            .with_market_data(AAPL_ID, aapl_market_data(close_price))
+            .with_market_data(MSFT_ID, msft_market_data(close_price))
     }
 
     #[tokio::test]
     async fn reject_buy_order_exceeding_position_ratio() {
-        let (agent, client) = create_agent_with_broker(
+        let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
-                1,
                 OrderSide::Buy,
                 OrderType::Limit {
-                    price: Decimal::new(10000, 2),
+                    price: Decimal::new(100_00, 2),
                 },
                 Decimal::new(2, 0),
             ))]))],
-            usd_cash(Decimal::new(500_00, 2)),
-            [(
-                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-                Position::new(Decimal::new(5, 0), Decimal::new(100_00, 2)),
-            )]
-            .into(),
-            vec![close_price_tick(Decimal::new(100_00, 2))],
-            vec![],
+            small_portfolio_stub(
+                Decimal::new(500_00, 2),
+                Decimal::new(5, 0),
+                Decimal::new(100_00, 2),
+            ),
             test_executor_config(
                 [Currency::Usd].into(),
                 Decimal::new(10, 2),
@@ -467,28 +385,29 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("position size exceeded"));
-        assert!(client.submitted_orders().await.is_empty());
     }
 
     #[tokio::test]
     async fn submit_buy_order_at_position_ratio_limit() {
-        let (agent, client) = create_agent_with_broker(
+        let order_type = OrderType::Limit {
+            price: Decimal::new(100_00, 2),
+        };
+        let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
-                1,
                 OrderSide::Buy,
-                OrderType::Limit {
-                    price: Decimal::new(10000, 2),
-                },
+                order_type,
                 Decimal::new(1, 0),
             ))]))],
-            usd_cash(Decimal::new(500_00, 2)),
-            [(
-                ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
-                Position::new(Decimal::new(5, 0), Decimal::new(100_00, 2)),
-            )]
-            .into(),
-            vec![close_price_tick(Decimal::new(100_00, 2))],
-            vec![],
+            small_portfolio_stub(
+                Decimal::new(500_00, 2),
+                Decimal::new(5, 0),
+                Decimal::new(100_00, 2),
+            )
+            .with_submitted_order(canned_order(
+                OrderSide::Buy,
+                order_type,
+                Decimal::new(1, 0),
+            )),
             test_executor_config(
                 [Currency::Usd].into(),
                 Decimal::new(10, 2),
@@ -511,25 +430,28 @@ mod tests {
             outputs[0].value(),
             ToolOutput::OrderSubmissionCommand(Ok(_))
         ));
-        assert_eq!(client.submitted_orders().await.len(), 1);
     }
 
     #[tokio::test]
     async fn reject_order_with_short_rationale() {
-        let (agent, client) = create_agent(vec![Ok(ai_response(vec![tool_input(
-            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                order: OrderValue::new(
-                    ContractId::new(1),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(40000, 2),
-                    },
-                    Decimal::new(5, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "Buy now".into(),
-            }),
-        )]))])
+        let agent = create_agent(
+            vec![Ok(ai_response(vec![tool_input(
+                ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                    order: OrderValue::new(
+                        AAPL_ID,
+                        OrderSide::Buy,
+                        OrderType::Limit {
+                            price: Decimal::new(40000, 2),
+                        },
+                        Decimal::new(5, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    rationale: "Buy now".into(),
+                }),
+            )]))],
+            default_stub(),
+            default_executor_config(),
+        )
         .await;
 
         let response = agent.ai_client.send("", &[]).await.unwrap();
@@ -545,17 +467,20 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("rationale too short"));
-        assert!(client.submitted_orders().await.is_empty());
     }
 
     #[tokio::test]
     async fn execute_concurrent_tool_inputs() {
-        let (agent, _) = create_agent(vec![Ok(ai_response(vec![
-            tool_input(ToolInput::PortfolioQuery),
-            tool_input(ToolInput::MarketDataQuery(MarketDataInput {
-                contract_id: ContractId::new(1),
-            })),
-        ]))])
+        let agent = create_agent(
+            vec![Ok(ai_response(vec![
+                tool_input(ToolInput::PortfolioQuery),
+                tool_input(ToolInput::MarketDataQuery(MarketDataInput {
+                    contract_id: AAPL_ID,
+                })),
+            ]))],
+            default_stub(),
+            default_executor_config(),
+        )
         .await;
 
         let response = agent.ai_client.send("", &[]).await.unwrap();
@@ -583,23 +508,19 @@ mod tests {
 
     #[tokio::test]
     async fn reject_buy_order_with_insufficient_cash_reserve() {
-        let (agent, client) = create_agent_with_broker(
+        let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
-                1,
                 OrderSide::Buy,
                 OrderType::Limit {
-                    price: Decimal::new(10000, 2),
+                    price: Decimal::new(100_00, 2),
                 },
                 Decimal::new(1, 0),
             ))]))],
-            usd_cash(Decimal::new(100_00, 2)),
-            [(
-                ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
-                Position::new(Decimal::new(3, 0), Decimal::new(100_00, 2)),
-            )]
-            .into(),
-            vec![close_price_tick(Decimal::new(100_00, 2))],
-            vec![],
+            small_portfolio_stub(
+                Decimal::new(100_00, 2),
+                Decimal::new(3, 0),
+                Decimal::new(100_00, 2),
+            ),
             test_executor_config(
                 [Currency::Usd].into(),
                 Decimal::new(50, 2),
@@ -621,22 +542,12 @@ mod tests {
             panic!("expected error");
         };
         assert!(error.to_string().contains("insufficient cash reserve"));
-        assert!(client.submitted_orders().await.is_empty());
     }
 
     #[tokio::test]
     async fn fail_run_on_send_error() {
-        let (executor, _) = create_test_executor(
-            usd_cash(Decimal::new(100_000_00, 2)),
-            sample_positions(),
-            sample_price_ticks(),
-            sample_size_ticks(),
-            default_executor_config(),
-        )
-        .await;
-
         let agent = Agent::new(
-            executor,
+            create_executor(default_stub(), default_executor_config()).await,
             Box::new(StubAiClient::new(vec![Err(AiClientError::new(
                 "transient error",
             ))])),
@@ -650,23 +561,13 @@ mod tests {
 
     #[tokio::test]
     async fn forward_cycle_outputs_to_next_send() {
-        let (executor, _) = create_test_executor(
-            usd_cash(Decimal::new(100_000_00, 2)),
-            sample_positions(),
-            sample_price_ticks(),
-            sample_size_ticks(),
-            default_executor_config(),
-        )
-        .await;
-
         let ai_client = StubAiClient::new(vec![
             Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
             Ok(ai_response(vec![sleep_input(0)])),
         ]);
         let received_outputs = ai_client.received_outputs();
-
         let agent = Agent::new(
-            executor,
+            create_executor(default_stub(), default_executor_config()).await,
             Box::new(ai_client),
             &opentelemetry::global::meter("hathaway"),
         );

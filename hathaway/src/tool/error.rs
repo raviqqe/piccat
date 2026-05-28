@@ -34,6 +34,8 @@ pub enum ToolError {
     OutOfRange(String),
     /// A store error.
     Store(String),
+    /// A total value calculation error.
+    TotalValue(String),
     /// An unknown order.
     UnknownOrder(Uuid),
     /// An unknown tool.
@@ -49,7 +51,8 @@ impl Display for ToolError {
             | Self::Job(message)
             | Self::Json(message)
             | Self::OutOfRange(message)
-            | Self::Store(message) => write!(formatter, "{message}"),
+            | Self::Store(message)
+            | Self::TotalValue(message) => write!(formatter, "{message}"),
             Self::DisallowedChatGroup(id) => write!(formatter, "disallowed chat group: {id}"),
             Self::DisallowedTool(name) => write!(formatter, "disallowed tool: {name}"),
             Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
@@ -99,6 +102,6 @@ impl From<JobError> for ToolError {
 
 impl From<TotalValueError> for ToolError {
     fn from(error: TotalValueError) -> Self {
-        Self::Broker(error.to_string())
+        Self::TotalValue(error.to_string())
     }
 }

@@ -67,6 +67,18 @@ impl From<TotalValueError> for ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gigi::ConversionError;
+
+    #[test]
+    fn display_broker() {
+        assert_eq!(
+            ReportError::Broker(ClientError::Conversion(ConversionError::MissingField(
+                "symbol"
+            )))
+            .to_string(),
+            "broker: missing field: symbol",
+        );
+    }
 
     #[test]
     fn display_client() {
@@ -81,6 +93,15 @@ mod tests {
         assert_eq!(
             ReportError::ContractNotFound(ContractId::new(42)).to_string(),
             "contract not found: 42",
+        );
+    }
+
+    #[test]
+    fn display_portfolio() {
+        assert_eq!(
+            ReportError::Portfolio(PortfolioError::PositionCurrencyMissing(ContractId::new(42)))
+                .to_string(),
+            "portfolio: currency missing for position: 42",
         );
     }
 

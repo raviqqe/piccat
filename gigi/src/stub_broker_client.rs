@@ -16,10 +16,16 @@ use uuid::Uuid;
 pub struct StubBrokerClient {
     paper: bool,
     contracts: Vec<Contract>,
+    subscribed_contract_ids: BTreeSet<ContractId>,
+    subscribed_depth_contract_ids: BTreeSet<ContractId>,
+    subscribed_news_contract_ids: BTreeSet<ContractId>,
     portfolio: Option<Portfolio>,
     analysis: Option<OrderAnalysis>,
+    analysis_error: Option<String>,
+    pending_orders: Vec<Order>,
     order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
     news_articles: Vec<NewsArticle>,
+    contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
     market_data: BTreeMap<ContractId, MarketData>,
     market_data_history: BTreeMap<ContractId, MarketDataHistory>,
     market_depth: BTreeMap<ContractId, MarketDepth>,
@@ -44,6 +50,24 @@ impl StubBrokerClient {
         self
     }
 
+    /// Sets subscribed contract IDs.
+    pub fn with_subscribed_contracts(mut self, contract_ids: BTreeSet<ContractId>) -> Self {
+        self.subscribed_contract_ids = contract_ids;
+        self
+    }
+
+    /// Sets contract IDs with active market depth subscriptions.
+    pub fn with_subscribed_depth_contracts(mut self, contract_ids: BTreeSet<ContractId>) -> Self {
+        self.subscribed_depth_contract_ids = contract_ids;
+        self
+    }
+
+    /// Sets contract IDs with active news subscriptions.
+    pub fn with_subscribed_news_contracts(mut self, contract_ids: BTreeSet<ContractId>) -> Self {
+        self.subscribed_news_contract_ids = contract_ids;
+        self
+    }
+
     /// Sets the portfolio.
     pub fn with_portfolio(mut self, portfolio: Portfolio) -> Self {
         self.portfolio = Some(portfolio);
@@ -53,6 +77,18 @@ impl StubBrokerClient {
     /// Sets an order analysis.
     pub const fn with_analysis(mut self, analysis: OrderAnalysis) -> Self {
         self.analysis = Some(analysis);
+        self
+    }
+
+    /// Sets an order analysis failure message.
+    pub fn with_analysis_error(mut self, message: impl Into<String>) -> Self {
+        self.analysis_error = Some(message.into());
+        self
+    }
+
+    /// Sets pending orders.
+    pub fn with_pending_orders(mut self, orders: Vec<Order>) -> Self {
+        self.pending_orders = orders;
         self
     }
 
@@ -68,6 +104,16 @@ impl StubBrokerClient {
     /// Sets news articles.
     pub fn with_news_articles(mut self, news_articles: Vec<NewsArticle>) -> Self {
         self.news_articles = news_articles;
+        self
+    }
+
+    /// Sets news articles for a contract.
+    pub fn with_contract_news_articles(
+        mut self,
+        contract_id: ContractId,
+        articles: Vec<NewsArticle>,
+    ) -> Self {
+        self.contract_news_articles.insert(contract_id, articles);
         self
     }
 
@@ -129,13 +175,18 @@ impl Broker for StubBrokerClient {
 
     async fn is_market_data_subscribed(
         &self,
-        _contract_id: ContractId,
+        contract_id: ContractId,
     ) -> Result<bool, ClientError> {
-        Ok(false)
+        Ok(self.subscribed_contract_ids.contains(&contract_id))
     }
 
     async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
-        Ok(self.contracts.clone())
+        Ok(self
+            .contracts
+            .iter()
+            .filter(|contract| self.subscribed_contract_ids.contains(&contract.id()))
+            .cloned()
+            .collect())
     }
 
     async fn subscribe_market_data(
@@ -149,12 +200,23 @@ impl Broker for StubBrokerClient {
         Ok(())
     }
 
-    async fn unsubscribe_market_depth(&self, _contract_id: ContractId) -> Result<(), ClientError> {
-        Ok(())
+    async fn unsubscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        if self.subscribed_depth_contract_ids.contains(&contract_id) {
+            Ok(())
+        } else {
+            Err(ClientError::Status(Status::not_found(format!(
+                "contract {contract_id} not subscribed to market depth"
+            ))))
+        }
     }
 
-    async fn news_articles(&self, _since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError> {
-        Ok(self.news_articles.clone())
+    async fn news_articles(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError> {
+        Ok(self
+            .news_articles
+            .iter()
+            .filter(|article| article.time() >= since)
+            .cloned()
+            .collect())
     }
 
     async fn subscribe_contract_news(&self, _contract_id: ContractId) -> Result<(), ClientError> {
@@ -163,10 +225,23 @@ impl Broker for StubBrokerClient {
 
     async fn contract_news_articles(
         &self,
-        _contract_id: ContractId,
-        _since: DateTime<Utc>,
+        contract_id: ContractId,
+        since: DateTime<Utc>,
     ) -> Result<Vec<NewsArticle>, ClientError> {
-        Ok(self.news_articles.clone())
+        if !self.subscribed_news_contract_ids.contains(&contract_id) {
+            return Err(ClientError::Status(Status::not_found(format!(
+                "contract {contract_id} news not subscribed"
+            ))));
+        }
+
+        Ok(self
+            .contract_news_articles
+            .get(&contract_id)
+            .into_iter()
+            .flatten()
+            .filter(|article| article.time() >= since)
+            .cloned()
+            .collect())
     }
 
     async fn contracts(
@@ -214,10 +289,17 @@ impl Broker for StubBrokerClient {
     }
 
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
-        self.market_depth
+        if !self.subscribed_depth_contract_ids.contains(&contract_id) {
+            return Err(ClientError::Status(Status::not_found(format!(
+                "contract {contract_id} not subscribed to market depth"
+            ))));
+        }
+
+        Ok(self
+            .market_depth
             .get(&contract_id)
             .cloned()
-            .ok_or_else(|| not_configured("market depth"))
+            .unwrap_or_else(|| MarketDepth::new(vec![], vec![], Utc::now())))
     }
 
     async fn submit_order(
@@ -234,6 +316,14 @@ impl Broker for StubBrokerClient {
         &self,
         order_id: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError> {
+        if let Some(order) = self
+            .pending_orders
+            .iter()
+            .find(|order| order.id() == order_id)
+        {
+            return Ok(Some((order.clone(), None)));
+        }
+
         Ok(self
             .order_results
             .iter()
@@ -243,17 +333,49 @@ impl Broker for StubBrokerClient {
 
     async fn order_results(
         &self,
-        _from: DateTime<Utc>,
-        _to: DateTime<Utc>,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError> {
-        Ok(self.order_results.clone())
+        Ok(self
+            .order_results
+            .iter()
+            .filter(|(order, _)| {
+                let created_at = order.created_at();
+                created_at >= from && created_at <= to
+            })
+            .cloned()
+            .collect())
     }
 
-    async fn cancel_order(&self, _order_id: Uuid) -> Result<(), ClientError> {
-        Ok(())
+    async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
+        if self
+            .pending_orders
+            .iter()
+            .any(|order| order.id() == order_id)
+        {
+            return Ok(());
+        } else if self
+            .order_results
+            .iter()
+            .any(|(order, _)| order.id() == order_id)
+        {
+            return Err(ClientError::Status(Status::failed_precondition(format!(
+                "order {order_id} already completed"
+            ))));
+        }
+
+        Err(ClientError::Status(Status::not_found(format!(
+            "order {order_id} not found"
+        ))))
     }
 
     async fn analyze_order(&self, _order: &OrderValue) -> Result<OrderAnalysis, ClientError> {
+        if let Some(message) = &self.analysis_error {
+            return Err(ClientError::Status(Status::failed_precondition(
+                message.clone(),
+            )));
+        }
+
         self.analysis
             .clone()
             .ok_or_else(|| not_configured("order analysis"))

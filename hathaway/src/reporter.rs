@@ -526,7 +526,11 @@ mod tests {
     }
 
     async fn create_fixture(stub: StubBrokerClient, interval: Duration) -> Fixture {
-        let timer = Arc::new(StubTimer::new(vec![]));
+        let timer = Arc::new(StubTimer::new(vec![
+            DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
+                .unwrap()
+                .into(),
+        ]));
         let database = create_test_database().await;
         let memory_store = Arc::new(TursoMemoryStore::new(database, timer.clone()));
         let report_client = Arc::new(StubReportClient::new());

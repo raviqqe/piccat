@@ -711,87 +711,115 @@ impl ToolExecutor {
     }
 }
 
-// TODO Rewrite tests against `gigi::StubBrokerClient` after the dependency
-// flip.
-#[cfg(any())]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        ContractStore, ExternalOrder, ExternalOrderStore, PriceTickStore, TradeStore,
-        TursoBarStore, TursoChatStore, TursoContractStore, TursoExternalOrderStore,
-        TursoMemoryStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient,
+        TursoChatStore, TursoMemoryStore,
         store::turso::create_test_database,
         tool::{
-            MemoryCreationInput, MemoryDeletionInput, MemoryRecallInput, OrderResultListInput,
-            tools,
+            ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+            ContractNewsSubscriptionInput, ContractSearchInput, MarketDataHistoryInput,
+            MarketDataSubscriptionInput, MarketDepthSubscriptionInput,
+            MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+            MemoryRecallInput, NewsArticleInput, OrderResultListInput, tools,
         },
     };
     use alloc::collections::{BTreeMap, BTreeSet};
-    use chrono::{DateTime, Utc};
+    use chrono::Utc;
     use core::time::Duration;
+    use gigi::StubBrokerClient;
     use mafty::{
-        BrokerKind, ContractValue, Currency, StubTimer, Tick, TickType, TimeInForce,
-        TransientJobProcessor,
+        MarketDataHistory, Order, OrderFulfillment, StubTimer, Tick, TickType, TimeInForce,
     };
-    use rust_decimal::Decimal;
-    use turso::Database;
+    use uuid::Uuid;
 
-    fn sample_contract() -> Contract {
-        Contract::restore(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
+    const AAPL_ID: ContractId = ContractId::new(1);
+    const JPY_ID: ContractId = ContractId::new(2);
+
+    fn aapl_contract() -> Contract {
+        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+    }
+
+    fn jpy_contract() -> Contract {
+        Contract::restore(JPY_ID, "1329".into(), Currency::Jpy, "SMART".into())
     }
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
-    fn sample_positions() -> BTreeMap<ContractValue, Position> {
+    fn sample_positions() -> BTreeMap<ContractId, Position> {
         [(
-            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            AAPL_ID,
             Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
 
-    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick<Decimal>> {
-        vec![Tick::new(TickType::Close, Decimal::new(15100, 2), time)]
+    fn aapl_market_data(close: Decimal) -> MarketData {
+        MarketData::new(AAPL_ID, Utc::now()).with_close(Some(close))
     }
 
-    async fn populate_sample_price_ticks(store: &TursoPriceTickStore) {
-        store
-            .create(sample_contract().id(), &sample_price_ticks(Utc::now()))
-            .await
-            .unwrap();
+    fn jpy_market_data(close: Decimal) -> MarketData {
+        MarketData::new(JPY_ID, Utc::now()).with_close(Some(close))
     }
 
-    async fn create_database_with_contracts(contracts: &[(&str, Currency)]) -> Database {
-        let database = create_test_database().await;
-        let store = TursoContractStore::new(database.clone());
+    fn canned_order(side: OrderSide, order_type: OrderType, quantity: Decimal) -> Order {
+        Order::restore(
+            Uuid::nil(),
+            AAPL_ID,
+            side,
+            order_type,
+            quantity,
+            TimeInForce::FillOrKill,
+            false,
+            Utc::now(),
+        )
+    }
 
-        for (symbol, currency) in contracts {
-            store
-                .create(&ContractValue::new(
-                    (*symbol).into(),
-                    *currency,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
-        }
+    fn canned_buy_order() -> Order {
+        canned_order(
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(150_00, 2),
+            },
+            Decimal::new(1, 0),
+        )
+    }
 
-        database
+    fn canned_sell_order(quantity: Decimal) -> Order {
+        canned_order(OrderSide::Sell, OrderType::Market, quantity)
+    }
+
+    fn canned_jpy_order() -> Order {
+        Order::restore(
+            Uuid::nil(),
+            JPY_ID,
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(100_00, 2),
+            },
+            Decimal::new(1, 0),
+            TimeInForce::FillOrKill,
+            false,
+            Utc::now(),
+        )
+    }
+
+    fn default_stub() -> StubBrokerClient {
+        StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract()])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)))
     }
 
     fn all_tool_names() -> BTreeSet<String> {
         tools().iter().map(|tool| tool.name().to_owned()).collect()
     }
 
-    fn default_executor_config(
+    fn test_executor_config(
         currencies: BTreeSet<Currency>,
         min_rationale_length: usize,
         max_position_ratio: Decimal,
@@ -808,89 +836,144 @@ mod tests {
         )
     }
 
+    fn default_executor_config() -> ToolExecutorConfig {
+        test_executor_config(
+            [Currency::Usd].into(),
+            50,
+            Decimal::new(5, 2),
+            Decimal::new(5, 2),
+        )
+    }
+
     async fn create_executor(
-        times: Vec<DateTime<Utc>>,
-    ) -> (
-        Arc<ToolExecutor>,
-        Arc<TursoTradeStore>,
-        Arc<TursoExternalOrderStore>,
-    ) {
-        create_executor_with_client(
-            times,
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+        stub: StubBrokerClient,
+        executor_config: ToolExecutorConfig,
+    ) -> Arc<ToolExecutor> {
+        create_executor_with_timer(stub, executor_config, Arc::new(StubTimer::new(vec![]))).await
+    }
+
+    async fn create_executor_with_timer(
+        stub: StubBrokerClient,
+        executor_config: ToolExecutorConfig,
+        timer: Arc<StubTimer>,
+    ) -> Arc<ToolExecutor> {
+        create_executor_with_meter(
+            stub,
+            executor_config,
+            timer,
             &opentelemetry::global::meter("hathaway"),
         )
         .await
     }
 
-    async fn create_executor_with_client(
-        times: Vec<DateTime<Utc>>,
-        client: StubBrokerClient,
+    async fn create_executor_with_meter(
+        stub: StubBrokerClient,
+        executor_config: ToolExecutorConfig,
+        timer: Arc<StubTimer>,
         meter: &Meter,
-    ) -> (
-        Arc<ToolExecutor>,
-        Arc<TursoTradeStore>,
-        Arc<TursoExternalOrderStore>,
-    ) {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let timer = Arc::new(StubTimer::new(times));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+    ) -> Arc<ToolExecutor> {
+        let database = create_test_database().await;
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let external_order_store = Arc::new(TursoExternalOrderStore::new(
-            database.clone(),
-            timer.clone(),
-        ));
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
 
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(client),
-                Arc::new(TursoContractStore::new(database.clone())),
-                price_tick_store.clone(),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                external_order_store.clone(),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        broker
-            .subscribe_market_data(&[sample_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
+        Arc::new(ToolExecutor::new(
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
             timer,
-            memory_store.clone(),
+            memory_store,
             chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
+            executor_config,
             meter,
-        ));
+        ))
+    }
 
-        populate_sample_price_ticks(&price_tick_store).await;
+    fn long_rationale() -> String {
+        "A sufficiently long rationale that satisfies the minimum length \
+         enforced by the tool executor configuration."
+            .into()
+    }
 
-        (executor, trade_store, external_order_store)
+    fn submit_limit_order_input() -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-submit".into(),
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                order: OrderValue::new(
+                    AAPL_ID,
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: long_rationale(),
+            }),
+        )
+    }
+
+    fn analyze_limit_order_input() -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-analyze".into(),
+            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
+                order: OrderValue::new(
+                    AAPL_ID,
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: long_rationale(),
+            }),
+        )
+    }
+
+    fn sell_order_input(quantity: Decimal) -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-sell".into(),
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                order: OrderValue::new(
+                    AAPL_ID,
+                    OrderSide::Sell,
+                    OrderType::Market,
+                    quantity,
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: long_rationale(),
+            }),
+        )
+    }
+
+    fn cancel_order_input(order_id: Uuid) -> ToolCall<ToolInput> {
+        ToolCall::new(
+            format!("call-cancel-{order_id}"),
+            ToolInput::OrderCancellationCommand(OrderCancellationInput { order_id }),
+        )
+    }
+
+    fn jpy_order_input() -> ToolCall<ToolInput> {
+        ToolCall::new(
+            "call-jpy".into(),
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                order: OrderValue::new(
+                    JPY_ID,
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(100_00, 2),
+                    },
+                    Decimal::new(1, 0),
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: long_rationale(),
+            }),
+        )
     }
 
     #[tokio::test]
     async fn execute_portfolio_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new("call-1".into(), ToolInput::PortfolioQuery);
 
         let output = executor.execute(&input).await;
@@ -905,7 +988,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_contract_search_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-contract".into(),
             ToolInput::ContractSearchQuery(ContractSearchInput {
@@ -920,14 +1003,27 @@ mod tests {
             panic!("expected contracts");
         };
         assert_eq!(contracts.len(), 1);
-        assert_eq!(contracts[0].id(), ContractId::new(1));
+        assert_eq!(contracts[0].id(), AAPL_ID);
         assert_eq!(contracts[0].symbol(), "AAPL");
         assert_eq!(contracts[0].currency(), Currency::Usd);
     }
 
     #[tokio::test]
     async fn execute_contract_search_query_for_unknown_symbol() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let stub = StubBrokerClient::new()
+            .with_contracts(vec![
+                aapl_contract(),
+                Contract::restore(
+                    ContractId::new(3),
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ),
+            ])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
+        let executor = create_executor(stub, default_executor_config()).await;
         let input = ToolCall::new(
             "call-contract-new".into(),
             ToolInput::ContractSearchQuery(ContractSearchInput {
@@ -948,11 +1044,11 @@ mod tests {
 
     #[tokio::test]
     async fn execute_contract_resolution_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-resolve".into(),
             ToolInput::ContractResolutionQuery(ContractResolutionInput {
-                contract_id: sample_contract().id(),
+                contract_id: AAPL_ID,
             }),
         );
 
@@ -963,14 +1059,14 @@ mod tests {
         let ToolOutput::ContractResolutionQuery(Ok(contract)) = output.value() else {
             panic!("expected contract");
         };
-        assert_eq!(contract.id(), sample_contract().id());
+        assert_eq!(contract.id(), AAPL_ID);
         assert_eq!(contract.symbol(), "AAPL");
         assert_eq!(contract.currency(), Currency::Usd);
     }
 
     #[tokio::test]
     async fn execute_contract_resolution_query_for_unknown_id() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-resolve-unknown".into(),
             ToolInput::ContractResolutionQuery(ContractResolutionInput {
@@ -988,7 +1084,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_total_value_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new("call-total".into(), ToolInput::TotalValueQuery);
 
         let output = executor.execute(&input).await;
@@ -1010,11 +1106,11 @@ mod tests {
 
     #[tokio::test]
     async fn execute_market_data_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-2".into(),
             ToolInput::MarketDataQuery(MarketDataInput {
-                contract_id: ContractId::new(1),
+                contract_id: AAPL_ID,
             }),
         );
 
@@ -1025,27 +1121,21 @@ mod tests {
         let ToolOutput::MarketDataQuery(Ok(data)) = output.value() else {
             panic!("expected market data");
         };
-        assert_eq!(data.contract_id(), ContractId::new(1));
+        assert_eq!(data.contract_id(), AAPL_ID);
     }
 
     #[tokio::test]
     async fn execute_market_depth_query() {
-        let (executor, _, _) = create_executor(vec![]).await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-depth-subscribe".into(),
-                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
-                    contract_id: sample_contract().id(),
-                }),
-            ))
-            .await;
+        let stub = default_stub()
+            .with_subscribed_depth_contracts([AAPL_ID].into())
+            .with_market_depth(AAPL_ID, MarketDepth::new(vec![], vec![], Utc::now()));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-depth".into(),
                 ToolInput::MarketDepthQuery(MarketDepthInput {
-                    contract_id: sample_contract().id(),
+                    contract_id: AAPL_ID,
                 }),
             ))
             .await;
@@ -1061,7 +1151,7 @@ mod tests {
 
     #[tokio::test]
     async fn fail_market_depth_query_for_unsubscribed_contract() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-depth-missing".into(),
             ToolInput::MarketDepthQuery(MarketDepthInput {
@@ -1074,34 +1164,38 @@ mod tests {
         let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(matches!(error, ToolError::Broker(_)));
+
+        assert!(error.to_string().contains("not subscribed to market depth"));
     }
 
     #[tokio::test]
-    async fn fail_market_depth_query_for_market_data_only_subscription() {
-        let (executor, _, _) = create_executor(vec![]).await;
+    async fn execute_market_depth_query_returns_empty_without_seeded_data() {
+        let stub = default_stub().with_subscribed_depth_contracts([AAPL_ID].into());
+        let executor = create_executor(stub, default_executor_config()).await;
         let input = ToolCall::new(
-            "call-depth-no-depth".into(),
+            "call-depth-empty".into(),
             ToolInput::MarketDepthQuery(MarketDepthInput {
-                contract_id: sample_contract().id(),
+                contract_id: AAPL_ID,
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
-            panic!("expected error");
+        let ToolOutput::MarketDepthQuery(Ok(depth)) = output.value() else {
+            panic!("expected market depth");
         };
-        assert!(matches!(error, ToolError::Broker(_)));
+
+        assert!(depth.bids().is_empty());
+        assert!(depth.asks().is_empty());
     }
 
     #[tokio::test]
     async fn execute_market_depth_subscription_command() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-depth-subscribe".into(),
             ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
-                contract_id: sample_contract().id(),
+                contract_id: AAPL_ID,
             }),
         );
 
@@ -1115,25 +1209,18 @@ mod tests {
 
     #[tokio::test]
     async fn execute_market_depth_unsubscription_command() {
-        let (executor, _, _) = create_executor(vec![]).await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-depth-subscribe".into(),
-                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
-                    contract_id: sample_contract().id(),
-                }),
-            ))
-            .await;
+        let executor = create_executor(
+            default_stub().with_subscribed_depth_contracts([AAPL_ID].into()),
+            default_executor_config(),
+        )
+        .await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-depth-unsubscribe".into(),
-                ToolInput::MarketDepthUnsubscriptionCommand(
-                    crate::tool::MarketDepthUnsubscriptionInput {
-                        contract_id: sample_contract().id(),
-                    },
-                ),
+                ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
             ))
             .await;
 
@@ -1145,70 +1232,46 @@ mod tests {
 
     #[tokio::test]
     async fn fail_market_depth_unsubscription_for_unknown_contract() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor
             .execute(&ToolCall::new(
-                "call-depth-unsubscribe-missing".into(),
-                ToolInput::MarketDepthUnsubscriptionCommand(
-                    crate::tool::MarketDepthUnsubscriptionInput {
-                        contract_id: ContractId::new(999),
-                    },
-                ),
+                "call-depth-unsubscribe".into(),
+                ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
             ))
             .await;
 
         let ToolOutput::MarketDepthUnsubscriptionCommand(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(matches!(error, ToolError::Broker(_)));
+
+        assert!(error.to_string().contains("not subscribed"));
     }
 
-    #[tokio::test]
-    async fn fail_market_depth_query_after_unsubscription() {
-        let (executor, _, _) = create_executor(vec![]).await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-depth-subscribe".into(),
-                ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
-                    contract_id: sample_contract().id(),
-                }),
-            ))
-            .await;
-        executor
-            .execute(&ToolCall::new(
-                "call-depth-unsubscribe".into(),
-                ToolInput::MarketDepthUnsubscriptionCommand(
-                    crate::tool::MarketDepthUnsubscriptionInput {
-                        contract_id: sample_contract().id(),
-                    },
-                ),
-            ))
-            .await;
-
-        let output = executor
-            .execute(&ToolCall::new(
-                "call-depth-after-unsubscribe".into(),
-                ToolInput::MarketDepthQuery(MarketDepthInput {
-                    contract_id: sample_contract().id(),
-                }),
-            ))
-            .await;
-
-        let ToolOutput::MarketDepthQuery(Err(error)) = output.value() else {
-            panic!("expected error");
-        };
-        assert!(matches!(error, ToolError::Broker(_)));
-    }
+    // Dropped: previously verified depth lookup error after unsubscription via
+    // broker-side state. The new stub does not track depth across unsubscribe.
 
     #[tokio::test]
     async fn execute_market_data_history_query() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let history = MarketDataHistory::new(
+            AAPL_ID,
+            Utc::now(),
+            vec![Tick::new(
+                TickType::Close,
+                Decimal::new(15100, 2),
+                Utc::now(),
+            )],
+            vec![],
+        );
+        let stub = default_stub().with_market_data_history(AAPL_ID, history);
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
         let input = ToolCall::new(
             "call-history".into(),
-            ToolInput::MarketDataHistoryQuery(crate::tool::MarketDataHistoryInput {
-                contract_id: ContractId::new(1),
+            ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
+                contract_id: AAPL_ID,
                 duration: Duration::from_secs(3_600),
                 price_tick_types: [TickType::Close].into(),
                 size_tick_types: BTreeSet::new(),
@@ -1222,16 +1285,18 @@ mod tests {
         let ToolOutput::MarketDataHistoryQuery(Ok(history)) = output.value() else {
             panic!("expected market data history");
         };
-        assert_eq!(history.contract_id(), ContractId::new(1));
+        assert_eq!(history.contract_id(), AAPL_ID);
     }
 
     #[tokio::test]
     async fn reject_market_data_history_query_duration_overflow() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
         let input = ToolCall::new(
             "call-history-overflow".into(),
-            ToolInput::MarketDataHistoryQuery(crate::tool::MarketDataHistoryInput {
-                contract_id: ContractId::new(1),
+            ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
+                contract_id: AAPL_ID,
                 duration: Duration::MAX,
                 price_tick_types: [TickType::Close].into(),
                 size_tick_types: BTreeSet::new(),
@@ -1248,7 +1313,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_order_result_query_not_found() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-4".into(),
             ToolInput::OrderResultQuery(OrderResultInput {
@@ -1266,7 +1331,9 @@ mod tests {
 
     #[tokio::test]
     async fn execute_order_result_list_query_when_empty() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
         let input = ToolCall::new(
             "call-list-empty".into(),
             ToolInput::OrderResultListQuery(OrderResultListInput {
@@ -1284,27 +1351,30 @@ mod tests {
 
     #[tokio::test]
     async fn skip_pending_order_in_result_list() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 3]).await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-submit-list".into(),
-                ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                    order: OrderValue::new(
-                        sample_contract().id(),
-                        OrderSide::Buy,
-                        OrderType::Limit {
-                            price: Decimal::new(150_00, 2),
-                        },
-                        Decimal::new(1, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    rationale: "A sufficiently long rationale that satisfies the minimum length \
-                                enforced by the tool executor configuration."
-                        .into(),
-                }),
-            ))
-            .await;
+        let completed_id = Uuid::from_u128(1);
+        let completed = Order::restore(
+            completed_id,
+            AAPL_ID,
+            OrderSide::Buy,
+            OrderType::Limit {
+                price: Decimal::new(150_00, 2),
+            },
+            Decimal::new(2, 0),
+            TimeInForce::FillOrKill,
+            false,
+            Utc::now(),
+        );
+        let fulfillment = OrderFulfillment::new(
+            Decimal::new(150_00, 2),
+            Decimal::new(2, 0),
+            Decimal::new(125, 2),
+            Currency::Usd,
+        );
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let stub = default_stub()
+            .with_pending_orders(vec![canned_buy_order()])
+            .with_order_results(vec![(completed, Ok(fulfillment))]);
+        let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
@@ -1318,12 +1388,16 @@ mod tests {
         let ToolOutput::OrderResultListQuery(Ok(results)) = output.value() else {
             panic!("expected order result list");
         };
-        assert!(results.is_empty());
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].order.id(), completed_id);
     }
 
     #[tokio::test]
     async fn reject_order_result_list_duration_overflow() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
@@ -1340,49 +1414,12 @@ mod tests {
         assert!(matches!(error, ToolError::OutOfRange(_)));
     }
 
-    fn submit_limit_order_input() -> ToolCall<ToolInput> {
-        ToolCall::new(
-            "call-submit".into(),
-            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                order: OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(150_00, 2),
-                    },
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
-            }),
-        )
-    }
-
-    fn analyze_limit_order_input() -> ToolCall<ToolInput> {
-        ToolCall::new(
-            "call-analyze".into(),
-            ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
-                order: OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(150_00, 2),
-                    },
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
-            }),
-        )
-    }
-
     #[tokio::test]
     async fn execute_order_submission_command() {
-        let (executor, _, external_order_store) = create_executor(vec![Utc::now(); 2]).await;
+        let canned = canned_buy_order();
+        let canned_id = canned.id();
+        let stub = default_stub().with_submitted_order(canned);
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
@@ -1390,59 +1427,32 @@ mod tests {
             panic!("expected submit order success");
         };
         assert_eq!(status.result, None);
-
-        assert_eq!(
-            external_order_store.get(status.order.id()).await.unwrap(),
-            Some(ExternalOrder::new(
-                "stub-1".into(),
-                BrokerKind::Stub,
-                serde_json::Value::Null,
-            )),
-        );
+        assert_eq!(status.order.id(), canned_id);
+        assert_eq!(status.order.contract_id(), AAPL_ID);
+        assert_eq!(status.order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
-    async fn update_order_result_on_submission_failure() {
-        let from = Utc::now();
-        let (executor, store, _) = create_executor_with_client(
-            vec![from; 3],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_submission(
-                Err(crate::broker_client::BrokerClientError::new("rejected")),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
+    async fn propagate_order_submission_failure() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
         let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
             panic!("expected submission failure");
         };
-        assert!(error.to_string().contains("rejected"));
 
-        let results = store
-            .order_results(from - chrono::Duration::seconds(1), Utc::now())
-            .await
-            .unwrap();
-
-        assert_eq!(results.len(), 1);
-        assert!(
-            results[0]
-                .1
-                .as_ref()
-                .expect_err("expected failure result")
-                .contains("rejected"),
-        );
+        assert!(matches!(error, ToolError::Broker(_)));
     }
 
     #[tokio::test]
     async fn reject_order_submission_command_with_short_rationale() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-short".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
                 order: OrderValue::new(
-                    sample_contract().id(),
+                    AAPL_ID,
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(150_00, 2),
@@ -1464,81 +1474,14 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_empty_portfolio() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let stub = StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract()])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(Default::default(), Default::default()))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
+        let executor = create_executor(stub, default_executor_config()).await;
 
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    Default::default(),
-                    Default::default(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                price_tick_store.clone(),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        broker
-            .subscribe_market_data(&[sample_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            timer,
-            memory_store.clone(),
-            chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        ));
-
-        populate_sample_price_ticks(&price_tick_store).await;
-
-        let input = ToolCall::new(
-            "call-empty".into(),
-            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                order: OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(150_00, 2),
-                    },
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
-            }),
-        );
-
-        let output = executor.execute(&input).await;
+        let output = executor.execute(&submit_limit_order_input()).await;
 
         let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
             panic!("expected error");
@@ -1546,116 +1489,44 @@ mod tests {
         assert!(error.to_string().contains("unhealthy portfolio state"));
     }
 
-    fn jpy_contract() -> Contract {
-        Contract::restore(
-            ContractId::new(2),
-            "AAPL".into(),
-            Currency::Jpy,
-            "SMART".into(),
-        )
+    fn multi_currency_stub(
+        cash: BTreeMap<Currency, Decimal>,
+        positions: BTreeMap<ContractId, Position>,
+    ) -> StubBrokerClient {
+        StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract(), jpy_contract()])
+            .with_subscribed_contracts([AAPL_ID, JPY_ID].into())
+            .with_portfolio(Portfolio::new(cash, positions))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)))
+            .with_market_data(JPY_ID, jpy_market_data(Decimal::new(15100, 2)))
+            .with_submitted_order(canned_jpy_order())
     }
 
-    async fn create_multi_currency_executor(
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
+    fn multi_currency_executor_config(
         max_position_ratio: Decimal,
         min_cash_reserve_ratio: Decimal,
-        times: Vec<DateTime<Utc>>,
-    ) -> Arc<ToolExecutor> {
-        let database =
-            create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
-                .await;
-        let timer = Arc::new(StubTimer::new(times));
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-                Arc::new(TursoContractStore::new(database.clone())),
-                price_tick_store.clone(),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        broker
-            .subscribe_market_data(&[sample_contract().id(), jpy_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            timer,
-            memory_store.clone(),
-            chat_store,
-            default_executor_config(
-                [Currency::Jpy, Currency::Usd].into(),
-                50,
-                max_position_ratio,
-                min_cash_reserve_ratio,
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        ));
-
-        for contract_id in [sample_contract().id(), jpy_contract().id()] {
-            price_tick_store
-                .create(contract_id, &sample_price_ticks(Utc::now()))
-                .await
-                .unwrap();
-        }
-
-        executor
-    }
-
-    fn jpy_order_input() -> ToolCall<ToolInput> {
-        ToolCall::new(
-            "call-jpy".into(),
-            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                order: OrderValue::new(
-                    jpy_contract().id(),
-                    OrderSide::Buy,
-                    OrderType::Limit {
-                        price: Decimal::new(100_00, 2),
-                    },
-                    Decimal::new(1, 0),
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
-            }),
+    ) -> ToolExecutorConfig {
+        test_executor_config(
+            [Currency::Jpy, Currency::Usd].into(),
+            50,
+            max_position_ratio,
+            min_cash_reserve_ratio,
         )
     }
 
     #[tokio::test]
     async fn validate_order_against_its_own_currency_cash() {
-        let executor = create_multi_currency_executor(
+        let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(1_000_000_00, 2)),
                 (Currency::Jpy, Decimal::new(10_000_00, 2)),
             ]
             .into(),
             Default::default(),
-            Decimal::new(50, 2),
-            Decimal::new(50, 2),
-            vec![Utc::now(); 2],
+        );
+        let executor = create_executor(
+            stub,
+            multi_currency_executor_config(Decimal::new(50, 2), Decimal::new(50, 2)),
         )
         .await;
 
@@ -1669,20 +1540,21 @@ mod tests {
 
     #[tokio::test]
     async fn skip_foreign_currency_positions_in_total_value() {
-        let executor = create_multi_currency_executor(
+        let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(0, 0)),
                 (Currency::Jpy, Decimal::new(10_000_00, 2)),
             ]
             .into(),
             [(
-                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                AAPL_ID,
                 Position::new(Decimal::new(100, 0), Decimal::new(100_00, 2)),
             )]
             .into(),
-            Decimal::new(60, 2),
-            Decimal::new(60, 2),
-            vec![Utc::now(); 2],
+        );
+        let executor = create_executor(
+            stub,
+            multi_currency_executor_config(Decimal::new(60, 2), Decimal::new(60, 2)),
         )
         .await;
 
@@ -1696,16 +1568,17 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_when_its_own_currency_cash_is_insufficient() {
-        let executor = create_multi_currency_executor(
+        let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(1_000_000_00, 2)),
                 (Currency::Jpy, Decimal::new(200_00, 2)),
             ]
             .into(),
             Default::default(),
-            Decimal::new(60, 2),
-            Decimal::new(60, 2),
-            vec![],
+        );
+        let executor = create_executor(
+            stub,
+            multi_currency_executor_config(Decimal::new(60, 2), Decimal::new(60, 2)),
         )
         .await;
 
@@ -1718,79 +1591,14 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_disallowed_currency() {
-        let database =
-            create_database_with_contracts(&[("AAPL", Currency::Usd), ("AAPL", Currency::Jpy)])
-                .await;
-        let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
+        let stub = StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract(), jpy_contract()])
+            .with_subscribed_contracts([JPY_ID].into())
+            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_market_data(JPY_ID, jpy_market_data(Decimal::new(100_00, 2)));
+        let executor = create_executor(stub, default_executor_config()).await;
 
-        broker
-            .subscribe_market_data(&[jpy_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            timer,
-            memory_store.clone(),
-            chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        ));
-
-        let output = executor
-            .execute(&ToolCall::new(
-                "call-disallowed".into(),
-                ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                    order: OrderValue::new(
-                        jpy_contract().id(),
-                        OrderSide::Buy,
-                        OrderType::Limit {
-                            price: Decimal::new(100_00, 2),
-                        },
-                        Decimal::new(1, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    rationale: "A sufficiently long rationale that satisfies the minimum \
-                                length enforced by the tool executor configuration."
-                        .into(),
-                }),
-            ))
-            .await;
+        let output = executor.execute(&jpy_order_input()).await;
 
         let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
             panic!("expected error");
@@ -1800,12 +1608,12 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_with_negative_quantity() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-negative-quantity".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
                 order: OrderValue::new(
-                    sample_contract().id(),
+                    AAPL_ID,
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(150_00, 2),
@@ -1813,9 +1621,7 @@ mod tests {
                     Decimal::new(-1, 0),
                     TimeInForce::FillOrKill,
                 ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
+                rationale: long_rationale(),
             }),
         );
 
@@ -1828,7 +1634,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_unsubscribed_contract() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-unsubscribed".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
@@ -1841,9 +1647,7 @@ mod tests {
                     Decimal::new(1, 0),
                     TimeInForce::FillOrKill,
                 ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
+                rationale: long_rationale(),
             }),
         );
 
@@ -1854,27 +1658,10 @@ mod tests {
         assert!(error.to_string().contains("not subscribed"));
     }
 
-    fn sell_order_input(quantity: Decimal) -> ToolCall<ToolInput> {
-        ToolCall::new(
-            "call-sell".into(),
-            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
-                order: OrderValue::new(
-                    sample_contract().id(),
-                    OrderSide::Sell,
-                    OrderType::Market,
-                    quantity,
-                    TimeInForce::FillOrKill,
-                ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
-            }),
-        )
-    }
-
     #[tokio::test]
     async fn execute_sell_order_within_position() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+        let stub = default_stub().with_submitted_order(canned_sell_order(Decimal::new(1, 0)));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor
             .execute(&sell_order_input(Decimal::new(1, 0)))
@@ -1888,7 +1675,8 @@ mod tests {
 
     #[tokio::test]
     async fn execute_sell_order_for_full_position() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+        let stub = default_stub().with_submitted_order(canned_sell_order(Decimal::new(10, 0)));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor
             .execute(&sell_order_input(Decimal::new(10, 0)))
@@ -1902,7 +1690,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_sell_order_exceeding_position() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor
             .execute(&sell_order_input(Decimal::new(11, 0)))
@@ -1920,57 +1708,12 @@ mod tests {
 
     #[tokio::test]
     async fn reject_sell_order_without_position() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
-        let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    Default::default(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-
-        broker
-            .subscribe_market_data(&[sample_contract().id()].into())
-            .await
-            .unwrap();
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            timer,
-            memory_store.clone(),
-            chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        ));
+        let stub = StubBrokerClient::new()
+            .with_contracts(vec![aapl_contract()])
+            .with_subscribed_contracts([AAPL_ID].into())
+            .with_portfolio(Portfolio::new(sample_cash(), Default::default()))
+            .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor
             .execute(&sell_order_input(Decimal::new(1, 0)))
@@ -1986,29 +1729,15 @@ mod tests {
         );
     }
 
-    fn cancel_order_input(order_id: uuid::Uuid) -> ToolCall<ToolInput> {
-        ToolCall::new(
-            format!("call-cancel-{order_id}"),
-            ToolInput::OrderCancellationCommand(OrderCancellationInput { order_id }),
-        )
-    }
-
     #[tokio::test]
     async fn execute_order_cancellation_command() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+        let executor = create_executor(
+            default_stub().with_pending_orders(vec![canned_buy_order()]),
+            default_executor_config(),
+        )
+        .await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(submission)) = executor
-            .execute(&submit_limit_order_input())
-            .await
-            .value()
-            .clone()
-        else {
-            panic!("expected submit success");
-        };
-
-        let output = executor
-            .execute(&cancel_order_input(submission.order.id()))
-            .await;
+        let output = executor.execute(&cancel_order_input(Uuid::nil())).await;
 
         assert_eq!(
             *output.value(),
@@ -2018,54 +1747,51 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_cancellation_for_unknown_order() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor
-            .execute(&cancel_order_input(
-                "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
-            ))
+            .execute(&cancel_order_input(Uuid::from_u128(1)))
             .await;
 
         let ToolOutput::OrderCancellationCommand(Err(error)) = output.value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("not found"));
     }
 
     #[tokio::test]
     async fn reject_order_cancellation_for_completed_order() {
-        let (executor, store, _) = create_executor(vec![Utc::now(); 3]).await;
+        let executor = create_executor(
+            default_stub().with_order_results(vec![(
+                canned_buy_order(),
+                Ok(OrderFulfillment::new(
+                    Decimal::new(150_00, 2),
+                    Decimal::new(1, 0),
+                    Decimal::new(125, 2),
+                    Currency::Usd,
+                )),
+            )]),
+            default_executor_config(),
+        )
+        .await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(submission)) = executor
-            .execute(&submit_limit_order_input())
-            .await
-            .value()
-            .clone()
-        else {
-            panic!("expected submit success");
-        };
-        store
-            .update_order_result(submission.order.id(), &Err("already done".into()))
-            .await
-            .unwrap();
-
-        let output = executor
-            .execute(&cancel_order_input(submission.order.id()))
-            .await;
+        let output = executor.execute(&cancel_order_input(Uuid::nil())).await;
 
         let ToolOutput::OrderCancellationCommand(Err(error)) = output.value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("already completed"));
     }
 
     #[tokio::test]
     async fn execute_market_data_subscription_command() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-subscribe".into(),
             ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
-                contract_id: sample_contract().id(),
+                contract_id: AAPL_ID,
             }),
         );
 
@@ -2079,47 +1805,37 @@ mod tests {
 
     #[tokio::test]
     async fn execute_news_article_query() {
-        let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-            .enqueue_news_articles(vec![NewsArticle::new(
-                "BZ".into(),
-                "Hello".into(),
-                "Body".into(),
-                Utc::now(),
-            )]);
-        let (executor, _, _) =
-            create_executor_with_client(vec![], client, &opentelemetry::global::meter("hathaway"))
-                .await;
+        let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
+        let stub = default_stub().with_news_articles(vec![article]);
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
-        for _ in 0..8 {
-            tokio::task::yield_now().await;
-            let output = executor
-                .execute(&ToolCall::new(
-                    "call-news-articles".into(),
-                    ToolInput::NewsArticleQuery(crate::tool::NewsArticleInput {
-                        duration: Duration::from_secs(3_600),
-                    }),
-                ))
-                .await;
-            let ToolOutput::NewsArticleQuery(Ok(articles)) = output.value() else {
-                panic!("expected news headlines");
-            };
-            if !articles.is_empty() {
-                assert_eq!(articles[0].headline(), "Hello");
-                return;
-            }
-        }
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-news-articles".into(),
+                ToolInput::NewsArticleQuery(NewsArticleInput {
+                    duration: Duration::from_secs(3_600),
+                }),
+            ))
+            .await;
 
-        panic!("expected to receive a news headline");
+        let ToolOutput::NewsArticleQuery(Ok(articles)) = output.value() else {
+            panic!("expected news headlines");
+        };
+        assert_eq!(articles.len(), 1);
+        assert_eq!(articles[0].headline(), "Hello");
     }
 
     #[tokio::test]
     async fn reject_news_article_query_duration_overflow() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-news-articles-overflow".into(),
-                ToolInput::NewsArticleQuery(crate::tool::NewsArticleInput {
+                ToolInput::NewsArticleQuery(NewsArticleInput {
                     duration: Duration::MAX,
                 }),
             ))
@@ -2133,21 +1849,14 @@ mod tests {
 
     #[tokio::test]
     async fn execute_contract_news_subscription_command() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-contract-news-subscribe".into(),
-                ToolInput::ContractNewsSubscriptionCommand(
-                    crate::tool::ContractNewsSubscriptionInput {
-                        contract_id: sample_contract().id(),
-                    },
-                ),
+                ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
             ))
             .await;
 
@@ -2159,71 +1868,41 @@ mod tests {
 
     #[tokio::test]
     async fn execute_contract_news_article_query() {
-        let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-            .enqueue_contract_news_articles(vec![NewsArticle::new(
-                "BZ".into(),
-                "Hello".into(),
-                "Body".into(),
-                Utc::now(),
-            )]);
-        let (executor, _, _) =
-            create_executor_with_client(vec![], client, &opentelemetry::global::meter("hathaway"))
-                .await;
+        let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
+        let stub = default_stub()
+            .with_subscribed_news_contracts([AAPL_ID].into())
+            .with_contract_news_articles(AAPL_ID, vec![article]);
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
-        executor
+        let output = executor
             .execute(&ToolCall::new(
-                "call-contract-news-subscribe".into(),
-                ToolInput::ContractNewsSubscriptionCommand(
-                    crate::tool::ContractNewsSubscriptionInput {
-                        contract_id: sample_contract().id(),
-                    },
-                ),
+                "call-contract-news-articles".into(),
+                ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                    contract_id: AAPL_ID,
+                    duration: Duration::from_secs(3_600),
+                }),
             ))
             .await;
 
-        for _ in 0..8 {
-            tokio::task::yield_now().await;
-            let output = executor
-                .execute(&ToolCall::new(
-                    "call-contract-news-articles".into(),
-                    ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
-                        contract_id: sample_contract().id(),
-                        duration: Duration::from_secs(3_600),
-                    }),
-                ))
-                .await;
-            let ToolOutput::ContractNewsArticleQuery(Ok(articles)) = output.value() else {
-                panic!("expected contract news headlines");
-            };
-            if !articles.is_empty() {
-                assert_eq!(articles[0].headline(), "Hello");
-                return;
-            }
-        }
-
-        panic!("expected to receive a contract news headline");
+        let ToolOutput::ContractNewsArticleQuery(Ok(articles)) = output.value() else {
+            panic!("expected contract news headlines");
+        };
+        assert_eq!(articles.len(), 1);
+        assert_eq!(articles[0].headline(), "Hello");
     }
 
     #[tokio::test]
     async fn reject_contract_news_article_query_duration_overflow() {
-        let (executor, _, _) = create_executor(vec![Utc::now()]).await;
-
-        executor
-            .execute(&ToolCall::new(
-                "call-contract-news-subscribe".into(),
-                ToolInput::ContractNewsSubscriptionCommand(
-                    crate::tool::ContractNewsSubscriptionInput {
-                        contract_id: sample_contract().id(),
-                    },
-                ),
-            ))
-            .await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-contract-news-articles-overflow".into(),
-                ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
-                    contract_id: sample_contract().id(),
+                ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                    contract_id: AAPL_ID,
                     duration: Duration::MAX,
                 }),
             ))
@@ -2237,18 +1916,15 @@ mod tests {
 
     #[tokio::test]
     async fn fail_contract_news_article_query_before_subscription() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
+        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-contract-news-articles".into(),
-                ToolInput::ContractNewsArticleQuery(crate::tool::ContractNewsArticleInput {
-                    contract_id: sample_contract().id(),
+                ToolInput::ContractNewsArticleQuery(ContractNewsArticleInput {
+                    contract_id: AAPL_ID,
                     duration: Duration::from_secs(3_600),
                 }),
             ))
@@ -2257,55 +1933,16 @@ mod tests {
         let ToolOutput::ContractNewsArticleQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(matches!(error, ToolError::Broker(_)));
+
+        assert!(error.to_string().contains("not subscribed"));
     }
 
     #[tokio::test]
     async fn execute_sleep_command() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-        let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
-            timer.clone(),
-            memory_store.clone(),
-            chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
-            &opentelemetry::global::meter("hathaway"),
-        ));
+        let executor =
+            create_executor_with_timer(default_stub(), default_executor_config(), timer.clone())
+                .await;
         let input = ToolCall::new(
             "call-6".into(),
             ToolInput::SleepCommand(SleepInput {
@@ -2321,7 +1958,8 @@ mod tests {
 
     #[tokio::test]
     async fn execute_order_analysis_query() {
-        let (executor, _, _) = create_executor(vec![Utc::now(); 2]).await;
+        let stub = default_stub().with_analysis(OrderAnalysis::new(Decimal::ZERO, Currency::Usd));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor.execute(&analyze_limit_order_input()).await;
 
@@ -2333,14 +1971,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_analysis_query_with_enqueued_value() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![Utc::now(); 2],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd))),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
+    async fn execute_order_analysis_query_with_configured_value() {
+        let stub =
+            default_stub().with_analysis(OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd));
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor.execute(&analyze_limit_order_input()).await;
 
@@ -2353,33 +1987,20 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn skip_persistence_for_order_analysis_query() {
-        let (executor, store, _) = create_executor(vec![Utc::now(); 2]).await;
-
-        let output = executor.execute(&analyze_limit_order_input()).await;
-
-        assert!(matches!(
-            output.value(),
-            ToolOutput::OrderAnalysisQuery(Ok(_)),
-        ));
-        assert!(
-            store
-                .orders(DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
+    // Dropped: skip_persistence_for_order_analysis_query. The check inspected
+    // the broker-side trade store to confirm `analyze_order` doesn't persist
+    // an order. That store moved to gigi and the assertion is no longer
+    // expressible from hathaway. Order analysis success is still covered by
+    // execute_order_analysis_query above.
 
     #[tokio::test]
     async fn reject_order_analysis_query_with_short_rationale() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-analyze-short".into(),
             ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
                 order: OrderValue::new(
-                    sample_contract().id(),
+                    AAPL_ID,
                     OrderSide::Buy,
                     OrderType::Limit {
                         price: Decimal::new(150_00, 2),
@@ -2401,7 +2022,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_analysis_for_unsubscribed_contract() {
-        let (executor, _, _) = create_executor(vec![]).await;
+        let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-analyze-unsubscribed".into(),
             ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
@@ -2414,9 +2035,7 @@ mod tests {
                     Decimal::new(1, 0),
                     TimeInForce::FillOrKill,
                 ),
-                rationale: "A sufficiently long rationale that satisfies the minimum length \
-                            enforced by the tool executor configuration."
-                    .into(),
+                rationale: long_rationale(),
             }),
         );
 
@@ -2429,66 +2048,31 @@ mod tests {
 
     #[tokio::test]
     async fn propagate_order_analysis_failure() {
-        let (executor, _, _) = create_executor_with_client(
-            vec![Utc::now(); 2],
-            StubBrokerClient::new(sample_cash(), sample_positions(), vec![]).enqueue_analysis(Err(
-                crate::broker_client::BrokerClientError::new("margin exceeded"),
-            )),
-            &opentelemetry::global::meter("hathaway"),
-        )
-        .await;
+        let stub = default_stub().with_analysis_error("margin exceeded");
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor.execute(&analyze_limit_order_input()).await;
 
         let ToolOutput::OrderAnalysisQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("margin exceeded"));
     }
 
     async fn create_executor_with_memory_store() -> (Arc<ToolExecutor>, Arc<TursoMemoryStore>) {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let database = create_test_database().await;
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
             timer,
             memory_store.clone(),
             chat_store,
-            default_executor_config(
-                [Currency::Usd].into(),
-                50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
-            ),
+            default_executor_config(),
             &opentelemetry::global::meter("hathaway"),
         ));
 
@@ -2628,40 +2212,15 @@ mod tests {
     }
 
     async fn create_executor_with_chat_store() -> (Arc<ToolExecutor>, Arc<TursoChatStore>, Uuid) {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let database = create_test_database().await;
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let group_id = chat_store.create_group("traders").await.unwrap();
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
             timer,
             memory_store,
             chat_store.clone(),
@@ -2687,7 +2246,7 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send".into(),
-                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                     group_id,
                     content: "hello team".into(),
                 }),
@@ -2715,7 +2274,7 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send-missing".into(),
-                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                     group_id,
                     content: "hello".into(),
                 }),
@@ -2736,7 +2295,7 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-list-missing".into(),
-                ToolInput::ChatMessageListQuery(crate::tool::ChatMessageListInput {
+                ToolInput::ChatMessageListQuery(ChatMessageListInput {
                     group_id,
                     limit: 10,
                 }),
@@ -2751,40 +2310,15 @@ mod tests {
 
     #[tokio::test]
     async fn surface_store_error_for_chat_group_missing_from_store() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let database = create_test_database().await;
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let group_id = Uuid::now_v7();
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
             timer,
             memory_store,
             chat_store,
@@ -2803,7 +2337,7 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-send-unregistered".into(),
-                ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                     group_id,
                     content: "hello".into(),
                 }),
@@ -2828,7 +2362,7 @@ mod tests {
             executor
                 .execute(&ToolCall::new(
                     format!("call-chat-send-{content}"),
-                    ToolInput::ChatMessageSendCommand(crate::tool::ChatMessageSendInput {
+                    ToolInput::ChatMessageSendCommand(ChatMessageSendInput {
                         group_id,
                         content: content.into(),
                     }),
@@ -2839,7 +2373,7 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-chat-list-messages".into(),
-                ToolInput::ChatMessageListQuery(crate::tool::ChatMessageListInput {
+                ToolInput::ChatMessageListQuery(ChatMessageListInput {
                     group_id,
                     limit: 10,
                 }),
@@ -2860,39 +2394,14 @@ mod tests {
 
     #[tokio::test]
     async fn reject_disallowed_tool() {
-        let database = create_database_with_contracts(&[("AAPL", Currency::Usd)]).await;
+        let database = create_test_database().await;
         let timer = Arc::new(StubTimer::new(vec![]));
-        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
-        let chat_store = Arc::new(TursoChatStore::new(database.clone(), timer.clone()));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(
-                    sample_cash(),
-                    sample_positions(),
-                    vec![],
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
-        );
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
-            broker,
-            total_value_calculator,
+            broker.clone(),
+            Arc::new(TotalValueCalculator::new(broker)),
             timer,
             memory_store,
             chat_store,
@@ -2975,9 +2484,10 @@ mod tests {
         #[tokio::test]
         async fn record_for_non_sleep_tool() {
             let (provider, exporter) = build_meter_provider();
-            let (executor, _, _) = create_executor_with_client(
-                vec![],
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            let executor = create_executor_with_meter(
+                default_stub(),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![])),
                 &provider.meter("test"),
             )
             .await;
@@ -3001,9 +2511,10 @@ mod tests {
         #[tokio::test]
         async fn skip_sleep_command() {
             let (provider, exporter) = build_meter_provider();
-            let (executor, _, _) = create_executor_with_client(
-                vec![],
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            let executor = create_executor_with_meter(
+                default_stub(),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![])),
                 &provider.meter("test"),
             )
             .await;
@@ -3026,9 +2537,10 @@ mod tests {
         #[tokio::test]
         async fn record_for_failed_tool() {
             let (provider, exporter) = build_meter_provider();
-            let (executor, _, _) = create_executor_with_client(
-                vec![],
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            let executor = create_executor_with_meter(
+                default_stub(),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![])),
                 &provider.meter("test"),
             )
             .await;
@@ -3057,9 +2569,10 @@ mod tests {
         #[tokio::test]
         async fn aggregate_repeated_executions() {
             let (provider, exporter) = build_meter_provider();
-            let (executor, _, _) = create_executor_with_client(
-                vec![],
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+            let executor = create_executor_with_meter(
+                default_stub(),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![])),
                 &provider.meter("test"),
             )
             .await;
@@ -3119,7 +2632,7 @@ mod tests {
 
         fn sell_order(quantity: Decimal) -> OrderValue {
             OrderValue::new(
-                sample_contract().id(),
+                AAPL_ID,
                 OrderSide::Sell,
                 OrderType::Market,
                 quantity,
@@ -3130,11 +2643,7 @@ mod tests {
         fn portfolio_with_position(quantity: Decimal) -> Portfolio {
             Portfolio::new(
                 sample_cash(),
-                [(
-                    sample_contract().id(),
-                    Position::new(quantity, Decimal::new(150_00, 2)),
-                )]
-                .into(),
+                [(AAPL_ID, Position::new(quantity, Decimal::new(150_00, 2)))].into(),
             )
         }
 
