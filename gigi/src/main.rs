@@ -31,10 +31,10 @@ const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 
 cfg_select! {
     feature = "postgres" => {
-        const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
+        const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/gigi";
     }
     _ => {
-        const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
+        const DEFAULT_TURSO_DATABASE_PATH: &str = "gigi.db";
     }
 }
 

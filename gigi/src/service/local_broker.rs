@@ -960,7 +960,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap(),
@@ -1069,7 +1069,7 @@ mod tests {
                     Arc::new(TursoNewsStore::new(database, timer.clone())),
                     transient_job_processor.clone(),
                     timer,
-                    &opentelemetry::global::meter("hathaway"),
+                    &opentelemetry::global::meter("gigi"),
                 )
                 .await
                 .unwrap(),
@@ -1197,7 +1197,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -1275,7 +1275,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -1548,7 +1548,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -1770,7 +1770,7 @@ mod tests {
                     Arc::new(TursoNewsStore::new(database, timer.clone())),
                     transient_job_processor.clone(),
                     timer,
-                    &opentelemetry::global::meter("hathaway"),
+                    &opentelemetry::global::meter("gigi"),
                 )
                 .await
                 .unwrap(),
@@ -1872,7 +1872,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -1942,7 +1942,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2121,7 +2121,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 transient_job_processor.clone(),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2192,7 +2192,7 @@ mod tests {
                     Arc::new(TursoNewsStore::new(database, timer.clone())),
                     Arc::new(TransientJobProcessor::new()),
                     timer,
-                    &opentelemetry::global::meter("hathaway"),
+                    &opentelemetry::global::meter("gigi"),
                 )
                 .await,
                 Err(BrokerError::Client(_)),
@@ -2222,7 +2222,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 transient_job_processor.clone(),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2256,7 +2256,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 transient_job_processor.clone(),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2314,7 +2314,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 transient_job_processor.clone(),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2430,7 +2430,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2488,7 +2488,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2521,7 +2521,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2565,7 +2565,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2623,7 +2623,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 transient_job_processor.clone(),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2693,7 +2693,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2857,7 +2857,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2890,7 +2890,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -2939,7 +2939,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -3018,7 +3018,7 @@ mod tests {
         use mafty::BrokerKind;
 
         fn metrics() -> Metrics {
-            Metrics::new(&opentelemetry::global::meter("hathaway"))
+            Metrics::new(&opentelemetry::global::meter("gigi"))
         }
 
         fn sample_fulfillment() -> OrderFulfillment {
@@ -3319,7 +3319,7 @@ mod tests {
             Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("hathaway"),
+            &opentelemetry::global::meter("gigi"),
         )
         .await
         .unwrap();
@@ -3374,7 +3374,7 @@ mod tests {
             Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("hathaway"),
+            &opentelemetry::global::meter("gigi"),
         )
         .await
         .unwrap();
@@ -3528,7 +3528,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -3608,7 +3608,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
@@ -3672,7 +3672,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database, timer.clone())),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
-                &opentelemetry::global::meter("hathaway"),
+                &opentelemetry::global::meter("gigi"),
             )
             .await
             .unwrap();
