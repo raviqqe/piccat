@@ -1,4 +1,10 @@
-use crate::{BrokerService, proto};
+use crate::{
+    BrokerService, LocalBroker, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+    broker_client::{BrokerClient, BrokerClientError, ExternalOrder},
+    contract_store::ContractStore,
+    proto, run_turso_migrations,
+};
 use alloc::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -7,11 +13,6 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use futures::{Stream, stream};
-use hathaway::{
-    Broker, BrokerClient, BrokerClientError, ContractStore, ExternalOrder, TursoBarStore,
-    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-    TursoSizeTickStore, TursoTradeStore, run_turso_migrations,
-};
 use mafty::{
     BrokerKind, ClockTimer, Contract, ContractId, ContractValue, Currency, MarketDepthUpdate,
     NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue,
@@ -240,7 +241,9 @@ async fn create_database() -> turso::Database {
 }
 
 /// Creates a broker backed by in-memory stores and a seeded sample contract.
-pub async fn create_broker(client: Arc<StubBrokerClient>) -> (Arc<Broker>, Arc<TursoTradeStore>) {
+pub async fn create_broker(
+    client: Arc<StubBrokerClient>,
+) -> (Arc<LocalBroker>, Arc<TursoTradeStore>) {
     let database = create_database().await;
 
     TursoContractStore::new(database.clone())
@@ -257,7 +260,7 @@ pub async fn create_broker(client: Arc<StubBrokerClient>) -> (Arc<Broker>, Arc<T
 
     (
         Arc::new(
-            Broker::try_new(
+            LocalBroker::try_new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),

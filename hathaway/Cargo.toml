@@ -25,13 +25,12 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
-base64 = "0.22.1"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 comrak = { version = "0.52.0", default-features = false }
 duration-string = "0.5.3"
 futures = "0.3.32"
-ibapi = "2.12.0"
+gigi = { path = "../gigi" }
 mafty = { path = "../mafty" }
 opentelemetry = "0.32.0"
 opentelemetry-otlp = {
@@ -58,7 +57,6 @@ opentelemetry-stdout = {
   ],
   optional = true
 }
-pdf-extract = "0.10.0"
 reqwest = {
   version = "0.12.28",
   default-features = false,
@@ -71,7 +69,6 @@ reqwest = {
 }
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
-scc = "3.7.1"
 schemars = {
   version = "1.2.1",
   features = ["chrono04", "rust_decimal1", "uuid1"]
@@ -97,12 +94,18 @@ tokio = {
   version = "1.52.3",
   features = ["macros", "net", "rt-multi-thread", "signal", "time"]
 }
+tonic = {
+  version = "0.14.5",
+  default-features = false,
+  features = ["transport"]
+}
 tracing = { version = "0.1.44", features = ["valuable"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 turso = { version = "0.6.1", default-features = false }
 uuid = { version = "1.23.1", features = ["serde", "v7"] }
 
 [dev-dependencies]
+gigi = { path = "../gigi", features = ["test"] }
 insta = "1.47.2"
 jsonschema = "0.46.5"
 mafty = { path = "../mafty", features = ["test"] }
@@ -119,7 +122,6 @@ aws = [
   "mafty/aws",
 ]
 claude = ["dep:reqwest"]
-interactive-brokers-test = []
 otel = [
   "dep:opentelemetry-otlp",
   "dep:opentelemetry_sdk",
@@ -127,7 +129,6 @@ otel = [
 ]
 postgres = ["dep:sqlx", "mafty/postgres"]
 postgres-test = ["postgres"]
-valkey = ["mafty/valkey"]
 
 [lints]
 workspace = true

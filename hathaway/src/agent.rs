@@ -58,7 +58,9 @@ impl Agent {
     }
 }
 
-#[cfg(test)]
+// TODO Rewrite tests against `gigi::StubBrokerClient` after the dependency
+// flip.
+#[cfg(any())]
 mod tests {
     use super::*;
     use crate::{

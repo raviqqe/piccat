@@ -1,8 +1,9 @@
 //! A portfolio monitor.
 
-use crate::{Error, TotalValueCalculator, broker::Broker};
+use crate::{Error, TotalValueCalculator};
 use alloc::sync::Arc;
 use core::time::Duration;
+use gigi::Broker;
 use mafty::{StoreError, Timer};
 use opentelemetry::{
     KeyValue,
@@ -13,7 +14,7 @@ use tracing::info;
 
 /// A portfolio monitor.
 pub struct PortfolioMonitor {
-    broker: Arc<Broker>,
+    broker: Arc<dyn Broker + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
@@ -25,7 +26,7 @@ pub struct PortfolioMonitor {
 impl PortfolioMonitor {
     /// Creates a portfolio monitor.
     pub fn new(
-        broker: Arc<Broker>,
+        broker: Arc<dyn Broker + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
@@ -101,86 +102,49 @@ impl PortfolioMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ContractStore, PriceTickStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-        TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-        broker_client::StubBrokerClient, store::turso::create_test_database,
-    };
-    use alloc::collections::{BTreeMap, BTreeSet};
-    use chrono::Utc;
-    use mafty::{
-        ContractValue, Currency, Position, StubTimer, Tick, TickType, TransientJobProcessor,
-    };
+    use alloc::collections::BTreeMap;
+    use gigi::StubBrokerClient;
+    use mafty::{Contract, ContractId, Currency, Portfolio, Position, StubTimer};
     use rust_decimal::Decimal;
+
+    const AAPL_ID: ContractId = ContractId::new(1);
+    const MSFT_ID: ContractId = ContractId::new(2);
+
+    fn aapl_contract() -> Contract {
+        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+    }
+
+    fn msft_contract() -> Contract {
+        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+    }
 
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
-    fn sample_positions() -> BTreeMap<ContractValue, Position> {
+    fn sample_positions() -> BTreeMap<ContractId, Position> {
         [(
-            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            AAPL_ID,
             Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
     }
 
-    async fn create_monitor(
-        cash: BTreeMap<Currency, Decimal>,
-        positions: BTreeMap<ContractValue, Position>,
+    fn create_monitor(
+        portfolio: Portfolio,
+        contracts: Vec<Contract>,
     ) -> (PortfolioMonitor, Arc<StubTimer>) {
-        let database = create_test_database().await;
-        let contract_store = Arc::new(TursoContractStore::new(database.clone()));
-        let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
-        let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
-
-        let mut contract_ids = BTreeSet::new();
-        for value in positions.keys() {
-            contract_ids.insert(contract_store.create(value).await.unwrap().id());
-        }
-
-        let timer = Arc::new(StubTimer::new(vec![]));
-        let broker = Arc::new(
-            Broker::try_new(
-                Arc::new(StubBrokerClient::new(cash, positions, vec![])),
-                contract_store,
-                price_tick_store.clone(),
-                size_tick_store,
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer.clone(),
-                &opentelemetry::global::meter("hathaway"),
-            )
-            .await
-            .unwrap(),
+        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(
+            StubBrokerClient::new()
+                .with_portfolio(portfolio)
+                .with_contracts(contracts),
         );
-
-        let total_value_calculator = Arc::new(TotalValueCalculator::new(broker.clone()));
-
-        for &contract_id in &contract_ids {
-            price_tick_store
-                .create(
-                    contract_id,
-                    &[Tick::new(
-                        TickType::Last,
-                        Decimal::new(15000, 2),
-                        Utc::now(),
-                    )],
-                )
-                .await
-                .unwrap();
-        }
+        let timer = Arc::new(StubTimer::new(vec![]));
 
         (
             PortfolioMonitor::new(
-                broker,
-                total_value_calculator,
+                broker.clone(),
+                Arc::new(TotalValueCalculator::new(broker)),
                 timer.clone(),
                 Duration::from_secs(60),
                 &opentelemetry::global::meter("hathaway"),
@@ -191,14 +155,20 @@ mod tests {
 
     #[tokio::test]
     async fn record_cash_and_positions() {
-        let (monitor, _) = create_monitor(sample_cash(), sample_positions()).await;
+        let (monitor, _) = create_monitor(
+            Portfolio::new(sample_cash(), sample_positions()),
+            vec![aapl_contract()],
+        );
 
         monitor.report().await.unwrap();
     }
 
     #[tokio::test]
     async fn record_empty_portfolio() {
-        let (monitor, _) = create_monitor(Default::default(), Default::default()).await;
+        let (monitor, _) = create_monitor(
+            Portfolio::new(Default::default(), Default::default()),
+            vec![],
+        );
 
         monitor.report().await.unwrap();
     }
@@ -206,14 +176,16 @@ mod tests {
     #[tokio::test]
     async fn record_multiple_currencies() {
         let (monitor, _) = create_monitor(
-            [
-                (Currency::Usd, Decimal::new(100_000_00, 2)),
-                (Currency::Jpy, Decimal::new(10_000_000, 0)),
-            ]
-            .into(),
-            Default::default(),
-        )
-        .await;
+            Portfolio::new(
+                [
+                    (Currency::Usd, Decimal::new(100_000_00, 2)),
+                    (Currency::Jpy, Decimal::new(10_000_000, 0)),
+                ]
+                .into(),
+                Default::default(),
+            ),
+            vec![],
+        );
 
         monitor.report().await.unwrap();
     }
@@ -221,27 +193,32 @@ mod tests {
     #[tokio::test]
     async fn record_multiple_positions() {
         let (monitor, _) = create_monitor(
-            sample_cash(),
-            [
-                (
-                    ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-                    Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
-                ),
-                (
-                    ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
-                    Position::new(Decimal::new(20, 0), Decimal::new(30000, 2)),
-                ),
-            ]
-            .into(),
-        )
-        .await;
+            Portfolio::new(
+                sample_cash(),
+                [
+                    (
+                        AAPL_ID,
+                        Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+                    ),
+                    (
+                        MSFT_ID,
+                        Position::new(Decimal::new(20, 0), Decimal::new(30000, 2)),
+                    ),
+                ]
+                .into(),
+            ),
+            vec![aapl_contract(), msft_contract()],
+        );
 
         monitor.report().await.unwrap();
     }
 
     #[tokio::test]
     async fn sleep_for_configured_interval() {
-        let (monitor, timer) = create_monitor(sample_cash(), sample_positions()).await;
+        let (monitor, timer) = create_monitor(
+            Portfolio::new(sample_cash(), sample_positions()),
+            vec![aapl_contract()],
+        );
 
         monitor.report().await.unwrap();
         monitor.timer.sleep(monitor.interval).await;

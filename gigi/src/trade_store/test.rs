@@ -1,6 +1,6 @@
 macro_rules! trade_store_tests {
     ($create_stores:expr) => {
-        use crate::{ContractStore, TradeStore};
+        use crate::{contract_store::ContractStore, trade_store::TradeStore};
         use chrono::Utc;
         use mafty::{
             ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,

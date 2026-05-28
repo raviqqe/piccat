@@ -4,10 +4,12 @@ mod error;
 
 pub use self::error::ClientError;
 use crate::{
+    Broker,
     conversion::{ConversionError, decode_completed_order_result, decode_order_result},
     proto,
 };
 use alloc::collections::BTreeSet;
+use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
@@ -29,9 +31,11 @@ impl BrokerClient {
             client: proto::broker_client::BrokerClient::new(channel),
         }
     }
+}
 
-    /// Returns `true` if the broker account is a paper trading account.
-    pub async fn paper(&self) -> Result<bool, ClientError> {
+#[async_trait]
+impl Broker for BrokerClient {
+    async fn paper(&self) -> Result<bool, ClientError> {
         Ok(self
             .client
             .clone()
@@ -41,8 +45,7 @@ impl BrokerClient {
             .paper)
     }
 
-    /// Returns a contract.
-    pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
+    async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
         Ok(self
             .client
             .clone()
@@ -58,8 +61,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Returns contracts by IDs.
-    pub async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
+    async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .client
             .clone()
@@ -74,8 +76,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Returns whether a contract is subscribed to market data.
-    pub async fn is_market_data_subscribed(
+    async fn is_market_data_subscribed(
         &self,
         contract_id: ContractId,
     ) -> Result<bool, ClientError> {
@@ -90,8 +91,7 @@ impl BrokerClient {
             .subscribed)
     }
 
-    /// Returns subscribed contracts.
-    pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
+    async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .client
             .clone()
@@ -104,8 +104,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Subscribes to market data for given contracts.
-    pub async fn subscribe_market_data(
+    async fn subscribe_market_data(
         &self,
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), ClientError> {
@@ -119,8 +118,7 @@ impl BrokerClient {
         Ok(())
     }
 
-    /// Subscribes to market depth updates for a contract.
-    pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
+    async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
         self.client
             .clone()
             .subscribe_market_depth(proto::SubscribeMarketDepthRequest {
@@ -131,11 +129,7 @@ impl BrokerClient {
         Ok(())
     }
 
-    /// Unsubscribes from market depth updates for a contract.
-    pub async fn unsubscribe_market_depth(
-        &self,
-        contract_id: ContractId,
-    ) -> Result<(), ClientError> {
+    async fn unsubscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
         self.client
             .clone()
             .unsubscribe_market_depth(proto::UnsubscribeMarketDepthRequest {
@@ -146,11 +140,7 @@ impl BrokerClient {
         Ok(())
     }
 
-    /// Returns news articles.
-    pub async fn news_articles(
-        &self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<NewsArticle>, ClientError> {
+    async fn news_articles(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError> {
         Ok(self
             .client
             .clone()
@@ -165,11 +155,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Subscribes to news for a contract.
-    pub async fn subscribe_contract_news(
-        &self,
-        contract_id: ContractId,
-    ) -> Result<(), ClientError> {
+    async fn subscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError> {
         self.client
             .clone()
             .subscribe_contract_news(proto::SubscribeContractNewsRequest {
@@ -180,8 +166,7 @@ impl BrokerClient {
         Ok(())
     }
 
-    /// Returns news articles for a contract.
-    pub async fn contract_news_articles(
+    async fn contract_news_articles(
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
@@ -201,8 +186,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Returns contracts.
-    pub async fn contracts(
+    async fn contracts(
         &self,
         symbol: &str,
         currency: Currency,
@@ -224,8 +208,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Returns a portfolio.
-    pub async fn portfolio(&self) -> Result<Portfolio, ClientError> {
+    async fn portfolio(&self) -> Result<Portfolio, ClientError> {
         Ok(self
             .client
             .clone()
@@ -239,8 +222,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Returns market data.
-    pub async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, ClientError> {
+    async fn market_data(&self, contract_id: ContractId) -> Result<MarketData, ClientError> {
         Ok(self
             .client
             .clone()
@@ -256,8 +238,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Returns a market data history.
-    pub async fn market_data_history(
+    async fn market_data_history(
         &self,
         contract_id: ContractId,
         since: DateTime<Utc>,
@@ -290,8 +271,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Returns a market depth snapshot.
-    pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
+    async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
         Ok(self
             .client
             .clone()
@@ -307,8 +287,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Submits an order.
-    pub async fn submit_order(
+    async fn submit_order(
         &self,
         order: &OrderValue,
         rationale: &str,
@@ -327,8 +306,7 @@ impl BrokerClient {
             .try_into()?)
     }
 
-    /// Returns an order result.
-    pub async fn order_result(
+    async fn order_result(
         &self,
         order_id: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError> {
@@ -345,8 +323,7 @@ impl BrokerClient {
             .transpose()?)
     }
 
-    /// Returns order results.
-    pub async fn order_results(
+    async fn order_results(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
@@ -366,8 +343,7 @@ impl BrokerClient {
             .collect::<Result<_, ConversionError>>()?)
     }
 
-    /// Cancels an order.
-    pub async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
+    async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
         self.client
             .clone()
             .cancel_order(proto::CancelOrderRequest {
@@ -378,8 +354,7 @@ impl BrokerClient {
         Ok(())
     }
 
-    /// Analyzes an order.
-    pub async fn analyze_order(&self, order: &OrderValue) -> Result<OrderAnalysis, ClientError> {
+    async fn analyze_order(&self, order: &OrderValue) -> Result<OrderAnalysis, ClientError> {
         Ok(self
             .client
             .clone()
@@ -400,14 +375,14 @@ impl BrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        BrokerServer, BrokerService,
+        BrokerServer, BrokerService, LocalBroker,
         test::{
             SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubBrokerClient, create_broker, sample_order_value,
             sample_time,
         },
+        trade_store::TradeStore,
     };
     use alloc::sync::Arc;
-    use hathaway::{Broker, TradeStore};
     use rust_decimal::Decimal;
     use tokio::spawn;
     use tonic::transport::{Server, server::TcpIncoming};
@@ -421,7 +396,7 @@ mod tests {
         )
     }
 
-    async fn connect(broker: Arc<Broker>) -> BrokerClient {
+    async fn connect(broker: Arc<LocalBroker>) -> BrokerClient {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 

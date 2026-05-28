@@ -5,6 +5,7 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use mafty::PortfolioError;
 
 /// A client error.
 #[derive(Debug)]
@@ -29,6 +30,12 @@ impl Error for ClientError {}
 impl From<ConversionError> for ClientError {
     fn from(error: ConversionError) -> Self {
         Self::Conversion(error)
+    }
+}
+
+impl From<PortfolioError> for ClientError {
+    fn from(error: PortfolioError) -> Self {
+        Self::Status(tonic::Status::internal(error.to_string()))
     }
 }
 

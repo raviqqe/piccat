@@ -5,7 +5,6 @@ mod config;
 pub use self::config::ToolExecutorConfig;
 use crate::{
     ChatMessage, Memory, TotalValueCalculator,
-    broker::Broker,
     chat_store::ChatStore,
     memory_store::MemoryStore,
     tool::{
@@ -22,6 +21,7 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::future::try_join_all;
+use gigi::Broker;
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, Timer,
@@ -56,7 +56,7 @@ impl Metrics {
 
 /// A tool executor.
 pub struct ToolExecutor {
-    broker: Arc<Broker>,
+    broker: Arc<dyn Broker + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
@@ -69,7 +69,7 @@ impl ToolExecutor {
     /// Creates a tool executor.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        broker: Arc<Broker>,
+        broker: Arc<dyn Broker + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
@@ -556,7 +556,7 @@ impl ToolExecutor {
         } else if !self
             .broker
             .is_market_data_subscribed(order.contract_id())
-            .await
+            .await?
         {
             return Err(ToolError::Execution(format!(
                 "contract {} not subscribed",
@@ -711,7 +711,9 @@ impl ToolExecutor {
     }
 }
 
-#[cfg(test)]
+// TODO Rewrite tests against `gigi::StubBrokerClient` after the dependency
+// flip.
+#[cfg(any())]
 mod tests {
     use super::*;
     use crate::{

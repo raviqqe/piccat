@@ -1,6 +1,6 @@
 macro_rules! news_store_tests {
     ($create_stores:expr) => {
-        use crate::{ContractStore, NewsStore};
+        use crate::{contract_store::ContractStore, news_store::NewsStore};
         use chrono::{DateTime, TimeZone, Utc};
         use mafty::{ContractId, ContractValue, Currency, NewsArticle};
 

@@ -1,4 +1,4 @@
-use hathaway::BrokerError;
+use crate::BrokerError;
 
 /// Maps a broker error to a gRPC status.
 // TODO Use `impl From`.

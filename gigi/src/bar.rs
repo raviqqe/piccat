@@ -1,6 +1,6 @@
 //! A bar.
 
-use crate::BarInterval;
+use crate::bar_interval::BarInterval;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
