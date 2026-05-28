@@ -293,4 +293,26 @@ mod tests {
 
         assert_eq!(error.to_string(), "report: client: throttled");
     }
+
+    #[test]
+    fn display_portfolio() {
+        assert_eq!(
+            Error::Portfolio(PortfolioError::PositionCurrencyMissing(
+                mafty::ContractId::new(42)
+            ))
+            .to_string(),
+            "portfolio: currency missing for position: 42",
+        );
+    }
+
+    #[test]
+    fn display_total_value() {
+        assert_eq!(
+            Error::TotalValue(TotalValueError::Portfolio(
+                PortfolioError::PositionCurrencyMissing(mafty::ContractId::new(42)),
+            ))
+            .to_string(),
+            "total value: portfolio: currency missing for position: 42",
+        );
+    }
 }
