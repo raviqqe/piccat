@@ -51,7 +51,7 @@ pub use self::{
     store::turso::run_turso_migrations,
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput, tool_names},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
-    total_value_calculator::TotalValueCalculator,
+    total_value_calculator::{TotalValueCalculator, TotalValueError},
 };
 
 #[cfg(feature = "postgres")]

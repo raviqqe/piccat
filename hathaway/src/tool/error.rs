@@ -1,5 +1,6 @@
 //! A tool error.
 
+use crate::TotalValueError;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -93,5 +94,11 @@ impl From<serde_json::Error> for ToolError {
 impl From<JobError> for ToolError {
     fn from(error: JobError) -> Self {
         Self::Job(error.to_string())
+    }
+}
+
+impl From<TotalValueError> for ToolError {
+    fn from(error: TotalValueError) -> Self {
+        Self::Broker(error.to_string())
     }
 }

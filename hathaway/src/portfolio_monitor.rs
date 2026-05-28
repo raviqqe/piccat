@@ -103,8 +103,9 @@ impl PortfolioMonitor {
 mod tests {
     use super::*;
     use alloc::collections::BTreeMap;
+    use chrono::Utc;
     use gigi::StubBrokerClient;
-    use mafty::{Contract, ContractId, Currency, Portfolio, Position, StubTimer};
+    use mafty::{Contract, ContractId, Currency, MarketData, Portfolio, Position, StubTimer};
     use rust_decimal::Decimal;
 
     const AAPL_ID: ContractId = ContractId::new(1);
@@ -135,9 +136,12 @@ mod tests {
         contracts: Vec<Contract>,
     ) -> (PortfolioMonitor, Arc<StubTimer>) {
         let broker: Arc<dyn Broker + Send + Sync> = Arc::new(
-            StubBrokerClient::new()
-                .with_portfolio(portfolio)
-                .with_contracts(contracts),
+            portfolio.positions().keys().fold(
+                StubBrokerClient::new()
+                    .with_portfolio(portfolio.clone())
+                    .with_contracts(contracts),
+                |stub, &id| stub.with_market_data(id, MarketData::new(id, Utc::now())),
+            ),
         );
         let timer = Arc::new(StubTimer::new(vec![]));
 

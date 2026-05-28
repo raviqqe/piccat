@@ -479,7 +479,7 @@ mod tests {
         TursoMemoryStore, report_client::StubReportClient, store::turso::create_test_database,
     };
     use gigi::StubBrokerClient;
-    use mafty::{OrderSide, OrderType, Position, StubTimer, TimeInForce};
+    use mafty::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const MSFT_ID: ContractId = ContractId::new(2);
@@ -572,7 +572,8 @@ mod tests {
             StubBrokerClient::new()
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
-                .with_contracts(vec![aapl_contract()]),
+                .with_contracts(vec![aapl_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -594,6 +595,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
                 .with_order_results(vec![(
                     msft_order(OrderSide::Buy),
                     Ok(OrderFulfillment::new(
@@ -623,6 +625,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
                 .with_order_results(vec![(
                     msft_order(OrderSide::Sell),
                     Err("insufficient liquidity".into()),

@@ -1,7 +1,10 @@
 //! A total value calculator.
 
+mod error;
+
+pub use self::error::TotalValueError;
 use alloc::{collections::BTreeMap, sync::Arc};
-use gigi::{Broker, ClientError};
+use gigi::Broker;
 use mafty::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -21,7 +24,7 @@ impl TotalValueCalculator {
     pub async fn total_values(
         &self,
         portfolio: &Portfolio,
-    ) -> Result<BTreeMap<Currency, Decimal>, ClientError> {
+    ) -> Result<BTreeMap<Currency, Decimal>, TotalValueError> {
         self.broker
             .subscribe_market_data(&portfolio.positions().keys().copied().collect())
             .await?;
@@ -81,7 +84,9 @@ mod tests {
             .into(),
         );
         let calculator = TotalValueCalculator::new(Arc::new(
-            StubBrokerClient::new().with_contracts(vec![aapl_contract()]),
+            StubBrokerClient::new()
+                .with_contracts(vec![aapl_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now())),
         ));
 
         assert_eq!(
@@ -158,7 +163,10 @@ mod tests {
             .into(),
         );
         let calculator = TotalValueCalculator::new(Arc::new(
-            StubBrokerClient::new().with_contracts(vec![aapl_contract(), toyota_contract()]),
+            StubBrokerClient::new()
+                .with_contracts(vec![aapl_contract(), toyota_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
+                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Utc::now())),
         ));
 
         assert_eq!(
