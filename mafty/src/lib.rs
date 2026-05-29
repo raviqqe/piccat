@@ -26,6 +26,7 @@ mod tick_set;
 mod tick_type;
 mod time_in_force;
 mod timer;
+mod utility;
 
 pub use self::{
     broker_kind::{BrokerKind, BrokerKindError},
@@ -54,6 +55,7 @@ pub use self::{
     tick_type::{TickType, TickTypeError},
     time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
+    utility::initialize_tracing,
 };
 
 #[cfg(feature = "valkey")]
@@ -62,3 +64,5 @@ pub use self::cache::ValkeyCache;
 pub use self::secret_store::AwsSecretStore;
 #[cfg(any(test, feature = "test"))]
 pub use self::timer::StubTimer;
+#[cfg(feature = "otel")]
+pub use self::utility::initialize_opentelemetry;

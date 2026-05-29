@@ -20,8 +20,6 @@ use hathaway::{PostgresChatStore, PostgresMemoryStore};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore};
-#[cfg(feature = "otel")]
-use opentelemetry_sdk::metrics::SdkMeterProvider;
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
@@ -29,7 +27,6 @@ use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
 use tokio::select;
 use tonic::transport::Endpoint;
 use tracing::{error, info};
-use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 #[cfg(not(feature = "claude"))]
@@ -164,13 +161,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
+    mafty::initialize_tracing();
 
     #[cfg(feature = "otel")]
-    let _meter_provider = initialize_opentelemetry()?;
+    let _meter_provider = mafty::initialize_opentelemetry()?;
 
     let result = run(arguments).await;
 
@@ -179,21 +173,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     result
-}
-
-#[cfg(feature = "otel")]
-fn initialize_opentelemetry() -> Result<SdkMeterProvider, Box<dyn Error>> {
-    let provider = SdkMeterProvider::builder()
-        .with_periodic_exporter(
-            opentelemetry_otlp::MetricExporter::builder()
-                .with_tonic()
-                .build()?,
-        )
-        .build();
-
-    opentelemetry::global::set_meter_provider(provider.clone());
-
-    Ok(provider)
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {

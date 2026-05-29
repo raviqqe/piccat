@@ -33,22 +33,6 @@ futures = "0.3.32"
 gigi = { path = "../gigi" }
 mafty = { path = "../mafty" }
 opentelemetry = "0.32.0"
-opentelemetry-otlp = {
-  version = "0.32.0",
-  features = [
-    "grpc-tonic",
-    "metrics",
-  ],
-  optional = true
-}
-opentelemetry_sdk = {
-  version = "0.32.0",
-  features = [
-    "metrics",
-    "rt-tokio",
-  ],
-  optional = true
-}
 reqwest = {
   version = "0.12.28",
   default-features = false,
@@ -92,7 +76,6 @@ tonic = {
   features = ["transport"]
 }
 tracing = { version = "0.1.44", features = ["valuable"] }
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 turso = { version = "0.6.1", default-features = false }
 uuid = { version = "1.23.1", features = ["serde", "v7"] }
 
@@ -114,10 +97,7 @@ aws = [
   "mafty/aws",
 ]
 claude = ["dep:reqwest"]
-otel = [
-  "dep:opentelemetry-otlp",
-  "dep:opentelemetry_sdk",
-]
+otel = ["mafty/otel"]
 postgres = ["dep:sqlx", "mafty/postgres"]
 postgres-test = ["postgres"]
 

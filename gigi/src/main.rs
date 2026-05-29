@@ -83,7 +83,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .install_default()
         .map_err(|_| "default crypto provider not available")?;
 
-    tracing_subscriber::fmt::init();
+    mafty::initialize_tracing();
+
+    #[cfg(feature = "otel")]
+    let _meter_provider = mafty::initialize_opentelemetry()?;
 
     let result = run(Arguments::parse()).await;
 
@@ -95,7 +98,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    // TODO Implement observability.
     // TODO Use TLS.
     // TODO Support paper accounts simultaneously.
 
