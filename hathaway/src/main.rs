@@ -21,7 +21,7 @@ use hathaway::{PostgresChatStore, PostgresMemoryStore};
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore};
 #[cfg(feature = "otel")]
-use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+use opentelemetry_sdk::metrics::SdkMeterProvider;
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
@@ -46,21 +46,11 @@ const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
-#[cfg(feature = "otel")]
-const DEFAULT_OTEL_EXPORTER: &str = "console";
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
 const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "hathaway";
-
-#[cfg(feature = "otel")]
-#[derive(Clone, Copy, clap::ValueEnum)]
-enum OtelExporter {
-    Otlp,
-    Console,
-    None,
-}
 
 #[derive(clap::Parser)]
 #[command(about = "The asset management agent", version)]
@@ -142,10 +132,6 @@ struct Arguments {
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
     health_check_port: u16,
-    /// The OpenTelemetry metrics exporter.
-    #[cfg(feature = "otel")]
-    #[arg(long, env, default_value = DEFAULT_OTEL_EXPORTER, value_enum)]
-    otel_metrics_exporter: OtelExporter,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -184,7 +170,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .init();
 
     #[cfg(feature = "otel")]
-    let _meter_provider = initialize_metrics(arguments.otel_metrics_exporter)?;
+    let _meter_provider = initialize_opentelemetry()?;
 
     let result = run(arguments).await;
 
@@ -196,25 +182,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "otel")]
-fn initialize_metrics(exporter: OtelExporter) -> Result<SdkMeterProvider, Box<dyn Error>> {
-    let mut builder = SdkMeterProvider::builder();
+fn initialize_opentelemetry() -> Result<SdkMeterProvider, Box<dyn Error>> {
+    let provider = SdkMeterProvider::builder()
+        .with_periodic_exporter(
+            opentelemetry_otlp::MetricExporter::builder()
+                .with_tonic()
+                .build()?,
+        )
+        .build();
 
-    builder = match exporter {
-        OtelExporter::Otlp => builder.with_reader(
-            PeriodicReader::builder(
-                opentelemetry_otlp::MetricExporter::builder()
-                    .with_tonic()
-                    .build()?,
-            )
-            .build(),
-        ),
-        OtelExporter::Console => builder.with_reader(
-            PeriodicReader::builder(opentelemetry_stdout::MetricExporter::default()).build(),
-        ),
-        OtelExporter::None => builder,
-    };
-
-    let provider = builder.build();
     opentelemetry::global::set_meter_provider(provider.clone());
 
     Ok(provider)
