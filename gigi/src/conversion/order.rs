@@ -1,4 +1,4 @@
-use super::{ConversionError, common::decode_currency};
+use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::proto;
 use mafty::{
     Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
@@ -16,23 +16,23 @@ impl From<OrderSide> for proto::OrderSide {
 }
 
 impl TryFrom<proto::OrderSide> for OrderSide {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(side: proto::OrderSide) -> Result<Self, Self::Error> {
         Ok(match side {
             proto::OrderSide::Buy => Self::Buy,
             proto::OrderSide::Sell => Self::Sell,
-            proto::OrderSide::Unspecified => return Err(ConversionError::UnknownEnum(0)),
+            proto::OrderSide::Unspecified => return Err(DecodeError::UnknownEnum(0)),
         })
     }
 }
 
-fn decode_order_side(tag: i32) -> Result<OrderSide, ConversionError> {
+fn decode_order_side(tag: i32) -> Result<OrderSide, DecodeError> {
     proto::OrderSide::try_from(tag)?.try_into()
 }
 
 impl TryFrom<OrderType> for proto::OrderType {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(r#type: OrderType) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -47,19 +47,16 @@ impl TryFrom<OrderType> for proto::OrderType {
 }
 
 impl TryFrom<proto::OrderType> for OrderType {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::OrderType) -> Result<Self, Self::Error> {
         Ok(
-            match message
-                .r#type
-                .ok_or(ConversionError::MissingField("order_type.type"))?
-            {
+            match message.r#type.ok_or(DecodeError::MissingField("type"))? {
                 proto::order_type::Type::Market(_) => Self::Market,
                 proto::order_type::Type::Limit(limit) => Self::Limit {
                     price: limit
                         .price
-                        .ok_or(ConversionError::MissingField("limit_order.price"))?
+                        .ok_or(DecodeError::MissingField("price"))?
                         .try_into()?,
                 },
             },
@@ -78,24 +75,24 @@ impl From<TimeInForce> for proto::TimeInForce {
 }
 
 impl TryFrom<proto::TimeInForce> for TimeInForce {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(time_in_force: proto::TimeInForce) -> Result<Self, Self::Error> {
         Ok(match time_in_force {
             proto::TimeInForce::Day => Self::Day,
             proto::TimeInForce::FillOrKill => Self::FillOrKill,
             proto::TimeInForce::ImmediateOrCancel => Self::ImmediateOrCancel,
-            proto::TimeInForce::Unspecified => return Err(ConversionError::UnknownEnum(0)),
+            proto::TimeInForce::Unspecified => return Err(DecodeError::UnknownEnum(0)),
         })
     }
 }
 
-fn decode_time_in_force(tag: i32) -> Result<TimeInForce, ConversionError> {
+fn decode_time_in_force(tag: i32) -> Result<TimeInForce, DecodeError> {
     proto::TimeInForce::try_from(tag)?.try_into()
 }
 
 impl TryFrom<Order> for proto::Order {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(order: Order) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -112,40 +109,36 @@ impl TryFrom<Order> for proto::Order {
 }
 
 impl TryFrom<proto::Order> for Order {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Order) -> Result<Self, Self::Error> {
         Ok(Self::restore(
-            Uuid::try_from(
-                message
-                    .id
-                    .ok_or(ConversionError::MissingField("order.id"))?,
-            )?,
+            Uuid::try_from(message.id.ok_or(DecodeError::MissingField("id"))?)?,
             message
                 .contract_id
-                .ok_or(ConversionError::MissingField("order.contract_id"))?
+                .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
             decode_order_side(message.side)?,
             message
                 .r#type
-                .ok_or(ConversionError::MissingField("order.type"))?
+                .ok_or(DecodeError::MissingField("type"))?
                 .try_into()?,
             message
                 .quantity
-                .ok_or(ConversionError::MissingField("order.quantity"))?
+                .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             decode_time_in_force(message.time_in_force)?,
             message.paper,
             message
                 .created_at
-                .ok_or(ConversionError::MissingField("order.created_at"))?
+                .ok_or(DecodeError::MissingField("created_at"))?
                 .try_into()?,
         ))
     }
 }
 
 impl TryFrom<&OrderValue> for proto::OrderValue {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(value: &OrderValue) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -159,7 +152,7 @@ impl TryFrom<&OrderValue> for proto::OrderValue {
 }
 
 impl TryFrom<OrderValue> for proto::OrderValue {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(value: OrderValue) -> Result<Self, Self::Error> {
         Self::try_from(&value)
@@ -167,22 +160,22 @@ impl TryFrom<OrderValue> for proto::OrderValue {
 }
 
 impl TryFrom<proto::OrderValue> for OrderValue {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::OrderValue) -> Result<Self, Self::Error> {
         Ok(Self::new(
             message
                 .contract_id
-                .ok_or(ConversionError::MissingField("order_value.contract_id"))?
+                .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
             decode_order_side(message.side)?,
             message
                 .r#type
-                .ok_or(ConversionError::MissingField("order_value.type"))?
+                .ok_or(DecodeError::MissingField("type"))?
                 .try_into()?,
             message
                 .quantity
-                .ok_or(ConversionError::MissingField("order_value.quantity"))?
+                .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             decode_time_in_force(message.time_in_force)?,
         ))
@@ -192,25 +185,25 @@ impl TryFrom<proto::OrderValue> for OrderValue {
 fn encode_commission(
     amount: Decimal,
     currency: Currency,
-) -> Result<proto::Commission, ConversionError> {
+) -> Result<proto::Commission, EncodeError> {
     Ok(proto::Commission {
         amount: Some(amount.try_into()?),
         currency: proto::Currency::from(currency) as i32,
     })
 }
 
-fn decode_commission(message: proto::Commission) -> Result<(Decimal, Currency), ConversionError> {
+fn decode_commission(message: proto::Commission) -> Result<(Decimal, Currency), DecodeError> {
     Ok((
         message
             .amount
-            .ok_or(ConversionError::MissingField("commission.amount"))?
+            .ok_or(DecodeError::MissingField("amount"))?
             .try_into()?,
         decode_currency(message.currency)?,
     ))
 }
 
 impl TryFrom<OrderAnalysis> for proto::OrderAnalysis {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(analysis: OrderAnalysis) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -223,13 +216,13 @@ impl TryFrom<OrderAnalysis> for proto::OrderAnalysis {
 }
 
 impl TryFrom<proto::OrderAnalysis> for OrderAnalysis {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::OrderAnalysis) -> Result<Self, Self::Error> {
         let (amount, currency) = decode_commission(
             message
                 .commission
-                .ok_or(ConversionError::MissingField("order_analysis.commission"))?,
+                .ok_or(DecodeError::MissingField("commission"))?,
         )?;
 
         Ok(Self::new(amount, currency))
@@ -237,7 +230,7 @@ impl TryFrom<proto::OrderAnalysis> for OrderAnalysis {
 }
 
 impl TryFrom<OrderFulfillment> for proto::OrderFulfillment {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(fulfillment: OrderFulfillment) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -252,21 +245,23 @@ impl TryFrom<OrderFulfillment> for proto::OrderFulfillment {
 }
 
 impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::OrderFulfillment) -> Result<Self, Self::Error> {
-        let (commission, commission_currency) = decode_commission(message.commission.ok_or(
-            ConversionError::MissingField("order_fulfillment.commission"),
-        )?)?;
+        let (commission, commission_currency) = decode_commission(
+            message
+                .commission
+                .ok_or(DecodeError::MissingField("commission"))?,
+        )?;
 
         Ok(Self::new(
             message
                 .price
-                .ok_or(ConversionError::MissingField("order_fulfillment.price"))?
+                .ok_or(DecodeError::MissingField("price"))?
                 .try_into()?,
             message
                 .quantity
-                .ok_or(ConversionError::MissingField("order_fulfillment.quantity"))?
+                .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             commission,
             commission_currency,
@@ -278,12 +273,12 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
 pub fn encode_order_result(
     order: Order,
     result: Option<Result<OrderFulfillment, String>>,
-) -> Result<proto::OrderResult, ConversionError> {
+) -> Result<proto::OrderResult, EncodeError> {
     Ok(proto::OrderResult {
         order: Some(order.try_into()?),
         result: result
             .map(|result| {
-                Ok::<_, ConversionError>(match result {
+                Ok::<_, EncodeError>(match result {
                     Ok(fulfillment) => {
                         proto::order_result::Result::Fulfillment(fulfillment.try_into()?)
                     }
@@ -297,17 +292,13 @@ pub fn encode_order_result(
 /// Parses an order-result message.
 pub fn decode_order_result(
     message: proto::OrderResult,
-) -> Result<(Order, Option<Result<OrderFulfillment, String>>), ConversionError> {
+) -> Result<(Order, Option<Result<OrderFulfillment, String>>), DecodeError> {
     Ok((
-        Order::try_from(
-            message
-                .order
-                .ok_or(ConversionError::MissingField("order_result.order"))?,
-        )?,
+        Order::try_from(message.order.ok_or(DecodeError::MissingField("order"))?)?,
         message
             .result
             .map(|result| {
-                Ok::<_, ConversionError>(match result {
+                Ok::<_, DecodeError>(match result {
                     proto::order_result::Result::Fulfillment(fulfillment) => {
                         Ok(fulfillment.try_into()?)
                     }
@@ -321,13 +312,10 @@ pub fn decode_order_result(
 /// Parses an order-result message that must carry a result.
 pub fn decode_completed_order_result(
     message: proto::OrderResult,
-) -> Result<(Order, Result<OrderFulfillment, String>), ConversionError> {
+) -> Result<(Order, Result<OrderFulfillment, String>), DecodeError> {
     let (order, result) = decode_order_result(message)?;
 
-    Ok((
-        order,
-        result.ok_or(ConversionError::MissingField("order_result.result"))?,
-    ))
+    Ok((order, result.ok_or(DecodeError::MissingField("result"))?))
 }
 
 #[cfg(test)]
@@ -359,7 +347,7 @@ mod tests {
         fn reject_unspecified() {
             assert_eq!(
                 OrderSide::try_from(proto::OrderSide::Unspecified).unwrap_err(),
-                ConversionError::UnknownEnum(0),
+                DecodeError::UnknownEnum(0),
             );
         }
 
@@ -367,7 +355,7 @@ mod tests {
         fn decode_unknown_tag() {
             assert_eq!(
                 decode_order_side(99).unwrap_err(),
-                ConversionError::UnknownEnum(99),
+                DecodeError::UnknownEnum(99),
             );
         }
     }
@@ -400,7 +388,7 @@ mod tests {
         fn reject_missing_kind() {
             assert_eq!(
                 OrderType::try_from(proto::OrderType { r#type: None }).unwrap_err(),
-                ConversionError::MissingField("order_type.type"),
+                DecodeError::MissingField("type"),
             );
         }
     }
@@ -426,7 +414,7 @@ mod tests {
         fn reject_unspecified() {
             assert_eq!(
                 TimeInForce::try_from(proto::TimeInForce::Unspecified).unwrap_err(),
-                ConversionError::UnknownEnum(0),
+                DecodeError::UnknownEnum(0),
             );
         }
 
@@ -434,7 +422,7 @@ mod tests {
         fn decode_unknown_tag() {
             assert_eq!(
                 decode_time_in_force(99).unwrap_err(),
-                ConversionError::UnknownEnum(99),
+                DecodeError::UnknownEnum(99),
             );
         }
     }
@@ -492,7 +480,7 @@ mod tests {
                     ..message
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("order.id"),
+                DecodeError::MissingField("id"),
             );
         }
 
@@ -506,7 +494,7 @@ mod tests {
                     ..message
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("order.quantity"),
+                DecodeError::MissingField("quantity"),
             );
         }
     }
@@ -551,7 +539,7 @@ mod tests {
                     time_in_force: proto::TimeInForce::Day as i32,
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("order_value.contract_id"),
+                DecodeError::MissingField("contract_id"),
             );
         }
     }
@@ -575,7 +563,7 @@ mod tests {
         fn reject_missing_commission() {
             assert_eq!(
                 OrderAnalysis::try_from(proto::OrderAnalysis { commission: None }).unwrap_err(),
-                ConversionError::MissingField("order_analysis.commission"),
+                DecodeError::MissingField("commission"),
             );
         }
     }
@@ -613,7 +601,7 @@ mod tests {
                     }),
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("order_fulfillment.price"),
+                DecodeError::MissingField("price"),
             );
         }
     }
@@ -703,7 +691,7 @@ mod tests {
                     result: Some(proto::order_result::Result::Error("rejected".into())),
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("order_result.order"),
+                DecodeError::MissingField("order"),
             );
         }
 
@@ -712,7 +700,7 @@ mod tests {
             assert_eq!(
                 decode_completed_order_result(encode_order_result(sample_order(), None).unwrap())
                     .unwrap_err(),
-                ConversionError::MissingField("order_result.result"),
+                DecodeError::MissingField("result"),
             );
         }
     }

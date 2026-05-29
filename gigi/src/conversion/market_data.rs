@@ -1,10 +1,10 @@
-use super::{ConversionError, common::decode_tick_type};
+use super::{DecodeError, EncodeError, common::decode_tick_type};
 use crate::proto;
 use mafty::{MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
 
 impl TryFrom<Tick<Decimal>> for proto::PriceTick {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(tick: Tick<Decimal>) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -16,25 +16,25 @@ impl TryFrom<Tick<Decimal>> for proto::PriceTick {
 }
 
 impl TryFrom<proto::PriceTick> for Tick<Decimal> {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::PriceTick) -> Result<Self, Self::Error> {
         Ok(Self::new(
             decode_tick_type(message.r#type)?,
             message
                 .value
-                .ok_or(ConversionError::MissingField("price_tick.value"))?
+                .ok_or(DecodeError::MissingField("value"))?
                 .try_into()?,
             message
                 .time
-                .ok_or(ConversionError::MissingField("price_tick.time"))?
+                .ok_or(DecodeError::MissingField("time"))?
                 .try_into()?,
         ))
     }
 }
 
 impl TryFrom<Tick<u64>> for proto::SizeTick {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(tick: Tick<u64>) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -46,7 +46,7 @@ impl TryFrom<Tick<u64>> for proto::SizeTick {
 }
 
 impl TryFrom<proto::SizeTick> for Tick<u64> {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::SizeTick) -> Result<Self, Self::Error> {
         Ok(Self::new(
@@ -54,14 +54,14 @@ impl TryFrom<proto::SizeTick> for Tick<u64> {
             message.value.try_into()?,
             message
                 .time
-                .ok_or(ConversionError::MissingField("size_tick.time"))?
+                .ok_or(DecodeError::MissingField("time"))?
                 .try_into()?,
         ))
     }
 }
 
 impl TryFrom<MarketData> for proto::MarketData {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(data: MarketData) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -95,24 +95,22 @@ impl TryFrom<MarketData> for proto::MarketData {
     }
 }
 
-fn encode_optional_decimal(
-    value: Option<Decimal>,
-) -> Result<Option<proto::Decimal>, ConversionError> {
+fn encode_optional_decimal(value: Option<Decimal>) -> Result<Option<proto::Decimal>, EncodeError> {
     value.map(TryInto::try_into).transpose()
 }
 
 impl TryFrom<proto::MarketData> for MarketData {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::MarketData) -> Result<Self, Self::Error> {
         Ok(Self::new(
             message
                 .contract_id
-                .ok_or(ConversionError::MissingField("market_data.contract_id"))?
+                .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
             message
                 .timestamp
-                .ok_or(ConversionError::MissingField("market_data.timestamp"))?
+                .ok_or(DecodeError::MissingField("timestamp"))?
                 .try_into()?,
         )
         .with_open(decode_optional_decimal(message.open)?)
@@ -142,14 +140,12 @@ impl TryFrom<proto::MarketData> for MarketData {
     }
 }
 
-fn decode_optional_decimal(
-    value: Option<proto::Decimal>,
-) -> Result<Option<Decimal>, ConversionError> {
+fn decode_optional_decimal(value: Option<proto::Decimal>) -> Result<Option<Decimal>, DecodeError> {
     value.map(Decimal::try_from).transpose()
 }
 
 impl TryFrom<MarketDataHistory> for proto::MarketDataHistory {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(history: MarketDataHistory) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -172,19 +168,17 @@ impl TryFrom<MarketDataHistory> for proto::MarketDataHistory {
 }
 
 impl TryFrom<proto::MarketDataHistory> for MarketDataHistory {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::MarketDataHistory) -> Result<Self, Self::Error> {
         Ok(Self::new(
             message
                 .contract_id
-                .ok_or(ConversionError::MissingField(
-                    "market_data_history.contract_id",
-                ))?
+                .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
             message
                 .since
-                .ok_or(ConversionError::MissingField("market_data_history.since"))?
+                .ok_or(DecodeError::MissingField("since"))?
                 .try_into()?,
             message
                 .price_ticks
@@ -201,7 +195,7 @@ impl TryFrom<proto::MarketDataHistory> for MarketDataHistory {
 }
 
 impl TryFrom<&MarketDepthLevel> for proto::MarketDepthLevel {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(level: &MarketDepthLevel) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -213,13 +207,13 @@ impl TryFrom<&MarketDepthLevel> for proto::MarketDepthLevel {
 }
 
 impl TryFrom<proto::MarketDepthLevel> for MarketDepthLevel {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::MarketDepthLevel) -> Result<Self, Self::Error> {
         Ok(Self::new(
             message
                 .price
-                .ok_or(ConversionError::MissingField("market_depth_level.price"))?
+                .ok_or(DecodeError::MissingField("price"))?
                 .try_into()?,
             message.size,
             message.market_maker,
@@ -228,7 +222,7 @@ impl TryFrom<proto::MarketDepthLevel> for MarketDepthLevel {
 }
 
 impl TryFrom<MarketDepth> for proto::MarketDepth {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(depth: MarketDepth) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -248,7 +242,7 @@ impl TryFrom<MarketDepth> for proto::MarketDepth {
 }
 
 impl TryFrom<proto::MarketDepth> for MarketDepth {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::MarketDepth) -> Result<Self, Self::Error> {
         Ok(Self::new(
@@ -264,7 +258,7 @@ impl TryFrom<proto::MarketDepth> for MarketDepth {
                 .collect::<Result<_, _>>()?,
             message
                 .time
-                .ok_or(ConversionError::MissingField("market_depth.time"))?
+                .ok_or(DecodeError::MissingField("time"))?
                 .try_into()?,
         ))
     }
@@ -302,7 +296,7 @@ mod tests {
                     time: Some(sample_time().try_into().unwrap()),
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("price_tick.value"),
+                DecodeError::MissingField("value"),
             );
         }
 
@@ -315,7 +309,7 @@ mod tests {
                     time: None,
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("price_tick.time"),
+                DecodeError::MissingField("time"),
             );
         }
     }
@@ -342,7 +336,7 @@ mod tests {
                     time: None,
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("size_tick.time"),
+                DecodeError::MissingField("time"),
             );
         }
     }
@@ -405,7 +399,7 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("market_data.contract_id"),
+                DecodeError::MissingField("contract_id"),
             );
         }
 
@@ -418,7 +412,7 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("market_data.timestamp"),
+                DecodeError::MissingField("timestamp"),
             );
         }
     }
@@ -470,7 +464,7 @@ mod tests {
                     size_ticks: vec![],
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("market_data_history.contract_id"),
+                DecodeError::MissingField("contract_id"),
             );
         }
     }
@@ -509,7 +503,7 @@ mod tests {
                     market_maker: None,
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("market_depth_level.price"),
+                DecodeError::MissingField("price"),
             );
         }
     }
@@ -556,7 +550,7 @@ mod tests {
                     time: None,
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("market_depth.time"),
+                DecodeError::MissingField("time"),
             );
         }
     }

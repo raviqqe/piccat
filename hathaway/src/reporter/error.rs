@@ -67,15 +67,13 @@ impl From<TotalValueError> for ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gigi::ConversionError;
+    use gigi::DecodeError;
 
     #[test]
     fn display_broker() {
         assert_eq!(
-            ReportError::Broker(ClientError::Conversion(ConversionError::MissingField(
-                "symbol"
-            )))
-            .to_string(),
+            ReportError::Broker(ClientError::Decode(DecodeError::MissingField("symbol")))
+                .to_string(),
             "broker: missing field: symbol",
         );
     }

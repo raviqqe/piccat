@@ -1,6 +1,6 @@
 //! A client error.
 
-use crate::conversion::ConversionError;
+use crate::conversion::{DecodeError, EncodeError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -9,8 +9,10 @@ use core::{
 /// A client error.
 #[derive(Debug)]
 pub enum ClientError {
-    /// A response conversion error.
-    Conversion(ConversionError),
+    /// An encode error.
+    Encode(EncodeError),
+    /// A decode error.
+    Decode(DecodeError),
     /// A gRPC status error.
     Status(tonic::Status),
 }
@@ -18,7 +20,8 @@ pub enum ClientError {
 impl Display for ClientError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::Conversion(error) => write!(formatter, "{error}"),
+            Self::Encode(error) => write!(formatter, "{error}"),
+            Self::Decode(error) => write!(formatter, "{error}"),
             Self::Status(status) => write!(formatter, "{status}"),
         }
     }
@@ -26,9 +29,15 @@ impl Display for ClientError {
 
 impl Error for ClientError {}
 
-impl From<ConversionError> for ClientError {
-    fn from(error: ConversionError) -> Self {
-        Self::Conversion(error)
+impl From<EncodeError> for ClientError {
+    fn from(error: EncodeError) -> Self {
+        Self::Encode(error)
+    }
+}
+
+impl From<DecodeError> for ClientError {
+    fn from(error: DecodeError) -> Self {
+        Self::Decode(error)
     }
 }
 

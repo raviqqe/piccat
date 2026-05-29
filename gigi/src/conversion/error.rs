@@ -1,4 +1,4 @@
-//! A conversion error.
+//! Conversion errors.
 
 use core::{
     error::Error,
@@ -7,9 +7,9 @@ use core::{
 };
 use prost::UnknownEnumValue;
 
-/// A conversion error.
+/// A decode error.
 #[derive(Debug, Eq, PartialEq)]
-pub enum ConversionError {
+pub enum DecodeError {
     /// A missing field.
     MissingField(&'static str),
     /// An invalid decimal.
@@ -24,7 +24,7 @@ pub enum ConversionError {
     UnknownEnum(i32),
 }
 
-impl Display for ConversionError {
+impl Display for DecodeError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::MissingField(name) => write!(formatter, "missing field: {name}"),
@@ -37,35 +37,76 @@ impl Display for ConversionError {
     }
 }
 
-impl Error for ConversionError {}
+impl Error for DecodeError {}
 
-impl From<rust_decimal::Error> for ConversionError {
+impl From<rust_decimal::Error> for DecodeError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::InvalidDecimal(error.to_string())
     }
 }
 
-impl From<TryFromIntError> for ConversionError {
+impl From<TryFromIntError> for DecodeError {
     fn from(error: TryFromIntError) -> Self {
         Self::Overflow(error)
     }
 }
 
-impl From<uuid::Error> for ConversionError {
+impl From<uuid::Error> for DecodeError {
     fn from(error: uuid::Error) -> Self {
         Self::InvalidUuid(error.to_string())
     }
 }
 
-impl From<UnknownEnumValue> for ConversionError {
+impl From<UnknownEnumValue> for DecodeError {
     fn from(value: UnknownEnumValue) -> Self {
         Self::UnknownEnum(value.0)
     }
 }
 
-impl From<ConversionError> for tonic::Status {
-    fn from(error: ConversionError) -> Self {
+impl From<DecodeError> for tonic::Status {
+    fn from(error: DecodeError) -> Self {
         Self::invalid_argument(error.to_string())
+    }
+}
+
+/// An encode error.
+#[derive(Debug, Eq, PartialEq)]
+pub enum EncodeError {
+    /// An invalid decimal.
+    InvalidDecimal(String),
+    /// An invalid timestamp.
+    InvalidTimestamp(String),
+    /// An integer overflow.
+    Overflow(TryFromIntError),
+}
+
+impl Display for EncodeError {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        match self {
+            Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
+            Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
+            Self::Overflow(error) => write!(formatter, "integer overflow: {error}"),
+        }
+    }
+}
+
+impl Error for EncodeError {}
+
+impl From<rust_decimal::Error> for EncodeError {
+    fn from(error: rust_decimal::Error) -> Self {
+        Self::InvalidDecimal(error.to_string())
+    }
+}
+
+impl From<TryFromIntError> for EncodeError {
+    fn from(error: TryFromIntError) -> Self {
+        Self::Overflow(error)
+    }
+}
+
+impl From<EncodeError> for tonic::Status {
+    fn from(error: EncodeError) -> Self {
+        Self::internal(error.to_string())
     }
 }
 
@@ -73,50 +114,95 @@ impl From<ConversionError> for tonic::Status {
 mod tests {
     use super::*;
 
-    #[test]
-    fn display_missing_field() {
-        assert_eq!(
-            ConversionError::MissingField("symbol").to_string(),
-            "missing field: symbol",
-        );
+    mod decode {
+        use super::*;
+
+        #[test]
+        fn display_missing_field() {
+            assert_eq!(
+                DecodeError::MissingField("symbol").to_string(),
+                "missing field: symbol",
+            );
+        }
+
+        #[test]
+        fn display_invalid_decimal() {
+            assert_eq!(
+                DecodeError::InvalidDecimal("abc".into()).to_string(),
+                "invalid decimal: abc",
+            );
+        }
+
+        #[test]
+        fn display_invalid_timestamp() {
+            assert_eq!(
+                DecodeError::InvalidTimestamp("bad".into()).to_string(),
+                "invalid timestamp: bad",
+            );
+        }
+
+        #[test]
+        fn display_invalid_uuid() {
+            assert_eq!(
+                DecodeError::InvalidUuid("bad".into()).to_string(),
+                "invalid uuid: bad",
+            );
+        }
+
+        #[test]
+        fn display_unknown_enum() {
+            assert_eq!(
+                DecodeError::UnknownEnum(99).to_string(),
+                "unknown enum tag: 99",
+            );
+        }
+
+        #[test]
+        fn map_to_invalid_argument() {
+            let status: tonic::Status = DecodeError::MissingField("symbol").into();
+
+            assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        }
+
+        #[test]
+        fn preserve_message() {
+            let status: tonic::Status = DecodeError::MissingField("symbol").into();
+
+            assert_eq!(status.message(), "missing field: symbol");
+        }
     }
 
-    #[test]
-    fn display_invalid_decimal() {
-        assert_eq!(
-            ConversionError::InvalidDecimal("abc".into()).to_string(),
-            "invalid decimal: abc",
-        );
-    }
+    mod encode {
+        use super::*;
 
-    #[test]
-    fn display_invalid_timestamp() {
-        assert_eq!(
-            ConversionError::InvalidTimestamp("bad".into()).to_string(),
-            "invalid timestamp: bad",
-        );
-    }
+        #[test]
+        fn display_invalid_decimal() {
+            assert_eq!(
+                EncodeError::InvalidDecimal("abc".into()).to_string(),
+                "invalid decimal: abc",
+            );
+        }
 
-    #[test]
-    fn display_invalid_uuid() {
-        assert_eq!(
-            ConversionError::InvalidUuid("bad".into()).to_string(),
-            "invalid uuid: bad",
-        );
-    }
+        #[test]
+        fn display_invalid_timestamp() {
+            assert_eq!(
+                EncodeError::InvalidTimestamp("bad".into()).to_string(),
+                "invalid timestamp: bad",
+            );
+        }
 
-    #[test]
-    fn display_unknown_enum() {
-        assert_eq!(
-            ConversionError::UnknownEnum(99).to_string(),
-            "unknown enum tag: 99",
-        );
-    }
+        #[test]
+        fn map_to_internal() {
+            let status: tonic::Status = EncodeError::InvalidDecimal("overflow".into()).into();
 
-    #[test]
-    fn map_to_invalid_argument_status() {
-        let status: tonic::Status = ConversionError::MissingField("symbol").into();
+            assert_eq!(status.code(), tonic::Code::Internal);
+        }
 
-        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        #[test]
+        fn preserve_message() {
+            let status: tonic::Status = EncodeError::InvalidDecimal("overflow".into()).into();
+
+            assert_eq!(status.message(), "invalid decimal: overflow");
+        }
     }
 }

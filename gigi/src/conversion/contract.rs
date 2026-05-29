@@ -1,4 +1,4 @@
-use super::{ConversionError, common::decode_currency};
+use super::{DecodeError, common::decode_currency};
 use crate::proto;
 use mafty::Contract;
 
@@ -14,14 +14,11 @@ impl From<Contract> for proto::Contract {
 }
 
 impl TryFrom<proto::Contract> for Contract {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Contract) -> Result<Self, Self::Error> {
         Ok(Self::restore(
-            message
-                .id
-                .ok_or(ConversionError::MissingField("contract.id"))?
-                .into(),
+            message.id.ok_or(DecodeError::MissingField("id"))?.into(),
             message.symbol,
             decode_currency(message.currency)?,
             message.exchange,
@@ -61,7 +58,7 @@ mod tests {
                 exchange: "SMART".into(),
             })
             .unwrap_err(),
-            ConversionError::MissingField("contract.id"),
+            DecodeError::MissingField("id"),
         );
     }
 
@@ -75,7 +72,7 @@ mod tests {
                 exchange: "SMART".into(),
             })
             .unwrap_err(),
-            ConversionError::UnknownEnum(99),
+            DecodeError::UnknownEnum(99),
         );
     }
 }

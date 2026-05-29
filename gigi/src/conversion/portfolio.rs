@@ -1,10 +1,10 @@
-use super::{ConversionError, common::decode_currency};
+use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::proto;
 use mafty::{Portfolio, Position};
 use rust_decimal::Decimal;
 
 impl TryFrom<Position> for proto::Position {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(position: Position) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -15,24 +15,24 @@ impl TryFrom<Position> for proto::Position {
 }
 
 impl TryFrom<proto::Position> for Position {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Position) -> Result<Self, Self::Error> {
         Ok(Self::new(
             message
                 .quantity
-                .ok_or(ConversionError::MissingField("position.quantity"))?
+                .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             message
                 .average_cost
-                .ok_or(ConversionError::MissingField("position.average_cost"))?
+                .ok_or(DecodeError::MissingField("average_cost"))?
                 .try_into()?,
         ))
     }
 }
 
 impl TryFrom<Portfolio> for proto::Portfolio {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(portfolio: Portfolio) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -45,7 +45,7 @@ impl TryFrom<Portfolio> for proto::Portfolio {
                         amount: Some(amount.try_into()?),
                     })
                 })
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, EncodeError>>()?,
             positions: portfolio
                 .positions()
                 .iter()
@@ -58,13 +58,13 @@ impl TryFrom<Portfolio> for proto::Portfolio {
                         }),
                     })
                 })
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, EncodeError>>()?,
         })
     }
 }
 
 impl TryFrom<proto::Portfolio> for Portfolio {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Portfolio) -> Result<Self, Self::Error> {
         Ok(Self::new(
@@ -75,13 +75,11 @@ impl TryFrom<proto::Portfolio> for Portfolio {
                     Ok((
                         decode_currency(balance.currency)?,
                         Decimal::try_from(
-                            balance
-                                .amount
-                                .ok_or(ConversionError::MissingField("cash_balance.amount"))?,
+                            balance.amount.ok_or(DecodeError::MissingField("amount"))?,
                         )?,
                     ))
                 })
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, DecodeError>>()?,
             message
                 .positions
                 .into_iter()
@@ -89,16 +87,16 @@ impl TryFrom<proto::Portfolio> for Portfolio {
                     Ok((
                         entry
                             .contract_id
-                            .ok_or(ConversionError::MissingField(
-                                "portfolio_position.contract_id",
-                            ))?
+                            .ok_or(DecodeError::MissingField("contract_id"))?
                             .into(),
-                        Position::try_from(entry.position.ok_or(
-                            ConversionError::MissingField("portfolio_position.position"),
-                        )?)?,
+                        Position::try_from(
+                            entry
+                                .position
+                                .ok_or(DecodeError::MissingField("position"))?,
+                        )?,
                     ))
                 })
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, DecodeError>>()?,
         ))
     }
 }
@@ -131,7 +129,7 @@ mod tests {
                     average_cost: Some(Decimal::ZERO.try_into().unwrap()),
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("position.quantity"),
+                DecodeError::MissingField("quantity"),
             );
         }
     }
@@ -194,7 +192,7 @@ mod tests {
                     positions: vec![],
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("cash_balance.amount"),
+                DecodeError::MissingField("amount"),
             );
         }
 
@@ -213,7 +211,7 @@ mod tests {
                     }],
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("portfolio_position.contract_id"),
+                DecodeError::MissingField("contract_id"),
             );
         }
 
@@ -228,7 +226,7 @@ mod tests {
                     }],
                 })
                 .unwrap_err(),
-                ConversionError::MissingField("portfolio_position.position"),
+                DecodeError::MissingField("position"),
             );
         }
     }
