@@ -1,9 +1,9 @@
-use super::ConversionError;
+use super::{DecodeError, EncodeError};
 use crate::proto;
 use mafty::NewsArticle;
 
 impl TryFrom<NewsArticle> for proto::NewsArticle {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(article: NewsArticle) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -16,7 +16,7 @@ impl TryFrom<NewsArticle> for proto::NewsArticle {
 }
 
 impl TryFrom<proto::NewsArticle> for NewsArticle {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::NewsArticle) -> Result<Self, Self::Error> {
         Ok(Self::new(
@@ -25,7 +25,7 @@ impl TryFrom<proto::NewsArticle> for NewsArticle {
             message.body,
             message
                 .time
-                .ok_or(ConversionError::MissingField("news_article.time"))?
+                .ok_or(DecodeError::MissingField("time"))?
                 .try_into()?,
         ))
     }
@@ -76,7 +76,7 @@ mod tests {
                 time: None,
             })
             .unwrap_err(),
-            ConversionError::MissingField("news_article.time"),
+            DecodeError::MissingField("time"),
         );
     }
 }

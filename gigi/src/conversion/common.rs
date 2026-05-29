@@ -1,4 +1,4 @@
-use super::ConversionError;
+use super::{DecodeError, EncodeError};
 use crate::proto;
 use chrono::{DateTime, Utc};
 use mafty::{ContractId, Currency, TickType};
@@ -18,7 +18,7 @@ impl From<proto::ContractId> for ContractId {
 }
 
 impl TryFrom<Decimal> for proto::Decimal {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(value: Decimal) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -29,7 +29,7 @@ impl TryFrom<Decimal> for proto::Decimal {
 }
 
 impl TryFrom<proto::Decimal> for Decimal {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Decimal) -> Result<Self, Self::Error> {
         Ok(Self::try_from_i128_with_scale(
@@ -40,7 +40,7 @@ impl TryFrom<proto::Decimal> for Decimal {
 }
 
 impl TryFrom<DateTime<Utc>> for proto::Timestamp {
-    type Error = ConversionError;
+    type Error = EncodeError;
 
     fn try_from(time: DateTime<Utc>) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -50,11 +50,11 @@ impl TryFrom<DateTime<Utc>> for proto::Timestamp {
 }
 
 impl TryFrom<proto::Timestamp> for DateTime<Utc> {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Timestamp) -> Result<Self, Self::Error> {
         Self::from_timestamp_millis(message.millis.try_into()?).ok_or_else(|| {
-            ConversionError::InvalidTimestamp(format!("millis out of range: {}", message.millis))
+            DecodeError::InvalidTimestamp(format!("millis out of range: {}", message.millis))
         })
     }
 }
@@ -68,7 +68,7 @@ impl From<Uuid> for proto::Uuid {
 }
 
 impl TryFrom<proto::Uuid> for Uuid {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(message: proto::Uuid) -> Result<Self, Self::Error> {
         Ok(Self::from_slice(&message.value)?)
@@ -87,7 +87,7 @@ impl From<Currency> for proto::Currency {
 }
 
 impl TryFrom<proto::Currency> for Currency {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(currency: proto::Currency) -> Result<Self, Self::Error> {
         Ok(match currency {
@@ -95,13 +95,13 @@ impl TryFrom<proto::Currency> for Currency {
             proto::Currency::Eur => Self::Eur,
             proto::Currency::Jpy => Self::Jpy,
             proto::Currency::Usd => Self::Usd,
-            proto::Currency::Unspecified => return Err(ConversionError::UnknownEnum(0)),
+            proto::Currency::Unspecified => return Err(DecodeError::UnknownEnum(0)),
         })
     }
 }
 
 /// Decodes a currency from a raw tag.
-pub fn decode_currency(tag: i32) -> Result<Currency, ConversionError> {
+pub fn decode_currency(tag: i32) -> Result<Currency, DecodeError> {
     proto::Currency::try_from(tag)?.try_into()
 }
 
@@ -134,7 +134,7 @@ impl From<TickType> for proto::TickType {
 }
 
 impl TryFrom<proto::TickType> for TickType {
-    type Error = ConversionError;
+    type Error = DecodeError;
 
     fn try_from(tick_type: proto::TickType) -> Result<Self, Self::Error> {
         Ok(match tick_type {
@@ -159,13 +159,13 @@ impl TryFrom<proto::TickType> for TickType {
             proto::TickType::TwentySixWeekLow => Self::TwentySixWeekLow,
             proto::TickType::Volume => Self::Volume,
             proto::TickType::Vwap => Self::Vwap,
-            proto::TickType::Unspecified => return Err(ConversionError::UnknownEnum(0)),
+            proto::TickType::Unspecified => return Err(DecodeError::UnknownEnum(0)),
         })
     }
 }
 
 /// Decodes a tick type from a raw tag.
-pub fn decode_tick_type(tag: i32) -> Result<TickType, ConversionError> {
+pub fn decode_tick_type(tag: i32) -> Result<TickType, DecodeError> {
     proto::TickType::try_from(tag)?.try_into()
 }
 
@@ -230,7 +230,7 @@ mod tests {
         fn reject_overflowing_mantissa() {
             assert!(matches!(
                 proto::Decimal::try_from(Decimal::MAX).unwrap_err(),
-                ConversionError::Overflow(_),
+                EncodeError::Overflow(_),
             ));
         }
 
@@ -242,7 +242,7 @@ mod tests {
                     scale: u32::MAX,
                 })
                 .unwrap_err(),
-                ConversionError::InvalidDecimal(_),
+                DecodeError::InvalidDecimal(_),
             ));
         }
     }
@@ -292,7 +292,7 @@ mod tests {
                     value: vec![0u8; 1],
                 })
                 .unwrap_err(),
-                ConversionError::InvalidUuid(_),
+                DecodeError::InvalidUuid(_),
             ));
         }
     }
@@ -314,7 +314,7 @@ mod tests {
         fn reject_unspecified() {
             assert_eq!(
                 Currency::try_from(proto::Currency::Unspecified).unwrap_err(),
-                ConversionError::UnknownEnum(0),
+                DecodeError::UnknownEnum(0),
             );
         }
 
@@ -330,7 +330,7 @@ mod tests {
         fn decode_unknown_tag() {
             assert_eq!(
                 decode_currency(99).unwrap_err(),
-                ConversionError::UnknownEnum(99),
+                DecodeError::UnknownEnum(99),
             );
         }
     }
@@ -374,7 +374,7 @@ mod tests {
         fn reject_unspecified() {
             assert_eq!(
                 TickType::try_from(proto::TickType::Unspecified).unwrap_err(),
-                ConversionError::UnknownEnum(0),
+                DecodeError::UnknownEnum(0),
             );
         }
 
@@ -382,7 +382,7 @@ mod tests {
         fn decode_unknown_tag() {
             assert_eq!(
                 decode_tick_type(99).unwrap_err(),
-                ConversionError::UnknownEnum(99),
+                DecodeError::UnknownEnum(99),
             );
         }
     }

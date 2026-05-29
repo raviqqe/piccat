@@ -5,7 +5,7 @@ mod local_broker;
 
 pub use self::local_broker::{BrokerError, LocalBroker};
 use crate::{
-    conversion::{ConversionError, decode_currency, decode_tick_type, encode_order_result},
+    conversion::{decode_currency, decode_tick_type, encode_order_result},
     proto,
 };
 use alloc::sync::Arc;
@@ -179,7 +179,7 @@ impl proto::broker_server::Broker for BrokerService {
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -222,7 +222,7 @@ impl proto::broker_server::Broker for BrokerService {
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -398,7 +398,7 @@ impl proto::broker_server::Broker for BrokerService {
                 .await?
                 .into_iter()
                 .map(|(order, result)| encode_order_result(order, Some(result)))
-                .collect::<Result<_, ConversionError>>()?,
+                .collect::<Result<_, _>>()?,
         }))
     }
 

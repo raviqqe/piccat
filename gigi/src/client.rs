@@ -5,7 +5,7 @@ mod error;
 pub use self::error::ClientError;
 use crate::{
     Broker,
-    conversion::{ConversionError, decode_completed_order_result, decode_order_result},
+    conversion::{DecodeError, decode_completed_order_result, decode_order_result},
     proto,
 };
 use alloc::collections::BTreeSet;
@@ -55,9 +55,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .contract
-            .ok_or(ConversionError::MissingField(
-                "get_contract_response.contract",
-            ))?
+            .ok_or(DecodeError::MissingField("contract"))?
             .try_into()?)
     }
 
@@ -73,7 +71,7 @@ impl Broker for BrokerClient {
             .contracts
             .into_iter()
             .map(Contract::try_from)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn is_market_data_subscribed(
@@ -101,7 +99,7 @@ impl Broker for BrokerClient {
             .contracts
             .into_iter()
             .map(Contract::try_from)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn subscribe_market_data(
@@ -152,7 +150,7 @@ impl Broker for BrokerClient {
             .articles
             .into_iter()
             .map(NewsArticle::try_from)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn subscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError> {
@@ -183,7 +181,7 @@ impl Broker for BrokerClient {
             .articles
             .into_iter()
             .map(NewsArticle::try_from)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn contracts(
@@ -205,7 +203,7 @@ impl Broker for BrokerClient {
             .contracts
             .into_iter()
             .map(Contract::try_from)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn portfolio(&self) -> Result<Portfolio, ClientError> {
@@ -216,7 +214,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .portfolio
-            .ok_or(ConversionError::MissingField(
+            .ok_or(DecodeError::MissingField(
                 "get_portfolio_response.portfolio",
             ))?
             .try_into()?)
@@ -232,7 +230,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .market_data
-            .ok_or(ConversionError::MissingField(
+            .ok_or(DecodeError::MissingField(
                 "get_market_data_response.market_data",
             ))?
             .try_into()?)
@@ -265,7 +263,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .history
-            .ok_or(ConversionError::MissingField(
+            .ok_or(DecodeError::MissingField(
                 "get_market_data_history_response.history",
             ))?
             .try_into()?)
@@ -281,9 +279,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .depth
-            .ok_or(ConversionError::MissingField(
-                "get_market_depth_response.depth",
-            ))?
+            .ok_or(DecodeError::MissingField("depth"))?
             .try_into()?)
     }
 
@@ -302,7 +298,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .order
-            .ok_or(ConversionError::MissingField("submit_order_response.order"))?
+            .ok_or(DecodeError::MissingField("order"))?
             .try_into()?)
     }
 
@@ -340,7 +336,7 @@ impl Broker for BrokerClient {
             .results
             .into_iter()
             .map(decode_completed_order_result)
-            .collect::<Result<_, ConversionError>>()?)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
@@ -364,9 +360,7 @@ impl Broker for BrokerClient {
             .await?
             .into_inner()
             .analysis
-            .ok_or(ConversionError::MissingField(
-                "analyze_order_response.analysis",
-            ))?
+            .ok_or(DecodeError::MissingField("analysis"))?
             .try_into()?)
     }
 }

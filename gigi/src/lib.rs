@@ -41,7 +41,7 @@ pub use self::{
     broker_client::InteractiveBrokersBrokerClient,
     client::{BrokerClient, ClientError},
     contract_store::TursoContractStore,
-    conversion::ConversionError,
+    conversion::{DecodeError, EncodeError},
     external_order_store::TursoExternalOrderStore,
     news_store::TursoNewsStore,
     price_tick_store::TursoPriceTickStore,
