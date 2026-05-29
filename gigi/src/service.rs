@@ -3,7 +3,6 @@
 mod error;
 mod local_broker;
 
-use self::error::broker_error_to_status;
 pub use self::local_broker::{BrokerError, LocalBroker};
 use crate::{
     conversion::{ConversionError, decode_currency, decode_tick_type, encode_order_result},
@@ -50,8 +49,7 @@ impl proto::broker_server::Broker for BrokerService {
                             .ok_or_else(|| Status::invalid_argument("missing field: id"))?
                             .into(),
                     )
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .into(),
             ),
         }))
@@ -72,8 +70,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .map(Into::into)
                         .collect::<Vec<_>>(),
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(Into::into)
                 .collect(),
@@ -106,8 +103,7 @@ impl proto::broker_server::Broker for BrokerService {
             contracts: self
                 .broker
                 .subscribed_contracts()
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(Into::into)
                 .collect(),
@@ -127,8 +123,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .map(Into::into)
                     .collect(),
             )
-            .await
-            .map_err(broker_error_to_status)?;
+            .await?;
 
         Ok(Response::new(proto::SubscribeMarketDataResponse {}))
     }
@@ -145,8 +140,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
             )
-            .await
-            .map_err(broker_error_to_status)?;
+            .await?;
 
         Ok(Response::new(proto::SubscribeMarketDepthResponse {}))
     }
@@ -163,8 +157,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
             )
-            .await
-            .map_err(broker_error_to_status)?;
+            .await?;
 
         Ok(Response::new(proto::UnsubscribeMarketDepthResponse {}))
     }
@@ -183,8 +176,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: since"))?
                         .try_into()?,
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(TryInto::try_into)
                 .collect::<Result<_, ConversionError>>()?,
@@ -203,8 +195,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
             )
-            .await
-            .map_err(broker_error_to_status)?;
+            .await?;
 
         Ok(Response::new(proto::SubscribeContractNewsResponse {}))
     }
@@ -228,8 +219,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: since"))?
                         .try_into()?,
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(TryInto::try_into)
                 .collect::<Result<_, ConversionError>>()?,
@@ -250,8 +240,7 @@ impl proto::broker_server::Broker for BrokerService {
                     decode_currency(request.currency)?,
                     request.exchange.as_deref(),
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(Into::into)
                 .collect(),
@@ -263,13 +252,7 @@ impl proto::broker_server::Broker for BrokerService {
         _request: Request<proto::GetPortfolioRequest>,
     ) -> Result<Response<proto::GetPortfolioResponse>, Status> {
         Ok(Response::new(proto::GetPortfolioResponse {
-            portfolio: Some(
-                self.broker
-                    .portfolio()
-                    .await
-                    .map_err(broker_error_to_status)?
-                    .try_into()?,
-            ),
+            portfolio: Some(self.broker.portfolio().await?.try_into()?),
         }))
     }
 
@@ -287,8 +270,7 @@ impl proto::broker_server::Broker for BrokerService {
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                             .into(),
                     )
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .try_into()?,
             ),
         }))
@@ -325,8 +307,7 @@ impl proto::broker_server::Broker for BrokerService {
                             .map(decode_tick_type)
                             .collect::<Result<Vec<_>, _>>()?,
                     )
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .try_into()?,
             ),
         }))
@@ -346,8 +327,7 @@ impl proto::broker_server::Broker for BrokerService {
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                             .into(),
                     )
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .try_into()?,
             ),
         }))
@@ -370,8 +350,7 @@ impl proto::broker_server::Broker for BrokerService {
                         )?,
                         &request.rationale,
                     )
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .try_into()?,
             ),
         }))
@@ -391,8 +370,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
                         .try_into()?,
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .map(|(order, result)| encode_order_result(order, result))
                 .transpose()?,
         }))
@@ -417,8 +395,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: to"))?
                         .try_into()?,
                 )
-                .await
-                .map_err(broker_error_to_status)?
+                .await?
                 .into_iter()
                 .map(|(order, result)| encode_order_result(order, Some(result)))
                 .collect::<Result<_, ConversionError>>()?,
@@ -437,8 +414,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
                     .try_into()?,
             )
-            .await
-            .map_err(broker_error_to_status)?;
+            .await?;
 
         Ok(Response::new(proto::CancelOrderResponse {}))
     }
@@ -456,8 +432,7 @@ impl proto::broker_server::Broker for BrokerService {
                             .order
                             .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
                     )?)
-                    .await
-                    .map_err(broker_error_to_status)?
+                    .await?
                     .try_into()?,
             ),
         }))

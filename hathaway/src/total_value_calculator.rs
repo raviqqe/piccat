@@ -74,6 +74,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subscribe_market_data_to_position_contracts() {
+        let portfolio = Portfolio::new(
+            [(Currency::Usd, Decimal::ZERO)].into(),
+            [
+                (
+                    AAPL_ID,
+                    Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+                ),
+                (
+                    TOYOTA_ID,
+                    Position::new(Decimal::new(20, 0), Decimal::new(25000, 0)),
+                ),
+            ]
+            .into(),
+        );
+        let stub = Arc::new(
+            StubBrokerClient::new()
+                .with_contracts(vec![aapl_contract(), toyota_contract()])
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
+                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Utc::now())),
+        );
+        let requests = stub.subscribe_market_data_requests();
+        let calculator = TotalValueCalculator::new(stub);
+
+        calculator.total_values(&portfolio).await.unwrap();
+
+        assert_eq!(*requests.lock().await, vec![[AAPL_ID, TOYOTA_ID].into()]);
+    }
+
+    #[tokio::test]
     async fn fall_back_to_cost_basis_without_market_data() {
         let portfolio = Portfolio::new(
             [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),

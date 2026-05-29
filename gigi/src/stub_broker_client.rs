@@ -1,13 +1,17 @@
 //! A stub broker client.
 
 use crate::{Broker, ClientError};
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
+use tokio::sync::Mutex;
 use tonic::Status;
 use uuid::Uuid;
 
@@ -30,6 +34,7 @@ pub struct StubBrokerClient {
     market_data_history: BTreeMap<ContractId, MarketDataHistory>,
     market_depth: BTreeMap<ContractId, MarketDepth>,
     submitted_order: Option<Order>,
+    subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
 }
 
 impl StubBrokerClient {
@@ -144,6 +149,11 @@ impl StubBrokerClient {
         self.submitted_order = Some(order);
         self
     }
+
+    /// Returns market data subscription requests.
+    pub fn subscribe_market_data_requests(&self) -> Arc<Mutex<Vec<BTreeSet<ContractId>>>> {
+        self.subscribe_market_data_requests.clone()
+    }
 }
 
 fn not_configured(name: &str) -> ClientError {
@@ -191,8 +201,13 @@ impl Broker for StubBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        _contract_ids: &BTreeSet<ContractId>,
+        contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), ClientError> {
+        self.subscribe_market_data_requests
+            .lock()
+            .await
+            .push(contract_ids.clone());
+
         Ok(())
     }
 
