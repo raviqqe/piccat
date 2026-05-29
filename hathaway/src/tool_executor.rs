@@ -548,9 +548,9 @@ impl ToolExecutor {
 
         let order = &input.order;
 
-        if order.quantity() < Decimal::ZERO {
+        if order.quantity() <= Decimal::ZERO {
             return Err(ToolError::Execution(format!(
-                "negative order quantity: {}",
+                "non-positive order quantity: {}",
                 order.quantity()
             )));
         } else if !self
@@ -1169,7 +1169,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_depth_query_returns_empty_without_seeded_data() {
+    async fn return_empty_market_depth_without_seeded_data() {
         let stub = default_stub().with_subscribed_depth_contracts([AAPL_ID].into());
         let executor = create_executor(stub, default_executor_config()).await;
         let input = ToolCall::new(
@@ -1443,6 +1443,11 @@ mod tests {
         };
 
         assert!(matches!(error, ToolError::Broker(_)));
+        assert!(
+            error
+                .to_string()
+                .contains("order submission not configured")
+        );
     }
 
     #[tokio::test]
@@ -1532,10 +1537,12 @@ mod tests {
 
         let output = executor.execute(&jpy_order_input()).await;
 
-        assert!(matches!(
-            output.value(),
-            ToolOutput::OrderSubmissionCommand(Ok(_))
-        ));
+        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+            panic!("expected jpy submission success");
+        };
+
+        assert_eq!(status.order.contract_id(), JPY_ID);
+        assert_eq!(status.order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
@@ -1560,10 +1567,12 @@ mod tests {
 
         let output = executor.execute(&jpy_order_input()).await;
 
-        assert!(matches!(
-            output.value(),
-            ToolOutput::OrderSubmissionCommand(Ok(_))
-        ));
+        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+            panic!("expected jpy submission success");
+        };
+
+        assert_eq!(status.order.contract_id(), JPY_ID);
+        assert_eq!(status.order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
@@ -1607,6 +1616,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_order_with_zero_quantity() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+        let input = ToolCall::new(
+            "call-zero-quantity".into(),
+            ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
+                order: OrderValue::new(
+                    AAPL_ID,
+                    OrderSide::Buy,
+                    OrderType::Limit {
+                        price: Decimal::new(150_00, 2),
+                    },
+                    Decimal::ZERO,
+                    TimeInForce::FillOrKill,
+                ),
+                rationale: long_rationale(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+        let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("non-positive order quantity"));
+    }
+
+    #[tokio::test]
     async fn reject_order_with_negative_quantity() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
@@ -1629,7 +1664,7 @@ mod tests {
         let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
             panic!("expected error");
         };
-        assert!(error.to_string().contains("negative order quantity"));
+        assert!(error.to_string().contains("non-positive order quantity"));
     }
 
     #[tokio::test]
@@ -1682,10 +1717,13 @@ mod tests {
             .execute(&sell_order_input(Decimal::new(10, 0)))
             .await;
 
-        assert!(matches!(
-            output.value(),
-            ToolOutput::OrderSubmissionCommand(Ok(_)),
-        ));
+        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+            panic!("expected sell success");
+        };
+
+        assert_eq!(status.order.contract_id(), AAPL_ID);
+        assert_eq!(status.order.side(), OrderSide::Sell);
+        assert_eq!(status.order.quantity(), Decimal::new(10, 0));
     }
 
     #[tokio::test]
@@ -2090,7 +2128,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_memory_creates_a_record() {
+    async fn create_a_memory_record() {
         let (executor, store) = create_executor_with_memory_store().await;
 
         let output = executor
@@ -2111,7 +2149,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recall_memory_returns_the_active_memory() {
+    async fn recall_active_memory() {
         let (executor, _) = create_executor_with_memory_store().await;
 
         executor
@@ -2137,7 +2175,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recall_memory_returns_none_for_unknown_key() {
+    async fn recall_none_for_unknown_memory_key() {
         let (executor, _) = create_executor_with_memory_store().await;
 
         let output = executor
@@ -2153,7 +2191,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_memory_keys_returns_active_keys_newest_first() {
+    async fn list_active_memory_keys_newest_first() {
         let (executor, _) = create_executor_with_memory_store().await;
 
         executor
@@ -2177,7 +2215,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_memory_removes_active_record() {
+    async fn delete_active_memory_record() {
         let (executor, store) = create_executor_with_memory_store().await;
 
         store.create("test_agent", "doomed", "value").await.unwrap();
@@ -2196,7 +2234,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_memory_silently_succeeds_for_unknown_key() {
+    async fn silently_delete_unknown_memory_key() {
         let (executor, _) = create_executor_with_memory_store().await;
 
         let output = executor
@@ -2240,7 +2278,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn send_chat_message_command_persists_message() {
+    async fn persist_chat_message_via_command() {
         let (executor, store, group_id) = create_executor_with_chat_store().await;
 
         let output = executor
@@ -2355,7 +2393,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_chat_messages_query_returns_oldest_first() {
+    async fn list_oldest_chat_messages_first() {
         let (executor, _, group_id) = create_executor_with_chat_store().await;
 
         for content in ["first", "second", "third"] {

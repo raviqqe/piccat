@@ -7,14 +7,20 @@ pub use self::{profile::AgentProfile, role::AgentRole};
 use crate::{Error, ai_client::AiClient, tool_executor::ToolExecutor};
 use alloc::sync::Arc;
 use futures::future::join_all;
-use opentelemetry::metrics::{Counter, Meter};
+use opentelemetry::{
+    KeyValue,
+    metrics::{Counter, Meter},
+};
 use tracing::info;
 
 /// An agent.
 pub struct Agent {
     executor: Arc<ToolExecutor>,
     ai_client: Box<dyn AiClient + Send + Sync>,
+    name: String,
+    role: String,
     cycles: Counter<u64>,
+    attributes: [KeyValue; 2],
 }
 
 impl Agent {
@@ -22,27 +28,41 @@ impl Agent {
     pub fn new(
         executor: Arc<ToolExecutor>,
         ai_client: Box<dyn AiClient + Send + Sync>,
+        name: String,
+        role: String,
         meter: &Meter,
     ) -> Self {
+        let attributes = [
+            KeyValue::new("agent", name.clone()),
+            KeyValue::new("role", role.clone()),
+        ];
+
         Self {
             executor,
             ai_client,
+            name,
+            role,
             cycles: meter.u64_counter("cycles").build(),
+            attributes,
         }
     }
 
     /// Runs a loop.
     pub async fn run(&self) -> Result<(), Error> {
-        // TODO Log an agent ID.
-        info!("starting agentic loop");
+        info!(agent = %self.name, role = %self.role, "starting agentic loop");
 
         let mut outputs = vec![];
 
         loop {
             let response = self.ai_client.send("", &outputs).await?;
 
-            info!(text = response.text(), "received text");
-            info!(inputs = response.inputs().len(), "received tool inputs");
+            info!(agent = %self.name, role = %self.role, text = response.text(), "received text");
+            info!(
+                agent = %self.name,
+                role = %self.role,
+                inputs = response.inputs().len(),
+                "received tool inputs",
+            );
 
             outputs = join_all(
                 response
@@ -52,8 +72,8 @@ impl Agent {
             )
             .await;
 
-            self.cycles.add(1, &[]);
-            info!("cycle finished");
+            self.cycles.add(1, &self.attributes);
+            info!(agent = %self.name, role = %self.role, "cycle finished");
         }
     }
 }
@@ -216,6 +236,8 @@ mod tests {
         Agent::new(
             create_executor(stub, executor_config).await,
             Box::new(StubAiClient::new(responses)),
+            "test_agent".into(),
+            "test_role".into(),
             &opentelemetry::global::meter("hathaway"),
         )
     }
@@ -551,6 +573,8 @@ mod tests {
             Box::new(StubAiClient::new(vec![Err(AiClientError::new(
                 "transient error",
             ))])),
+            "test_agent".into(),
+            "test_role".into(),
             &opentelemetry::global::meter("hathaway"),
         );
 
@@ -569,6 +593,8 @@ mod tests {
         let agent = Agent::new(
             create_executor(default_stub(), default_executor_config()).await,
             Box::new(ai_client),
+            "test_agent".into(),
+            "test_role".into(),
             &opentelemetry::global::meter("hathaway"),
         );
 
@@ -585,5 +611,65 @@ mod tests {
         ));
         assert_eq!(received[2].len(), 1);
         assert_eq!(*received[2][0].value(), ToolOutput::SleepCommand(Ok(())));
+    }
+
+    #[tokio::test]
+    async fn increment_cycles_counter_per_iteration() {
+        use opentelemetry::metrics::MeterProvider;
+        use opentelemetry_sdk::metrics::{
+            InMemoryMetricExporter, SdkMeterProvider,
+            data::{AggregatedMetrics, MetricData},
+        };
+
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_periodic_exporter(exporter.clone())
+            .build();
+        let ai_client = StubAiClient::new(vec![
+            Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
+            Ok(ai_response(vec![sleep_input(0)])),
+            Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
+        ]);
+        let received_outputs = ai_client.received_outputs();
+        let agent = Agent::new(
+            create_executor(default_stub(), default_executor_config()).await,
+            Box::new(ai_client),
+            "test_agent".into(),
+            "test_role".into(),
+            &provider.meter("test"),
+        );
+
+        agent.run().await.unwrap_err();
+        provider.force_flush().unwrap();
+
+        let received = received_outputs.lock().await;
+
+        assert_eq!(received.len(), 4);
+        assert!(received[0].is_empty());
+        assert!(matches!(
+            received[1][0].value(),
+            ToolOutput::PortfolioQuery(Ok(_))
+        ));
+        assert_eq!(*received[2][0].value(), ToolOutput::SleepCommand(Ok(())));
+        assert!(matches!(
+            received[3][0].value(),
+            ToolOutput::PortfolioQuery(Ok(_))
+        ));
+
+        let cycles: u64 = exporter
+            .get_finished_metrics()
+            .expect("metrics exported")
+            .iter()
+            .flat_map(|resource_metrics| resource_metrics.scope_metrics())
+            .flat_map(|scope_metrics| scope_metrics.metrics())
+            .filter(|metric| metric.name() == "cycles")
+            .filter_map(|metric| match metric.data() {
+                AggregatedMetrics::U64(MetricData::Sum(sum)) => Some(sum),
+                _ => None,
+            })
+            .flat_map(|sum| sum.data_points().map(|point| point.value()))
+            .sum();
+
+        assert_eq!(cycles, 3);
     }
 }
