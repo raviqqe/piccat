@@ -26,7 +26,7 @@ impl From<BrokerError> for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bar_builder::BarBuilderError, broker_client::BrokerClientError};
+    use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
     use chrono::TimeZone;
     use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError};
     use uuid::Uuid;
@@ -88,7 +88,9 @@ mod tests {
 
     #[test]
     fn map_client_error_to_unavailable() {
-        let status = Status::from(BrokerError::Client(BrokerClientError::new("refused")));
+        let status = Status::from(BrokerError::Client(ExternalBrokerClientError::new(
+            "refused",
+        )));
 
         assert_eq!(status.code(), tonic::Code::Unavailable);
     }

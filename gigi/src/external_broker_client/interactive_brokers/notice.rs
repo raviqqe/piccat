@@ -1,12 +1,12 @@
-use crate::broker_client::BrokerClientError;
+use crate::external_broker_client::ExternalBrokerClientError;
 use ibapi::messages::Notice;
 use tracing::{info, warn};
 
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];
 
-pub fn process_notice(notice: &Notice, context: &str) -> Result<(), BrokerClientError> {
+pub fn process_notice(notice: &Notice, context: &str) -> Result<(), ExternalBrokerClientError> {
     if notice.is_error() {
-        return Err(BrokerClientError::new(format!(
+        return Err(ExternalBrokerClientError::new(format!(
             "{context} error {}: {}",
             notice.code, notice.message,
         )));

@@ -371,8 +371,8 @@ mod tests {
     use crate::{
         BrokerServer, BrokerService, LocalBroker,
         test::{
-            SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubBrokerClient, create_broker, sample_order_value,
-            sample_time,
+            SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubExternalBrokerClient, create_broker,
+            sample_order_value, sample_time,
         },
         trade_store::TradeStore,
     };
@@ -412,7 +412,12 @@ mod tests {
     }
 
     async fn connect_default() -> BrokerClient {
-        connect(create_broker(Arc::new(StubBrokerClient::new())).await.0).await
+        connect(
+            create_broker(Arc::new(StubExternalBrokerClient::new()))
+                .await
+                .0,
+        )
+        .await
     }
 
     mod paper {
@@ -619,7 +624,8 @@ mod tests {
         async fn return_cash_balances() {
             let client = connect(
                 create_broker(Arc::new(
-                    StubBrokerClient::new().with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
+                    StubExternalBrokerClient::new()
+                        .with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
                 ))
                 .await
                 .0,
@@ -669,7 +675,8 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_fulfilled_result() {
-            let (broker, trade_store) = create_broker(Arc::new(StubBrokerClient::new())).await;
+            let (broker, trade_store) =
+                create_broker(Arc::new(StubExternalBrokerClient::new())).await;
             let client = connect(broker).await;
 
             let order = client
@@ -691,7 +698,7 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn analyze_order() {
             let client = connect(
-                create_broker(Arc::new(StubBrokerClient::new().with_analysis(
+                create_broker(Arc::new(StubExternalBrokerClient::new().with_analysis(
                     OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd),
                 )))
                 .await

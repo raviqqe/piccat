@@ -11,8 +11,8 @@ use self::{
     notice::process_notice,
     order_result::convert_order_updates,
 };
-use super::{BrokerClient, BrokerClientError, ExternalOrder};
-use crate::broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream};
+use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use crate::external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream};
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -82,14 +82,14 @@ const TERMINAL_ORDER_STATUSES: &[&str] = &[FILLED_ORDER_STATUS, "ApiCancelled", 
 const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
 /// A broker client for the Interactive Brokers TWS API.
-pub struct InteractiveBrokersBrokerClient {
+pub struct InteractiveBrokersExternalBrokerClient {
     client: Arc<Client>,
     account_id: String,
     cache: Arc<dyn Cache + Send + Sync>,
     news_providers: BTreeSet<String>,
 }
 
-impl InteractiveBrokersBrokerClient {
+impl InteractiveBrokersExternalBrokerClient {
     /// Creates a broker client.
     pub async fn try_new(
         address: &str,
@@ -98,7 +98,7 @@ impl InteractiveBrokersBrokerClient {
         nagle: bool,
         cache: Arc<dyn Cache + Send + Sync>,
         news_providers: BTreeSet<String>,
-    ) -> Result<Self, BrokerClientError> {
+    ) -> Result<Self, ExternalBrokerClientError> {
         let client = Client::connect_with_options(
             address,
             client_id,
@@ -129,10 +129,10 @@ impl InteractiveBrokersBrokerClient {
         quantity: Decimal,
         time_in_force: TimeInForce,
         what_if: bool,
-    ) -> Result<Order, BrokerClientError> {
-        let quantity = quantity
-            .try_into()
-            .map_err(|error| BrokerClientError::new(format!("invalid quantity: {error}")))?;
+    ) -> Result<Order, ExternalBrokerClientError> {
+        let quantity = quantity.try_into().map_err(|error| {
+            ExternalBrokerClientError::new(format!("invalid quantity: {error}"))
+        })?;
 
         Ok(Order {
             account: self.account_id.clone(),
@@ -143,7 +143,7 @@ impl InteractiveBrokersBrokerClient {
                     encode_order_side(side),
                     quantity,
                     price.try_into().map_err(|error| {
-                        BrokerClientError::new(format!("invalid limit price: {error}"))
+                        ExternalBrokerClientError::new(format!("invalid limit price: {error}"))
                     })?,
                 ),
                 OrderType::Market => market_order(encode_order_side(side), quantity),
@@ -153,7 +153,7 @@ impl InteractiveBrokersBrokerClient {
 
     fn tick_stream(
         subscription: Subscription<TickTypes>,
-    ) -> impl Stream<Item = Result<TickSet, BrokerClientError>> + Send {
+    ) -> impl Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send {
         stream::unfold(subscription, |mut subscription| async move {
             match subscription.next().await? {
                 Ok(TickTypes::SnapshotEnd) => None,
@@ -163,7 +163,7 @@ impl InteractiveBrokersBrokerClient {
         })
     }
 
-    fn convert_ticks(types: TickTypes) -> Result<TickSet, BrokerClientError> {
+    fn convert_ticks(types: TickTypes) -> Result<TickSet, ExternalBrokerClientError> {
         macro_rules! try_tick_type {
             ($type:expr) => {
                 match decode_tick_type($type) {
@@ -236,7 +236,7 @@ impl InteractiveBrokersBrokerClient {
     }
 }
 
-fn parse_realtime_volume_vwap(value: &str) -> Result<Option<Decimal>, BrokerClientError> {
+fn parse_realtime_volume_vwap(value: &str) -> Result<Option<Decimal>, ExternalBrokerClientError> {
     let Some(field) = value.split(';').nth(REALTIME_VOLUME_VWAP_INDEX) else {
         return Ok(None);
     };
@@ -269,7 +269,7 @@ fn decode_currency(currency: &ibapi::contracts::Currency) -> Result<Currency, Cu
     currency.to_string().parse()
 }
 
-impl From<TickTypeError> for BrokerClientError {
+impl From<TickTypeError> for ExternalBrokerClientError {
     fn from(error: TickTypeError) -> Self {
         Self::new(error)
     }
@@ -310,7 +310,7 @@ const fn decode_tick_type(tick_type: TickType) -> Result<mafty::TickType, TickTy
 }
 
 #[async_trait]
-impl BrokerClient for InteractiveBrokersBrokerClient {
+impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     fn paper(&self) -> bool {
         is_paper_account(&self.account_id)
     }
@@ -320,7 +320,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
-    ) -> Result<Vec<ContractValue>, BrokerClientError> {
+    ) -> Result<Vec<ContractValue>, ExternalBrokerClientError> {
         debug!(symbol, %currency, exchange, "listing contracts");
 
         let mut builder = Contract::stock(symbol).in_currency(currency.to_string());
@@ -343,7 +343,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
             .collect()
     }
 
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         debug!("fetching cash balances");
 
         let mut subscription = self
@@ -385,7 +385,9 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         Ok(cash)
     }
 
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
+    async fn positions(
+        &self,
+    ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         debug!("fetching positions");
 
         let mut subscription = self.client.positions().await?;
@@ -429,8 +431,8 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         contract: &mafty::Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         debug!(
             symbol = contract.symbol(),
@@ -463,7 +465,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         contract: &mafty::Contract,
         levels: usize,
-    ) -> Result<MarketDepthStream, BrokerClientError> {
+    ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
             currency = %contract.currency(),
@@ -479,7 +481,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         ))
     }
 
-    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError> {
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, ExternalBrokerClientError> {
         if self.news_providers.is_empty() {
             debug!("skipping news subscription");
             return Ok(None);
@@ -495,7 +497,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
     async fn subscribe_contract_news(
         &self,
         contract: &mafty::Contract,
-    ) -> Result<NewsArticleStream, BrokerClientError> {
+    ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
             currency = %contract.currency(),
@@ -506,7 +508,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         contract_news_stream(self.client.clone(), &build_contract(contract)).await
     }
 
-    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
+    async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError> {
         debug!("subscribing to order updates");
 
         Ok(Box::pin(convert_order_updates(
@@ -521,7 +523,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         order: &mafty::Order,
         contract: &mafty::Contract,
-    ) -> Result<ExternalOrder, BrokerClientError> {
+    ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
         let order_id = self.client.next_order_id();
@@ -600,11 +602,14 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
                 order_id.to_string(),
                 BrokerKind::InteractiveBrokers,
                 metadata.ok_or_else(|| {
-                    BrokerClientError::new(format!("metadata missing for order {}", order.id()))
+                    ExternalBrokerClientError::new(format!(
+                        "metadata missing for order {}",
+                        order.id()
+                    ))
                 })?,
             ))
         } else {
-            Err(BrokerClientError::new(format!(
+            Err(ExternalBrokerClientError::new(format!(
                 "submission failed for order {}: {}",
                 order.id(),
                 status.unwrap_or_default()
@@ -612,13 +617,13 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         }
     }
 
-    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
+    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError> {
         debug!(external_id, "cancelling order");
 
         self.client
             .cancel_order(
                 external_id.parse().map_err(|error| {
-                    BrokerClientError::new(format!("invalid order id: {error}"))
+                    ExternalBrokerClientError::new(format!("invalid order id: {error}"))
                 })?,
                 "",
             )
@@ -631,7 +636,7 @@ impl BrokerClient for InteractiveBrokersBrokerClient {
         &self,
         order: &OrderValue,
         contract: &mafty::Contract,
-    ) -> Result<OrderAnalysis, BrokerClientError> {
+    ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
         let order_id = self.client.next_order_id();
@@ -664,7 +669,7 @@ fn build_contract(contract: &mafty::Contract) -> Contract {
 async fn wait_for_analysis(
     order_id: i32,
     mut subscription: Subscription<PlaceOrder>,
-) -> Result<OrderAnalysis, BrokerClientError> {
+) -> Result<OrderAnalysis, ExternalBrokerClientError> {
     while let Some(order) = subscription.next().await.transpose()? {
         match order {
             PlaceOrder::OpenOrder(data) => {
@@ -693,7 +698,9 @@ async fn wait_for_analysis(
                         },
                     ))
                 } else {
-                    Err(BrokerClientError::new(data.order_state.reject_reason))
+                    Err(ExternalBrokerClientError::new(
+                        data.order_state.reject_reason,
+                    ))
                 };
             }
             PlaceOrder::Message(notice) => {
@@ -705,7 +712,7 @@ async fn wait_for_analysis(
         }
     }
 
-    Err(BrokerClientError::new(format!(
+    Err(ExternalBrokerClientError::new(format!(
         "what-if order {order_id} subscription closed",
     )))
 }
@@ -725,7 +732,7 @@ const fn encode_time_in_force(time_in_force: TimeInForce) -> IbTimeInForce {
     }
 }
 
-impl From<ibapi::Error> for BrokerClientError {
+impl From<ibapi::Error> for ExternalBrokerClientError {
     fn from(error: ibapi::Error) -> Self {
         Self::new(error)
     }
@@ -898,12 +905,13 @@ mod tests {
 
         #[test]
         fn convert_to_vwap_price_tick() {
-            let ticks =
-                InteractiveBrokersBrokerClient::convert_ticks(TickTypes::String(TickString {
+            let ticks = InteractiveBrokersExternalBrokerClient::convert_ticks(TickTypes::String(
+                TickString {
                     tick_type: TickType::RtVolume,
                     value: "150.10;100;1700000000000;1000000;150.05;true".into(),
-                }))
-                .unwrap();
+                },
+            ))
+            .unwrap();
 
             assert_eq!(ticks.prices().len(), 1);
             assert_eq!(ticks.prices()[0].r#type(), mafty::TickType::Vwap);
@@ -913,12 +921,13 @@ mod tests {
 
         #[test]
         fn skip_non_realtime_volume_string_ticks() {
-            let ticks =
-                InteractiveBrokersBrokerClient::convert_ticks(TickTypes::String(TickString {
+            let ticks = InteractiveBrokersExternalBrokerClient::convert_ticks(TickTypes::String(
+                TickString {
                     tick_type: TickType::LastTimestamp,
                     value: "1700000000".into(),
-                }))
-                .unwrap();
+                },
+            ))
+            .unwrap();
 
             assert!(ticks.prices().is_empty());
             assert!(ticks.sizes().is_empty());
@@ -935,8 +944,8 @@ mod tests {
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
         const ACCOUNT_ID: &str = "DU0000000";
 
-        async fn create_client(client_id: i32) -> InteractiveBrokersBrokerClient {
-            InteractiveBrokersBrokerClient::try_new(
+        async fn create_client(client_id: i32) -> InteractiveBrokersExternalBrokerClient {
+            InteractiveBrokersExternalBrokerClient::try_new(
                 GATEWAY_ADDRESS,
                 client_id,
                 ACCOUNT_ID,

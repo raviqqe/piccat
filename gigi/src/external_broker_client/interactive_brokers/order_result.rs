@@ -1,5 +1,5 @@
-use crate::broker_client::{
-    BrokerClientError, OrderResultEntry,
+use crate::external_broker_client::{
+    ExternalBrokerClientError, OrderResultEntry,
     interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
 };
 use alloc::sync::Arc;
@@ -33,7 +33,7 @@ impl OrderUpdateHandler {
     async fn handle(
         &self,
         update: OrderUpdate,
-    ) -> Result<Option<OrderResultEntry>, BrokerClientError> {
+    ) -> Result<Option<OrderResultEntry>, ExternalBrokerClientError> {
         Ok(match update {
             OrderUpdate::OrderStatus(status) => {
                 info!(
@@ -155,7 +155,7 @@ impl OrderUpdateHandler {
     async fn commissions(
         &self,
         order_id: i32,
-    ) -> Result<Vec<(Decimal, Currency)>, BrokerClientError> {
+    ) -> Result<Vec<(Decimal, Currency)>, ExternalBrokerClientError> {
         Ok(
             if let Some(value) = self.cache.get(&self.commission_key(order_id)).await? {
                 serde_json::from_str(&value)?
@@ -165,7 +165,7 @@ impl OrderUpdateHandler {
         )
     }
 
-    async fn reject_reason(&self, order_id: i32) -> Result<String, BrokerClientError> {
+    async fn reject_reason(&self, order_id: i32) -> Result<String, ExternalBrokerClientError> {
         Ok(self
             .cache
             .get(&self.reject_reason_key(order_id))
@@ -205,11 +205,11 @@ impl OrderUpdateHandler {
         price: Decimal,
         quantity: Decimal,
         commissions: Vec<(Decimal, Currency)>,
-    ) -> Result<OrderFulfillment, BrokerClientError> {
+    ) -> Result<OrderFulfillment, ExternalBrokerClientError> {
         if let Some((_, currency)) = commissions.first()
             && !commissions.iter().all(|(_, other)| other == currency)
         {
-            return Err(BrokerClientError::new(format!(
+            return Err(ExternalBrokerClientError::new(format!(
                 "commissions in mixed currencies for order {order_id}",
             )));
         }
@@ -257,7 +257,7 @@ pub fn convert_order_updates(
     cache: Arc<dyn Cache + Send + Sync>,
     ttl: Duration,
     account_id: String,
-) -> impl Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send {
+) -> impl Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send {
     stream::unfold(
         (
             subscription,

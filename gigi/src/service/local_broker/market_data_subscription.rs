@@ -1,11 +1,11 @@
-use crate::broker_client::BrokerClientError;
+use crate::external_broker_client::ExternalBrokerClientError;
 use chrono::{DateTime, Utc};
 use tokio::task::AbortHandle;
 
 pub struct MarketDataSubscription {
     subscribed_at: DateTime<Utc>,
     handle: Option<AbortHandle>,
-    error: Option<BrokerClientError>,
+    error: Option<ExternalBrokerClientError>,
 }
 
 impl MarketDataSubscription {
@@ -21,7 +21,7 @@ impl MarketDataSubscription {
         self.subscribed_at
     }
 
-    pub const fn error(&self) -> Option<&BrokerClientError> {
+    pub const fn error(&self) -> Option<&ExternalBrokerClientError> {
         self.error.as_ref()
     }
 
@@ -29,7 +29,7 @@ impl MarketDataSubscription {
         self.handle = Some(handle);
     }
 
-    pub fn set_error(&mut self, error: BrokerClientError) {
+    pub fn set_error(&mut self, error: ExternalBrokerClientError) {
         self.error = Some(error);
     }
 }

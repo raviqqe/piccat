@@ -13,78 +13,78 @@ use tokio::{task::JoinError, time::error::Elapsed};
 
 /// A broker client error.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BrokerClientError(String);
+pub struct ExternalBrokerClientError(String);
 
-impl BrokerClientError {
+impl ExternalBrokerClientError {
     /// Creates an error.
     pub fn new(error: impl Display) -> Self {
         Self(error.to_string())
     }
 }
 
-impl Display for BrokerClientError {
+impl Display for ExternalBrokerClientError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         write!(formatter, "{}", self.0)
     }
 }
 
-impl Error for BrokerClientError {}
+impl Error for ExternalBrokerClientError {}
 
-impl From<DecimalError> for BrokerClientError {
+impl From<DecimalError> for ExternalBrokerClientError {
     fn from(error: DecimalError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<Elapsed> for BrokerClientError {
+impl From<Elapsed> for ExternalBrokerClientError {
     fn from(error: Elapsed) -> Self {
         Self::new(error)
     }
 }
 
-impl From<ParseIntError> for BrokerClientError {
+impl From<ParseIntError> for ExternalBrokerClientError {
     fn from(error: ParseIntError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<TryFromIntError> for BrokerClientError {
+impl From<TryFromIntError> for ExternalBrokerClientError {
     fn from(error: TryFromIntError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<CurrencyError> for BrokerClientError {
+impl From<CurrencyError> for ExternalBrokerClientError {
     fn from(error: CurrencyError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<CacheError> for BrokerClientError {
+impl From<CacheError> for ExternalBrokerClientError {
     fn from(error: CacheError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<serde_json::Error> for BrokerClientError {
+impl From<serde_json::Error> for ExternalBrokerClientError {
     fn from(error: serde_json::Error) -> Self {
         Self::new(error)
     }
 }
 
-impl From<DecodeError> for BrokerClientError {
+impl From<DecodeError> for ExternalBrokerClientError {
     fn from(error: DecodeError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<OutputError> for BrokerClientError {
+impl From<OutputError> for ExternalBrokerClientError {
     fn from(error: OutputError) -> Self {
         Self::new(error)
     }
 }
 
-impl From<JoinError> for BrokerClientError {
+impl From<JoinError> for ExternalBrokerClientError {
     fn from(error: JoinError) -> Self {
         Self::new(error)
     }
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn display() {
         assert_eq!(
-            BrokerClientError::new("connection refused").to_string(),
+            ExternalBrokerClientError::new("connection refused").to_string(),
             "connection refused",
         );
     }

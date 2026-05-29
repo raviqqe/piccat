@@ -1,11 +1,11 @@
-use crate::broker_client::BrokerClientError;
+use crate::external_broker_client::ExternalBrokerClientError;
 use mafty::MarketDepth;
 use tokio::task::AbortHandle;
 
 pub struct MarketDepthSubscription {
     depth: MarketDepth,
     handle: Option<AbortHandle>,
-    error: Option<BrokerClientError>,
+    error: Option<ExternalBrokerClientError>,
 }
 
 impl MarketDepthSubscription {
@@ -25,7 +25,7 @@ impl MarketDepthSubscription {
         &mut self.depth
     }
 
-    pub const fn error(&self) -> Option<&BrokerClientError> {
+    pub const fn error(&self) -> Option<&ExternalBrokerClientError> {
         self.error.as_ref()
     }
 
@@ -33,7 +33,7 @@ impl MarketDepthSubscription {
         self.handle = Some(handle);
     }
 
-    pub fn set_error(&mut self, error: BrokerClientError) {
+    pub fn set_error(&mut self, error: ExternalBrokerClientError) {
         self.error = Some(error);
     }
 }
