@@ -386,38 +386,47 @@ impl LocalBroker {
             return Ok(());
         };
 
-        self.transient_job_processor.spawn({
-            let mut stream = self
-                .client
-                .subscribe_contract_news(&self.contract_store.get(contract_id).await?)
-                .await?;
-            let subscriptions = self.contract_news_subscriptions.clone();
-            let news_store = self.news_store.clone();
+        let mut stream = self
+            .client
+            .subscribe_contract_news(&self.contract_store.get(contract_id).await?)
+            .await?;
 
-            async move {
-                let error = loop {
-                    match stream.next().await {
-                        Some(Ok(article)) => {
-                            news_store
-                                .create_for_contract(contract_id, &article)
-                                .await?
-                        }
-                        Some(Err(error)) => break error,
-                        None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+        let mut occupied = entry.insert_entry(NewsSubscription::new());
+
+        let subscriptions = self.contract_news_subscriptions.clone();
+        let news_store = self.news_store.clone();
+        let consumer = spawn(async move {
+            let error = loop {
+                match stream.next().await {
+                    Some(Ok(article)) => {
+                        news_store
+                            .create_for_contract(contract_id, &article)
+                            .await?
                     }
-                };
+                    Some(Err(error)) => break error,
+                    None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+                }
+            };
 
-                subscriptions
-                    .update_async(&contract_id, |_, subscription| {
-                        subscription.set_error(error);
-                    })
-                    .await;
+            subscriptions
+                .update_async(&contract_id, |_, subscription| {
+                    subscription.set_error(error);
+                })
+                .await;
 
-                Ok::<_, BrokerError>(())
+            Ok::<_, BrokerError>(())
+        });
+
+        occupied.get_mut().set_handle(consumer.abort_handle());
+        drop(occupied);
+
+        self.transient_job_processor.spawn(async move {
+            match consumer.await {
+                Ok(result) => result,
+                Err(error) if error.is_cancelled() => Ok(()),
+                Err(error) => Err(error.into()),
             }
         })?;
-
-        entry.insert_entry(NewsSubscription::new());
 
         Ok(())
     }
