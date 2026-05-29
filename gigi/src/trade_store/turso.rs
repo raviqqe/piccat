@@ -49,7 +49,7 @@ impl TradeStore for TursoTradeStore {
 
                 let existing = connection
                     .query(
-                        "select price, quantity, commission, commission_currency, created_at \
+                        "select price, quantity, commission_amount, commission_currency, created_at \
                          from order_fulfillments \
                          where order_id = ?1",
                         [order_id.to_string()],
@@ -61,13 +61,13 @@ impl TradeStore for TursoTradeStore {
                 connection
                     .execute(
                         "insert into order_fulfillments \
-                             (order_id, price, quantity, commission, commission_currency, \
+                             (order_id, price, quantity, commission_amount, commission_currency, \
                               created_at) \
                          values (?1, ?2, ?3, ?4, ?5, ?6) \
                          on conflict (order_id) do update set \
                              price = excluded.price, \
                              quantity = excluded.quantity, \
-                             commission = excluded.commission, \
+                             commission_amount = excluded.commission_amount, \
                              commission_currency = excluded.commission_currency, \
                              created_at = excluded.created_at",
                         (
@@ -86,7 +86,7 @@ impl TradeStore for TursoTradeStore {
                         %order_id,
                         price = text_column(&row, 0)?,
                         quantity = text_column(&row, 1)?,
-                        commission = text_column(&row, 2)?,
+                        commission_amount = text_column(&row, 2)?,
                         commission_currency = text_column(&row, 3)?,
                         created_at = text_column(&row, 4)?,
                         "order fulfillment overwritten",
@@ -189,7 +189,7 @@ impl TradeStore for TursoTradeStore {
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_fulfillments.quantity as fulfillment_quantity, \
-                     order_fulfillments.commission as fulfillment_commission, \
+                     order_fulfillments.commission_amount as fulfillment_commission_amount, \
                      order_fulfillments.commission_currency \
                          as fulfillment_commission_currency, \
                      order_failures.message as failure_message \
@@ -235,7 +235,7 @@ impl TradeStore for TursoTradeStore {
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_fulfillments.quantity as fulfillment_quantity, \
-                     order_fulfillments.commission as fulfillment_commission, \
+                     order_fulfillments.commission_amount as fulfillment_commission_amount, \
                      order_fulfillments.commission_currency \
                          as fulfillment_commission_currency, \
                      order_failures.message as failure_message \
@@ -358,11 +358,7 @@ fn order_result_from_row(
 
             Ok(Some(Ok(OrderFulfillment::new(
                 price.parse()?,
-                // TODO Remove the default once legacy rows are backfilled.
-                optional_text_column(row, 9)?
-                    .map(|quantity| quantity.parse())
-                    .transpose()?
-                    .unwrap_or_default(),
+                text_column(row, 9)?.parse()?,
                 text_column(row, 10)?.parse()?,
                 text_column(row, 11)?.parse()?,
             ))))
