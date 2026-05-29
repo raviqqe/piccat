@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_hold_cycle() {
+    async fn run_hold_cycle() {
         let agent = create_agent(
             vec![
                 Ok(ai_response(vec![tool_input(ToolInput::PortfolioQuery)])),
@@ -281,7 +281,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_buy_order() {
+    async fn submit_buy_order() {
         let order_type = OrderType::Limit {
             price: Decimal::new(40000, 2),
         };
@@ -308,18 +308,20 @@ mod tests {
                 .map(|input| agent.executor.execute(input)),
         )
         .await;
+
         yield_now().await;
 
         let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
             panic!("expected submission output");
         };
+
         assert_eq!(output.order.contract_id(), AAPL_ID);
         assert_eq!(output.order.side(), OrderSide::Buy);
         assert_eq!(output.order.quantity(), Decimal::new(5, 0));
     }
 
     #[tokio::test]
-    async fn execute_sell_order() {
+    async fn submit_sell_order() {
         let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 OrderSide::Sell,
@@ -343,11 +345,13 @@ mod tests {
                 .map(|input| agent.executor.execute(input)),
         )
         .await;
+
         yield_now().await;
 
         let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
             panic!("expected submission output");
         };
+
         assert_eq!(output.order.side(), OrderSide::Sell);
     }
 
@@ -402,10 +406,10 @@ mod tests {
                 .map(|input| agent.executor.execute(input)),
         )
         .await;
-
         let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("position size exceeded"));
     }
 
@@ -484,15 +488,15 @@ mod tests {
                 .map(|input| agent.executor.execute(input)),
         )
         .await;
-
         let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("rationale too short"));
     }
 
     #[tokio::test]
-    async fn execute_concurrent_tool_inputs() {
+    async fn dispatch_concurrent_tool_inputs() {
         let agent = create_agent(
             vec![Ok(ai_response(vec![
                 tool_input(ToolInput::PortfolioQuery),
@@ -559,10 +563,10 @@ mod tests {
                 .map(|input| agent.executor.execute(input)),
         )
         .await;
-
         let ToolOutput::OrderSubmissionCommand(Err(error)) = outputs[0].value() else {
             panic!("expected error");
         };
+
         assert!(error.to_string().contains("insufficient cash reserve"));
     }
 
@@ -656,9 +660,8 @@ mod tests {
             ToolOutput::PortfolioQuery(Ok(_))
         ));
 
-        let cycles: u64 = exporter
-            .get_finished_metrics()
-            .expect("metrics exported")
+        let finished_metrics = exporter.get_finished_metrics().expect("metrics exported");
+        let points = finished_metrics
             .iter()
             .flat_map(|resource_metrics| resource_metrics.scope_metrics())
             .flat_map(|scope_metrics| scope_metrics.metrics())
@@ -667,9 +670,23 @@ mod tests {
                 AggregatedMetrics::U64(MetricData::Sum(sum)) => Some(sum),
                 _ => None,
             })
-            .flat_map(|sum| sum.data_points().map(|point| point.value()))
-            .sum();
+            .flat_map(|sum| sum.data_points())
+            .collect::<Vec<_>>();
 
-        assert_eq!(cycles, 3);
+        assert_eq!(points.iter().map(|point| point.value()).sum::<u64>(), 3);
+
+        for point in &points {
+            assert_eq!(
+                point
+                    .attributes()
+                    .map(|kv| (kv.key.as_str().to_owned(), kv.value.as_str().into_owned()))
+                    .collect::<BTreeMap<_, _>>(),
+                [
+                    ("agent".to_owned(), "test_agent".to_owned()),
+                    ("role".to_owned(), "test_role".to_owned()),
+                ]
+                .into(),
+            );
+        }
     }
 }

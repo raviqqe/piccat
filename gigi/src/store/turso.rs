@@ -20,6 +20,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260517000000_create_news_articles.sql"),
     include_str!("../../migrations/turso/20260518000000_add_contract_id_to_news_articles.sql"),
     include_str!("../../migrations/turso/20260522000000_create_bars.sql"),
+    include_str!(
+        "../../migrations/turso/20260601000000_set_not_null_on_order_fulfillment_quantity.sql"
+    ),
+    include_str!(
+        "../../migrations/turso/20260601000001_rename_commission_to_commission_amount_on_order_fulfillments.sql"
+    ),
 ];
 
 /// Runs migrations.

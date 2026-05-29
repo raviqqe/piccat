@@ -972,7 +972,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_portfolio_query() {
+    async fn query_portfolio() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new("call-1".into(), ToolInput::PortfolioQuery);
 
@@ -987,7 +987,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_search_query() {
+    async fn search_contracts() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-contract".into(),
@@ -1009,7 +1009,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_search_query_for_unknown_symbol() {
+    async fn return_empty_search_for_unknown_symbol() {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![
                 aapl_contract(),
@@ -1043,7 +1043,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_resolution_query() {
+    async fn resolve_contract() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-resolve".into(),
@@ -1065,7 +1065,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_resolution_query_for_unknown_id() {
+    async fn fail_to_resolve_unknown_contract() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-resolve-unknown".into(),
@@ -1083,7 +1083,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_total_value_query() {
+    async fn query_total_value() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new("call-total".into(), ToolInput::TotalValueQuery);
 
@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_data_query() {
+    async fn query_market_data() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-2".into(),
@@ -1125,7 +1125,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_depth_query() {
+    async fn query_market_depth() {
         let stub = default_stub()
             .with_subscribed_depth_contracts([AAPL_ID].into())
             .with_market_depth(AAPL_ID, MarketDepth::new(vec![], vec![], Utc::now()));
@@ -1190,7 +1190,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_depth_subscription_command() {
+    async fn subscribe_to_market_depth() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-depth-subscribe".into(),
@@ -1208,7 +1208,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_depth_unsubscription_command() {
+    async fn unsubscribe_from_market_depth() {
         let executor = create_executor(
             default_stub().with_subscribed_depth_contracts([AAPL_ID].into()),
             default_executor_config(),
@@ -1254,7 +1254,7 @@ mod tests {
     // broker-side state. The new stub does not track depth across unsubscribe.
 
     #[tokio::test]
-    async fn execute_market_data_history_query() {
+    async fn query_market_data_history() {
         let history = MarketDataHistory::new(
             AAPL_ID,
             Utc::now(),
@@ -1312,7 +1312,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_result_query_not_found() {
+    async fn return_not_found_for_unknown_order_result() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-4".into(),
@@ -1330,7 +1330,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_result_list_query_when_empty() {
+    async fn list_empty_order_results() {
         let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
@@ -1415,7 +1415,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_submission_command() {
+    async fn submit_order() {
         let canned = canned_buy_order();
         let canned_id = canned.id();
         let stub = default_stub().with_submitted_order(canned);
@@ -1694,7 +1694,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_sell_order_within_position() {
+    async fn submit_sell_order_within_position() {
         let stub = default_stub().with_submitted_order(canned_sell_order(Decimal::new(1, 0)));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -1709,7 +1709,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_sell_order_for_full_position() {
+    async fn submit_sell_order_for_full_position() {
         let stub = default_stub().with_submitted_order(canned_sell_order(Decimal::new(10, 0)));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -1768,7 +1768,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_cancellation_command() {
+    async fn cancel_order() {
         let executor = create_executor(
             default_stub().with_pending_orders(vec![canned_buy_order()]),
             default_executor_config(),
@@ -1824,7 +1824,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_market_data_subscription_command() {
+    async fn subscribe_to_market_data() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-subscribe".into(),
@@ -1842,7 +1842,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_news_article_query() {
+    async fn query_news_articles() {
         let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
         let stub = default_stub().with_news_articles(vec![article]);
         let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
@@ -1886,7 +1886,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_news_subscription_command() {
+    async fn subscribe_to_contract_news() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
 
         let output = executor
@@ -1905,7 +1905,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_contract_news_article_query() {
+    async fn query_contract_news_articles() {
         let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
         let stub = default_stub()
             .with_subscribed_news_contracts([AAPL_ID].into())
@@ -1976,7 +1976,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_sleep_command() {
+    async fn sleep() {
         let timer = Arc::new(StubTimer::new(vec![]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer.clone())
@@ -1995,7 +1995,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_analysis_query() {
+    async fn analyze_order() {
         let stub = default_stub().with_analysis(OrderAnalysis::new(Decimal::ZERO, Currency::Usd));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -2009,7 +2009,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_order_analysis_query_with_configured_value() {
+    async fn analyze_order_with_configured_commission() {
         let stub =
             default_stub().with_analysis(OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd));
         let executor = create_executor(stub, default_executor_config()).await;
@@ -2029,7 +2029,7 @@ mod tests {
     // the broker-side trade store to confirm `analyze_order` doesn't persist
     // an order. That store moved to gigi and the assertion is no longer
     // expressible from hathaway. Order analysis success is still covered by
-    // execute_order_analysis_query above.
+    // analyze_order above.
 
     #[tokio::test]
     async fn reject_order_analysis_query_with_short_rationale() {
