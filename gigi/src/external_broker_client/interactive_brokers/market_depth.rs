@@ -1,5 +1,5 @@
 use super::notice::process_notice;
-use crate::broker_client::{BrokerClientError, MarketDepthStream};
+use crate::external_broker_client::{ExternalBrokerClientError, MarketDepthStream};
 use chrono::{DateTime, Utc};
 use futures::stream;
 use ibapi::{
@@ -30,7 +30,9 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
     ))
 }
 
-fn convert_depths(depths: MarketDepths) -> Result<Option<MarketDepthUpdate>, BrokerClientError> {
+fn convert_depths(
+    depths: MarketDepths,
+) -> Result<Option<MarketDepthUpdate>, ExternalBrokerClientError> {
     let now = Utc::now();
 
     Ok(match depths {
@@ -46,7 +48,7 @@ fn convert_depths(depths: MarketDepths) -> Result<Option<MarketDepthUpdate>, Bro
 fn convert_market_depth(
     depth: MarketDepth,
     time: DateTime<Utc>,
-) -> Result<MarketDepthUpdate, BrokerClientError> {
+) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
     Ok(MarketDepthUpdate::new(
         decode_market_depth_side(depth.side)?,
         decode_market_depth_operation(depth.operation)?,
@@ -61,7 +63,7 @@ fn convert_market_depth(
 fn convert_market_depth_l2(
     depth: MarketDepthL2,
     time: DateTime<Utc>,
-) -> Result<MarketDepthUpdate, BrokerClientError> {
+) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
     Ok(MarketDepthUpdate::new(
         decode_market_depth_side(depth.side)?,
         decode_market_depth_operation(depth.operation)?,
@@ -73,22 +75,24 @@ fn convert_market_depth_l2(
     ))
 }
 
-fn decode_market_depth_side(value: i32) -> Result<MarketDepthSide, BrokerClientError> {
+fn decode_market_depth_side(value: i32) -> Result<MarketDepthSide, ExternalBrokerClientError> {
     match value {
         0 => Ok(MarketDepthSide::Ask),
         1 => Ok(MarketDepthSide::Bid),
-        _ => Err(BrokerClientError::new(format!(
+        _ => Err(ExternalBrokerClientError::new(format!(
             "invalid depth side: {value}"
         ))),
     }
 }
 
-fn decode_market_depth_operation(value: i32) -> Result<MarketDepthOperation, BrokerClientError> {
+fn decode_market_depth_operation(
+    value: i32,
+) -> Result<MarketDepthOperation, ExternalBrokerClientError> {
     match value {
         0 => Ok(MarketDepthOperation::Insert),
         1 => Ok(MarketDepthOperation::Update),
         2 => Ok(MarketDepthOperation::Delete),
-        _ => Err(BrokerClientError::new(format!(
+        _ => Err(ExternalBrokerClientError::new(format!(
             "invalid depth operation: {value}"
         ))),
     }

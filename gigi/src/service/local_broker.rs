@@ -14,8 +14,8 @@ use crate::{
     bar_builder::BarBuilder,
     bar_interval::BarInterval,
     bar_store::BarStore,
-    broker_client::{BrokerClient, BrokerClientError},
     contract_store::ContractStore,
+    external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     external_order_store::ExternalOrderStore,
     news_store::NewsStore,
     price_tick_store::PriceTickStore,
@@ -84,7 +84,7 @@ impl Metrics {
 
 /// A local broker.
 pub struct LocalBroker {
-    client: Arc<dyn BrokerClient + Send + Sync>,
+    client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
@@ -104,7 +104,7 @@ impl LocalBroker {
     /// Creates a broker.
     #[allow(clippy::too_many_arguments)]
     pub async fn try_new(
-        client: Arc<dyn BrokerClient + Send + Sync>,
+        client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
@@ -255,7 +255,11 @@ impl LocalBroker {
                             }
                         }
                         Some(Err(error)) => break error,
-                        None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+                        None => {
+                            break ExternalBrokerClientError::new(
+                                SUBSCRIPTION_STREAM_ENDED_MESSAGE,
+                            );
+                        }
                     }
                 };
 
@@ -321,7 +325,9 @@ impl LocalBroker {
                             .await;
                     }
                     Some(Err(error)) => break error,
-                    None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+                    None => {
+                        break ExternalBrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE);
+                    }
                 }
             };
 
@@ -404,7 +410,9 @@ impl LocalBroker {
                             .await?
                     }
                     Some(Err(error)) => break error,
-                    None => break BrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE),
+                    None => {
+                        break ExternalBrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE);
+                    }
                 }
             };
 
@@ -731,7 +739,7 @@ impl LocalBroker {
 }
 
 async fn process_order_results(
-    client: &(dyn BrokerClient + Send + Sync),
+    client: &(dyn ExternalBrokerClient + Send + Sync),
     contract_store: &(dyn ContractStore + Send + Sync),
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     trade_store: &(dyn TradeStore + Send + Sync),
@@ -866,7 +874,7 @@ mod tests {
     use crate::{
         TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
         TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, bar_store::BarStore,
-        broker_client::StubBrokerClient, store::turso::create_test_database,
+        external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
         trade_store::TradeStore,
     };
     use chrono::DateTime;
@@ -938,14 +946,14 @@ mod tests {
 
     async fn create_broker() -> (
         LocalBroker,
-        Arc<StubBrokerClient>,
+        Arc<StubExternalBrokerClient>,
         Arc<TursoPriceTickStore>,
         Arc<TursoSizeTickStore>,
         Arc<TursoTradeStore>,
     ) {
         let database = create_database_with_sample_contract().await;
         let timer = Arc::new(ClockTimer::new());
-        let client = Arc::new(StubBrokerClient::new(
+        let client = Arc::new(StubExternalBrokerClient::new(
             sample_cash(),
             sample_positions(),
             vec![],
@@ -1049,16 +1057,16 @@ mod tests {
 
     mod market_data_subscription_error {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
         use tokio::time::timeout;
 
         async fn create_broker_with_tick_error(
-            error: BrokerClientError,
+            error: ExternalBrokerClientError,
         ) -> (LocalBroker, Arc<TransientJobProcessor>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_tick_stream_error(error),
             );
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
@@ -1089,7 +1097,8 @@ mod tests {
         #[tokio::test]
         async fn surface_stream_error_on_market_data_query() {
             let (broker, _) =
-                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
 
             broker
                 .subscribe_market_data(&[sample_contract().id()].into())
@@ -1102,16 +1111,17 @@ mod tests {
 
             assert_eq!(
                 broker.market_data(sample_contract().id()).await,
-                Err(BrokerError::Client(
-                    BrokerClientError::new("stream broken",)
-                )),
+                Err(BrokerError::Client(ExternalBrokerClientError::new(
+                    "stream broken",
+                ))),
             );
         }
 
         #[tokio::test]
         async fn surface_stream_error_on_market_data_history_query() {
             let (broker, _) =
-                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
 
             broker
                 .subscribe_market_data(&[sample_contract().id()].into())
@@ -1131,16 +1141,17 @@ mod tests {
                         &[TickType::Volume],
                     )
                     .await,
-                Err(BrokerError::Client(
-                    BrokerClientError::new("stream broken",)
-                )),
+                Err(BrokerError::Client(ExternalBrokerClientError::new(
+                    "stream broken",
+                ))),
             );
         }
 
         #[tokio::test]
         async fn keep_returning_stream_error_across_queries() {
             let (broker, _) =
-                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
 
             broker
                 .subscribe_market_data(&[sample_contract().id()].into())
@@ -1162,7 +1173,8 @@ mod tests {
         #[tokio::test]
         async fn keep_transient_job_processor_running_after_stream_error() {
             let (broker, transient_job_processor) =
-                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
 
             broker
                 .subscribe_market_data(&[sample_contract().id()].into())
@@ -1189,7 +1201,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .close_streams_after_items(),
             );
             let broker = LocalBroker::try_new(
@@ -1229,7 +1241,8 @@ mod tests {
         #[tokio::test]
         async fn recover_via_resubscribe_after_stream_error() {
             let (broker, _) =
-                create_broker_with_tick_error(BrokerClientError::new("stream broken")).await;
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
 
             broker
                 .subscribe_market_data(&[sample_contract().id()].into())
@@ -1260,7 +1273,7 @@ mod tests {
             let price_tick_store = Arc::new(TursoPriceTickStore::new(database.clone()));
             let size_tick_store = Arc::new(TursoSizeTickStore::new(database.clone()));
             let client = Arc::new(
-                StubBrokerClient::new(
+                StubExternalBrokerClient::new(
                     sample_cash(),
                     sample_positions(),
                     vec![TickSet::new(
@@ -1268,7 +1281,7 @@ mod tests {
                         sample_size_ticks(sample_time()),
                     )],
                 )
-                .enqueue_tick_stream_error(BrokerClientError::new("stream broken")),
+                .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -1531,16 +1544,16 @@ mod tests {
 
     mod market_depth {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
         use tokio::time::timeout;
 
         async fn create_broker_with_depth(
             updates: Vec<MarketDepthUpdate>,
-        ) -> (LocalBroker, Arc<StubBrokerClient>) {
+        ) -> (LocalBroker, Arc<StubExternalBrokerClient>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_depth_updates(updates),
             );
             let broker = LocalBroker::try_new(
@@ -1754,12 +1767,12 @@ mod tests {
         }
 
         async fn create_broker_with_depth_stream_error(
-            error: BrokerClientError,
+            error: ExternalBrokerClientError,
         ) -> (LocalBroker, Arc<TransientJobProcessor>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_depth_stream_error(error),
             );
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
@@ -1789,9 +1802,10 @@ mod tests {
 
         #[tokio::test]
         async fn surface_stream_error_on_market_depth_query() {
-            let (broker, _) =
-                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
-                    .await;
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
 
             broker
                 .subscribe_market_depth(sample_contract().id())
@@ -1804,17 +1818,18 @@ mod tests {
 
             assert_eq!(
                 broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(
-                    BrokerClientError::new("stream broken",)
-                )),
+                Err(BrokerError::Client(ExternalBrokerClientError::new(
+                    "stream broken",
+                ))),
             );
         }
 
         #[tokio::test]
         async fn keep_returning_market_depth_stream_error_across_queries() {
-            let (broker, _) =
-                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
-                    .await;
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
 
             broker
                 .subscribe_market_depth(sample_contract().id())
@@ -1835,9 +1850,10 @@ mod tests {
 
         #[tokio::test]
         async fn keep_transient_job_processor_running_after_market_depth_stream_error() {
-            let (broker, transient_job_processor) =
-                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
-                    .await;
+            let (broker, transient_job_processor) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
 
             broker
                 .subscribe_market_depth(sample_contract().id())
@@ -1864,7 +1880,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .close_streams_after_items(),
             );
             let broker = LocalBroker::try_new(
@@ -1903,9 +1919,10 @@ mod tests {
 
         #[tokio::test]
         async fn recover_via_resubscribe_after_market_depth_stream_error() {
-            let (broker, _) =
-                create_broker_with_depth_stream_error(BrokerClientError::new("stream broken"))
-                    .await;
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
 
             broker
                 .subscribe_market_depth(sample_contract().id())
@@ -1934,8 +1951,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_depth_subscription(Err(BrokerClientError::new("no entitlement"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
+                        "no entitlement",
+                    ))),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2094,7 +2113,7 @@ mod tests {
 
     mod news {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
         use mafty::JobError;
         use tokio::time::timeout;
 
@@ -2106,14 +2125,14 @@ mod tests {
             articles: Vec<NewsArticle>,
         ) -> (
             LocalBroker,
-            Arc<StubBrokerClient>,
+            Arc<StubExternalBrokerClient>,
             Arc<TransientJobProcessor>,
         ) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_news_articles(articles),
             );
             let broker = LocalBroker::try_new(
@@ -2182,8 +2201,8 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_news_subscription(Err(BrokerClientError::new("denied"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_subscription(Err(ExternalBrokerClientError::new("denied"))),
             );
 
             assert!(matches!(
@@ -2214,8 +2233,8 @@ mod tests {
             let timer = Arc::new(ClockTimer::new());
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_news_stream_error(BrokerClientError::new("stream broken")),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_news_stream_error(ExternalBrokerClientError::new("stream broken")),
             );
             let _broker = LocalBroker::try_new(
                 client,
@@ -2248,7 +2267,7 @@ mod tests {
             let timer = Arc::new(ClockTimer::new());
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .skip_news_subscription(),
             );
             let broker = LocalBroker::try_new(
@@ -2288,7 +2307,7 @@ mod tests {
 
     mod contract_news {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
         use tokio::time::timeout;
 
         fn sample_article(headline: &str) -> NewsArticle {
@@ -2299,14 +2318,14 @@ mod tests {
             articles: Vec<NewsArticle>,
         ) -> (
             LocalBroker,
-            Arc<StubBrokerClient>,
+            Arc<StubExternalBrokerClient>,
             Arc<TransientJobProcessor>,
         ) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_contract_news_articles(articles),
             );
             let broker = LocalBroker::try_new(
@@ -2405,7 +2424,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn pass_contract_to_broker_client() {
+        async fn pass_contract_to_external_broker_client() {
             let (broker, client, _) = create_broker_with_contract_news(vec![]).await;
 
             broker
@@ -2421,7 +2440,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_news_articles(vec![sample_article("global")])
                     .enqueue_contract_news_articles(vec![sample_article("scoped")]),
             );
@@ -2480,8 +2499,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_subscription(Err(BrokerClientError::new("denied"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_contract_news_subscription(Err(ExternalBrokerClientError::new(
+                        "denied",
+                    ))),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2513,8 +2534,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(BrokerClientError::new("stream broken")),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
+                        "stream broken",
+                    )),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2557,8 +2580,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(BrokerClientError::new("stream broken")),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
+                        "stream broken",
+                    )),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2615,8 +2640,10 @@ mod tests {
             let timer = Arc::new(ClockTimer::new());
             let transient_job_processor = Arc::new(TransientJobProcessor::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(BrokerClientError::new("stream broken")),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
+                        "stream broken",
+                    )),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2662,7 +2689,10 @@ mod tests {
 
     mod submit_order {
         use super::*;
-        use crate::{broker_client::BrokerClientError, external_order_store::ExternalOrderStore};
+        use crate::{
+            external_broker_client::ExternalBrokerClientError,
+            external_order_store::ExternalOrderStore,
+        };
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -2677,7 +2707,7 @@ mod tests {
         }
 
         async fn create_broker_with_client(
-            client: Arc<StubBrokerClient>,
+            client: Arc<StubExternalBrokerClient>,
         ) -> (
             LocalBroker,
             Arc<TursoTradeStore>,
@@ -2711,7 +2741,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn delegate_to_broker_client() {
+        async fn delegate_to_external_broker_client() {
             let (broker, client, ..) = create_broker().await;
 
             broker
@@ -2746,7 +2776,7 @@ mod tests {
         #[tokio::test]
         async fn persist_external_order() {
             let (broker, _, external_order_store) = create_broker_with_client(Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]),
             ))
             .await;
 
@@ -2769,8 +2799,8 @@ mod tests {
         #[tokio::test]
         async fn propagate_submission_failure() {
             let (broker, ..) = create_broker_with_client(Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_submission(Err(BrokerClientError::new("rejected"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
             ))
             .await;
 
@@ -2785,8 +2815,8 @@ mod tests {
         #[tokio::test]
         async fn record_failure_result_on_submission_failure() {
             let (broker, trade_store, _) = create_broker_with_client(Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_submission(Err(BrokerClientError::new("rejected"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
             ))
             .await;
 
@@ -2810,7 +2840,7 @@ mod tests {
 
     mod analyze_order {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
         use mafty::OrderAnalysis;
 
         fn sample_order_value() -> OrderValue {
@@ -2826,7 +2856,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn delegate_to_broker_client() {
+        async fn delegate_to_external_broker_client() {
             let (broker, client, ..) = create_broker().await;
 
             broker.analyze_order(&sample_order_value()).await.unwrap();
@@ -2849,7 +2879,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                     .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(125, 2), Currency::Usd))),
             );
             let broker = LocalBroker::try_new(
@@ -2882,8 +2912,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let client = Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_analysis(Err(BrokerClientError::new("rejected: insufficient funds"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_analysis(Err(ExternalBrokerClientError::new(
+                        "rejected: insufficient funds",
+                    ))),
             );
             let broker = LocalBroker::try_new(
                 client,
@@ -2913,7 +2945,7 @@ mod tests {
 
     mod cancel_order {
         use super::*;
-        use crate::broker_client::BrokerClientError;
+        use crate::external_broker_client::ExternalBrokerClientError;
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -2928,7 +2960,7 @@ mod tests {
         }
 
         async fn create_broker_with_client(
-            client: Arc<StubBrokerClient>,
+            client: Arc<StubExternalBrokerClient>,
         ) -> (LocalBroker, Arc<TursoTradeStore>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
@@ -2957,7 +2989,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn delegate_to_broker_client() {
+        async fn delegate_to_external_broker_client() {
             let (broker, client, ..) = create_broker().await;
             let order = broker
                 .submit_order(&sample_order_value(), "preparing for cancellation")
@@ -3002,8 +3034,8 @@ mod tests {
         #[tokio::test]
         async fn propagate_client_failure() {
             let (broker, _) = create_broker_with_client(Arc::new(
-                StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_cancellation(Err(BrokerClientError::new("rejected"))),
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_cancellation(Err(ExternalBrokerClientError::new("rejected"))),
             ))
             .await;
             let order = broker
@@ -3021,7 +3053,7 @@ mod tests {
     mod process_order_results {
         use super::*;
         use crate::{
-            broker_client::{BrokerClientError, ExternalOrder},
+            external_broker_client::{ExternalBrokerClientError, ExternalOrder},
             external_order_store::ExternalOrderStore,
         };
         use mafty::BrokerKind;
@@ -3084,7 +3116,7 @@ mod tests {
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let order_id =
                 register_external_order(&trade_store, &external_order_store, "ext-1").await;
-            let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(("ext-1".into(), Ok(sample_fulfillment()))));
 
@@ -3115,7 +3147,7 @@ mod tests {
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let order_id =
                 register_external_order(&trade_store, &external_order_store, "ext-2").await;
-            let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(("ext-2".into(), Err("rejected".into()))));
 
@@ -3143,7 +3175,7 @@ mod tests {
             let trade_store = TursoTradeStore::new(database.clone(), timer.clone());
             let external_order_store =
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
-            let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(("delayed".into(), Ok(sample_fulfillment()))));
             let metrics = metrics();
@@ -3177,7 +3209,7 @@ mod tests {
             let trade_store = TursoTradeStore::new(database.clone(), timer.clone());
             let external_order_store =
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
-            let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
+            let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .enqueue_order_result(Ok(("missing".into(), Ok(sample_fulfillment()))));
 
             assert_eq!(
@@ -3201,8 +3233,8 @@ mod tests {
             let trade_store = TursoTradeStore::new(database.clone(), timer.clone());
             let external_order_store =
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
-            let client = StubBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                .enqueue_order_result(Err(BrokerClientError::new("connection lost")));
+            let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                .enqueue_order_result(Err(ExternalBrokerClientError::new("connection lost")));
 
             assert!(matches!(
                 process_order_results(
@@ -3308,7 +3340,7 @@ mod tests {
         )];
 
         let broker = LocalBroker::try_new(
-            Arc::new(StubBrokerClient::new(
+            Arc::new(StubExternalBrokerClient::new(
                 sample_cash(),
                 sample_positions(),
                 ticks,
@@ -3361,7 +3393,7 @@ mod tests {
     #[tokio::test]
     async fn skip_duplicate_subscription() {
         let database = create_database_with_sample_contract().await;
-        let client = Arc::new(StubBrokerClient::new(
+        let client = Arc::new(StubExternalBrokerClient::new(
             sample_cash(),
             sample_positions(),
             vec![],
@@ -3513,7 +3545,7 @@ mod tests {
             let database = create_test_database().await;
             let contract_store = Arc::new(TursoContractStore::new(database.clone()));
             let broker = LocalBroker::try_new(
-                Arc::new(StubBrokerClient::new(
+                Arc::new(StubExternalBrokerClient::new(
                     sample_cash(),
                     [(
                         ContractValue::new("MSFT".into(), Currency::Usd, "SMART".into()),
@@ -3597,7 +3629,7 @@ mod tests {
             let database = create_test_database().await;
             let contract_store = Arc::new(TursoContractStore::new(database.clone()));
             let broker = LocalBroker::try_new(
-                Arc::new(StubBrokerClient::new(
+                Arc::new(StubExternalBrokerClient::new(
                     sample_cash(),
                     sample_positions(),
                     vec![],
@@ -3664,7 +3696,7 @@ mod tests {
             let timer = Arc::new(ClockTimer::new());
             let bar_store = Arc::new(TursoBarStore::new(database.clone()));
             let broker = LocalBroker::try_new(
-                Arc::new(StubBrokerClient::new(
+                Arc::new(StubExternalBrokerClient::new(
                     sample_cash(),
                     sample_positions(),
                     tick_sets,

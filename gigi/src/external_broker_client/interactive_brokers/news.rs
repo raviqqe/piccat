@@ -1,4 +1,4 @@
-use crate::broker_client::{BrokerClientError, NewsArticleStream};
+use crate::external_broker_client::{ExternalBrokerClientError, NewsArticleStream};
 use alloc::{collections::BTreeSet, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::DateTime;
@@ -16,7 +16,7 @@ use tracing::debug;
 pub async fn broad_tape_news_stream(
     client: Arc<Client>,
     providers: &BTreeSet<String>,
-) -> Result<NewsArticleStream, BrokerClientError> {
+) -> Result<NewsArticleStream, ExternalBrokerClientError> {
     let available_providers = client
         .news_providers()
         .await?
@@ -43,7 +43,7 @@ pub async fn broad_tape_news_stream(
 pub async fn contract_news_stream(
     client: Arc<Client>,
     contract: &Contract,
-) -> Result<NewsArticleStream, BrokerClientError> {
+) -> Result<NewsArticleStream, ExternalBrokerClientError> {
     let provider_codes = client
         .news_providers()
         .await?
@@ -66,7 +66,7 @@ pub async fn contract_news_stream(
 async fn broad_tape_subscription(
     client: Arc<Client>,
     provider: String,
-) -> Result<NewsArticleStream, BrokerClientError> {
+) -> Result<NewsArticleStream, ExternalBrokerClientError> {
     Ok(Box::pin(article_stream(
         client.clone(),
         client.broad_tape_news(&provider).await?,
@@ -76,7 +76,7 @@ async fn broad_tape_subscription(
 fn article_stream(
     client: Arc<Client>,
     subscription: Subscription<IbNewsArticle>,
-) -> impl Stream<Item = Result<NewsArticle, BrokerClientError>> + Send {
+) -> impl Stream<Item = Result<NewsArticle, ExternalBrokerClientError>> + Send {
     stream::unfold(
         (client, subscription),
         |(client, mut subscription)| async move {
@@ -94,7 +94,7 @@ fn article_stream(
 async fn convert_article(
     client: &Client,
     article: IbNewsArticle,
-) -> Result<NewsArticle, BrokerClientError> {
+) -> Result<NewsArticle, ExternalBrokerClientError> {
     let body = client
         .news_article(&article.provider_code, &article.article_id)
         .await?;
@@ -110,6 +110,6 @@ async fn convert_article(
     ))
 }
 
-async fn extract_pdf_text(text: String) -> Result<String, BrokerClientError> {
+async fn extract_pdf_text(text: String) -> Result<String, ExternalBrokerClientError> {
     spawn_blocking(move || Ok(pdf_extract::extract_text_from_mem(&STANDARD.decode(text)?)?)).await?
 }

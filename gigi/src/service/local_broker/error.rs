@@ -1,6 +1,6 @@
 //! A broker error.
 
-use crate::{bar_builder::BarBuilderError, broker_client::BrokerClientError};
+use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -15,7 +15,7 @@ pub enum BrokerError {
     /// A bar builder error.
     BarBuilder(BarBuilderError),
     /// A broker client error.
-    Client(BrokerClientError),
+    Client(ExternalBrokerClientError),
     /// Contract news has not been subscribed to.
     ContractNewsNotSubscribed(ContractId),
     /// A contract not available at the broker.
@@ -90,8 +90,8 @@ impl From<BarBuilderError> for BrokerError {
     }
 }
 
-impl From<BrokerClientError> for BrokerError {
-    fn from(error: BrokerClientError) -> Self {
+impl From<ExternalBrokerClientError> for BrokerError {
+    fn from(error: ExternalBrokerClientError) -> Self {
         Self::Client(error)
     }
 }
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn display_client() {
         assert_eq!(
-            BrokerError::Client(BrokerClientError::new("refused")).to_string(),
+            BrokerError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
         );
     }

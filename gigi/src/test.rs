@@ -1,8 +1,8 @@
 use crate::{
     BrokerService, LocalBroker, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-    broker_client::{BrokerClient, BrokerClientError, ExternalOrder},
     contract_store::ContractStore,
+    external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder},
     proto, run_turso_migrations,
 };
 use alloc::{collections::BTreeMap, sync::Arc};
@@ -47,7 +47,7 @@ pub fn sample_order_value() -> OrderValue {
     )
 }
 
-pub struct StubBrokerClient {
+pub struct StubExternalBrokerClient {
     cash: Vec<(Currency, Decimal)>,
     positions: Vec<(String, Currency, String, Decimal, Decimal)>,
     order_results: Mutex<Vec<OrderResultEntry>>,
@@ -56,7 +56,7 @@ pub struct StubBrokerClient {
     cancelled: Mutex<Vec<String>>,
 }
 
-impl StubBrokerClient {
+impl StubExternalBrokerClient {
     pub fn new() -> Self {
         Self {
             cash: vec![],
@@ -106,7 +106,7 @@ impl StubBrokerClient {
 }
 
 #[async_trait]
-impl BrokerClient for StubBrokerClient {
+impl ExternalBrokerClient for StubExternalBrokerClient {
     fn paper(&self) -> bool {
         true
     }
@@ -116,7 +116,7 @@ impl BrokerClient for StubBrokerClient {
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
-    ) -> Result<Vec<ContractValue>, BrokerClientError> {
+    ) -> Result<Vec<ContractValue>, ExternalBrokerClientError> {
         Ok(vec![ContractValue::new(
             symbol.into(),
             currency,
@@ -124,11 +124,13 @@ impl BrokerClient for StubBrokerClient {
         )])
     }
 
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         Ok(self.cash.iter().copied().collect())
     }
 
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
+    async fn positions(
+        &self,
+    ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         Ok(self
             .positions
             .iter()
@@ -145,8 +147,8 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _contract: &Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         Ok(Box::pin(stream::pending()))
     }
@@ -156,8 +158,8 @@ impl BrokerClient for StubBrokerClient {
         _contract: &Contract,
         _levels: usize,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         Ok(Box::pin(stream::pending()))
     }
@@ -165,8 +167,8 @@ impl BrokerClient for StubBrokerClient {
     async fn subscribe_news(
         &self,
     ) -> Result<
-        Option<Pin<Box<dyn Stream<Item = Result<NewsArticle, BrokerClientError>> + Send>>>,
-        BrokerClientError,
+        Option<Pin<Box<dyn Stream<Item = Result<NewsArticle, ExternalBrokerClientError>> + Send>>>,
+        ExternalBrokerClientError,
     > {
         Ok(None)
     }
@@ -175,8 +177,8 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _contract: &Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<NewsArticle, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<NewsArticle, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         Ok(Box::pin(stream::pending()))
     }
@@ -185,7 +187,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _order: &Order,
         _contract: &Contract,
-    ) -> Result<ExternalOrder, BrokerClientError> {
+    ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         let index = self.submitted.fetch_add(1, Ordering::Relaxed) + 1;
 
         Ok(ExternalOrder::new(
@@ -198,8 +200,8 @@ impl BrokerClient for StubBrokerClient {
     async fn order_results(
         &self,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         Ok(Box::pin(stream::iter(
             core::mem::take(&mut *self.order_results.lock().unwrap())
@@ -208,7 +210,7 @@ impl BrokerClient for StubBrokerClient {
         )))
     }
 
-    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
+    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError> {
         self.cancelled.lock().unwrap().push(external_id.into());
 
         Ok(())
@@ -218,7 +220,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _order: &OrderValue,
         contract: &Contract,
-    ) -> Result<OrderAnalysis, BrokerClientError> {
+    ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         Ok(self
             .analysis
             .lock()
@@ -242,7 +244,7 @@ async fn create_database() -> turso::Database {
 
 /// Creates a broker backed by in-memory stores and a seeded sample contract.
 pub async fn create_broker(
-    client: Arc<StubBrokerClient>,
+    client: Arc<StubExternalBrokerClient>,
 ) -> (Arc<LocalBroker>, Arc<TursoTradeStore>) {
     let database = create_database().await;
 
@@ -284,8 +286,8 @@ pub async fn create_broker(
 }
 
 pub async fn create_service(
-    client: Arc<StubBrokerClient>,
-) -> (BrokerService, Arc<StubBrokerClient>) {
+    client: Arc<StubExternalBrokerClient>,
+) -> (BrokerService, Arc<StubExternalBrokerClient>) {
     (
         BrokerService::new(create_broker(client.clone()).await.0),
         client,
@@ -293,5 +295,7 @@ pub async fn create_service(
 }
 
 pub async fn create_default_service() -> BrokerService {
-    create_service(Arc::new(StubBrokerClient::new())).await.0
+    create_service(Arc::new(StubExternalBrokerClient::new()))
+        .await
+        .0
 }

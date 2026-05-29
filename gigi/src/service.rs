@@ -849,7 +849,8 @@ mod tests {
         #[tokio::test]
         async fn return_cash_balances() {
             let (service, _) = create_service(Arc::new(
-                StubBrokerClient::new().with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
+                StubExternalBrokerClient::new()
+                    .with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
             ))
             .await;
 
@@ -867,14 +868,15 @@ mod tests {
 
         #[tokio::test]
         async fn return_positions() {
-            let (service, _) = create_service(Arc::new(StubBrokerClient::new().with_position(
-                SAMPLE_SYMBOL,
-                Currency::Usd,
-                SAMPLE_EXCHANGE,
-                Decimal::new(10, 0),
-                Decimal::new(15000, 2),
-            )))
-            .await;
+            let (service, _) =
+                create_service(Arc::new(StubExternalBrokerClient::new().with_position(
+                    SAMPLE_SYMBOL,
+                    Currency::Usd,
+                    SAMPLE_EXCHANGE,
+                    Decimal::new(10, 0),
+                    Decimal::new(15000, 2),
+                )))
+                .await;
 
             assert_eq!(
                 service
@@ -896,7 +898,7 @@ mod tests {
 
         #[tokio::test]
         async fn submit_order() {
-            let (service, stub) = create_service(Arc::new(StubBrokerClient::new())).await;
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new())).await;
 
             let response = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
@@ -929,7 +931,7 @@ mod tests {
 
         #[tokio::test]
         async fn propagate_cancellation_to_client() {
-            let (service, stub) = create_service(Arc::new(StubBrokerClient::new())).await;
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new())).await;
 
             let order = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {
@@ -955,7 +957,7 @@ mod tests {
         #[tokio::test]
         async fn analyze_order() {
             let (service, _) = create_service(Arc::new(
-                StubBrokerClient::new()
+                StubExternalBrokerClient::new()
                     .with_analysis(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd)),
             ))
             .await;
@@ -1080,7 +1082,8 @@ mod tests {
 
         #[tokio::test]
         async fn return_fulfilled_result() {
-            let (broker, trade_store) = create_broker(Arc::new(StubBrokerClient::new())).await;
+            let (broker, trade_store) =
+                create_broker(Arc::new(StubExternalBrokerClient::new())).await;
             let service = BrokerService::new(broker);
             let order = service
                 .submit_order(Request::new(proto::SubmitOrderRequest {

@@ -7,10 +7,10 @@ mod interactive_brokers;
 mod stub;
 
 #[cfg(test)]
-pub use self::stub::StubBrokerClient;
+pub use self::stub::StubExternalBrokerClient;
 pub use self::{
-    error::BrokerClientError, external_order::ExternalOrder,
-    interactive_brokers::InteractiveBrokersBrokerClient,
+    error::ExternalBrokerClientError, external_order::ExternalOrder,
+    interactive_brokers::InteractiveBrokersExternalBrokerClient,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -27,19 +27,19 @@ pub type OrderResultEntry = (String, Result<OrderFulfillment, String>);
 
 /// A stream of order results.
 pub type OrderResultStream =
-    Pin<Box<dyn Stream<Item = Result<OrderResultEntry, BrokerClientError>> + Send>>;
+    Pin<Box<dyn Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send>>;
 
 /// A stream of market depth updates.
 pub type MarketDepthStream =
-    Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, BrokerClientError>> + Send>>;
+    Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, ExternalBrokerClientError>> + Send>>;
 
 /// A stream of news articles.
 pub type NewsArticleStream =
-    Pin<Box<dyn Stream<Item = Result<NewsArticle, BrokerClientError>> + Send>>;
+    Pin<Box<dyn Stream<Item = Result<NewsArticle, ExternalBrokerClientError>> + Send>>;
 
 /// A broker client.
 #[async_trait]
-pub trait BrokerClient {
+pub trait ExternalBrokerClient {
     /// Returns `true` if the account is a paper account.
     fn paper(&self) -> bool;
 
@@ -49,21 +49,23 @@ pub trait BrokerClient {
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
-    ) -> Result<Vec<ContractValue>, BrokerClientError>;
+    ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError>;
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
 
     /// Returns positions.
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError>;
+    async fn positions(
+        &self,
+    ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError>;
 
     /// Subscribes to market data.
     async fn subscribe_market_data(
         &self,
         contract: &Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     >;
 
     /// Subscribes to market depth updates.
@@ -71,34 +73,34 @@ pub trait BrokerClient {
         &self,
         contract: &Contract,
         levels: usize,
-    ) -> Result<MarketDepthStream, BrokerClientError>;
+    ) -> Result<MarketDepthStream, ExternalBrokerClientError>;
 
     /// Subscribes to news.
-    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError>;
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, ExternalBrokerClientError>;
 
     /// Subscribes to news for a contract.
     async fn subscribe_contract_news(
         &self,
         contract: &Contract,
-    ) -> Result<NewsArticleStream, BrokerClientError>;
+    ) -> Result<NewsArticleStream, ExternalBrokerClientError>;
 
     /// Submits an order.
     async fn submit_order(
         &self,
         order: &Order,
         contract: &Contract,
-    ) -> Result<ExternalOrder, BrokerClientError>;
+    ) -> Result<ExternalOrder, ExternalBrokerClientError>;
 
     /// Returns order results.
-    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError>;
+    async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError>;
 
     /// Cancels an order.
-    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError>;
+    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError>;
 
     /// Analyzes an order.
     async fn analyze_order(
         &self,
         order: &OrderValue,
         contract: &Contract,
-    ) -> Result<OrderAnalysis, BrokerClientError>;
+    ) -> Result<OrderAnalysis, ExternalBrokerClientError>;
 }

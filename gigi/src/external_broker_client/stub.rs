@@ -1,7 +1,7 @@
 //! A stub broker client.
 
-use super::{BrokerClient, BrokerClientError, ExternalOrder};
-use crate::broker_client::{
+use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use crate::external_broker_client::{
     MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream,
 };
 use alloc::collections::{BTreeMap, VecDeque};
@@ -21,24 +21,24 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 #[derive(Debug)]
-pub struct StubBrokerClient {
+pub struct StubExternalBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractValue, Position>,
-    ticks: Mutex<Vec<Result<TickSet, BrokerClientError>>>,
-    depth_updates: Mutex<Vec<Result<MarketDepthUpdate, BrokerClientError>>>,
-    news_articles: Mutex<Vec<Result<NewsArticle, BrokerClientError>>>,
-    contract_news_articles: Mutex<Vec<Result<NewsArticle, BrokerClientError>>>,
+    ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
+    depth_updates: Mutex<Vec<Result<MarketDepthUpdate, ExternalBrokerClientError>>>,
+    news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
+    contract_news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
     submitted_orders: Mutex<Vec<Order>>,
     cancelled_orders: Mutex<Vec<String>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
     contract_news_subscribers: Mutex<Vec<String>>,
-    submissions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
-    analyses: Mutex<VecDeque<Result<OrderAnalysis, BrokerClientError>>>,
-    cancellations: Mutex<VecDeque<Result<(), BrokerClientError>>>,
-    order_results: Mutex<VecDeque<Result<OrderResultEntry, BrokerClientError>>>,
-    depth_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
-    news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
-    contract_news_subscriptions: Mutex<VecDeque<Result<(), BrokerClientError>>>,
+    submissions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
+    analyses: Mutex<VecDeque<Result<OrderAnalysis, ExternalBrokerClientError>>>,
+    cancellations: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
+    order_results: Mutex<VecDeque<Result<OrderResultEntry, ExternalBrokerClientError>>>,
+    depth_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
+    news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
+    contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
     subscription_count: AtomicUsize,
@@ -47,7 +47,7 @@ pub struct StubBrokerClient {
     contract_news_subscription_count: AtomicUsize,
 }
 
-impl StubBrokerClient {
+impl StubExternalBrokerClient {
     pub fn new(
         cash: BTreeMap<Currency, Decimal>,
         positions: BTreeMap<ContractValue, Position>,
@@ -102,20 +102,23 @@ impl StubBrokerClient {
     }
 
     /// Queues an error to surface from the next depth subscription stream.
-    pub fn enqueue_depth_stream_error(mut self, error: BrokerClientError) -> Self {
+    pub fn enqueue_depth_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.depth_updates.get_mut().push(Err(error));
         self
     }
 
     /// Queues an error to surface from the next market data subscription
     /// stream.
-    pub fn enqueue_tick_stream_error(mut self, error: BrokerClientError) -> Self {
+    pub fn enqueue_tick_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.ticks.get_mut().push(Err(error));
         self
     }
 
     /// Queues a result to surface from the next depth subscription request.
-    pub fn enqueue_depth_subscription(mut self, result: Result<(), BrokerClientError>) -> Self {
+    pub fn enqueue_depth_subscription(
+        mut self,
+        result: Result<(), ExternalBrokerClientError>,
+    ) -> Self {
         self.depth_subscriptions.get_mut().push_back(result);
         self
     }
@@ -133,13 +136,16 @@ impl StubBrokerClient {
     }
 
     /// Queues an error to surface from the next news subscription stream.
-    pub fn enqueue_news_stream_error(mut self, error: BrokerClientError) -> Self {
+    pub fn enqueue_news_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.news_articles.get_mut().push(Err(error));
         self
     }
 
     /// Queues a result to surface from the next news subscription request.
-    pub fn enqueue_news_subscription(mut self, result: Result<(), BrokerClientError>) -> Self {
+    pub fn enqueue_news_subscription(
+        mut self,
+        result: Result<(), ExternalBrokerClientError>,
+    ) -> Self {
         self.news_subscriptions.get_mut().push_back(result);
         self
     }
@@ -159,7 +165,7 @@ impl StubBrokerClient {
 
     /// Queues an error to surface from the next contract news subscription
     /// stream.
-    pub fn enqueue_contract_news_stream_error(mut self, error: BrokerClientError) -> Self {
+    pub fn enqueue_contract_news_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.contract_news_articles.get_mut().push(Err(error));
         self
     }
@@ -168,7 +174,7 @@ impl StubBrokerClient {
     /// request.
     pub fn enqueue_contract_news_subscription(
         mut self,
-        result: Result<(), BrokerClientError>,
+        result: Result<(), ExternalBrokerClientError>,
     ) -> Self {
         self.contract_news_subscriptions.get_mut().push_back(result);
         self
@@ -184,28 +190,31 @@ impl StubBrokerClient {
     }
 
     /// Queues a result to surface from the next order submission.
-    pub fn enqueue_submission(mut self, result: Result<(), BrokerClientError>) -> Self {
+    pub fn enqueue_submission(mut self, result: Result<(), ExternalBrokerClientError>) -> Self {
         self.submissions.get_mut().push_back(result);
         self
     }
 
     /// Queues an analysis to resolve the next order analysis with.
-    pub fn enqueue_analysis(mut self, analysis: Result<OrderAnalysis, BrokerClientError>) -> Self {
+    pub fn enqueue_analysis(
+        mut self,
+        analysis: Result<OrderAnalysis, ExternalBrokerClientError>,
+    ) -> Self {
         self.analyses.get_mut().push_back(analysis);
         self
     }
 
     /// Queues a cancellation result for the next cancel request.
-    pub fn enqueue_cancellation(mut self, result: Result<(), BrokerClientError>) -> Self {
+    pub fn enqueue_cancellation(mut self, result: Result<(), ExternalBrokerClientError>) -> Self {
         self.cancellations.get_mut().push_back(result);
         self
     }
 
     /// Queues a result to surface from the next call to
-    /// [`BrokerClient::order_results`].
+    /// [`ExternalBrokerClient::order_results`].
     pub fn enqueue_order_result(
         mut self,
-        result: Result<OrderResultEntry, BrokerClientError>,
+        result: Result<OrderResultEntry, ExternalBrokerClientError>,
     ) -> Self {
         self.order_results.get_mut().push_back(result);
         self
@@ -229,7 +238,7 @@ impl StubBrokerClient {
 }
 
 #[async_trait]
-impl BrokerClient for StubBrokerClient {
+impl ExternalBrokerClient for StubExternalBrokerClient {
     fn paper(&self) -> bool {
         false
     }
@@ -239,7 +248,7 @@ impl BrokerClient for StubBrokerClient {
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
-    ) -> Result<Vec<ContractValue>, BrokerClientError> {
+    ) -> Result<Vec<ContractValue>, ExternalBrokerClientError> {
         Ok(vec![ContractValue::new(
             symbol.into(),
             currency,
@@ -247,11 +256,13 @@ impl BrokerClient for StubBrokerClient {
         )])
     }
 
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, BrokerClientError> {
+    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         Ok(self.cash.clone())
     }
 
-    async fn positions(&self) -> Result<BTreeMap<ContractValue, Position>, BrokerClientError> {
+    async fn positions(
+        &self,
+    ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         Ok(self.positions.clone())
     }
 
@@ -259,8 +270,8 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _contract: &Contract,
     ) -> Result<
-        Pin<Box<dyn Stream<Item = Result<TickSet, BrokerClientError>> + Send>>,
-        BrokerClientError,
+        Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
+        ExternalBrokerClientError,
     > {
         self.subscription_count.fetch_add(1, Ordering::Relaxed);
 
@@ -277,7 +288,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         _contract: &Contract,
         _levels: usize,
-    ) -> Result<MarketDepthStream, BrokerClientError> {
+    ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         self.depth_subscription_count
             .fetch_add(1, Ordering::Relaxed);
 
@@ -296,7 +307,7 @@ impl BrokerClient for StubBrokerClient {
         })
     }
 
-    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, BrokerClientError> {
+    async fn subscribe_news(&self) -> Result<Option<NewsArticleStream>, ExternalBrokerClientError> {
         if self.skip_news_subscription {
             return Ok(None);
         }
@@ -321,7 +332,7 @@ impl BrokerClient for StubBrokerClient {
     async fn subscribe_contract_news(
         &self,
         contract: &Contract,
-    ) -> Result<NewsArticleStream, BrokerClientError> {
+    ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         self.contract_news_subscription_count
             .fetch_add(1, Ordering::Relaxed);
         self.contract_news_subscribers
@@ -344,7 +355,7 @@ impl BrokerClient for StubBrokerClient {
         })
     }
 
-    async fn order_results(&self) -> Result<OrderResultStream, BrokerClientError> {
+    async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError> {
         let items = stream::iter(take(&mut *self.order_results.lock().await));
 
         Ok(if self.close_streams_after_items {
@@ -358,7 +369,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         order: &Order,
         _contract: &Contract,
-    ) -> Result<ExternalOrder, BrokerClientError> {
+    ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         let mut orders = self.submitted_orders.lock().await;
         orders.push(order.clone());
 
@@ -375,7 +386,7 @@ impl BrokerClient for StubBrokerClient {
         ))
     }
 
-    async fn cancel_order(&self, external_id: &str) -> Result<(), BrokerClientError> {
+    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError> {
         self.cancelled_orders.lock().await.push(external_id.into());
 
         self.cancellations
@@ -389,7 +400,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         order: &OrderValue,
         contract: &Contract,
-    ) -> Result<OrderAnalysis, BrokerClientError> {
+    ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         self.analyzed_orders.lock().await.push(order.clone());
 
         self.analyses
