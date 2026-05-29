@@ -382,6 +382,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     &profile,
                 ))
                 .await?,
+            name.clone(),
+            entry.role().into(),
             &meter,
         );
 
