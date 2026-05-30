@@ -156,6 +156,20 @@ fn gigi_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
     })
 }
 
+fn gigi_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
+    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?;
+
+    let Some(tls_config) = gigi_tls_config(arguments) else {
+        return Ok(endpoint);
+    };
+
+    if endpoint.uri().scheme_str() != Some("https") {
+        return Err("TLS configured with HTTP endpoint".into());
+    }
+
+    Ok(endpoint.tls_config(tls_config)?)
+}
+
 fn parse_ratio(value: &str) -> Result<Decimal, String> {
     let number = Decimal::from_str(value).map_err(|error| error.to_string())?;
 
@@ -247,15 +261,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?;
-    let endpoint = if let Some(tls_config) = gigi_tls_config(&arguments) {
-        endpoint.tls_config(tls_config)?
-    } else {
-        endpoint
-    };
-
-    let broker: Arc<dyn Broker + Send + Sync> =
-        Arc::new(BrokerClient::new(endpoint.connect().await?));
+    let broker: Arc<dyn Broker + Send + Sync> = Arc::new(BrokerClient::new(
+        gigi_endpoint(&arguments)?.connect().await?,
+    ));
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -451,8 +459,15 @@ mod tests {
     mod tls {
         use super::*;
 
-        fn arguments(gigi_tls_ca: Option<&str>, gigi_tls_domain: Option<&str>) -> Arguments {
-            let mut arguments = vec!["hathaway".to_owned()];
+        fn arguments(
+            gigi_endpoint: &str,
+            gigi_tls_ca: Option<&str>,
+            gigi_tls_domain: Option<&str>,
+        ) -> Arguments {
+            let mut arguments = vec![
+                "hathaway".to_owned(),
+                format!("--gigi-endpoint={gigi_endpoint}"),
+            ];
 
             if let Some(certificate) = gigi_tls_ca {
                 arguments.push(format!("--gigi-tls-ca={certificate}"));
@@ -474,17 +489,48 @@ mod tests {
 
         #[test]
         fn enable_with_ca_certificate() {
-            assert!(gigi_tls_config(&arguments(Some("certificate"), Some("gigi"))).is_some());
+            assert!(
+                gigi_tls_config(&arguments(
+                    "https://gigi:50051",
+                    Some("certificate"),
+                    Some("gigi"),
+                ))
+                .is_some()
+            );
         }
 
         #[test]
         fn enable_without_domain() {
-            assert!(gigi_tls_config(&arguments(Some("certificate"), None)).is_some());
+            assert!(
+                gigi_tls_config(&arguments("https://gigi:50051", Some("certificate"), None))
+                    .is_some()
+            );
         }
 
         #[test]
         fn disable_without_ca_certificate() {
-            assert!(gigi_tls_config(&arguments(None, Some("gigi"))).is_none());
+            assert!(
+                gigi_tls_config(&arguments("https://gigi:50051", None, Some("gigi"))).is_none()
+            );
+        }
+
+        #[test]
+        fn build_plain_endpoint() {
+            assert!(gigi_endpoint(&arguments("http://gigi:50051", None, None)).is_ok());
+        }
+
+        #[test]
+        fn build_tls_endpoint() {
+            assert!(
+                gigi_endpoint(&arguments("https://gigi:50051", Some("certificate"), None)).is_ok()
+            );
+        }
+
+        #[test]
+        fn reject_tls_endpoint_without_https() {
+            assert!(
+                gigi_endpoint(&arguments("http://gigi:50051", Some("certificate"), None)).is_err()
+            );
         }
     }
 }

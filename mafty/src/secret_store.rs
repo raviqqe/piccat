@@ -14,7 +14,12 @@ use async_trait::async_trait;
 #[async_trait]
 pub trait SecretStore {
     /// Retrieves a secret.
-    async fn get(&self, name: &str) -> Result<String, SecretError>;
+    async fn get(&self, name: &str) -> Result<String, SecretError> {
+        self.try_get(name)
+            .await?
+            .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
+    }
 
-    // TODO Implement `try_get`.
+    /// Tries to retrieve a secret.
+    async fn try_get(&self, name: &str) -> Result<Option<String>, SecretError>;
 }
