@@ -7,6 +7,7 @@ mod cache;
 mod contract;
 mod contract_id;
 mod currency;
+pub mod health_check;
 mod job;
 mod market_data;
 mod market_data_history;

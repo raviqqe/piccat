@@ -13,13 +13,13 @@ use gigi::{Broker, BrokerClient};
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
-    default_topology, health_check,
+    default_topology,
 };
 #[cfg(feature = "postgres")]
 use hathaway::{PostgresChatStore, PostgresMemoryStore};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
-use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore};
+use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_check};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
