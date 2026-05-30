@@ -1,6 +1,6 @@
 //! A stub broker client.
 
-use crate::{Broker, ClientError};
+use crate::{BrokerClient, ClientError};
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -161,7 +161,7 @@ fn not_configured(name: &str) -> ClientError {
 }
 
 #[async_trait]
-impl Broker for StubBrokerClient {
+impl BrokerClient for StubBrokerClient {
     async fn paper(&self) -> Result<bool, ClientError> {
         Ok(self.paper)
     }

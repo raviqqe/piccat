@@ -9,7 +9,7 @@ use alloc::{
 use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
-use gigi::{Broker, BrokerClient};
+use gigi::{BrokerClient, GrpcBrokerClient};
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
@@ -261,7 +261,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let broker: Arc<dyn Broker + Send + Sync> = Arc::new(BrokerClient::new(
+    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
         gigi_endpoint(&arguments)?.connect().await?,
     ));
 

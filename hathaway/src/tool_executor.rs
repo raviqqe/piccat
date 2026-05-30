@@ -21,7 +21,7 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::future::try_join_all;
-use gigi::Broker;
+use gigi::BrokerClient;
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, Timer,
@@ -56,7 +56,7 @@ impl Metrics {
 
 /// A tool executor.
 pub struct ToolExecutor {
-    broker: Arc<dyn Broker + Send + Sync>,
+    broker: Arc<dyn BrokerClient + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
@@ -69,7 +69,7 @@ impl ToolExecutor {
     /// Creates a tool executor.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        broker: Arc<dyn Broker + Send + Sync>,
+        broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
@@ -875,7 +875,7 @@ mod tests {
         let database = create_test_database().await;
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
         Arc::new(ToolExecutor::new(
             broker.clone(),
@@ -2103,7 +2103,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             Arc::new(TotalValueCalculator::new(broker)),
@@ -2255,7 +2255,7 @@ mod tests {
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let group_id = chat_store.create_group("traders").await.unwrap();
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             Arc::new(TotalValueCalculator::new(broker)),
@@ -2353,7 +2353,7 @@ mod tests {
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let group_id = Uuid::now_v7();
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             Arc::new(TotalValueCalculator::new(broker)),
@@ -2436,7 +2436,7 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![]));
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(default_stub());
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
             Arc::new(TotalValueCalculator::new(broker)),

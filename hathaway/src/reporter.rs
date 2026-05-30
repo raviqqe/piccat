@@ -22,7 +22,7 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
-use gigi::Broker;
+use gigi::BrokerClient;
 use mafty::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ const INITIAL_REPORT_DELAY: Duration = Duration::from_hours(1);
 
 /// A reporter.
 pub struct Reporter {
-    broker: Arc<dyn Broker + Send + Sync>,
+    broker: Arc<dyn BrokerClient + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
     report_client: Arc<dyn ReportClient + Send + Sync>,
@@ -53,7 +53,7 @@ impl Reporter {
     /// Creates a reporter.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
-        broker: Arc<dyn Broker + Send + Sync>,
+        broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
         report_client: Arc<dyn ReportClient + Send + Sync>,
@@ -534,7 +534,7 @@ mod tests {
         let database = create_test_database().await;
         let memory_store = Arc::new(TursoMemoryStore::new(database, timer.clone()));
         let report_client = Arc::new(StubReportClient::new());
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
         Fixture {
             reporter: Reporter::new(

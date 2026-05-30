@@ -1,10 +1,7 @@
-//! A broker client.
+//! A gRPC broker client.
 
-mod error;
-
-pub use self::error::ClientError;
 use crate::{
-    Broker,
+    BrokerClient, ClientError,
     conversion::{DecodeError, decode_completed_order_result, decode_order_result},
     proto,
 };
@@ -18,14 +15,14 @@ use mafty::{
 use tonic::transport::Channel;
 use uuid::Uuid;
 
-/// A broker client.
+/// A gRPC broker client.
 #[derive(Debug)]
-pub struct BrokerClient {
+pub struct GrpcBrokerClient {
     client: proto::broker_client::BrokerClient<Channel>,
 }
 
-impl BrokerClient {
-    /// Creates a client.
+impl GrpcBrokerClient {
+    /// Creates a gRPC broker client.
     pub fn new(channel: Channel) -> Self {
         Self {
             client: proto::broker_client::BrokerClient::new(channel),
@@ -34,7 +31,7 @@ impl BrokerClient {
 }
 
 #[async_trait]
-impl Broker for BrokerClient {
+impl BrokerClient for GrpcBrokerClient {
     async fn paper(&self) -> Result<bool, ClientError> {
         Ok(self
             .client
@@ -369,7 +366,7 @@ impl Broker for BrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        BrokerServer, BrokerService, LocalBroker,
+        Broker, BrokerServer, BrokerService,
         test::{
             SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubExternalBrokerClient, create_broker,
             sample_order_value, sample_time,
@@ -390,7 +387,7 @@ mod tests {
         )
     }
 
-    async fn connect(broker: Arc<LocalBroker>) -> BrokerClient {
+    async fn connect(broker: Arc<Broker>) -> GrpcBrokerClient {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
@@ -402,7 +399,7 @@ mod tests {
                 .unwrap();
         });
 
-        BrokerClient::new(
+        GrpcBrokerClient::new(
             Channel::from_shared(format!("http://{address}"))
                 .unwrap()
                 .connect()
@@ -411,7 +408,7 @@ mod tests {
         )
     }
 
-    async fn connect_default() -> BrokerClient {
+    async fn connect_default() -> GrpcBrokerClient {
         connect(
             create_broker(Arc::new(StubExternalBrokerClient::new()))
                 .await
