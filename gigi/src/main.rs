@@ -77,6 +77,7 @@ fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
         .collect()
 }
 
+// TODO Add a health check command.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     default_provider()
