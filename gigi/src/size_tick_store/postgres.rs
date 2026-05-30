@@ -27,7 +27,8 @@ impl SizeTickStore for PostgresSizeTickStore {
         for tick in ticks {
             sqlx::query(
                 "insert into size_ticks (contract_id, type, value, created_at) \
-                 values ($1, $2::tick_type, $3, $4)",
+                 values ($1, $2::tick_type, $3, $4) \
+                 on conflict (contract_id, type, created_at) do update set value = excluded.value",
             )
             .bind(contract_id.value() as i32)
             .bind(tick.r#type().to_string())
