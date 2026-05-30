@@ -247,14 +247,16 @@ async fn server_tls_config(
     secret_store: &impl SecretStore,
 ) -> Result<Option<ServerTlsConfig>, SecretError> {
     match (
-        secret_store.get("tls_certificate").await,
-        secret_store.get("tls_key").await,
+        secret_store.try_get("tls_certificate").await?,
+        secret_store.try_get("tls_key").await?,
     ) {
-        (Ok(certificate), Ok(key)) => Ok(Some(
+        (Some(certificate), Some(key)) => Ok(Some(
             ServerTlsConfig::new().identity(Identity::from_pem(certificate, key)),
         )),
-        (Err(_), Err(_)) => Ok(None),
-        (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
+        (None, None) => Ok(None),
+        (Some(_), None) | (None, Some(_)) => {
+            Err(SecretError::new("TLS certificate and key both required"))
+        }
     }
 }
 
@@ -297,19 +299,19 @@ mod tests {
         use async_trait::async_trait;
 
         struct StubSecretStore {
-            certificate: Option<String>,
-            key: Option<String>,
+            certificate: Result<Option<String>, ()>,
+            key: Result<Option<String>, ()>,
         }
 
         #[async_trait]
         impl SecretStore for StubSecretStore {
-            async fn get(&self, name: &str) -> Result<String, SecretError> {
+            async fn try_get(&self, name: &str) -> Result<Option<String>, SecretError> {
                 match name {
                     "tls_certificate" => self.certificate.clone(),
                     "tls_key" => self.key.clone(),
-                    _ => None,
+                    _ => Ok(None),
                 }
-                .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
+                .map_err(|()| SecretError::new(format!("failed to fetch secret: {name}")))
             }
         }
 
@@ -317,8 +319,8 @@ mod tests {
         async fn enable_with_certificate_and_key() {
             assert!(
                 server_tls_config(&StubSecretStore {
-                    certificate: Some("certificate".into()),
-                    key: Some("key".into()),
+                    certificate: Ok(Some("certificate".into())),
+                    key: Ok(Some("key".into())),
                 })
                 .await
                 .unwrap()
@@ -330,8 +332,8 @@ mod tests {
         async fn disable_without_certificate_and_key() {
             assert!(
                 server_tls_config(&StubSecretStore {
-                    certificate: None,
-                    key: None,
+                    certificate: Ok(None),
+                    key: Ok(None),
                 })
                 .await
                 .unwrap()
@@ -343,8 +345,8 @@ mod tests {
         async fn fail_without_certificate() {
             assert!(
                 server_tls_config(&StubSecretStore {
-                    certificate: None,
-                    key: Some("key".into()),
+                    certificate: Ok(None),
+                    key: Ok(Some("key".into())),
                 })
                 .await
                 .is_err()
@@ -355,8 +357,20 @@ mod tests {
         async fn fail_without_key() {
             assert!(
                 server_tls_config(&StubSecretStore {
-                    certificate: Some("certificate".into()),
-                    key: None,
+                    certificate: Ok(Some("certificate".into())),
+                    key: Ok(None),
+                })
+                .await
+                .is_err()
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_on_secret_store_error() {
+            assert!(
+                server_tls_config(&StubSecretStore {
+                    certificate: Err(()),
+                    key: Ok(None),
                 })
                 .await
                 .is_err()

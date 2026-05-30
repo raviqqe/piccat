@@ -40,26 +40,34 @@ impl AwsSecretStore {
 
 #[async_trait]
 impl SecretStore for AwsSecretStore {
-    async fn get(&self, name: &str) -> Result<String, SecretError> {
-        let id = resolve_secret_id(name)?;
+    async fn try_get(&self, name: &str) -> Result<Option<String>, SecretError> {
+        let Some(id) = resolve_secret_id(name)? else {
+            return Ok(None);
+        };
 
         debug!(%id, %name, "fetching secret");
 
-        self.client
-            .get_secret_value()
-            .secret_id(&id)
-            .send()
-            .await?
-            .secret_string()
-            .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
-            .map(String::from)
+        Ok(Some(
+            self.client
+                .get_secret_value()
+                .secret_id(&id)
+                .send()
+                .await?
+                .secret_string()
+                .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))?
+                .to_owned(),
+        ))
     }
 }
 
-fn resolve_secret_id(name: &str) -> Result<String, SecretError> {
+fn resolve_secret_id(name: &str) -> Result<Option<String>, SecretError> {
     let key = format!("{}_SECRET_NAME", name.to_uppercase());
 
-    env::var(&key).map_err(|error| SecretError::new(format!("{error}: {key}")))
+    match env::var(&key) {
+        Ok(id) => Ok(Some(id)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(SecretError::new(format!("{error}: {key}"))),
+    }
 }
 
 impl<R: Debug + Send + Sync + 'static> From<SdkError<GetSecretValueError, R>> for SecretError {
@@ -88,7 +96,7 @@ mod tests {
 
             assert_eq!(
                 resolve_secret_id("resolve_test_secret").unwrap(),
-                "custom/secret",
+                Some("custom/secret".to_owned()),
             );
 
             // SAFETY: The env var name is unique to this test.
@@ -96,8 +104,8 @@ mod tests {
         }
 
         #[test]
-        fn fail_for_missing_environment_variable() {
-            assert!(resolve_secret_id("nonexistent_secret").is_err());
+        fn resolve_none_for_missing_environment_variable() {
+            assert_eq!(resolve_secret_id("nonexistent_secret").unwrap(), None);
         }
     }
 }
