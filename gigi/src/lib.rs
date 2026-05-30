@@ -13,6 +13,7 @@ mod conversion;
 mod external_broker_client;
 mod external_order_store;
 mod grpc_broker_client;
+mod metrics;
 mod news_store;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -45,6 +46,7 @@ pub use self::{
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
     grpc_broker_client::GrpcBrokerClient,
+    metrics::MetricsLayer,
     news_store::TursoNewsStore,
     price_tick_store::TursoPriceTickStore,
     proto::broker_server::BrokerServer,
