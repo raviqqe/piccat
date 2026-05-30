@@ -5,7 +5,9 @@ extern crate alloc;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
-use gigi::{Broker, BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient};
+use gigi::{
+    Broker, BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient, MetricsLayer,
+};
 use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor, health_check};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
@@ -231,6 +233,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         info!(%address, "starting broker server without TLS");
         Server::builder()
     }
+    .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
     .add_service(BrokerServer::new(BrokerService::new(broker)));
 
     select! {

@@ -60,6 +60,7 @@
     "schemars",
     "serde",
     "sesv",
+    "splitn",
     "sqlx",
     "sqruff",
     "tauricresearch",
