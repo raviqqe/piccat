@@ -182,6 +182,29 @@ macro_rules! contract_store_tests {
         }
 
         #[tokio::test]
+        async fn support_all_currencies() {
+            let store = $create_store;
+
+            for currency in Currency::ALL.iter().copied() {
+                let created = store
+                    .create(&ContractValue::new("AAPL".into(), currency, "SMART".into()))
+                    .await
+                    .unwrap();
+
+                assert_eq!(created.currency(), currency);
+                assert_eq!(store.get(created.id()).await.unwrap(), created);
+                assert_eq!(
+                    store
+                        .find(&ContractValue::new("AAPL".into(), currency, "SMART".into()))
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                    created,
+                );
+            }
+        }
+
+        #[tokio::test]
         async fn distinguish_by_currency() {
             let store = $create_store;
 

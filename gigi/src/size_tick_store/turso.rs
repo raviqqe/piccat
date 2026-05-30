@@ -38,7 +38,8 @@ impl SizeTickStore for TursoSizeTickStore {
             transaction
                 .execute(
                     "insert into size_ticks (contract_id, type, value, created_at) \
-                     values (?1, ?2, ?3, ?4)",
+                     values (?1, ?2, ?3, ?4) \
+                     on conflict (contract_id, type, created_at) do update set value = excluded.value",
                     (
                         i64::from(contract_id.value()),
                         tick.r#type().to_string(),

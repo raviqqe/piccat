@@ -67,6 +67,43 @@ macro_rules! price_tick_store_tests {
         }
 
         #[tokio::test]
+        async fn overwrite_duplicate_tick() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(
+                    contract_id,
+                    &[Tick::new(TickType::Last, Decimal::new(150, 0), time(1))],
+                )
+                .await
+                .unwrap();
+            store
+                .create(
+                    contract_id,
+                    &[Tick::new(TickType::Last, Decimal::new(151, 0), time(1))],
+                )
+                .await
+                .unwrap();
+
+            let result = store
+                .history(contract_id, time(0), &[TickType::Last])
+                .await
+                .unwrap();
+
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].value(), Decimal::new(151, 0));
+        }
+
+        #[tokio::test]
         async fn return_latest_tick_per_type() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
