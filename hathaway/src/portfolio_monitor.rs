@@ -3,7 +3,7 @@
 use crate::{Error, TotalValueCalculator};
 use alloc::sync::Arc;
 use core::time::Duration;
-use gigi::Broker;
+use gigi::BrokerClient;
 use mafty::{StoreError, Timer};
 use opentelemetry::{
     KeyValue,
@@ -14,7 +14,7 @@ use tracing::info;
 
 /// A portfolio monitor.
 pub struct PortfolioMonitor {
-    broker: Arc<dyn Broker + Send + Sync>,
+    broker: Arc<dyn BrokerClient + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
@@ -26,7 +26,7 @@ pub struct PortfolioMonitor {
 impl PortfolioMonitor {
     /// Creates a portfolio monitor.
     pub fn new(
-        broker: Arc<dyn Broker + Send + Sync>,
+        broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
@@ -135,7 +135,7 @@ mod tests {
         portfolio: Portfolio,
         contracts: Vec<Contract>,
     ) -> (PortfolioMonitor, Arc<StubTimer>) {
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(
             portfolio.positions().keys().fold(
                 StubBrokerClient::new()
                     .with_portfolio(portfolio.clone())

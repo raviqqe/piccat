@@ -1,10 +1,9 @@
 //! A broker service.
 
 mod error;
-mod local_broker;
 
-pub use self::local_broker::{BrokerError, LocalBroker};
 use crate::{
+    Broker,
     conversion::{decode_currency, decode_tick_type, encode_order_result},
     proto,
 };
@@ -14,12 +13,12 @@ use tonic::{Request, Response, Status, async_trait};
 
 /// A broker service.
 pub struct BrokerService {
-    broker: Arc<LocalBroker>,
+    broker: Arc<Broker>,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(broker: Arc<LocalBroker>) -> Self {
+    pub const fn new(broker: Arc<Broker>) -> Self {
         Self { broker }
     }
 }

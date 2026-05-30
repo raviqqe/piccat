@@ -93,7 +93,7 @@ mod tests {
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
-    use gigi::{Broker, StubBrokerClient};
+    use gigi::{BrokerClient, StubBrokerClient};
     use mafty::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
         Portfolio, Position, StubTimer, TimeInForce,
@@ -215,7 +215,7 @@ mod tests {
         let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let meter = opentelemetry::global::meter("hathaway");
-        let broker: Arc<dyn Broker + Send + Sync> = Arc::new(stub);
+        let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
         Arc::new(ToolExecutor::new(
             broker.clone(),

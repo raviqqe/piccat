@@ -5,7 +5,7 @@ extern crate alloc;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
-use gigi::{BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient, LocalBroker};
+use gigi::{Broker, BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient};
 use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor, health_check};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
@@ -196,7 +196,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let broker = Arc::new(
-        LocalBroker::try_new(
+        Broker::try_new(
             Arc::new(
                 InteractiveBrokersExternalBrokerClient::try_new(
                     &arguments.ib_gateway_address,

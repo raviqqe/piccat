@@ -7,11 +7,12 @@ mod bar_builder;
 mod bar_interval;
 mod bar_store;
 mod broker;
-mod client;
+mod broker_client;
 mod contract_store;
 mod conversion;
 mod external_broker_client;
 mod external_order_store;
+mod grpc_broker_client;
 mod news_store;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -37,16 +38,17 @@ pub use self::{
 };
 pub use self::{
     bar_store::TursoBarStore,
-    broker::Broker,
-    client::{BrokerClient, ClientError},
+    broker::{Broker, BrokerError},
+    broker_client::{BrokerClient, ClientError},
     contract_store::TursoContractStore,
     conversion::{DecodeError, EncodeError},
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
+    grpc_broker_client::GrpcBrokerClient,
     news_store::TursoNewsStore,
     price_tick_store::TursoPriceTickStore,
     proto::broker_server::BrokerServer,
-    service::{BrokerError, BrokerService, LocalBroker},
+    service::BrokerService,
     size_tick_store::TursoSizeTickStore,
     store::turso::run_turso_migrations,
     trade_store::TursoTradeStore,

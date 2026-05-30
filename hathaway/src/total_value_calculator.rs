@@ -4,19 +4,19 @@ mod error;
 
 pub use self::error::TotalValueError;
 use alloc::{collections::BTreeMap, sync::Arc};
-use gigi::Broker;
+use gigi::BrokerClient;
 use mafty::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
 /// A total value calculator.
 pub struct TotalValueCalculator {
-    broker: Arc<dyn Broker + Send + Sync>,
+    broker: Arc<dyn BrokerClient + Send + Sync>,
 }
 
 impl TotalValueCalculator {
     /// Creates a calculator.
-    pub const fn new(broker: Arc<dyn Broker + Send + Sync>) -> Self {
+    pub const fn new(broker: Arc<dyn BrokerClient + Send + Sync>) -> Self {
         Self { broker }
     }
 

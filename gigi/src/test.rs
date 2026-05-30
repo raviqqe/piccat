@@ -1,5 +1,5 @@
 use crate::{
-    BrokerService, LocalBroker, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    Broker, BrokerService, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder},
@@ -245,7 +245,7 @@ async fn create_database() -> turso::Database {
 /// Creates a broker backed by in-memory stores and a seeded sample contract.
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
-) -> (Arc<LocalBroker>, Arc<TursoTradeStore>) {
+) -> (Arc<Broker>, Arc<TursoTradeStore>) {
     let database = create_database().await;
 
     TursoContractStore::new(database.clone())
@@ -262,7 +262,7 @@ pub async fn create_broker(
 
     (
         Arc::new(
-            LocalBroker::try_new(
+            Broker::try_new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
