@@ -10,7 +10,6 @@ mod chat_message;
 mod chat_store;
 mod default_topology;
 mod error;
-pub mod health_check;
 mod memory;
 mod memory_store;
 mod portfolio_monitor;

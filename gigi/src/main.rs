@@ -6,7 +6,7 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient, LocalBroker};
-use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor};
+use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor, health_check};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
 use tonic::transport::{Identity, Server, ServerTlsConfig};
@@ -24,6 +24,7 @@ cfg_select! {
 
 const SCOPE_NAME: &str = "gigi";
 const DEFAULT_PORT: u16 = 50051;
+const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 #[cfg(feature = "valkey")]
@@ -68,6 +69,17 @@ struct Arguments {
     #[cfg(feature = "valkey")]
     #[arg(long, env, default_value = DEFAULT_VALKEY_URL)]
     valkey_url: String,
+    /// A health check port.
+    #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
+    health_check_port: u16,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Probes a health check server.
+    HealthCheck,
 }
 
 fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
@@ -84,12 +96,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .install_default()
         .map_err(|_| "default crypto provider not available")?;
 
+    let arguments = Arguments::parse();
+
+    if matches!(arguments.command, Some(Command::HealthCheck)) {
+        return Ok(health_check::probe(arguments.health_check_port).await?);
+    }
+
     mafty::initialize_tracing();
 
     #[cfg(feature = "otel")]
     let _meter_provider = mafty::initialize_opentelemetry()?;
 
-    let result = run(Arguments::parse()).await;
+    let result = run(arguments).await;
 
     if let Err(error) = &result {
         error!(%error, "unexpected termination");
@@ -218,6 +236,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     select! {
         result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
         result = transient_job_processor.run() => result?,
+        result = health_check::serve(arguments.health_check_port) => result?,
     }
 
     Ok(())
