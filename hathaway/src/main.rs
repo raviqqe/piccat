@@ -25,7 +25,7 @@ use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
 use tokio::select;
-use tonic::transport::Endpoint;
+use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use tracing::{error, info};
 use uuid::Uuid;
 
@@ -72,9 +72,15 @@ struct Arguments {
     #[cfg(feature = "claude")]
     #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
     claude_max_tokens: u32,
-    /// The gigi broker service endpoint.
+    /// The Gigi endpoint.
     #[arg(long, env, default_value = DEFAULT_GIGI_ENDPOINT)]
     gigi_endpoint: String,
+    /// A CA certificate for Gigi.
+    #[arg(long, env)]
+    gigi_tls_ca: Option<String>,
+    /// A TLS domain of Gigi.
+    #[arg(long, env)]
+    gigi_tls_domain: Option<String>,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -137,6 +143,17 @@ struct Arguments {
 enum Command {
     /// Probes a health check server.
     HealthCheck,
+}
+
+fn gigi_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
+    let config = ClientTlsConfig::new()
+        .ca_certificate(Certificate::from_pem(arguments.gigi_tls_ca.as_deref()?));
+
+    Some(if let Some(domain) = arguments.gigi_tls_domain.as_deref() {
+        config.domain_name(domain)
+    } else {
+        config
+    })
 }
 
 fn parse_ratio(value: &str) -> Result<Decimal, String> {
@@ -230,11 +247,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let broker: Arc<dyn Broker + Send + Sync> = Arc::new(BrokerClient::new(
-        Endpoint::from_shared(arguments.gigi_endpoint.clone())?
-            .connect()
-            .await?,
-    ));
+    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?;
+    let endpoint = if let Some(tls_config) = gigi_tls_config(&arguments) {
+        endpoint.tls_config(tls_config)?
+    } else {
+        endpoint
+    };
+
+    let broker: Arc<dyn Broker + Send + Sync> =
+        Arc::new(BrokerClient::new(endpoint.connect().await?));
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -424,6 +445,46 @@ mod tests {
         #[test]
         fn reject_non_numeric() {
             assert!(parse_ratio("abc").is_err());
+        }
+    }
+
+    mod tls {
+        use super::*;
+
+        fn arguments(gigi_tls_ca: Option<&str>, gigi_tls_domain: Option<&str>) -> Arguments {
+            let mut arguments = vec!["hathaway".to_owned()];
+
+            if let Some(certificate) = gigi_tls_ca {
+                arguments.push(format!("--gigi-tls-ca={certificate}"));
+            }
+
+            if let Some(domain) = gigi_tls_domain {
+                arguments.push(format!("--gigi-tls-domain={domain}"));
+            }
+
+            #[cfg(feature = "aws")]
+            arguments.extend([
+                "--report-subject=subject".to_owned(),
+                "--report-sender=sender".to_owned(),
+                "--report-recipient=recipient".to_owned(),
+            ]);
+
+            Arguments::parse_from(arguments)
+        }
+
+        #[test]
+        fn enable_with_ca_certificate() {
+            assert!(gigi_tls_config(&arguments(Some("certificate"), Some("gigi"))).is_some());
+        }
+
+        #[test]
+        fn enable_without_domain() {
+            assert!(gigi_tls_config(&arguments(Some("certificate"), None)).is_some());
+        }
+
+        #[test]
+        fn disable_without_ca_certificate() {
+            assert!(gigi_tls_config(&arguments(None, Some("gigi"))).is_none());
         }
     }
 }

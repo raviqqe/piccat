@@ -52,6 +52,7 @@ tonic = {
     "codegen",
     "router",
     "server",
+    "tls-aws-lc",
     "transport",
   ]
 }
