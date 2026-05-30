@@ -6,10 +6,10 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient, LocalBroker};
-use mafty::{Cache, ClockTimer, SecretStore, TransientJobProcessor};
+use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
-use tonic::transport::Server;
+use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tracing::{error, info};
 
 cfg_select! {
@@ -98,7 +98,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    // TODO Use TLS.
     // TODO Support paper accounts simultaneously.
 
     let secret_store = cfg_select! {
@@ -206,12 +205,17 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
 
-    info!(%address, "starting broker server");
+    let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
+        info!(%address, "starting broker server with TLS");
+        Server::builder().tls_config(tls_config)?
+    } else {
+        info!(%address, "starting broker server without TLS");
+        Server::builder()
+    }
+    .add_service(BrokerServer::new(BrokerService::new(broker)));
 
     select! {
-        result = Server::builder()
-            .add_service(BrokerServer::new(BrokerService::new(broker)))
-            .serve_with_shutdown(address, shutdown_signal()) => result?,
+        result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
         result = transient_job_processor.run() => result?,
     }
 
@@ -236,6 +240,21 @@ async fn shutdown_signal() {
     select! {
         () = interrupt => info!("received SIGINT, shutting down"),
         () = terminate => info!("received SIGTERM, shutting down"),
+    }
+}
+
+async fn server_tls_config(
+    secret_store: &impl SecretStore,
+) -> Result<Option<ServerTlsConfig>, SecretError> {
+    match (
+        secret_store.get("tls_certificate").await,
+        secret_store.get("tls_key").await,
+    ) {
+        (Ok(certificate), Ok(key)) => Ok(Some(
+            ServerTlsConfig::new().identity(Identity::from_pem(certificate, key)),
+        )),
+        (Err(_), Err(_)) => Ok(None),
+        (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
     }
 }
 
@@ -270,6 +289,78 @@ mod tests {
         #[test]
         fn drop_blank() {
             assert!(parse_news_providers(vec![String::new()]).is_empty());
+        }
+    }
+
+    mod tls {
+        use super::*;
+        use async_trait::async_trait;
+
+        struct StubSecretStore {
+            certificate: Option<String>,
+            key: Option<String>,
+        }
+
+        #[async_trait]
+        impl SecretStore for StubSecretStore {
+            async fn get(&self, name: &str) -> Result<String, SecretError> {
+                match name {
+                    "tls_certificate" => self.certificate.clone(),
+                    "tls_key" => self.key.clone(),
+                    _ => None,
+                }
+                .ok_or_else(|| SecretError::new(format!("secret not found: {name}")))
+            }
+        }
+
+        #[tokio::test]
+        async fn enable_with_certificate_and_key() {
+            assert!(
+                server_tls_config(&StubSecretStore {
+                    certificate: Some("certificate".into()),
+                    key: Some("key".into()),
+                })
+                .await
+                .unwrap()
+                .is_some()
+            );
+        }
+
+        #[tokio::test]
+        async fn disable_without_certificate_and_key() {
+            assert!(
+                server_tls_config(&StubSecretStore {
+                    certificate: None,
+                    key: None,
+                })
+                .await
+                .unwrap()
+                .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_without_certificate() {
+            assert!(
+                server_tls_config(&StubSecretStore {
+                    certificate: None,
+                    key: Some("key".into()),
+                })
+                .await
+                .is_err()
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_without_key() {
+            assert!(
+                server_tls_config(&StubSecretStore {
+                    certificate: Some("certificate".into()),
+                    key: None,
+                })
+                .await
+                .is_err()
+            );
         }
     }
 }
