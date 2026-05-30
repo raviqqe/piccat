@@ -1,4 +1,4 @@
-//! A broker client.
+//! An external broker client.
 
 mod error;
 mod external_order;
@@ -37,7 +37,7 @@ pub type MarketDepthStream =
 pub type NewsArticleStream =
     Pin<Box<dyn Stream<Item = Result<NewsArticle, ExternalBrokerClientError>> + Send>>;
 
-/// A broker client.
+/// An external broker client.
 #[async_trait]
 pub trait ExternalBrokerClient {
     /// Returns `true` if the account is a paper account.
