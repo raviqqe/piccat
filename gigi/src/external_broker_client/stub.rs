@@ -24,6 +24,7 @@ use tokio::sync::Mutex;
 pub struct StubExternalBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractValue, Position>,
+    paper: bool,
     ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
     depth_updates: Mutex<Vec<Result<MarketDepthUpdate, ExternalBrokerClientError>>>,
     news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
@@ -56,6 +57,7 @@ impl StubExternalBrokerClient {
         Self {
             cash,
             positions,
+            paper: false,
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
             depth_updates: Default::default(),
             news_articles: Default::default(),
@@ -78,6 +80,12 @@ impl StubExternalBrokerClient {
             news_subscription_count: Default::default(),
             contract_news_subscription_count: Default::default(),
         }
+    }
+
+    /// Marks the account as a paper trading account.
+    pub fn with_paper(mut self) -> Self {
+        self.paper = true;
+        self
     }
 
     /// Closes subscription streams after their queued items are drained,
@@ -240,7 +248,7 @@ impl StubExternalBrokerClient {
 #[async_trait]
 impl ExternalBrokerClient for StubExternalBrokerClient {
     fn paper(&self) -> bool {
-        false
+        self.paper
     }
 
     async fn contracts(
