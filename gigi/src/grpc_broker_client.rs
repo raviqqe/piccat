@@ -367,10 +367,8 @@ mod tests {
     use super::*;
     use crate::{
         Broker, BrokerServer, BrokerService,
-        test::{
-            SAMPLE_EXCHANGE, SAMPLE_SYMBOL, StubExternalBrokerClient, create_broker,
-            sample_order_value, sample_time,
-        },
+        external_broker_client::StubExternalBrokerClient,
+        test::{SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value, sample_time},
         trade_store::TradeStore,
     };
     use alloc::sync::Arc;
@@ -410,9 +408,12 @@ mod tests {
 
     async fn connect_default() -> GrpcBrokerClient {
         connect(
-            create_broker(Arc::new(StubExternalBrokerClient::new()))
-                .await
-                .0,
+            create_broker(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_paper(),
+            ))
+            .await
+            .0,
         )
         .await
     }
@@ -620,10 +621,11 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn return_cash_balances() {
             let client = connect(
-                create_broker(Arc::new(
-                    StubExternalBrokerClient::new()
-                        .with_cash(Currency::Usd, Decimal::new(10_000_000, 2)),
-                ))
+                create_broker(Arc::new(StubExternalBrokerClient::new(
+                    [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
+                    Default::default(),
+                    vec![],
+                )))
                 .await
                 .0,
             )
@@ -672,8 +674,12 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_fulfilled_result() {
-            let (broker, trade_store) =
-                create_broker(Arc::new(StubExternalBrokerClient::new())).await;
+            let (broker, trade_store) = create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
             let client = connect(broker).await;
 
             let order = client
@@ -695,9 +701,13 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn analyze_order() {
             let client = connect(
-                create_broker(Arc::new(StubExternalBrokerClient::new().with_analysis(
-                    OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd),
-                )))
+                create_broker(Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_analysis(Ok(OrderAnalysis::new(
+                            Decimal::new(150, 2),
+                            Currency::Usd,
+                        ))),
+                ))
                 .await
                 .0,
             )
