@@ -5,7 +5,7 @@ macro_rules! price_tick_store_tests {
         use mafty::{ContractValue, Currency, Tick, TickType};
         use rust_decimal::Decimal;
 
-        fn time(seconds: i64) -> DateTime<Utc> {
+        const fn time(seconds: i64) -> DateTime<Utc> {
             DateTime::from_timestamp(seconds, 0).unwrap()
         }
 

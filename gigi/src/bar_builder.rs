@@ -305,17 +305,14 @@ mod tests {
             assert_eq!(bars[0].volume(), 1);
             assert_eq!(bars[0].trade_count(), 1);
 
-            for index in 1..=3 {
-                assert_eq!(
-                    bars[index].opened_at(),
-                    time(2026, 5, 19 + index as u32, 0, 0, 0)
-                );
-                assert_eq!(bars[index].open(), price(100));
-                assert_eq!(bars[index].high(), price(100));
-                assert_eq!(bars[index].low(), price(100));
-                assert_eq!(bars[index].close(), price(100));
-                assert_eq!(bars[index].volume(), 0);
-                assert_eq!(bars[index].trade_count(), 0);
+            for (index, bar) in bars.iter().enumerate().take(3 + 1).skip(1) {
+                assert_eq!(bar.opened_at(), time(2026, 5, 19 + index as u32, 0, 0, 0));
+                assert_eq!(bar.open(), price(100));
+                assert_eq!(bar.high(), price(100));
+                assert_eq!(bar.low(), price(100));
+                assert_eq!(bar.close(), price(100));
+                assert_eq!(bar.volume(), 0);
+                assert_eq!(bar.trade_count(), 0);
             }
         }
 

@@ -48,6 +48,7 @@ mod tests {
     const AAPL_CONTRACT_ID: ContractId = ContractId::new(1);
     const SPY_CONTRACT_ID: ContractId = ContractId::new(2);
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn create_portfolio() -> Portfolio {
         Portfolio::new(
             [(Currency::Usd, Decimal::new(50_000_00, 2))].into(),
@@ -66,6 +67,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn create() {
         let portfolio = create_portfolio();
 

@@ -917,6 +917,7 @@ mod tests {
         ]
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
@@ -3058,6 +3059,7 @@ mod tests {
             Metrics::new(&opentelemetry::global::meter("gigi"))
         }
 
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn sample_fulfillment() -> OrderFulfillment {
             OrderFulfillment::new(
                 Decimal::new(150_25, 2),
@@ -3518,6 +3520,7 @@ mod tests {
         use super::*;
 
         #[tokio::test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         async fn delegate() {
             let (broker, ..) = create_broker().await;
             let portfolio = broker.portfolio().await.unwrap();
