@@ -607,12 +607,8 @@ impl Broker {
         order: &OrderValue,
         rationale: &str,
     ) -> Result<Order, BrokerError> {
-        // TODO Route a paper order to a paper account.
         let contract = self.contract_store.get(order.contract_id()).await?;
-        let order = self
-            .trade_store
-            .create_order(order, rationale, self.client.paper())
-            .await?;
+        let order = self.trade_store.create_order(order, rationale).await?;
         let attributes = order_attributes(&contract, &order);
         let quantity = order.quantity().try_into()?;
 
@@ -3084,7 +3080,6 @@ mod tests {
                         TimeInForce::FillOrKill,
                     ),
                     "registering for external order lookup",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -3265,7 +3260,7 @@ mod tests {
         async fn return_order_result_by_id() {
             let (broker, _, _, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying", false)
+                .create_order(&sample_order_value(), "querying")
                 .await
                 .unwrap();
 
@@ -3292,7 +3287,7 @@ mod tests {
         async fn list_order_results_within_range() {
             let (broker, _, _, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying", false)
+                .create_order(&sample_order_value(), "querying")
                 .await
                 .unwrap();
 

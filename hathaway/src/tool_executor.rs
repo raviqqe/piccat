@@ -774,7 +774,6 @@ mod tests {
             order_type,
             quantity,
             TimeInForce::FillOrKill,
-            false,
             Utc::now(),
         )
     }
@@ -805,7 +804,6 @@ mod tests {
             },
             Decimal::new(1, 0),
             TimeInForce::FillOrKill,
-            false,
             Utc::now(),
         )
     }
@@ -1369,7 +1367,6 @@ mod tests {
             },
             Decimal::new(2, 0),
             TimeInForce::FillOrKill,
-            false,
             Utc::now(),
         );
         #[expect(clippy::inconsistent_digit_grouping)]

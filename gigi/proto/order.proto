@@ -37,7 +37,7 @@ message Order {
   OrderType type = 4;
   Decimal quantity = 5;
   TimeInForce time_in_force = 6;
-  bool paper = 7;
+  bool paper = 7 [deprecated = true];
   Timestamp created_at = 8;
 }
 

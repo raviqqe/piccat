@@ -153,7 +153,6 @@ mod tests {
             order_type,
             quantity,
             TimeInForce::FillOrKill,
-            false,
             Utc::now(),
         )
     }

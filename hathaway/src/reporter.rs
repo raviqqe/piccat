@@ -513,7 +513,6 @@ mod tests {
             OrderType::Market,
             Decimal::new(if matches!(side, OrderSide::Buy) { 5 } else { 3 }, 0),
             TimeInForce::FillOrKill,
-            false,
             DateTime::parse_from_rfc3339("2026-05-15T10:00:00Z")
                 .unwrap()
                 .into(),
@@ -746,7 +745,6 @@ mod tests {
                 r#type,
                 quantity,
                 TimeInForce::Day,
-                false,
                 fixed_order_time(),
             )
         }

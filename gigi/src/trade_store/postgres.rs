@@ -138,7 +138,7 @@ impl TradeStore for PostgresTradeStore {
         sqlx::query(
             "select orders.id, orders.contract_id, orders.buy, \
              limit_orders.price as limit_price, orders.quantity, \
-             orders.time_in_force::text, orders.paper, orders.created_at \
+             orders.time_in_force::text, orders.created_at \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
              where orders.created_at between $1 and $2 \
@@ -168,7 +168,6 @@ impl TradeStore for PostgresTradeStore {
                  limit_orders.price as limit_price, \
                  orders.quantity, \
                  orders.time_in_force::text, \
-                 orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
                  order_fulfillments.quantity as fulfillment_quantity, \
@@ -210,7 +209,6 @@ impl TradeStore for PostgresTradeStore {
                  limit_orders.price as limit_price, \
                  orders.quantity, \
                  orders.time_in_force::text, \
-                 orders.paper, \
                  orders.created_at, \
                  order_fulfillments.price as fulfillment_price, \
                  order_fulfillments.quantity as fulfillment_quantity, \
@@ -238,7 +236,6 @@ impl TradeStore for PostgresTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
-        paper: bool,
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), "creating order");
 
@@ -247,15 +244,14 @@ impl TradeStore for PostgresTradeStore {
 
         let order_row = sqlx::query(
             "insert into orders \
-                 (contract_id, buy, quantity, time_in_force, paper, created_at) \
-             values ($1, $2, $3, $4::time_in_force, $5, $6) \
+                 (contract_id, buy, quantity, time_in_force, created_at) \
+             values ($1, $2, $3, $4::time_in_force, $5) \
              returning id",
         )
         .bind(order_value.contract_id().value() as i32)
         .bind(order_value.side() == OrderSide::Buy)
         .bind(order_value.quantity())
         .bind(order_value.time_in_force().to_string())
-        .bind(paper)
         .bind(created_at)
         .fetch_one(&mut *transaction)
         .await?;
@@ -267,7 +263,6 @@ impl TradeStore for PostgresTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            paper,
             created_at,
         );
 
@@ -337,7 +332,6 @@ fn decode_order(row: &PgRow) -> Result<Order, StoreError> {
         row.try_get("quantity")?,
         row.try_get::<String, _>("time_in_force")?
             .parse::<TimeInForce>()?,
-        row.try_get("paper")?,
         row.try_get("created_at")?,
     ))
 }

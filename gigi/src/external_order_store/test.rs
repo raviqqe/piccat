@@ -29,7 +29,6 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -75,7 +74,6 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "intraday momentum",
-                    false,
                 )
                 .await
                 .unwrap();

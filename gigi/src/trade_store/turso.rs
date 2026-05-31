@@ -150,7 +150,7 @@ impl TradeStore for TursoTradeStore {
             .query(
                 "select orders.id, orders.contract_id, orders.buy, \
                      limit_orders.price as limit_price, orders.quantity, \
-                     orders.time_in_force, orders.paper, orders.created_at \
+                     orders.time_in_force, orders.created_at \
                  from orders \
                  left join limit_orders on limit_orders.order_id = orders.id \
                  where orders.created_at between ?1 and ?2 \
@@ -185,7 +185,6 @@ impl TradeStore for TursoTradeStore {
                      limit_orders.price as limit_price, \
                      orders.quantity, \
                      orders.time_in_force, \
-                     orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_fulfillments.quantity as fulfillment_quantity, \
@@ -231,7 +230,6 @@ impl TradeStore for TursoTradeStore {
                      limit_orders.price as limit_price, \
                      orders.quantity, \
                      orders.time_in_force, \
-                     orders.paper, \
                      orders.created_at, \
                      order_fulfillments.price as fulfillment_price, \
                      order_fulfillments.quantity as fulfillment_quantity, \
@@ -258,7 +256,6 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
-        paper: bool,
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), "creating order");
 
@@ -269,7 +266,6 @@ impl TradeStore for TursoTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            paper,
             self.timer.now().await,
         );
 
@@ -279,15 +275,14 @@ impl TradeStore for TursoTradeStore {
         transaction
             .execute(
                 "insert into orders \
-                     (id, contract_id, buy, quantity, time_in_force, paper, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     (id, contract_id, buy, quantity, time_in_force, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6)",
                 (
                     order.id().to_string(),
                     i64::from(order.contract_id().value()),
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
                     order.time_in_force().to_string(),
-                    paper,
                     format_timestamp(order.created_at()),
                 ),
             )
@@ -334,8 +329,7 @@ fn order_from_row(row: &Row) -> Result<Order, StoreError> {
         },
         text_column(row, 4)?.parse()?,
         text_column(row, 5)?.parse::<TimeInForce>()?,
-        integer_column(row, 6)? != 0,
-        parse_timestamp(&text_column(row, 7)?)?,
+        parse_timestamp(&text_column(row, 6)?)?,
     ))
 }
 
@@ -343,8 +337,8 @@ fn order_result_from_row(
     row: &Row,
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
     match (
-        optional_text_column(row, 8)?,
-        optional_text_column(row, 12)?,
+        optional_text_column(row, 7)?,
+        optional_text_column(row, 11)?,
     ) {
         (Some(price), failure) => {
             if let Some(error) = failure {
@@ -358,9 +352,9 @@ fn order_result_from_row(
 
             Ok(Some(Ok(OrderFulfillment::new(
                 price.parse()?,
+                text_column(row, 8)?.parse()?,
                 text_column(row, 9)?.parse()?,
                 text_column(row, 10)?.parse()?,
-                text_column(row, 11)?.parse()?,
             ))))
         }
         (None, Some(message)) => Ok(Some(Err(message))),
