@@ -197,32 +197,30 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "connecting to interactive brokers",
     );
 
-    let broker = Arc::new(
-        Broker::try_new(
-            Arc::new(
-                InteractiveBrokersExternalBrokerClient::try_new(
-                    &arguments.ib_gateway_address,
-                    arguments.ib_client_id,
-                    &secret_store.get("ib_account_id").await?,
-                    arguments.ib_nagle,
-                    cache,
-                    parse_news_providers(arguments.ib_news_providers),
-                )
-                .await?,
-            ),
-            contract_store,
-            price_tick_store,
-            size_tick_store,
-            bar_store,
-            external_order_store,
-            trade_store,
-            news_store,
-            transient_job_processor.clone(),
-            timer,
-            &opentelemetry::global::meter(SCOPE_NAME),
-        )
-        .await?,
-    );
+    let broker = Broker::try_new(
+        Arc::new(
+            InteractiveBrokersExternalBrokerClient::try_new(
+                &arguments.ib_gateway_address,
+                arguments.ib_client_id,
+                &secret_store.get("ib_account_id").await?,
+                arguments.ib_nagle,
+                cache,
+                parse_news_providers(arguments.ib_news_providers),
+            )
+            .await?,
+        ),
+        contract_store,
+        price_tick_store,
+        size_tick_store,
+        bar_store,
+        external_order_store,
+        trade_store,
+        news_store,
+        transient_job_processor.clone(),
+        timer,
+        &opentelemetry::global::meter(SCOPE_NAME),
+    )
+    .await?;
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
 

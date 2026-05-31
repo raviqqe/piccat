@@ -7,18 +7,17 @@ use crate::{
     conversion::{decode_currency, decode_tick_type, encode_order_result},
     proto,
 };
-use alloc::sync::Arc;
 use mafty::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 
 /// A broker service.
 pub struct BrokerService {
-    broker: Arc<Broker>,
+    broker: Broker,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(broker: Arc<Broker>) -> Self {
+    pub const fn new(broker: Broker) -> Self {
         Self { broker }
     }
 }
@@ -442,6 +441,7 @@ impl proto::broker_server::Broker for BrokerService {
 mod tests {
     use super::*;
     use crate::{proto::broker_server::Broker as _, test::*, trade_store::TradeStore};
+    use alloc::sync::Arc;
     use chrono::Utc;
     use mafty::{Currency, OrderAnalysis, OrderFulfillment, OrderType};
     use rust_decimal::Decimal;
