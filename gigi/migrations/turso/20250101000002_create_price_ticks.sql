@@ -7,7 +7,7 @@ create table if not exists price_ticks (
         'last', 'low', 'open',
         'ten_minute_volume', 'thirteen_week_high', 'thirteen_week_low',
         'three_minute_volume', 'twenty_six_week_high', 'twenty_six_week_low',
-        'volume'
+        'volume', 'vwap'
     )),
     value text not null,
     created_at timestamp not null,
