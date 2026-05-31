@@ -33,7 +33,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -42,97 +41,10 @@ macro_rules! trade_store_tests {
             assert_eq!(order.side(), OrderSide::Buy);
             assert_eq!(order.quantity(), Decimal::new(10, 0));
             assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
-            assert!(!order.paper());
 
             let orders = store.orders(before, Utc::now()).await.unwrap();
 
             assert!(orders.iter().any(|other| other.id() == order.id()));
-        }
-
-        #[tokio::test]
-        async fn create_paper_order() {
-            let (contract_store, store) = $create_stores;
-            let contract_id = contract_store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap()
-                .id();
-
-            let before = Utc::now();
-            let order = store
-                .create_order(
-                    &OrderValue::new(
-                        contract_id,
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(10, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    "strong earnings momentum",
-                    true,
-                )
-                .await
-                .unwrap();
-
-            assert!(order.paper());
-
-            let orders = store.orders(before, Utc::now()).await.unwrap();
-
-            assert!(
-                orders
-                    .iter()
-                    .any(|other| other.id() == order.id() && other.paper())
-            );
-        }
-
-        #[tokio::test]
-        async fn query_paper_order_result() {
-            let (contract_store, store) = $create_stores;
-            let contract_id = contract_store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap()
-                .id();
-
-            let order = store
-                .create_order(
-                    &OrderValue::new(
-                        contract_id,
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(10, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    "strong earnings momentum",
-                    true,
-                )
-                .await
-                .unwrap();
-
-            store
-                .update_order_result(
-                    order.id(),
-                    &Ok(OrderFulfillment::new(
-                        Decimal::new(15050, 2),
-                        Decimal::new(10, 0),
-                        Decimal::new(125, 2),
-                        Currency::Usd,
-                    )),
-                )
-                .await
-                .unwrap();
-
-            let (queried, _) = store.order_result(order.id()).await.unwrap().unwrap();
-
-            assert!(queried.paper());
         }
 
         #[tokio::test]
@@ -160,7 +72,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "valuation stretched beyond fair value",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -198,7 +109,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -240,7 +150,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -276,7 +185,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::ImmediateOrCancel,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -334,7 +242,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -376,7 +283,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -446,7 +352,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -494,7 +399,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "rebuilding a long-term core position",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -556,7 +460,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -590,7 +493,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -652,7 +554,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "taking profit after recent rally",
-                    false,
                 )
                 .await
                 .unwrap();
@@ -691,7 +592,6 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "rebuilding a long-term core position after drawdown",
-                    false,
                 )
                 .await
                 .unwrap();

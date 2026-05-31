@@ -19,13 +19,11 @@ pub struct Order {
     r#type: OrderType,
     quantity: Decimal,
     time_in_force: TimeInForce,
-    paper: bool,
     created_at: DateTime<Utc>,
 }
 
 impl Order {
     /// Restores an order from persistent storage.
-    #[expect(clippy::too_many_arguments)]
     pub const fn restore(
         id: Uuid,
         contract_id: ContractId,
@@ -33,7 +31,6 @@ impl Order {
         r#type: OrderType,
         quantity: Decimal,
         time_in_force: TimeInForce,
-        paper: bool,
         created_at: DateTime<Utc>,
     ) -> Self {
         Self {
@@ -43,7 +40,6 @@ impl Order {
             r#type,
             quantity,
             time_in_force,
-            paper,
             created_at,
         }
     }
@@ -78,11 +74,6 @@ impl Order {
         self.time_in_force
     }
 
-    /// Returns `true` if placed on a paper trading account.
-    pub const fn paper(&self) -> bool {
-        self.paper
-    }
-
     /// Returns a timestamp.
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
@@ -104,7 +95,6 @@ mod tests {
             OrderType::Market,
             Decimal::new(10, 0),
             TimeInForce::FillOrKill,
-            true,
             created_at,
         );
 
@@ -112,7 +102,6 @@ mod tests {
         assert_eq!(order.side(), OrderSide::Buy);
         assert_eq!(order.quantity(), Decimal::new(10, 0));
         assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
-        assert!(order.paper());
         assert_eq!(order.created_at(), created_at);
     }
 
@@ -127,7 +116,6 @@ mod tests {
             },
             Decimal::new(10, 0),
             TimeInForce::Day,
-            false,
             Utc::now(),
         );
         let json = serde_json::to_string(&order).unwrap();

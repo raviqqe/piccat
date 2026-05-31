@@ -94,6 +94,7 @@ fn decode_time_in_force(tag: i32) -> Result<TimeInForce, DecodeError> {
 impl TryFrom<Order> for proto::Order {
     type Error = EncodeError;
 
+    #[expect(deprecated)]
     fn try_from(order: Order) -> Result<Self, Self::Error> {
         Ok(Self {
             id: Some(order.id().into()),
@@ -102,7 +103,7 @@ impl TryFrom<Order> for proto::Order {
             r#type: Some(order.r#type().try_into()?),
             quantity: Some(order.quantity().try_into()?),
             time_in_force: proto::TimeInForce::from(order.time_in_force()) as i32,
-            paper: order.paper(),
+            paper: Default::default(),
             created_at: Some(order.created_at().try_into()?),
         })
     }
@@ -128,7 +129,6 @@ impl TryFrom<proto::Order> for Order {
                 .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             decode_time_in_force(message.time_in_force)?,
-            message.paper,
             message
                 .created_at
                 .ok_or(DecodeError::MissingField("created_at"))?
@@ -440,7 +440,6 @@ mod tests {
                 },
                 Decimal::new(10, 0),
                 TimeInForce::Day,
-                true,
                 Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
             )
         }
@@ -459,7 +458,6 @@ mod tests {
                     },
                     Decimal::new(10, 0),
                     TimeInForce::Day,
-                    true,
                     created_at,
                 )
             };
@@ -617,7 +615,6 @@ mod tests {
                 OrderType::Market,
                 Decimal::new(10, 0),
                 TimeInForce::Day,
-                true,
                 Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
             )
         }
