@@ -133,6 +133,7 @@ mod tests {
         .into()
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn default_stub() -> StubBrokerClient {
         StubBrokerClient::new()
             .with_contracts(vec![aapl_contract()])
@@ -355,6 +356,7 @@ mod tests {
         assert_eq!(output.order.side(), OrderSide::Sell);
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn small_portfolio_stub(
         cash: Decimal,
         msft_quantity: Decimal,
@@ -377,6 +379,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_buy_order_exceeding_position_ratio() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 OrderSide::Buy,
@@ -415,9 +418,11 @@ mod tests {
 
     #[tokio::test]
     async fn submit_buy_order_at_position_ratio_limit() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let order_type = OrderType::Limit {
             price: Decimal::new(100_00, 2),
         };
+        #[expect(clippy::inconsistent_digit_grouping)]
         let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 OrderSide::Buy,
@@ -534,6 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_buy_order_with_insufficient_cash_reserve() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let agent = create_agent(
             vec![Ok(ai_response(vec![tool_input(submit_order_value(
                 OrderSide::Buy,

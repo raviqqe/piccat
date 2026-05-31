@@ -119,6 +119,7 @@ mod tests {
         Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
@@ -179,6 +180,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_multiple_currencies() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let (monitor, _) = create_monitor(
             Portfolio::new(
                 [

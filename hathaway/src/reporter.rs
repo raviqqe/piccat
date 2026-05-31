@@ -492,6 +492,7 @@ mod tests {
         Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
@@ -768,6 +769,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn build_report_with_positions_and_cash() {
             assert_snapshot!(
                 build_report(
@@ -806,6 +808,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn build_report_with_fulfilled_order() {
             assert_snapshot!(
                 build_report(
@@ -840,6 +843,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn build_report_with_failed_order() {
             assert_snapshot!(
                 build_report(
@@ -871,6 +875,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn build_report_with_mixed_orders_and_positions() {
             assert_snapshot!(
                 build_report(
@@ -937,6 +942,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn build_report_with_memories() {
             assert_snapshot!(
                 build_report(

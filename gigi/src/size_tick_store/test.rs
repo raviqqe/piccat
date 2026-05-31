@@ -4,7 +4,7 @@ macro_rules! size_tick_store_tests {
         use chrono::{DateTime, Utc};
         use mafty::{ContractValue, Currency, Tick, TickType};
 
-        fn time(seconds: i64) -> DateTime<Utc> {
+        const fn time(seconds: i64) -> DateTime<Utc> {
             DateTime::from_timestamp(seconds, 0).unwrap()
         }
 

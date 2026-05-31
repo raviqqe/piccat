@@ -7,7 +7,7 @@ macro_rules! bar_store_tests {
         use mafty::{ContractId, ContractValue, Currency};
         use rust_decimal::Decimal;
 
-        fn time(seconds: i64) -> DateTime<Utc> {
+        const fn time(seconds: i64) -> DateTime<Utc> {
             DateTime::from_timestamp(seconds * 24 * 60 * 60, 0).unwrap()
         }
 

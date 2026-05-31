@@ -56,6 +56,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn create() {
         let fulfillment = OrderFulfillment::new(
             Decimal::new(150_00, 2),

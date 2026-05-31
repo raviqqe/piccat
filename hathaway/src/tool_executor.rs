@@ -745,6 +745,7 @@ mod tests {
         Contract::restore(JPY_ID, "1329".into(), Currency::Jpy, "SMART".into())
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
@@ -778,6 +779,7 @@ mod tests {
         )
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn canned_buy_order() -> Order {
         canned_order(
             OrderSide::Buy,
@@ -792,6 +794,7 @@ mod tests {
         canned_order(OrderSide::Sell, OrderType::Market, quantity)
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn canned_jpy_order() -> Order {
         Order::restore(
             Uuid::nil(),
@@ -894,6 +897,7 @@ mod tests {
             .into()
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn submit_limit_order_input() -> ToolCall<ToolInput> {
         ToolCall::new(
             "call-submit".into(),
@@ -912,6 +916,7 @@ mod tests {
         )
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn analyze_limit_order_input() -> ToolCall<ToolInput> {
         ToolCall::new(
             "call-analyze".into(),
@@ -953,6 +958,7 @@ mod tests {
         )
     }
 
+    #[expect(clippy::inconsistent_digit_grouping)]
     fn jpy_order_input() -> ToolCall<ToolInput> {
         ToolCall::new(
             "call-jpy".into(),
@@ -1083,6 +1089,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::inconsistent_digit_grouping)]
     async fn query_total_value() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new("call-total".into(), ToolInput::TotalValueQuery);
@@ -1352,6 +1359,7 @@ mod tests {
     #[tokio::test]
     async fn skip_pending_order_in_result_list() {
         let completed_id = Uuid::from_u128(1);
+        #[expect(clippy::inconsistent_digit_grouping)]
         let completed = Order::restore(
             completed_id,
             AAPL_ID,
@@ -1364,6 +1372,7 @@ mod tests {
             false,
             Utc::now(),
         );
+        #[expect(clippy::inconsistent_digit_grouping)]
         let fulfillment = OrderFulfillment::new(
             Decimal::new(150_00, 2),
             Decimal::new(2, 0),
@@ -1453,6 +1462,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_submission_command_with_short_rationale() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-short".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
@@ -1521,6 +1531,7 @@ mod tests {
 
     #[tokio::test]
     async fn validate_order_against_its_own_currency_cash() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(1_000_000_00, 2)),
@@ -1547,6 +1558,7 @@ mod tests {
 
     #[tokio::test]
     async fn skip_foreign_currency_positions_in_total_value() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(0, 0)),
@@ -1577,6 +1589,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_when_its_own_currency_cash_is_insufficient() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let stub = multi_currency_stub(
             [
                 (Currency::Usd, Decimal::new(1_000_000_00, 2)),
@@ -1600,6 +1613,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_for_disallowed_currency() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let stub = StubBrokerClient::new()
             .with_contracts(vec![aapl_contract(), jpy_contract()])
             .with_subscribed_contracts([JPY_ID].into())
@@ -1618,6 +1632,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_with_zero_quantity() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-zero-quantity".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
@@ -1644,6 +1659,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_with_negative_quantity() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-negative-quantity".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
@@ -1670,6 +1686,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_for_unsubscribed_contract() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-unsubscribed".into(),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {
@@ -1800,6 +1817,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_cancellation_for_completed_order() {
+        #[expect(clippy::inconsistent_digit_grouping)]
         let executor = create_executor(
             default_stub().with_order_results(vec![(
                 canned_buy_order(),
@@ -2034,6 +2052,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_analysis_query_with_short_rationale() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-analyze-short".into(),
             ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
@@ -2061,6 +2080,7 @@ mod tests {
     #[tokio::test]
     async fn reject_order_analysis_for_unsubscribed_contract() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
+        #[expect(clippy::inconsistent_digit_grouping)]
         let input = ToolCall::new(
             "call-analyze-unsubscribed".into(),
             ToolInput::OrderAnalysisQuery(OrderSubmissionInput {
@@ -2639,6 +2659,7 @@ mod tests {
         use super::*;
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn use_market_price_when_available() {
             assert_eq!(
                 ToolExecutor::position_value(
@@ -2653,6 +2674,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn fall_back_to_cost_basis_without_market_data() {
             assert_eq!(
                 ToolExecutor::position_value(
@@ -2678,6 +2700,7 @@ mod tests {
             )
         }
 
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn portfolio_with_position(quantity: Decimal) -> Portfolio {
             Portfolio::new(
                 sample_cash(),
@@ -2734,6 +2757,7 @@ mod tests {
         use super::*;
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn use_limit_price_for_limit_order() {
             assert_eq!(
                 ToolExecutor::reference_price(
@@ -2754,6 +2778,7 @@ mod tests {
         }
 
         #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
         fn use_market_data_for_market_order() {
             assert_eq!(
                 ToolExecutor::reference_price(
