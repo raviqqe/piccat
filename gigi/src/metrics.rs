@@ -15,6 +15,7 @@ use opentelemetry::{
     metrics::{Counter, Histogram, Meter},
 };
 use std::time::Instant;
+use tonic::Code;
 use tower_layer::Layer;
 use tower_service::Service;
 use tracing::warn;
@@ -24,28 +25,27 @@ const GRPC_STATUS_HEADER: HeaderName = HeaderName::from_static("grpc-status");
 #[derive(Clone)]
 struct Metrics {
     duration: Histogram<f64>,
-    requests: Counter<u64>,
+    calls: Counter<u64>,
 }
 
 impl Metrics {
     fn new(meter: &Meter) -> Self {
         Self {
             duration: meter
-                .f64_histogram("grpc.server.duration")
-                .with_unit("ms")
-                .with_description("Duration of inbound gRPC requests.")
+                .f64_histogram("rpc.server.call.duration")
+                .with_unit("s")
+                .with_description("Duration of inbound RPCs.")
                 .build(),
-            requests: meter
-                .u64_counter("grpc.server.requests")
-                .with_description("Number of inbound gRPC requests.")
+            calls: meter
+                .u64_counter("rpc.server.calls")
+                .with_description("Number of inbound RPCs.")
                 .build(),
         }
     }
 
     fn record(&self, attributes: &[KeyValue], elapsed: Duration) {
-        self.requests.add(1, attributes);
-        self.duration
-            .record(elapsed.as_secs_f64() * 1000.0, attributes);
+        self.calls.add(1, attributes);
+        self.duration.record(elapsed.as_secs_f64(), attributes);
     }
 }
 
@@ -96,7 +96,7 @@ where
     }
 
     fn call(&mut self, request: Request<RequestBody>) -> Self::Future {
-        let attribute_result = request_attributes(request.uri().path());
+        let mut attributes = request_attributes(request.uri().path());
         let metrics = self.metrics.clone();
         let start = Instant::now();
         let future = self.inner.call(request);
@@ -105,22 +105,17 @@ where
             let response = future.await?;
             let elapsed = start.elapsed();
 
-            match (|| {
-                let mut attributes = attribute_result?;
+            match get_status(response.headers()) {
+                Ok(code) => {
+                    let name = status_name(code);
 
-                // Unary responses, including handler errors, carry their gRPC
-                // status in the headers. A failure while sending the response
-                // body — a server streaming error, or a message that fails to
-                // encode — arrives in the trailers instead and is reported as
-                // a missing status here.
-                attributes.push(KeyValue::new(
-                    "grpc.status",
-                    get_status(response.headers())?,
-                ));
+                    if code != 0 {
+                        attributes.push(KeyValue::new("error.type", name.clone()));
+                    }
 
-                Ok::<_, MetricError>(attributes)
-            })() {
-                Ok(attributes) => metrics.record(&attributes, elapsed),
+                    attributes.push(KeyValue::new("rpc.response.status_code", name));
+                    metrics.record(&attributes, elapsed);
+                }
                 Err(error) => warn!(%error, "invalid gRPC metric attribute"),
             }
 
@@ -129,22 +124,11 @@ where
     }
 }
 
-fn request_attributes(path: &str) -> Result<Vec<KeyValue>, MetricError> {
-    let mut segments = path.trim_start_matches('/').splitn(2, '/');
-
-    let service = segments
-        .next()
-        .filter(|segment| !segment.is_empty())
-        .ok_or(MetricError::MissingService)?;
-    let method = segments
-        .next()
-        .filter(|segment| !segment.is_empty())
-        .ok_or(MetricError::MissingMethod)?;
-
-    Ok(vec![
-        KeyValue::new("grpc.service", service.to_owned()),
-        KeyValue::new("grpc.method", method.to_owned()),
-    ])
+fn request_attributes(path: &str) -> Vec<KeyValue> {
+    vec![
+        KeyValue::new("rpc.system.name", "grpc"),
+        KeyValue::new("rpc.method", path.trim_start_matches('/').to_owned()),
+    ]
 }
 
 fn get_status(headers: &HeaderMap) -> Result<i64, MetricError> {
@@ -153,6 +137,10 @@ fn get_status(headers: &HeaderMap) -> Result<i64, MetricError> {
         .map(|value| Ok::<_, MetricError>(value.to_str()?.parse()?))
         .transpose()?
         .unwrap_or_default())
+}
+
+fn status_name(code: i64) -> String {
+    format!("{:?}", Code::from_i32(code as _))
 }
 
 #[cfg(test)]
@@ -237,7 +225,7 @@ mod tests {
             .iter()
             .flat_map(|resource| resource.scope_metrics())
             .flat_map(|scope| scope.metrics())
-            .find(|metric| metric.name() == "grpc.server.duration")
+            .find(|metric| metric.name() == "rpc.server.call.duration")
             .and_then(|metric| match metric.data() {
                 AggregatedMetrics::F64(MetricData::Histogram(histogram)) => {
                     histogram.data_points().next().cloned()
@@ -246,14 +234,14 @@ mod tests {
             })
     }
 
-    fn request_point(exporter: &InMemoryMetricExporter) -> SumDataPoint<u64> {
+    fn call_point(exporter: &InMemoryMetricExporter) -> SumDataPoint<u64> {
         let resource_metrics = exporter.get_finished_metrics().unwrap();
 
         resource_metrics
             .iter()
             .flat_map(|resource| resource.scope_metrics())
             .flat_map(|scope| scope.metrics())
-            .find(|metric| metric.name() == "grpc.server.requests")
+            .find(|metric| metric.name() == "rpc.server.calls")
             .and_then(|metric| match metric.data() {
                 AggregatedMetrics::U64(MetricData::Sum(sum)) => sum.data_points().next().cloned(),
                 _ => None,
@@ -265,30 +253,14 @@ mod tests {
         use super::*;
 
         #[test]
-        fn extract_service_and_method() {
+        fn extract_method() {
             assert_eq!(
-                request_attributes("/gigi.Broker/SubmitOrder").unwrap(),
+                request_attributes("/gigi.Broker/SubmitOrder"),
                 vec![
-                    KeyValue::new("grpc.service", "gigi.Broker"),
-                    KeyValue::new("grpc.method", "SubmitOrder"),
+                    KeyValue::new("rpc.system.name", "grpc"),
+                    KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"),
                 ],
             );
-        }
-
-        #[test]
-        fn reject_path_without_service() {
-            assert!(matches!(
-                request_attributes("/"),
-                Err(MetricError::MissingService),
-            ));
-        }
-
-        #[test]
-        fn reject_path_without_method() {
-            assert!(matches!(
-                request_attributes("/gigi.Broker"),
-                Err(MetricError::MissingMethod),
-            ));
         }
     }
 
@@ -331,55 +303,73 @@ mod tests {
         }
     }
 
+    mod name {
+        use super::*;
+
+        #[test]
+        fn map_known_code() {
+            assert_eq!(status_name(0), "Ok");
+            assert_eq!(status_name(14), "Unavailable");
+        }
+
+        #[test]
+        fn fall_back_unrecognized_code() {
+            assert_eq!(status_name(42), "Unknown");
+        }
+    }
+
     mod recording {
         use super::*;
 
         #[test]
-        fn record_status_code() {
-            let point = duration_point(&served("/gigi.Broker/SubmitOrder", Some(5))).unwrap();
+        fn record_success() {
+            let point = duration_point(&served("/gigi.Broker/SubmitOrder", None)).unwrap();
 
             assert_eq!(point.count(), 1);
             assert!(
                 point
                     .attributes()
-                    .any(|attribute| attribute == &KeyValue::new("grpc.method", "SubmitOrder")),
+                    .any(|attribute| attribute == &KeyValue::new("rpc.system.name", "grpc")),
+            );
+            assert!(
+                point.attributes().any(|attribute| attribute
+                    == &KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"))
             );
             assert!(
                 point
                     .attributes()
-                    .any(|attribute| attribute == &KeyValue::new("grpc.status", 5_i64)),
+                    .any(|attribute| attribute == &KeyValue::new("rpc.response.status_code", "Ok")),
             );
-        }
-
-        #[test]
-        fn default_status_code_without_header() {
             assert!(
-                duration_point(&served("/gigi.Broker/SubmitOrder", None))
-                    .unwrap()
+                point
                     .attributes()
-                    .any(|attribute| attribute == &KeyValue::new("grpc.status", 0_i64)),
+                    .all(|attribute| attribute.key.as_str() != "error.type"),
             );
         }
 
         #[test]
-        fn skip_invalid_path() {
-            assert!(duration_point(&served("/health", None)).is_none());
+        fn record_error() {
+            let point = duration_point(&served("/gigi.Broker/SubmitOrder", Some(14))).unwrap();
+
+            assert!(
+                point.attributes().any(|attribute| attribute
+                    == &KeyValue::new("rpc.response.status_code", "Unavailable"))
+            );
+            assert!(
+                point
+                    .attributes()
+                    .any(|attribute| attribute == &KeyValue::new("error.type", "Unavailable")),
+            );
         }
 
         #[test]
-        fn count_requests() {
-            let point = request_point(&served("/gigi.Broker/SubmitOrder", Some(0)));
+        fn count_calls() {
+            let point = call_point(&served("/gigi.Broker/SubmitOrder", None));
 
             assert_eq!(point.value(), 1);
             assert!(
-                point
-                    .attributes()
-                    .any(|attribute| attribute == &KeyValue::new("grpc.method", "SubmitOrder")),
-            );
-            assert!(
-                point
-                    .attributes()
-                    .any(|attribute| attribute == &KeyValue::new("grpc.status", 0_i64)),
+                point.attributes().any(|attribute| attribute
+                    == &KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"))
             );
         }
     }

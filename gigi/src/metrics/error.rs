@@ -10,10 +10,6 @@ use http::header::ToStrError;
 /// A gRPC metric error.
 #[derive(Debug)]
 pub(crate) enum MetricError {
-    /// A missing method.
-    MissingMethod,
-    /// A missing service.
-    MissingService,
     /// A non-ASCII status code.
     NonAscii(ToStrError),
     /// A non-numeric status code.
@@ -23,8 +19,6 @@ pub(crate) enum MetricError {
 impl Display for MetricError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::MissingMethod => formatter.write_str("missing gRPC method"),
-            Self::MissingService => formatter.write_str("missing gRPC service"),
             Self::NonAscii(error) => write!(formatter, "non-ASCII status code: {error}"),
             Self::ParseInt(error) => write!(formatter, "non-numeric status code: {error}"),
         }
