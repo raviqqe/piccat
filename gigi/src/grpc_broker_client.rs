@@ -387,7 +387,7 @@ mod tests {
         )
     }
 
-    async fn connect(broker: Arc<Broker>) -> GrpcBrokerClient {
+    async fn connect(broker: Broker) -> GrpcBrokerClient {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 

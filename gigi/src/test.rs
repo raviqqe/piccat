@@ -245,7 +245,7 @@ async fn create_database() -> turso::Database {
 /// Creates a broker backed by in-memory stores and a seeded sample contract.
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
-) -> (Arc<Broker>, Arc<TursoTradeStore>) {
+) -> (Broker, Arc<TursoTradeStore>) {
     let database = create_database().await;
 
     TursoContractStore::new(database.clone())
@@ -261,26 +261,24 @@ pub async fn create_broker(
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
     (
-        Arc::new(
-            Broker::try_new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            )
-            .await
-            .unwrap(),
-        ),
+        Broker::try_new(
+            client,
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoBarStore::new(database.clone())),
+            Arc::new(TursoExternalOrderStore::new(
+                database.clone(),
+                timer.clone(),
+            )),
+            trade_store.clone(),
+            Arc::new(TursoNewsStore::new(database, timer.clone())),
+            Arc::new(TransientJobProcessor::new()),
+            timer,
+            &opentelemetry::global::meter("gigi"),
+        )
+        .await
+        .unwrap(),
         trade_store,
     )
 }
