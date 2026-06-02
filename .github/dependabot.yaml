@@ -30,3 +30,7 @@ updates:
       aws_cdk:
         patterns:
           - "aws-cdk*"
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: daily
