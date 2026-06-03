@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+mod account_store;
 mod bar;
 mod bar_builder;
 mod bar_interval;
@@ -32,12 +33,13 @@ mod trade_store;
 pub use self::stub_broker_client::StubBrokerClient;
 #[cfg(feature = "postgres")]
 pub use self::{
-    bar_store::PostgresBarStore, contract_store::PostgresContractStore,
-    external_order_store::PostgresExternalOrderStore, news_store::PostgresNewsStore,
-    price_tick_store::PostgresPriceTickStore, size_tick_store::PostgresSizeTickStore,
-    trade_store::PostgresTradeStore,
+    account_store::PostgresAccountStore, bar_store::PostgresBarStore,
+    contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
+    news_store::PostgresNewsStore, price_tick_store::PostgresPriceTickStore,
+    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
 };
 pub use self::{
+    account_store::TursoAccountStore,
     bar_store::TursoBarStore,
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},

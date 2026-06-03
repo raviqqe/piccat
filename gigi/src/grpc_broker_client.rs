@@ -12,21 +12,53 @@ use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
-use tonic::transport::Channel;
+use tonic::{
+    Request, Status,
+    metadata::{Ascii, MetadataValue},
+    service::{Interceptor, interceptor::InterceptedService},
+    transport::Channel,
+};
 use uuid::Uuid;
+
+const ACCOUNT_METADATA_KEY: &str = "account";
+
+/// An account interceptor.
+#[derive(Clone, Debug)]
+pub struct AccountInterceptor {
+    account: MetadataValue<Ascii>,
+}
+
+impl Interceptor for AccountInterceptor {
+    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
+        request
+            .metadata_mut()
+            .insert(ACCOUNT_METADATA_KEY, self.account.clone());
+
+        Ok(request)
+    }
+}
 
 /// A gRPC broker client.
 #[derive(Debug)]
 pub struct GrpcBrokerClient {
-    client: proto::broker_client::BrokerClient<Channel>,
+    client: proto::broker_client::BrokerClient<InterceptedService<Channel, AccountInterceptor>>,
 }
 
 impl GrpcBrokerClient {
     /// Creates a gRPC broker client.
-    pub fn new(channel: Channel) -> Self {
-        Self {
-            client: proto::broker_client::BrokerClient::new(channel),
-        }
+    pub fn new(channel: Channel, account: Uuid) -> Result<Self, ClientError> {
+        Ok(Self {
+            client: proto::broker_client::BrokerClient::with_interceptor(
+                channel,
+                AccountInterceptor {
+                    account: account.to_string().parse().map_err(|_| {
+                        ClientError::Status(Status::invalid_argument(format!(
+                            "invalid account: {account}"
+                        )))
+                    })?,
+                },
+            ),
+        })
     }
 }
 
@@ -368,7 +400,10 @@ mod tests {
     use crate::{
         Broker, BrokerServer, BrokerService,
         external_broker_client::StubExternalBrokerClient,
-        test::{SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value, sample_time},
+        test::{
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
+            sample_time,
+        },
         trade_store::TradeStore,
     };
     use alloc::sync::Arc;
@@ -403,15 +438,18 @@ mod tests {
                 .connect()
                 .await
                 .unwrap(),
+            LIVE_ACCOUNT,
         )
+        .unwrap()
     }
 
     async fn connect_default() -> GrpcBrokerClient {
         connect(
-            create_broker(Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_paper(),
-            ))
+            create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
             .await
             .0,
         )
@@ -423,7 +461,17 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_true_for_paper_account() {
-            assert!(connect_default().await.paper().await.unwrap());
+            let client = connect(
+                create_broker(Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_paper_account(LIVE_ACCOUNT),
+                ))
+                .await
+                .0,
+            )
+            .await;
+
+            assert!(client.paper().await.unwrap());
         }
     }
 

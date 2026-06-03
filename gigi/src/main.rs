@@ -16,18 +16,18 @@ use tracing::{error, info};
 
 cfg_select! {
     feature = "postgres" => {
-        use gigi::{PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
+        use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
         use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
     }
     _ => {
-        use gigi::{TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
+        use gigi::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
     }
 }
 
 const SCOPE_NAME: &str = "gigi";
 const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
-const DEFAULT_IB_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
+const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
@@ -47,9 +47,12 @@ struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]
     port: u16,
-    /// The IB Gateway address.
-    #[arg(long, env, default_value = DEFAULT_IB_GATEWAY_ADDRESS)]
-    ib_gateway_address: String,
+    /// The live IB Gateway address.
+    #[arg(long, env, default_value = DEFAULT_IB_LIVE_GATEWAY_ADDRESS)]
+    live_ib_gateway_address: String,
+    /// The paper IB Gateway address.
+    #[arg(long, env)]
+    paper_ib_gateway_address: Option<String>,
     /// The TWS API client ID.
     #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
     ib_client_id: i32,
@@ -119,8 +122,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    // TODO Support paper accounts simultaneously.
-
     let secret_store = cfg_select! {
         feature = "aws" => { mafty::AwsSecretStore::try_new().await? }
         _ => { mafty::EnvironmentSecretStore::new() }
@@ -129,6 +130,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let timer = Arc::new(ClockTimer::new());
 
     let (
+        account_store,
         contract_store,
         price_tick_store,
         size_tick_store,
@@ -155,6 +157,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             }
 
             (
+                Arc::new(PostgresAccountStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresContractStore::new(pool.clone())),
                 Arc::new(PostgresPriceTickStore::new(pool.clone())),
                 Arc::new(PostgresSizeTickStore::new(pool.clone())),
@@ -173,6 +176,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             run_turso_migrations(&database).await?;
 
             (
+                Arc::new(TursoAccountStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
@@ -192,17 +196,19 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let transient_job_processor = Arc::new(TransientJobProcessor::new());
 
     info!(
-        address = arguments.ib_gateway_address.as_str(),
         client_id = arguments.ib_client_id,
-        "connecting to interactive brokers",
+        live_address = %arguments.live_ib_gateway_address,
+        paper_address = ?arguments.paper_ib_gateway_address,
+        "connecting to interactive brokers gateways",
     );
 
     let broker = Broker::try_new(
         Arc::new(
             InteractiveBrokersExternalBrokerClient::try_new(
-                &arguments.ib_gateway_address,
+                &arguments.live_ib_gateway_address,
+                arguments.paper_ib_gateway_address.as_deref(),
                 arguments.ib_client_id,
-                &secret_store.get("ib_account_id").await?,
+                account_store.as_ref(),
                 arguments.ib_nagle,
                 cache,
                 parse_news_providers(arguments.ib_news_providers),

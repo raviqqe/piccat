@@ -27,6 +27,8 @@ const MIGRATIONS: &[&str] = &[
         "../../migrations/turso/20260601000001_rename_commission_to_commission_amount_on_order_fulfillments.sql"
     ),
     include_str!("../../migrations/turso/20260602000000_drop_paper_from_orders.sql"),
+    include_str!("../../migrations/turso/20260602000001_create_accounts.sql"),
+    include_str!("../../migrations/turso/20260602000002_add_account_to_orders.sql"),
 ];
 
 /// Runs migrations.

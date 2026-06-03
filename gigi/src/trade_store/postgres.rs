@@ -157,8 +157,9 @@ impl TradeStore for PostgresTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        debug!(%from, %to, "fetching concluded order results");
+        debug!(%from, %to, %account, "fetching concluded order results");
 
         Ok(sqlx::query(
             "select \
@@ -179,12 +180,14 @@ impl TradeStore for PostgresTradeStore {
              left join limit_orders on limit_orders.order_id = orders.id \
              left join order_fulfillments on order_fulfillments.order_id = orders.id \
              left join order_failures on order_failures.order_id = orders.id \
-             where order_fulfillments.created_at between $1 and $2 \
-                or order_failures.created_at between $1 and $2 \
+             where (order_fulfillments.created_at between $1 and $2 \
+                or order_failures.created_at between $1 and $2) \
+                and orders.account = $3 \
              order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
         )
         .bind(from)
         .bind(to)
+        .bind(account)
         .fetch_all(&self.pool)
         .await?
         .iter()
@@ -236,22 +239,24 @@ impl TradeStore for PostgresTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
+        account: Uuid,
     ) -> Result<Order, StoreError> {
-        debug!(contract_id = %order_value.contract_id(), "creating order");
+        debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
         let created_at = self.timer.now().await;
         let mut transaction = self.pool.begin().await?;
 
         let order_row = sqlx::query(
             "insert into orders \
-                 (contract_id, buy, quantity, time_in_force, created_at) \
-             values ($1, $2, $3, $4::time_in_force, $5) \
+                 (contract_id, buy, quantity, time_in_force, account, created_at) \
+             values ($1, $2, $3, $4::time_in_force, $5, $6) \
              returning id",
         )
         .bind(order_value.contract_id().value() as i32)
         .bind(order_value.side() == OrderSide::Buy)
         .bind(order_value.quantity())
         .bind(order_value.time_in_force().to_string())
+        .bind(account)
         .bind(created_at)
         .fetch_one(&mut *transaction)
         .await?;

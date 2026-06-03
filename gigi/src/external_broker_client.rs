@@ -3,6 +3,7 @@
 mod error;
 mod external_order;
 mod interactive_brokers;
+mod order_result_entry;
 #[cfg(test)]
 mod stub;
 
@@ -11,6 +12,7 @@ pub use self::stub::StubExternalBrokerClient;
 pub use self::{
     error::ExternalBrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersExternalBrokerClient,
+    order_result_entry::OrderResultEntry,
 };
 use alloc::collections::BTreeMap;
 use async_trait::async_trait;
@@ -18,12 +20,10 @@ use core::pin::Pin;
 use futures::Stream;
 use mafty::{
     Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order, OrderAnalysis,
-    OrderFulfillment, OrderValue, Position, TickSet,
+    OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
-
-/// An order result entry.
-pub type OrderResultEntry = (String, Result<OrderFulfillment, String>);
+use uuid::Uuid;
 
 /// A stream of order results.
 pub type OrderResultStream =
@@ -41,7 +41,7 @@ pub type NewsArticleStream =
 #[async_trait]
 pub trait ExternalBrokerClient {
     /// Returns `true` if the account is a paper account.
-    fn paper(&self) -> bool;
+    fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError>;
 
     /// Returns contracts.
     async fn contracts(
@@ -52,11 +52,15 @@ pub trait ExternalBrokerClient {
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
+    async fn cash(
+        &self,
+        account: Uuid,
+    ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
 
     /// Returns positions.
     async fn positions(
         &self,
+        account: Uuid,
     ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError>;
 
     /// Subscribes to market data.
@@ -87,19 +91,26 @@ pub trait ExternalBrokerClient {
     /// Submits an order.
     async fn submit_order(
         &self,
+        account: Uuid,
         order: &Order,
         contract: &Contract,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
 
     /// Returns order results.
+    // TODO Refactor this.
     async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError>;
 
     /// Cancels an order.
-    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError>;
+    async fn cancel_order(
+        &self,
+        account: Uuid,
+        external_id: &str,
+    ) -> Result<(), ExternalBrokerClientError>;
 
     /// Analyzes an order.
     async fn analyze_order(
         &self,
+        account: Uuid,
         order: &OrderValue,
         contract: &Contract,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError>;

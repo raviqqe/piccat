@@ -12,6 +12,8 @@ use uuid::Uuid;
 /// A broker error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum BrokerError {
+    /// An account not found.
+    AccountNotFound(Uuid),
     /// A bar builder error.
     BarBuilder(BarBuilderError),
     /// A broker client error.
@@ -49,6 +51,7 @@ impl Error for BrokerError {}
 impl Display for BrokerError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
+            Self::AccountNotFound(account) => write!(formatter, "account {account} not found"),
             Self::BarBuilder(error) => write!(formatter, "{error}"),
             Self::Client(error) => write!(formatter, "{error}"),
             Self::ContractNewsNotSubscribed(contract_id) => {
@@ -239,6 +242,14 @@ mod tests {
         assert_eq!(
             BrokerError::OrderResultStreamEnded.to_string(),
             "order result stream ended",
+        );
+    }
+
+    #[test]
+    fn display_account_not_found() {
+        assert_eq!(
+            BrokerError::AccountNotFound(Uuid::nil()).to_string(),
+            "account 00000000-0000-0000-0000-000000000000 not found",
         );
     }
 

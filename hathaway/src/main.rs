@@ -105,6 +105,9 @@ struct Arguments {
         value_parser = parse_ratio,
     )]
     max_position_size: Decimal,
+    /// The Gigi account.
+    #[arg(long, env)]
+    gigi_account: Uuid,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
@@ -263,7 +266,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
         gigi_endpoint(&arguments)?.connect().await?,
-    ));
+        arguments.gigi_account,
+    )?);
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -467,6 +471,7 @@ mod tests {
             let mut arguments = vec![
                 "hathaway".to_owned(),
                 format!("--gigi-endpoint={gigi_endpoint}"),
+                "--gigi-account=00000000-0000-0000-0000-000000000000".to_owned(),
             ];
 
             if let Some(certificate) = gigi_tls_ca {

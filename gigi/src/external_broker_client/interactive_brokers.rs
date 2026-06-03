@@ -12,7 +12,10 @@ use self::{
     order_result::convert_order_updates,
 };
 use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
-use crate::external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream};
+use crate::{
+    account_store::AccountStore,
+    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
+};
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -22,6 +25,7 @@ use chrono::Utc;
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
+    iter::once,
     pin::Pin,
     time::Duration,
 };
@@ -30,10 +34,7 @@ use ibapi::{
     Client, ConnectionOptions,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
     contracts::{Contract, SecurityType},
-    market_data::{
-        MarketDataType,
-        realtime::{TickType, TickTypes},
-    },
+    market_data::realtime::{TickType, TickTypes},
     orders::{
         Action, Order, PlaceOrder, TimeInForce as IbTimeInForce,
         order_builder::{limit_order, market_order},
@@ -48,6 +49,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use std::sync::LazyLock;
 use tracing::{debug, info, warn};
+use uuid::Uuid;
 
 static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     Currency::ALL
@@ -81,10 +83,18 @@ const SUBMITTED_ORDER_STATUSES: &[&str] =
 const TERMINAL_ORDER_STATUSES: &[&str] = &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
 const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
+/// An account connection to an IB Gateway.
+struct AccountConnection {
+    client: Arc<Client>,
+    ib_account: String,
+}
+
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersExternalBrokerClient {
-    client: Arc<Client>,
-    account_id: String,
+    connections: BTreeMap<Uuid, AccountConnection>,
+    live_client: Arc<Client>,
+    paper_client: Option<Arc<Client>>,
+    primary_account: Uuid,
     cache: Arc<dyn Cache + Send + Sync>,
     news_providers: BTreeSet<String>,
 }
@@ -92,38 +102,67 @@ pub struct InteractiveBrokersExternalBrokerClient {
 impl InteractiveBrokersExternalBrokerClient {
     /// Creates a broker client.
     pub async fn try_new(
-        address: &str,
+        live_address: &str,
+        paper_address: Option<&str>,
         client_id: i32,
-        account_id: &str,
+        account_store: &(dyn AccountStore + Send + Sync),
         nagle: bool,
         cache: Arc<dyn Cache + Send + Sync>,
         news_providers: BTreeSet<String>,
     ) -> Result<Self, ExternalBrokerClientError> {
-        let client = Client::connect_with_options(
-            address,
-            client_id,
-            ConnectionOptions::default().tcp_no_delay(!nagle),
-        )
-        .await?;
+        let options = ConnectionOptions::default().tcp_no_delay(!nagle);
+        let live_client =
+            Arc::new(Client::connect_with_options(live_address, client_id, options.clone()).await?);
+        let paper_client = if let Some(address) = paper_address {
+            Some(Arc::new(
+                Client::connect_with_options(address, client_id, options).await?,
+            ))
+        } else {
+            None
+        };
 
-        client.next_valid_order_id().await?;
+        let mut connections = BTreeMap::new();
+        let mut primary_account = None;
 
-        if is_paper_account(account_id) {
-            client
-                .switch_market_data_type(MarketDataType::Delayed)
-                .await?;
+        for client in once(&live_client).chain(&paper_client) {
+            client.next_valid_order_id().await?;
+
+            for ib_account in client.managed_accounts().await? {
+                let account = account_store.get(&ib_account).await?;
+
+                info!(%account, %ib_account, "registered interactive brokers account");
+
+                primary_account = primary_account.or(Some(account));
+
+                connections.insert(
+                    account,
+                    AccountConnection {
+                        client: client.clone(),
+                        ib_account,
+                    },
+                );
+            }
         }
 
         Ok(Self {
-            client: Arc::new(client),
-            account_id: account_id.into(),
+            live_client,
+            paper_client,
+            primary_account: primary_account
+                .ok_or_else(|| ExternalBrokerClientError::new("no managed account on gateways"))?,
+            connections,
             cache,
             news_providers,
         })
     }
 
+    fn connection(&self, account: Uuid) -> Result<&AccountConnection, ExternalBrokerClientError> {
+        self.connections.get(&account).ok_or_else(|| {
+            ExternalBrokerClientError::new(format!("account {account} not configured"))
+        })
+    }
+
     fn build_order(
-        &self,
+        account: &str,
         side: OrderSide,
         r#type: OrderType,
         quantity: Decimal,
@@ -135,7 +174,7 @@ impl InteractiveBrokersExternalBrokerClient {
         })?;
 
         Ok(Order {
-            account: self.account_id.clone(),
+            account: account.to_owned(),
             tif: encode_time_in_force(time_in_force),
             what_if,
             ..match r#type {
@@ -311,8 +350,8 @@ const fn decode_tick_type(tick_type: TickType) -> Result<mafty::TickType, TickTy
 
 #[async_trait]
 impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
-    fn paper(&self) -> bool {
-        is_paper_account(&self.account_id)
+    fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError> {
+        Ok(is_paper_account(&self.connection(account)?.ib_account))
     }
 
     async fn contracts(
@@ -329,7 +368,8 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             builder = builder.on_exchange(exchange);
         }
 
-        self.client
+        self.connection(self.primary_account)?
+            .client
             .contract_details(&builder.build())
             .await?
             .iter()
@@ -343,10 +383,14 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .collect()
     }
 
-    async fn cash(&self) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
+    async fn cash(
+        &self,
+        account: Uuid,
+    ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         debug!("fetching cash balances");
 
-        let mut subscription = self
+        let connection = self.connection(account)?;
+        let mut subscription = connection
             .client
             .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
             .await?;
@@ -357,7 +401,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             match result {
                 AccountSummaryResult::Summary(summary)
                     if summary.tag.as_str() == CASH_BALANCE_TAG
-                        && summary.account == self.account_id =>
+                        && summary.account == connection.ib_account =>
                 {
                     info!(
                         account = summary.account,
@@ -387,16 +431,18 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn positions(
         &self,
+        account: Uuid,
     ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         debug!("fetching positions");
 
-        let mut subscription = self.client.positions().await?;
+        let connection = self.connection(account)?;
+        let mut subscription = connection.client.positions().await?;
         let mut positions = BTreeMap::new();
 
         while let Some(update) = subscription.next().await.transpose()? {
             match update {
                 PositionUpdate::PositionEnd => break,
-                PositionUpdate::Position(position) if position.account == self.account_id => {
+                PositionUpdate::Position(position) if position.account == connection.ib_account => {
                     let contract = &position.contract;
 
                     if contract.security_type != SecurityType::Stock {
@@ -442,22 +488,18 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         );
 
         let contract = build_contract(contract);
+        let client = &self.connection(self.primary_account)?.client;
 
         Ok(Box::pin(
-            Self::tick_stream(
-                self.client
-                    .market_data(&contract)
-                    .snapshot()
-                    .subscribe()
-                    .await?,
-            )
-            .chain(Self::tick_stream(
-                self.client
-                    .market_data(&contract)
-                    .generic_ticks(&GENERIC_TICKS)
-                    .subscribe()
-                    .await?,
-            )),
+            Self::tick_stream(client.market_data(&contract).snapshot().subscribe().await?).chain(
+                Self::tick_stream(
+                    client
+                        .market_data(&contract)
+                        .generic_ticks(&GENERIC_TICKS)
+                        .subscribe()
+                        .await?,
+                ),
+            ),
         ))
     }
 
@@ -475,7 +517,8 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         );
 
         Ok(market_depth_stream(
-            self.client
+            self.connection(self.primary_account)?
+                .client
                 .market_depth(&build_contract(contract), levels.try_into()?, SMART_DEPTH)
                 .await?,
         ))
@@ -490,7 +533,11 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         debug!("subscribing to news");
 
         Ok(Some(
-            broad_tape_news_stream(self.client.clone(), &self.news_providers).await?,
+            broad_tape_news_stream(
+                self.connection(self.primary_account)?.client.clone(),
+                &self.news_providers,
+            )
+            .await?,
         ))
     }
 
@@ -505,34 +552,49 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             "subscribing to contract news",
         );
 
-        contract_news_stream(self.client.clone(), &build_contract(contract)).await
+        contract_news_stream(
+            self.connection(self.primary_account)?.client.clone(),
+            &build_contract(contract),
+        )
+        .await
     }
 
     async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError> {
         debug!("subscribing to order updates");
 
-        Ok(Box::pin(convert_order_updates(
-            self.client.order_update_stream().await?,
-            self.cache.clone(),
-            ORDER_UPDATE_STATE_TTL,
-            self.account_id.clone(),
-        )))
+        let mut streams = vec![];
+
+        for (client, namespace) in once((&self.live_client, "live"))
+            .chain(self.paper_client.as_ref().map(|client| (client, "paper")))
+        {
+            streams.push(Box::pin(convert_order_updates(
+                client.order_update_stream().await?,
+                self.cache.clone(),
+                namespace.into(),
+                ORDER_UPDATE_STATE_TTL,
+            )));
+        }
+
+        Ok(Box::pin(stream::select_all(streams)))
     }
 
     async fn submit_order(
         &self,
+        account: Uuid,
         order: &mafty::Order,
         contract: &mafty::Contract,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
-        let order_id = self.client.next_order_id();
-        let mut subscription = self
+        let connection = self.connection(account)?;
+        let order_id = connection.client.next_order_id();
+        let mut subscription = connection
             .client
             .place_order(
                 order_id,
                 &build_contract(contract),
-                &self.build_order(
+                &Self::build_order(
+                    &connection.ib_account,
                     order.side(),
                     order.r#type(),
                     order.quantity(),
@@ -617,10 +679,15 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         }
     }
 
-    async fn cancel_order(&self, external_id: &str) -> Result<(), ExternalBrokerClientError> {
+    async fn cancel_order(
+        &self,
+        account: Uuid,
+        external_id: &str,
+    ) -> Result<(), ExternalBrokerClientError> {
         debug!(external_id, "cancelling order");
 
-        self.client
+        self.connection(account)?
+            .client
             .cancel_order(
                 external_id.parse().map_err(|error| {
                     ExternalBrokerClientError::new(format!("invalid order id: {error}"))
@@ -634,18 +701,21 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn analyze_order(
         &self,
+        account: Uuid,
         order: &OrderValue,
         contract: &mafty::Contract,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
-        let order_id = self.client.next_order_id();
-        let subscription = self
+        let connection = self.connection(account)?;
+        let order_id = connection.client.next_order_id();
+        let subscription = connection
             .client
             .place_order(
                 order_id,
                 &build_contract(contract),
-                &self.build_order(
+                &Self::build_order(
+                    &connection.ib_account,
                     order.side(),
                     order.r#type(),
                     order.quantity(),
@@ -937,24 +1007,31 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
+        use crate::{TursoAccountStore, store::turso::create_test_database};
         use futures::StreamExt;
-        use mafty::{ContractId, MemoryCache};
+        use mafty::{ClockTimer, ContractId, MemoryCache};
         use tokio::time::timeout;
+        use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
-        const ACCOUNT_ID: &str = "DU0000000";
 
-        async fn create_client(client_id: i32) -> InteractiveBrokersExternalBrokerClient {
-            InteractiveBrokersExternalBrokerClient::try_new(
+        async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
+            let account_store =
+                TursoAccountStore::new(create_test_database().await, Arc::new(ClockTimer::new()));
+            let client = InteractiveBrokersExternalBrokerClient::try_new(
                 GATEWAY_ADDRESS,
+                None,
                 client_id,
-                ACCOUNT_ID,
+                &account_store,
                 false,
                 Arc::new(MemoryCache::new()),
                 BTreeSet::new(),
             )
             .await
-            .unwrap()
+            .unwrap();
+            let account = *client.connections.keys().next().unwrap();
+
+            (client, account)
         }
 
         #[tokio::test]
@@ -964,11 +1041,11 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_cash() {
-            let client = create_client(101).await;
+            let (client, account) = create_client(101).await;
 
             assert!(
                 client
-                    .cash()
+                    .cash(account)
                     .await
                     .unwrap()
                     .values()
@@ -978,19 +1055,14 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_positions() {
-            assert!(
-                create_client(104)
-                    .await
-                    .positions()
-                    .await
-                    .unwrap()
-                    .is_empty()
-            );
+            let (client, account) = create_client(104).await;
+
+            assert!(client.positions(account).await.unwrap().is_empty());
         }
 
         #[tokio::test]
         async fn subscribe_market_data_stream() {
-            let client = create_client(102).await;
+            let (client, _) = create_client(102).await;
             let mut stream = client
                 .subscribe_market_data(&mafty::Contract::restore(
                     ContractId::new(0),
@@ -1012,7 +1084,7 @@ mod tests {
 
         #[tokio::test]
         async fn list_contracts() {
-            let client = create_client(103).await;
+            let (client, _) = create_client(103).await;
             let contracts = client
                 .contracts("AAPL", Currency::Usd, Some("SMART"))
                 .await

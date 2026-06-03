@@ -15,7 +15,7 @@ use crate::{
     bar_interval::BarInterval,
     bar_store::BarStore,
     contract_store::ContractStore,
-    external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
+    external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError, OrderResultStream},
     external_order_store::ExternalOrderStore,
     news_store::NewsStore,
     price_tick_store::PriceTickStore,
@@ -133,19 +133,19 @@ impl Broker {
         }
 
         transient_job_processor.spawn({
-            let client = client.clone();
             let contract_store = contract_store.clone();
             let external_order_store = external_order_store.clone();
             let trade_store = trade_store.clone();
             let metrics = metrics.clone();
+            let order_results = client.order_results().await?;
 
             async move {
                 process_order_results(
-                    client.as_ref(),
                     contract_store.as_ref(),
                     external_order_store.as_ref(),
                     trade_store.as_ref(),
                     metrics.as_ref(),
+                    order_results,
                 )
                 .await
             }
@@ -169,9 +169,9 @@ impl Broker {
         })
     }
 
-    /// Returns `true` if the broker account is a paper trading account.
-    pub fn paper(&self) -> bool {
-        self.client.paper()
+    /// Returns `true` if the account is a paper account.
+    pub fn is_paper(&self, account: Uuid) -> Result<bool, BrokerError> {
+        Ok(self.client.is_paper(account)?)
     }
 
     /// Returns a contract by ID.
@@ -500,8 +500,9 @@ impl Broker {
     }
 
     /// Returns a portfolio.
-    pub async fn portfolio(&self) -> Result<Portfolio, BrokerError> {
-        let (cash, positions) = try_join!(self.client.cash(), self.client.positions())?;
+    pub async fn portfolio(&self, account: Uuid) -> Result<Portfolio, BrokerError> {
+        let (cash, positions) =
+            try_join!(self.client.cash(account), self.client.positions(account))?;
 
         Ok(Portfolio::new(
             cash,
@@ -606,16 +607,20 @@ impl Broker {
         &self,
         order: &OrderValue,
         rationale: &str,
+        account: Uuid,
     ) -> Result<Order, BrokerError> {
         let contract = self.contract_store.get(order.contract_id()).await?;
-        let order = self.trade_store.create_order(order, rationale).await?;
+        let order = self
+            .trade_store
+            .create_order(order, rationale, account)
+            .await?;
         let attributes = order_attributes(&contract, &order);
         let quantity = order.quantity().try_into()?;
 
         self.metrics.orders.add(1, &attributes);
         self.metrics.order_quantity.add(quantity, &attributes);
 
-        let external_order = match self.client.submit_order(&order, &contract).await {
+        let external_order = match self.client.submit_order(account, &order, &contract).await {
             Ok(external_order) => external_order,
             Err(error) => {
                 self.trade_store
@@ -675,12 +680,13 @@ impl Broker {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, BrokerError> {
-        Ok(self.trade_store.order_results(from, to).await?)
+        Ok(self.trade_store.order_results(from, to, account).await?)
     }
 
     /// Cancels an order.
-    pub async fn cancel_order(&self, order_id: Uuid) -> Result<(), BrokerError> {
+    pub async fn cancel_order(&self, order_id: Uuid, account: Uuid) -> Result<(), BrokerError> {
         if self
             .trade_store
             .order_result(order_id)
@@ -705,16 +711,26 @@ impl Broker {
             "cancelling order",
         );
 
-        self.client.cancel_order(external_order.id()).await?;
+        self.client
+            .cancel_order(account, external_order.id())
+            .await?;
 
         Ok(())
     }
 
     /// Analyzes an order.
-    pub async fn analyze_order(&self, order: &OrderValue) -> Result<OrderAnalysis, BrokerError> {
+    pub async fn analyze_order(
+        &self,
+        order: &OrderValue,
+        account: Uuid,
+    ) -> Result<OrderAnalysis, BrokerError> {
         Ok(self
             .client
-            .analyze_order(order, &self.contract_store.get(order.contract_id()).await?)
+            .analyze_order(
+                account,
+                order,
+                &self.contract_store.get(order.contract_id()).await?,
+            )
             .await?)
     }
 
@@ -735,19 +751,20 @@ impl Broker {
 }
 
 async fn process_order_results(
-    client: &(dyn ExternalBrokerClient + Send + Sync),
     contract_store: &(dyn ContractStore + Send + Sync),
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     trade_store: &(dyn TradeStore + Send + Sync),
     metrics: &Metrics,
+    mut stream: OrderResultStream,
 ) -> Result<(), BrokerError> {
-    let mut stream = client.order_results().await?;
-
     // TODO Handle cancellation after partial fill.
-    while let Some((external_id, result)) = stream.next().await.transpose()? {
-        let order_id = resolve_order_id(external_order_store, &external_id).await?;
+    while let Some(entry) = stream.next().await.transpose()? {
+        let order_id = resolve_order_id(external_order_store, &entry.external_id).await?;
 
-        if !trade_store.update_order_result(order_id, &result).await? {
+        if !trade_store
+            .update_order_result(order_id, &entry.result)
+            .await?
+        {
             continue;
         }
 
@@ -757,7 +774,7 @@ async fn process_order_results(
             .ok_or(BrokerError::OrderNotFound(order_id))?;
         let attributes = order_attributes(&contract_store.get(order.contract_id()).await?, &order);
 
-        match &result {
+        match &entry.result {
             Ok(fulfillment) => {
                 metrics.orders_fulfilled.add(1, &attributes);
                 metrics
@@ -869,8 +886,11 @@ mod tests {
     use super::*;
     use crate::{
         TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, bar_store::BarStore,
-        external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
+        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        bar_store::BarStore,
+        external_broker_client::StubExternalBrokerClient,
+        store::turso::create_test_database,
+        test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
         trade_store::TradeStore,
     };
     use chrono::DateTime;
@@ -2738,7 +2758,11 @@ mod tests {
             let (broker, client, ..) = create_broker().await;
 
             broker
-                .submit_order(&sample_order_value(), "delegating to broker client")
+                .submit_order(
+                    &sample_order_value(),
+                    "delegating to broker client",
+                    LIVE_ACCOUNT,
+                )
                 .await
                 .unwrap();
 
@@ -2750,7 +2774,7 @@ mod tests {
             let (broker, _, _, _, trade_store) = create_broker().await;
 
             let order = broker
-                .submit_order(&sample_order_value(), "persisting an order")
+                .submit_order(&sample_order_value(), "persisting an order", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -2774,7 +2798,11 @@ mod tests {
             .await;
 
             let order = broker
-                .submit_order(&sample_order_value(), "persisting an external order")
+                .submit_order(
+                    &sample_order_value(),
+                    "persisting an external order",
+                    LIVE_ACCOUNT,
+                )
                 .await
                 .unwrap();
 
@@ -2799,7 +2827,7 @@ mod tests {
 
             assert!(matches!(
                 broker
-                    .submit_order(&sample_order_value(), "expecting rejection")
+                    .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
                     .await,
                 Err(BrokerError::Client(_)),
             ));
@@ -2814,7 +2842,7 @@ mod tests {
             .await;
 
             broker
-                .submit_order(&sample_order_value(), "expecting rejection")
+                .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
                 .await
                 .unwrap_err();
 
@@ -2822,6 +2850,7 @@ mod tests {
                 .order_results(
                     Utc::now() - chrono::Duration::days(1),
                     Utc::now() + chrono::Duration::days(1),
+                    LIVE_ACCOUNT,
                 )
                 .await
                 .unwrap();
@@ -2852,7 +2881,10 @@ mod tests {
         async fn delegate_to_external_broker_client() {
             let (broker, client, ..) = create_broker().await;
 
-            broker.analyze_order(&sample_order_value()).await.unwrap();
+            broker
+                .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
 
             assert_eq!(client.analyzed_orders().await.len(), 1);
         }
@@ -2862,7 +2894,10 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             assert_eq!(
-                broker.analyze_order(&sample_order_value()).await.unwrap(),
+                broker
+                    .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap(),
                 OrderAnalysis::new(Decimal::ZERO, Currency::Usd),
             );
         }
@@ -2895,7 +2930,10 @@ mod tests {
             .unwrap();
 
             assert_eq!(
-                broker.analyze_order(&sample_order_value()).await.unwrap(),
+                broker
+                    .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap(),
                 OrderAnalysis::new(Decimal::new(125, 2), Currency::Usd),
             );
         }
@@ -2930,7 +2968,9 @@ mod tests {
             .unwrap();
 
             assert!(matches!(
-                broker.analyze_order(&sample_order_value()).await,
+                broker
+                    .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                    .await,
                 Err(BrokerError::Client(_)),
             ));
         }
@@ -2985,11 +3025,15 @@ mod tests {
         async fn delegate_to_external_broker_client() {
             let (broker, client, ..) = create_broker().await;
             let order = broker
-                .submit_order(&sample_order_value(), "preparing for cancellation")
+                .submit_order(
+                    &sample_order_value(),
+                    "preparing for cancellation",
+                    LIVE_ACCOUNT,
+                )
                 .await
                 .unwrap();
 
-            broker.cancel_order(order.id()).await.unwrap();
+            broker.cancel_order(order.id(), LIVE_ACCOUNT).await.unwrap();
 
             assert_eq!(client.cancelled_orders().await, vec!["stub-1".to_owned()]);
         }
@@ -3000,7 +3044,7 @@ mod tests {
             let order_id = Uuid::now_v7();
 
             assert_eq!(
-                broker.cancel_order(order_id).await,
+                broker.cancel_order(order_id, LIVE_ACCOUNT).await,
                 Err(BrokerError::OrderNotFound(order_id)),
             );
         }
@@ -3009,7 +3053,11 @@ mod tests {
         async fn fail_for_completed_order() {
             let (broker, _, _, _, trade_store) = create_broker().await;
             let order = broker
-                .submit_order(&sample_order_value(), "preparing for cancellation")
+                .submit_order(
+                    &sample_order_value(),
+                    "preparing for cancellation",
+                    LIVE_ACCOUNT,
+                )
                 .await
                 .unwrap();
 
@@ -3019,7 +3067,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                broker.cancel_order(order.id()).await,
+                broker.cancel_order(order.id(), LIVE_ACCOUNT).await,
                 Err(BrokerError::OrderAlreadyCompleted(order.id())),
             );
         }
@@ -3032,12 +3080,16 @@ mod tests {
             ))
             .await;
             let order = broker
-                .submit_order(&sample_order_value(), "preparing for cancellation")
+                .submit_order(
+                    &sample_order_value(),
+                    "preparing for cancellation",
+                    LIVE_ACCOUNT,
+                )
                 .await
                 .unwrap();
 
             assert!(matches!(
-                broker.cancel_order(order.id()).await,
+                broker.cancel_order(order.id(), LIVE_ACCOUNT).await,
                 Err(BrokerError::Client(_)),
             ));
         }
@@ -3046,7 +3098,7 @@ mod tests {
     mod process_order_results {
         use super::*;
         use crate::{
-            external_broker_client::{ExternalBrokerClientError, ExternalOrder},
+            external_broker_client::{ExternalBrokerClientError, ExternalOrder, OrderResultEntry},
             external_order_store::ExternalOrderStore,
         };
         use mafty::BrokerKind;
@@ -3080,6 +3132,7 @@ mod tests {
                         TimeInForce::FillOrKill,
                     ),
                     "registering for external order lookup",
+                    LIVE_ACCOUNT,
                 )
                 .await
                 .unwrap();
@@ -3111,15 +3164,19 @@ mod tests {
                 register_external_order(&trade_store, &external_order_store, "ext-1").await;
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(("ext-1".into(), Ok(sample_fulfillment()))));
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    external_id: "ext-1".into(),
+                    result: Ok(sample_fulfillment()),
+                }));
+            let stream = client.order_results().await.unwrap();
 
             assert_eq!(
                 process_order_results(
-                    &client,
                     &contract_store,
                     &external_order_store,
                     &trade_store,
                     &metrics(),
+                    stream,
                 )
                 .await,
                 Err(BrokerError::OrderResultStreamEnded),
@@ -3142,14 +3199,18 @@ mod tests {
                 register_external_order(&trade_store, &external_order_store, "ext-2").await;
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(("ext-2".into(), Err("rejected".into()))));
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    external_id: "ext-2".into(),
+                    result: Err("rejected".into()),
+                }));
+            let stream = client.order_results().await.unwrap();
 
             process_order_results(
-                &client,
                 &contract_store,
                 &external_order_store,
                 &trade_store,
                 &metrics(),
+                stream,
             )
             .await
             .unwrap_err();
@@ -3170,16 +3231,20 @@ mod tests {
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(("delayed".into(), Ok(sample_fulfillment()))));
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    external_id: "delayed".into(),
+                    result: Ok(sample_fulfillment()),
+                }));
             let metrics = metrics();
+            let stream = client.order_results().await.unwrap();
 
             let (result, order_id) = tokio::join!(
                 process_order_results(
-                    &client,
                     &contract_store,
                     &external_order_store,
                     &trade_store,
                     &metrics,
+                    stream,
                 ),
                 async {
                     sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL / 2).await;
@@ -3203,15 +3268,19 @@ mod tests {
             let external_order_store =
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                .enqueue_order_result(Ok(("missing".into(), Ok(sample_fulfillment()))));
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    external_id: "missing".into(),
+                    result: Ok(sample_fulfillment()),
+                }));
+            let stream = client.order_results().await.unwrap();
 
             assert_eq!(
                 process_order_results(
-                    &client,
                     &contract_store,
                     &external_order_store,
                     &trade_store,
                     &metrics(),
+                    stream,
                 )
                 .await,
                 Err(BrokerError::ExternalOrderNotFound("missing".into())),
@@ -3228,18 +3297,124 @@ mod tests {
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .enqueue_order_result(Err(ExternalBrokerClientError::new("connection lost")));
+            let stream = client.order_results().await.unwrap();
 
             assert!(matches!(
                 process_order_results(
-                    &client,
                     &contract_store,
                     &external_order_store,
                     &trade_store,
                     &metrics(),
+                    stream,
                 )
                 .await,
                 Err(BrokerError::Client(_)),
             ));
+        }
+    }
+
+    mod routing {
+        use super::*;
+
+        fn sample_order_value() -> OrderValue {
+            OrderValue::new(
+                sample_contract().id(),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(1, 0),
+                TimeInForce::FillOrKill,
+            )
+        }
+
+        fn multi_account_client() -> StubExternalBrokerClient {
+            StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                .with_account(LIVE_ACCOUNT)
+                .with_paper_account(PAPER_ACCOUNT)
+        }
+
+        async fn create_broker_with_client(client: Arc<StubExternalBrokerClient>) -> Broker {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+
+            Broker::try_new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+                &opentelemetry::global::meter("gigi"),
+            )
+            .await
+            .unwrap()
+        }
+
+        #[tokio::test]
+        async fn route_paper_order_to_paper_account() {
+            let client = Arc::new(multi_account_client());
+            let broker = create_broker_with_client(client.clone()).await;
+
+            broker
+                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.submitted_orders_for(PAPER_ACCOUNT).await.len(), 1);
+            assert!(client.submitted_orders_for(LIVE_ACCOUNT).await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn route_live_order_to_live_account() {
+            let client = Arc::new(multi_account_client());
+            let broker = create_broker_with_client(client.clone()).await;
+
+            broker
+                .submit_order(&sample_order_value(), "live order", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.submitted_orders_for(LIVE_ACCOUNT).await.len(), 1);
+            assert!(client.submitted_orders_for(PAPER_ACCOUNT).await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn cancel_routes_to_paper_account() {
+            let client = Arc::new(multi_account_client());
+            let broker = create_broker_with_client(client.clone()).await;
+
+            let order = broker
+                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .await
+                .unwrap();
+            broker
+                .cancel_order(order.id(), PAPER_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.cancelled_orders_for(PAPER_ACCOUNT).await.len(), 1);
+            assert!(client.cancelled_orders_for(LIVE_ACCOUNT).await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn cancel_routes_to_live_account() {
+            let client = Arc::new(multi_account_client());
+            let broker = create_broker_with_client(client.clone()).await;
+
+            let order = broker
+                .submit_order(&sample_order_value(), "live order", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+            broker.cancel_order(order.id(), LIVE_ACCOUNT).await.unwrap();
+
+            assert_eq!(client.cancelled_orders_for(LIVE_ACCOUNT).await.len(), 1);
+            assert!(client.cancelled_orders_for(PAPER_ACCOUNT).await.is_empty());
         }
     }
 
@@ -3260,7 +3435,7 @@ mod tests {
         async fn return_order_result_by_id() {
             let (broker, _, _, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying")
+                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -3287,7 +3462,7 @@ mod tests {
         async fn list_order_results_within_range() {
             let (broker, _, _, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying")
+                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -3308,6 +3483,7 @@ mod tests {
                 .order_results(
                     Utc::now() - chrono::Duration::days(1),
                     Utc::now() + chrono::Duration::days(1),
+                    LIVE_ACCOUNT,
                 )
                 .await
                 .unwrap();
@@ -3518,7 +3694,7 @@ mod tests {
         #[expect(clippy::inconsistent_digit_grouping)]
         async fn delegate() {
             let (broker, ..) = create_broker().await;
-            let portfolio = broker.portfolio().await.unwrap();
+            let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
 
             assert_eq!(
                 portfolio.cash()[&Currency::Usd],
@@ -3580,7 +3756,7 @@ mod tests {
                     .is_none()
             );
 
-            let portfolio = broker.portfolio().await.unwrap();
+            let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
             let contract = contract_store
                 .find(&ContractValue::new(
                     "MSFT".into(),

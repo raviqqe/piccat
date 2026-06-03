@@ -32,6 +32,7 @@ pub trait TradeStore {
     ) -> Result<bool, StoreError>;
 
     /// Returns orders within a time range.
+    // TODO Filter orders by an account.
     async fn orders(
         &self,
         from: DateTime<Utc>,
@@ -43,6 +44,7 @@ pub trait TradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
 
     /// Returns an order and its result by an order ID.
@@ -52,5 +54,10 @@ pub trait TradeStore {
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
     /// Creates an order.
-    async fn create_order(&self, order: &OrderValue, rationale: &str) -> Result<Order, StoreError>;
+    async fn create_order(
+        &self,
+        order: &OrderValue,
+        rationale: &str,
+        account: Uuid,
+    ) -> Result<Order, StoreError>;
 }
