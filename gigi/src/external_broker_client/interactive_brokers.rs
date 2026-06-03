@@ -130,7 +130,7 @@ impl InteractiveBrokersExternalBrokerClient {
             for ib_account in client.managed_accounts().await? {
                 let account = account_store.get(&ib_account).await?;
 
-                info!(%account, %ib_account, "registered interactive brokers account");
+                info!(%account, %ib_account, "interactive brokers account registered");
 
                 primary_account = primary_account.or(Some(account));
 
