@@ -50,6 +50,7 @@
     "ohlcv",
     "opensearch",
     "opensearchservice",
+    "protoc",
     "raviqqe",
     "rchunks",
     "rediss",

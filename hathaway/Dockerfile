@@ -4,7 +4,7 @@ WORKDIR /src
 RUN apk add build-base ca-certificates protoc
 ARG PROFILE=release
 ARG FEATURES
-RUN cargo build --profile $PROFILE --locked --target $(uname -m)-unknown-linux-musl --features $FEATURES,
+RUN cargo build --profile $PROFILE --locked --package hathaway --target $(uname -m)-unknown-linux-musl --features $FEATURES,
 
 FROM scratch
 COPY --from=build /src/target/*-unknown-linux-musl/*/hathaway /hathaway
