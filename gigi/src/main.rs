@@ -198,7 +198,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     info!(
         client_id = arguments.ib_client_id,
         live_address = %arguments.live_ib_gateway_address,
-        paper_address = ?arguments.paper_ib_gateway_address,
+        paper_address = %arguments.paper_ib_gateway_address.as_deref().unwrap_or(""),
         "connecting to interactive brokers gateways",
     );
 
