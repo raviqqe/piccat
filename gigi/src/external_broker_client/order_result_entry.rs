@@ -1,10 +1,13 @@
 //! An order result entry.
 
 use mafty::OrderFulfillment;
+use uuid::Uuid;
 
 /// An order result entry.
 #[derive(Debug, Eq, PartialEq)]
 pub struct OrderResultEntry {
+    /// An account.
+    pub account: Uuid,
     /// An external order ID.
     pub external_id: String,
     /// A result.

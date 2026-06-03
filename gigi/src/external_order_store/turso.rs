@@ -74,14 +74,19 @@ impl ExternalOrderStore for TursoExternalOrderStore {
         })
     }
 
-    async fn resolve_id(&self, external_id: &str) -> Result<Option<Uuid>, StoreError> {
+    async fn resolve_id(
+        &self,
+        external_id: &str,
+        account: Uuid,
+    ) -> Result<Option<Uuid>, StoreError> {
         let connection = self.database.connect()?;
         let mut rows = connection
             .query(
-                "select order_id from external_orders \
-                 where external_id = ?1 \
-                 order by created_at desc limit 1",
-                [external_id.to_owned()],
+                "select external_orders.order_id from external_orders \
+                 join orders on orders.id = external_orders.order_id \
+                 where external_orders.external_id = ?1 and orders.account = ?2 \
+                 order by external_orders.created_at desc limit 1",
+                (external_id.to_owned(), account.to_string()),
             )
             .await?;
 

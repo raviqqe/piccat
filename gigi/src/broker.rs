@@ -673,10 +673,7 @@ impl Broker {
         order_id: Uuid,
         account: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, BrokerError> {
-        Ok(self
-            .trade_store
-            .order_result_for_account(order_id, account)
-            .await?)
+        Ok(self.trade_store.order_result(order_id, account).await?)
     }
 
     /// Returns order results.
@@ -693,7 +690,7 @@ impl Broker {
     pub async fn cancel_order(&self, order_id: Uuid, account: Uuid) -> Result<(), BrokerError> {
         if self
             .trade_store
-            .order_result_for_account(order_id, account)
+            .order_result(order_id, account)
             .await?
             .ok_or(BrokerError::OrderNotFound(order_id))?
             .1
@@ -763,7 +760,8 @@ async fn process_order_results(
 ) -> Result<(), BrokerError> {
     // TODO Handle cancellation after partial fill.
     while let Some(entry) = stream.next().await.transpose()? {
-        let order_id = resolve_order_id(external_order_store, &entry.external_id).await?;
+        let order_id =
+            resolve_order_id(external_order_store, &entry.external_id, entry.account).await?;
 
         if !trade_store
             .update_order_result(order_id, &entry.result)
@@ -773,7 +771,7 @@ async fn process_order_results(
         }
 
         let (order, _) = trade_store
-            .order_result(order_id)
+            .order_result(order_id, entry.account)
             .await?
             .ok_or(BrokerError::OrderNotFound(order_id))?;
         let attributes = order_attributes(&contract_store.get(order.contract_id()).await?, &order);
@@ -811,9 +809,13 @@ async fn process_order_results(
 async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
+    account: Uuid,
 ) -> Result<Uuid, BrokerError> {
     for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
-        if let Some(id) = external_order_store.resolve_id(external_id).await? {
+        if let Some(id) = external_order_store
+            .resolve_id(external_id, account)
+            .await?
+        {
             return Ok(id);
         }
 
@@ -2784,7 +2786,7 @@ mod tests {
 
             assert_eq!(
                 trade_store
-                    .order_result(order.id())
+                    .order_result(order.id(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
                     .unwrap()
@@ -3212,6 +3214,7 @@ mod tests {
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
                     external_id: "ext-1".into(),
                     result: Ok(sample_fulfillment()),
                 }));
@@ -3229,7 +3232,12 @@ mod tests {
                 Err(BrokerError::OrderResultStreamEnded),
             );
             assert_eq!(
-                trade_store.order_result(order_id).await.unwrap().unwrap().1,
+                trade_store
+                    .order_result(order_id, LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
                 Some(Ok(sample_fulfillment())),
             );
         }
@@ -3247,6 +3255,7 @@ mod tests {
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
                     external_id: "ext-2".into(),
                     result: Err("rejected".into()),
                 }));
@@ -3263,7 +3272,12 @@ mod tests {
             .unwrap_err();
 
             assert_eq!(
-                trade_store.order_result(order_id).await.unwrap().unwrap().1,
+                trade_store
+                    .order_result(order_id, LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
                 Some(Err("rejected".into())),
             );
         }
@@ -3279,6 +3293,7 @@ mod tests {
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .close_streams_after_items()
                 .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
                     external_id: "delayed".into(),
                     result: Ok(sample_fulfillment()),
                 }));
@@ -3301,7 +3316,12 @@ mod tests {
 
             assert_eq!(result, Err(BrokerError::OrderResultStreamEnded));
             assert_eq!(
-                trade_store.order_result(order_id).await.unwrap().unwrap().1,
+                trade_store
+                    .order_result(order_id, LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
                 Some(Ok(sample_fulfillment())),
             );
         }
@@ -3316,6 +3336,7 @@ mod tests {
                 TursoExternalOrderStore::new(database.clone(), timer.clone());
             let client = StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                 .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
                     external_id: "missing".into(),
                     result: Ok(sample_fulfillment()),
                 }));
@@ -3507,7 +3528,7 @@ mod tests {
                     .order_result(Uuid::now_v7(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
-                    .is_none(),
+                    .is_none()
             );
         }
 

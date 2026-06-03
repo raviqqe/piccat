@@ -2,15 +2,17 @@ use crate::external_broker_client::{
     ExternalBrokerClientError, OrderResultEntry,
     interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
 };
-use alloc::sync::Arc;
+use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{Stream, stream};
 use ibapi::{messages::Notice, orders::OrderUpdate, subscriptions::Subscription};
 use mafty::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
+use uuid::Uuid;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
+const ACCOUNT_KEY_KIND: &str = "account";
 const COMMISSION_KEY_KIND: &str = "commission";
 const EXECUTION_KEY_KIND: &str = "execution";
 const REJECT_REASON_KEY_KIND: &str = "reject_reason";
@@ -19,14 +21,21 @@ struct OrderUpdateHandler {
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
+    accounts: Arc<BTreeMap<String, Uuid>>,
 }
 
 impl OrderUpdateHandler {
-    const fn new(cache: Arc<dyn Cache + Send + Sync>, namespace: String, ttl: Duration) -> Self {
+    const fn new(
+        cache: Arc<dyn Cache + Send + Sync>,
+        namespace: String,
+        ttl: Duration,
+        accounts: Arc<BTreeMap<String, Uuid>>,
+    ) -> Self {
         Self {
             cache,
             namespace,
             ttl,
+            accounts,
         }
     }
 
@@ -45,7 +54,15 @@ impl OrderUpdateHandler {
                 );
 
                 if TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
+                    let account = self.order_account(status.order_id).await?.ok_or_else(|| {
+                        ExternalBrokerClientError::new(format!(
+                            "terminal order status without a known account for order {}: {}",
+                            status.order_id, status.status,
+                        ))
+                    })?;
+
                     Some(OrderResultEntry {
+                        account,
                         external_id: status.order_id.to_string(),
                         result: if status.status == FILLED_ORDER_STATUS {
                             Ok(Self::finalize_fulfillment(
@@ -73,6 +90,8 @@ impl OrderUpdateHandler {
                     "execution data received"
                 );
 
+                self.set_order_account(data.execution.order_id, &data.execution.account_number)
+                    .await?;
                 self.cache
                     .set(
                         &execution_key(&self.namespace, &data.execution.execution_id),
@@ -134,6 +153,8 @@ impl OrderUpdateHandler {
                     "open order"
                 );
 
+                self.set_order_account(data.order_id, &data.order.account)
+                    .await?;
                 self.cache
                     .set(
                         &reject_reason_key(&self.namespace, data.order_id),
@@ -150,6 +171,33 @@ impl OrderUpdateHandler {
                 None
             }
         })
+    }
+
+    async fn order_account(
+        &self,
+        order_id: i32,
+    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+        Ok(self
+            .cache
+            .get(&account_key(&self.namespace, order_id))
+            .await?
+            .and_then(|ib_account| self.accounts.get(&ib_account).copied()))
+    }
+
+    async fn set_order_account(
+        &self,
+        order_id: i32,
+        ib_account: &str,
+    ) -> Result<(), ExternalBrokerClientError> {
+        self.cache
+            .set(
+                &account_key(&self.namespace, order_id),
+                ib_account,
+                Some(self.ttl),
+            )
+            .await?;
+
+        Ok(())
     }
 
     async fn commissions(
@@ -229,6 +277,10 @@ fn key(parts: &[&str]) -> String {
     [KEY_NAMESPACE, parts].concat().join(":")
 }
 
+fn account_key(namespace: &str, order_id: i32) -> String {
+    key(&[namespace, ACCOUNT_KEY_KIND, &order_id.to_string()])
+}
+
 fn execution_key(namespace: &str, execution_id: &str) -> String {
     key(&[namespace, EXECUTION_KEY_KIND, execution_id])
 }
@@ -246,9 +298,13 @@ pub fn convert_order_updates(
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
+    accounts: Arc<BTreeMap<String, Uuid>>,
 ) -> impl Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send {
     stream::unfold(
-        (subscription, OrderUpdateHandler::new(cache, namespace, ttl)),
+        (
+            subscription,
+            OrderUpdateHandler::new(cache, namespace, ttl, accounts),
+        ),
         |(mut subscription, handler)| async move {
             Some((
                 loop {
@@ -277,20 +333,32 @@ mod tests {
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_NAMESPACE: &str = "live";
+    const TEST_IB_ACCOUNT: &str = "DU0000000";
+    const TEST_ACCOUNT: Uuid = Uuid::from_u128(1);
+
+    fn test_accounts() -> Arc<BTreeMap<String, Uuid>> {
+        Arc::new(BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]))
+    }
 
     fn create_handler() -> OrderUpdateHandler {
         OrderUpdateHandler::new(
             Arc::new(MemoryCache::new()),
             TEST_NAMESPACE.to_owned(),
             TEST_TTL,
+            test_accounts(),
         )
     }
 
     fn execution_update(order_id: i32, execution_id: &str) -> OrderUpdate {
+        execution_for_account(order_id, execution_id, TEST_IB_ACCOUNT)
+    }
+
+    fn execution_for_account(order_id: i32, execution_id: &str, account: &str) -> OrderUpdate {
         OrderUpdate::ExecutionData(ExecutionData {
             execution: Execution {
                 order_id,
                 execution_id: execution_id.into(),
+                account_number: account.into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -358,6 +426,7 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             OrderResultEntry {
+                account: TEST_ACCOUNT,
                 external_id: "7".into(),
                 result: Ok(OrderFulfillment::new(
                     Decimal::new(15025, 2),
@@ -371,13 +440,18 @@ mod tests {
 
     #[tokio::test]
     async fn emit_filled_result_without_commission() {
+        let handler = create_handler();
+
+        handler.handle(execution_update(8, "exec-8")).await.unwrap();
+
         assert_eq!(
-            create_handler()
+            handler
                 .handle(status_update(8, FILLED_ORDER_STATUS, 100.0, 2.0))
                 .await
                 .unwrap()
                 .unwrap(),
             OrderResultEntry {
+                account: TEST_ACCOUNT,
                 external_id: "8".into(),
                 result: Ok(OrderFulfillment::new(
                     Decimal::new(100, 0),
@@ -394,6 +468,7 @@ mod tests {
             order_id,
             order: Order {
                 order_id,
+                account: TEST_IB_ACCOUNT.to_owned(),
                 ..Default::default()
             },
             order_state: OrderState {
@@ -407,11 +482,18 @@ mod tests {
 
     #[tokio::test]
     async fn emit_failure_for_cancelled_status() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(9, "Cancelled", ""))
+            .await
+            .unwrap();
+
         let OrderResultEntry {
             external_id,
             result: fulfillment,
             ..
-        } = create_handler()
+        } = handler
             .handle(status_update(9, "Cancelled", 0.0, 0.0))
             .await
             .unwrap()
@@ -455,6 +537,10 @@ mod tests {
 
         handler
             .handle(open_order_update(18, "Cancelled", "Reason for order 18"))
+            .await
+            .unwrap();
+        handler
+            .handle(open_order_update(19, "Cancelled", ""))
             .await
             .unwrap();
 
@@ -502,7 +588,12 @@ mod tests {
     #[tokio::test]
     async fn skip_commission_without_execution() {
         let cache = Arc::new(MemoryCache::new());
-        let handler = OrderUpdateHandler::new(cache.clone(), TEST_NAMESPACE.to_owned(), TEST_TTL);
+        let handler = OrderUpdateHandler::new(
+            cache.clone(),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            test_accounts(),
+        );
 
         assert!(
             handler
@@ -576,7 +667,12 @@ mod tests {
     #[tokio::test]
     async fn keep_state_after_emission() {
         let cache = Arc::new(MemoryCache::new());
-        let handler = OrderUpdateHandler::new(cache.clone(), TEST_NAMESPACE.to_owned(), TEST_TTL);
+        let handler = OrderUpdateHandler::new(
+            cache.clone(),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            test_accounts(),
+        );
 
         handler
             .handle(execution_update(23, "exec-keep"))
@@ -619,7 +715,12 @@ mod tests {
     #[tokio::test]
     async fn store_reject_reason_in_cache() {
         let cache = Arc::new(MemoryCache::new());
-        let handler = OrderUpdateHandler::new(cache.clone(), TEST_NAMESPACE.to_owned(), TEST_TTL);
+        let handler = OrderUpdateHandler::new(
+            cache.clone(),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            test_accounts(),
+        );
 
         handler
             .handle(open_order_update(
@@ -637,6 +738,63 @@ mod tests {
                 .unwrap()
                 .as_deref(),
             Some("Margin requirement not met"),
+        );
+    }
+
+    #[tokio::test]
+    async fn tag_terminal_result_with_per_order_account() {
+        let account_a = Uuid::from_u128(10);
+        let account_b = Uuid::from_u128(20);
+        let handler = OrderUpdateHandler::new(
+            Arc::new(MemoryCache::new()),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            Arc::new(BTreeMap::from([
+                ("DU111".to_owned(), account_a),
+                ("DU222".to_owned(), account_b),
+            ])),
+        );
+
+        handler
+            .handle(execution_for_account(5, "exec-5", "DU222"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(5, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .unwrap()
+                .unwrap()
+                .account,
+            account_b,
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_terminal_result_without_known_account() {
+        assert!(
+            create_handler()
+                .handle(status_update(9, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_terminal_result_for_unmanaged_account() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_for_account(5, "exec-5", "DU999999"))
+            .await
+            .unwrap();
+
+        assert!(
+            handler
+                .handle(status_update(5, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .is_err()
         );
     }
 }

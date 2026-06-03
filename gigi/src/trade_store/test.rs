@@ -181,7 +181,11 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let (queried, _) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (queried, _) = store
+                .order_result(order.id(), PAPER_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(queried.id(), order.id());
         }
@@ -467,7 +471,11 @@ macro_rules! trade_store_tests {
                     .unwrap(),
             );
 
-            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (_, result) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(
                 result,
@@ -521,7 +529,11 @@ macro_rules! trade_store_tests {
                     .unwrap(),
             );
 
-            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (_, result) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(result, Some(Err("insufficient funds".into())));
         }
@@ -577,7 +589,11 @@ macro_rules! trade_store_tests {
                     .unwrap(),
             );
 
-            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (_, result) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(
                 result,
@@ -618,7 +634,11 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let (queried, result) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (queried, result) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(queried.id(), order.id());
             assert_eq!(result, None);
@@ -664,7 +684,11 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let (_, result) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (_, result) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(
                 result,
@@ -681,11 +705,17 @@ macro_rules! trade_store_tests {
         async fn query_order_result_not_found() {
             let (_contract_store, store) = $create_stores;
 
-            assert!(store.order_result(Uuid::now_v7()).await.unwrap().is_none());
+            assert!(
+                store
+                    .order_result(Uuid::now_v7(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
         }
 
         #[tokio::test]
-        async fn query_order_result_for_account() {
+        async fn query_order_result_by_account() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -714,7 +744,7 @@ macro_rules! trade_store_tests {
 
             assert_eq!(
                 store
-                    .order_result_for_account(order.id(), LIVE_ACCOUNT)
+                    .order_result(order.id(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
                     .unwrap()
@@ -724,7 +754,7 @@ macro_rules! trade_store_tests {
             );
             assert!(
                 store
-                    .order_result_for_account(order.id(), PAPER_ACCOUNT)
+                    .order_result(order.id(), PAPER_ACCOUNT)
                     .await
                     .unwrap()
                     .is_none(),
@@ -803,7 +833,11 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let (queried, _) = store.order_result(order.id()).await.unwrap().unwrap();
+            let (queried, _) = store
+                .order_result(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
 
             assert_eq!(queried.time_in_force(), TimeInForce::Day);
         }
