@@ -671,8 +671,12 @@ impl Broker {
     pub async fn order_result(
         &self,
         order_id: Uuid,
+        account: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, BrokerError> {
-        Ok(self.trade_store.order_result(order_id).await?)
+        Ok(self
+            .trade_store
+            .order_result_for_account(order_id, account)
+            .await?)
     }
 
     /// Returns order results.
@@ -689,7 +693,7 @@ impl Broker {
     pub async fn cancel_order(&self, order_id: Uuid, account: Uuid) -> Result<(), BrokerError> {
         if self
             .trade_store
-            .order_result(order_id)
+            .order_result_for_account(order_id, account)
             .await?
             .ok_or(BrokerError::OrderNotFound(order_id))?
             .1
@@ -3073,6 +3077,49 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fail_for_other_account() {
+            let (broker, client, ..) = create_broker().await;
+            let order = broker
+                .submit_order(
+                    &sample_order_value(),
+                    "preparing for cancellation",
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(
+                broker.cancel_order(order.id(), PAPER_ACCOUNT).await,
+                Err(BrokerError::OrderNotFound(order.id())),
+            );
+            assert!(client.cancelled_orders().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn fail_for_other_account_with_completed_order() {
+            let (broker, client, _, _, trade_store) = create_broker().await;
+            let order = broker
+                .submit_order(
+                    &sample_order_value(),
+                    "preparing for cancellation",
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap();
+
+            trade_store
+                .update_order_result(order.id(), &Err("already filled".into()))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                broker.cancel_order(order.id(), PAPER_ACCOUNT).await,
+                Err(BrokerError::OrderNotFound(order.id())),
+            );
+            assert!(client.cancelled_orders().await.is_empty());
+        }
+
+        #[tokio::test]
         async fn propagate_client_failure() {
             let (broker, _) = create_broker_with_client(Arc::new(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
@@ -3441,7 +3488,7 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .order_result(order.id())
+                    .order_result(order.id(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
                     .unwrap()
@@ -3455,7 +3502,30 @@ mod tests {
         async fn return_no_order_result_for_unknown_id() {
             let (broker, ..) = create_broker().await;
 
-            assert!(broker.order_result(Uuid::now_v7()).await.unwrap().is_none());
+            assert!(
+                broker
+                    .order_result(Uuid::now_v7(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_no_order_result_for_other_account() {
+            let (broker, _, _, _, trade_store) = create_broker().await;
+            let order = trade_store
+                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert!(
+                broker
+                    .order_result(order.id(), PAPER_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .is_none(),
+            );
         }
 
         #[tokio::test]

@@ -263,6 +263,45 @@ impl TradeStore for TursoTradeStore {
         }
     }
 
+    async fn order_result_for_account(
+        &self,
+        order_id: Uuid,
+        account: Uuid,
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
+        debug!(%order_id, %account, "fetching order result by ID for account");
+
+        let connection = self.database.connect()?;
+        let mut rows = connection
+            .query(
+                "select \
+                     orders.id, \
+                     orders.contract_id, \
+                     orders.buy, \
+                     limit_orders.price as limit_price, \
+                     orders.quantity, \
+                     orders.time_in_force, \
+                     orders.created_at, \
+                     order_fulfillments.price as fulfillment_price, \
+                     order_fulfillments.quantity as fulfillment_quantity, \
+                     order_fulfillments.commission_amount as fulfillment_commission_amount, \
+                     order_fulfillments.commission_currency \
+                         as fulfillment_commission_currency, \
+                     order_failures.message as failure_message \
+                 from orders \
+                 left join limit_orders on limit_orders.order_id = orders.id \
+                 left join order_fulfillments on order_fulfillments.order_id = orders.id \
+                 left join order_failures on order_failures.order_id = orders.id \
+                 where orders.id = ?1 and orders.account = ?2",
+                (order_id.to_string(), account.to_string()),
+            )
+            .await?;
+
+        match rows.next().await? {
+            Some(row) => Ok(Some((order_from_row(&row)?, order_result_from_row(&row)?))),
+            None => Ok(None),
+        }
+    }
+
     async fn create_order(
         &self,
         order_value: &OrderValue,

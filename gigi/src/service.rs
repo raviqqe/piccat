@@ -378,8 +378,7 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::GetOrderResultRequest>,
     ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
-        // TODO Check an account in an order.
-        account(&request)?;
+        let account = account(&request)?;
 
         Ok(Response::new(proto::GetOrderResultResponse {
             result: self
@@ -390,6 +389,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .order_id
                         .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
                         .try_into()?,
+                    account,
                 )
                 .await?
                 .map(|(order, result)| encode_order_result(order, result))
@@ -486,11 +486,15 @@ mod tests {
     const TEST_ACCOUNT: Uuid = LIVE_ACCOUNT;
 
     fn account_request<T>(message: T) -> Request<T> {
+        request_for_account(TEST_ACCOUNT, message)
+    }
+
+    fn request_for_account<T>(account: Uuid, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
         request
             .metadata_mut()
-            .insert(ACCOUNT_KEY, TEST_ACCOUNT.to_string().parse().unwrap());
+            .insert(ACCOUNT_KEY, account.to_string().parse().unwrap());
 
         request
     }
@@ -1024,6 +1028,40 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fail_cancel_for_other_account() {
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting before cancellation".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .cancel_order(request_for_account(
+                        PAPER_ACCOUNT,
+                        proto::CancelOrderRequest { order_id: order.id },
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+            assert!(stub.cancelled_orders().await.is_empty());
+        }
+
+        #[tokio::test]
         async fn propagate_cancellation_to_client() {
             let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
                 Default::default(),
@@ -1155,6 +1193,34 @@ mod tests {
                     .get_order_result(account_request(proto::GetOrderResultRequest {
                         order_id: Some(Uuid::now_v7().into()),
                     }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_absent_result_for_other_account() {
+            let service = create_default_service().await;
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            assert!(
+                service
+                    .get_order_result(request_for_account(
+                        PAPER_ACCOUNT,
+                        proto::GetOrderResultRequest { order_id: order.id },
+                    ))
                     .await
                     .unwrap()
                     .into_inner()

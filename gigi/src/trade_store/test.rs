@@ -685,6 +685,53 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn query_order_result_for_account() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "strong earnings momentum",
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .order_result_for_account(order.id(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .0
+                    .id(),
+                order.id(),
+            );
+            assert!(
+                store
+                    .order_result_for_account(order.id(), PAPER_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
         async fn query_orders_includes_sell_side() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
