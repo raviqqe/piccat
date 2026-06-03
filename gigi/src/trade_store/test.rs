@@ -47,7 +47,10 @@ macro_rules! trade_store_tests {
             assert_eq!(order.quantity(), Decimal::new(10, 0));
             assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
 
-            let orders = store.orders(before, Utc::now()).await.unwrap();
+            let orders = store
+                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
 
             assert!(orders.iter().any(|other| other.id() == order.id()));
         }
@@ -81,9 +84,60 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let orders = store.orders(before, Utc::now()).await.unwrap();
+            let orders = store
+                .orders(before, Utc::now(), PAPER_ACCOUNT)
+                .await
+                .unwrap();
 
             assert!(orders.iter().any(|other| other.id() == order.id()));
+        }
+
+        #[tokio::test]
+        async fn filter_orders_by_account() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order_value = OrderValue::new(
+                contract_id,
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(10, 0),
+                TimeInForce::FillOrKill,
+            );
+
+            let before = Utc::now();
+            let live_order = store
+                .create_order(&order_value, "live momentum", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+            let paper_order = store
+                .create_order(&order_value, "paper momentum", PAPER_ACCOUNT)
+                .await
+                .unwrap();
+
+            let live_orders = store
+                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert!(
+                live_orders
+                    .iter()
+                    .any(|order| order.id() == live_order.id())
+            );
+            assert!(
+                !live_orders
+                    .iter()
+                    .any(|order| order.id() == paper_order.id())
+            );
         }
 
         #[tokio::test]
@@ -660,7 +714,10 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let orders = store.orders(before, Utc::now()).await.unwrap();
+            let orders = store
+                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
 
             assert!(
                 orders

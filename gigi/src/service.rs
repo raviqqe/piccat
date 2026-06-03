@@ -5,13 +5,12 @@ mod error;
 use crate::{
     Broker,
     conversion::{decode_currency, decode_tick_type, encode_order_result},
+    metadata::ACCOUNT_KEY,
     proto,
 };
 use mafty::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
-
-const ACCOUNT_METADATA_KEY: &str = "account";
 
 /// A broker service.
 pub struct BrokerService {
@@ -28,7 +27,7 @@ impl BrokerService {
 fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
     request
         .metadata()
-        .get(ACCOUNT_METADATA_KEY)
+        .get(ACCOUNT_KEY)
         .ok_or_else(|| Status::invalid_argument("missing account metadata"))?
         .to_str()
         .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))?
@@ -489,12 +488,47 @@ mod tests {
     fn account_request<T>(message: T) -> Request<T> {
         let mut request = Request::new(message);
 
-        request.metadata_mut().insert(
-            ACCOUNT_METADATA_KEY,
-            TEST_ACCOUNT.to_string().parse().unwrap(),
-        );
+        request
+            .metadata_mut()
+            .insert(ACCOUNT_KEY, TEST_ACCOUNT.to_string().parse().unwrap());
 
         request
+    }
+
+    mod account {
+        use super::*;
+
+        #[test]
+        fn parse_account() {
+            assert_eq!(
+                account(&account_request(proto::IsPaperRequest {})).unwrap(),
+                TEST_ACCOUNT,
+            );
+        }
+
+        #[test]
+        fn reject_missing_account() {
+            assert_eq!(
+                account(&Request::new(proto::IsPaperRequest {}))
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[test]
+        fn reject_malformed_account() {
+            let mut request = Request::new(proto::IsPaperRequest {});
+
+            request
+                .metadata_mut()
+                .insert(ACCOUNT_KEY, "not-a-uuid".parse().unwrap());
+
+            assert_eq!(
+                account(&request).unwrap_err().code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
     }
 
     mod paper {
