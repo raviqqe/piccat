@@ -77,7 +77,8 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
         debug!(external_id, "looking up external order id");
 
         sqlx::query(
-            "select order_id from external_orders where external_id = $1 \
+            "select order_id from external_orders \
+             where external_id = $1 \
              order by created_at desc limit 1",
         )
         .bind(external_id)

@@ -172,8 +172,9 @@ impl TradeStore for TursoTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        debug!(%from, %to, "fetching concluded order results");
+        debug!(%from, %to, %account, "fetching concluded order results");
 
         let connection = self.database.connect()?;
         let mut rows = connection
@@ -196,10 +197,15 @@ impl TradeStore for TursoTradeStore {
                  left join limit_orders on limit_orders.order_id = orders.id \
                  left join order_fulfillments on order_fulfillments.order_id = orders.id \
                  left join order_failures on order_failures.order_id = orders.id \
-                 where order_fulfillments.created_at between ?1 and ?2 \
-                    or order_failures.created_at between ?1 and ?2 \
+                 where (order_fulfillments.created_at between ?1 and ?2 \
+                    or order_failures.created_at between ?1 and ?2) \
+                    and orders.account = ?3 \
                  order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
-                (format_timestamp(from), format_timestamp(to)),
+                (
+                    format_timestamp(from),
+                    format_timestamp(to),
+                    account.to_string(),
+                ),
             )
             .await?;
 
@@ -256,8 +262,9 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
+        account: Uuid,
     ) -> Result<Order, StoreError> {
-        debug!(contract_id = %order_value.contract_id(), "creating order");
+        debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
         let order = Order::restore(
             Uuid::now_v7(),
@@ -275,14 +282,15 @@ impl TradeStore for TursoTradeStore {
         transaction
             .execute(
                 "insert into orders \
-                     (id, contract_id, buy, quantity, time_in_force, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6)",
+                     (id, contract_id, buy, quantity, time_in_force, account, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 (
                     order.id().to_string(),
                     i64::from(order.contract_id().value()),
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
                     order.time_in_force().to_string(),
+                    account.to_string(),
                     format_timestamp(order.created_at()),
                 ),
             )

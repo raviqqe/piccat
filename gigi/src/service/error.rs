@@ -4,7 +4,8 @@ use tonic::Status;
 impl From<BrokerError> for Status {
     fn from(error: BrokerError) -> Self {
         match error {
-            BrokerError::ContractNewsNotSubscribed(_)
+            BrokerError::AccountNotFound(_)
+            | BrokerError::ContractNewsNotSubscribed(_)
             | BrokerError::ContractNotSubscribed(_)
             | BrokerError::ExternalOrderNotFound(_)
             | BrokerError::OrderNotFound(_) => Self::not_found(error.to_string()),
@@ -75,6 +76,13 @@ mod tests {
         let status = Status::from(BrokerError::OrderAlreadyCompleted(Uuid::now_v7()));
 
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+    }
+
+    #[test]
+    fn map_account_not_found_to_not_found() {
+        let status = Status::from(BrokerError::AccountNotFound(Uuid::now_v7()));
+
+        assert_eq!(status.code(), tonic::Code::NotFound);
     }
 
     #[test]

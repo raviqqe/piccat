@@ -11,9 +11,12 @@ use mafty::{
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
+use uuid::Uuid;
 
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
+pub const LIVE_ACCOUNT: Uuid = Uuid::from_u128(1);
+pub const PAPER_ACCOUNT: Uuid = Uuid::from_u128(2);
 
 pub fn sample_time() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -98,9 +101,11 @@ pub async fn create_service(
 }
 
 pub async fn create_default_service() -> BrokerService {
-    create_service(Arc::new(
-        StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]).with_paper(),
-    ))
+    create_service(Arc::new(StubExternalBrokerClient::new(
+        Default::default(),
+        Default::default(),
+        vec![],
+    )))
     .await
     .0
 }

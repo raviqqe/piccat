@@ -9,6 +9,9 @@ use crate::{
 };
 use mafty::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
+use uuid::Uuid;
+
+const ACCOUNT_METADATA_KEY: &str = "account";
 
 /// A broker service.
 pub struct BrokerService {
@@ -22,14 +25,25 @@ impl BrokerService {
     }
 }
 
+fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
+    request
+        .metadata()
+        .get(ACCOUNT_METADATA_KEY)
+        .ok_or_else(|| Status::invalid_argument("missing account metadata"))?
+        .to_str()
+        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))?
+        .parse()
+        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))
+}
+
 #[async_trait]
 impl proto::broker_server::Broker for BrokerService {
     async fn is_paper(
         &self,
-        _request: Request<proto::IsPaperRequest>,
+        request: Request<proto::IsPaperRequest>,
     ) -> Result<Response<proto::IsPaperResponse>, Status> {
         Ok(Response::new(proto::IsPaperResponse {
-            paper: self.broker.paper(),
+            paper: self.broker.is_paper(account(&request)?)?,
         }))
     }
 
@@ -247,10 +261,15 @@ impl proto::broker_server::Broker for BrokerService {
 
     async fn get_portfolio(
         &self,
-        _request: Request<proto::GetPortfolioRequest>,
+        request: Request<proto::GetPortfolioRequest>,
     ) -> Result<Response<proto::GetPortfolioResponse>, Status> {
         Ok(Response::new(proto::GetPortfolioResponse {
-            portfolio: Some(self.broker.portfolio().await?.try_into()?),
+            portfolio: Some(
+                self.broker
+                    .portfolio(account(&request)?)
+                    .await?
+                    .try_into()?,
+            ),
         }))
     }
 
@@ -335,6 +354,7 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::SubmitOrderRequest>,
     ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
+        let account = account(&request)?;
         let request = request.into_inner();
 
         Ok(Response::new(proto::SubmitOrderResponse {
@@ -347,6 +367,7 @@ impl proto::broker_server::Broker for BrokerService {
                                 .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
                         )?,
                         &request.rationale,
+                        account,
                     )
                     .await?
                     .try_into()?,
@@ -358,6 +379,9 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::GetOrderResultRequest>,
     ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
+        // TODO Check an account in an order.
+        account(&request)?;
+
         Ok(Response::new(proto::GetOrderResultResponse {
             result: self
                 .broker
@@ -378,6 +402,7 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::ListOrderResultsRequest>,
     ) -> Result<Response<proto::ListOrderResultsResponse>, Status> {
+        let account = account(&request)?;
         let request = request.into_inner();
 
         Ok(Response::new(proto::ListOrderResultsResponse {
@@ -392,6 +417,7 @@ impl proto::broker_server::Broker for BrokerService {
                         .to
                         .ok_or_else(|| Status::invalid_argument("missing field: to"))?
                         .try_into()?,
+                    account,
                 )
                 .await?
                 .into_iter()
@@ -404,6 +430,8 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::CancelOrderRequest>,
     ) -> Result<Response<proto::CancelOrderResponse>, Status> {
+        let account = account(&request)?;
+
         self.broker
             .cancel_order(
                 request
@@ -411,6 +439,7 @@ impl proto::broker_server::Broker for BrokerService {
                     .order_id
                     .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
                     .try_into()?,
+                account,
             )
             .await?;
 
@@ -421,15 +450,20 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::AnalyzeOrderRequest>,
     ) -> Result<Response<proto::AnalyzeOrderResponse>, Status> {
+        let account = account(&request)?;
+
         Ok(Response::new(proto::AnalyzeOrderResponse {
             analysis: Some(
                 self.broker
-                    .analyze_order(&OrderValue::try_from(
-                        request
-                            .into_inner()
-                            .order
-                            .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
-                    )?)
+                    .analyze_order(
+                        &OrderValue::try_from(
+                            request
+                                .into_inner()
+                                .order
+                                .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
+                        )?,
+                        account,
+                    )
                     .await?
                     .try_into()?,
             ),
@@ -450,16 +484,33 @@ mod tests {
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
+    const TEST_ACCOUNT: Uuid = LIVE_ACCOUNT;
+
+    fn account_request<T>(message: T) -> Request<T> {
+        let mut request = Request::new(message);
+
+        request.metadata_mut().insert(
+            ACCOUNT_METADATA_KEY,
+            TEST_ACCOUNT.to_string().parse().unwrap(),
+        );
+
+        request
+    }
+
     mod paper {
         use super::*;
 
         #[tokio::test]
         async fn return_true_for_paper_account() {
-            let service = create_default_service().await;
+            let (service, _) = create_service(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_paper_account(TEST_ACCOUNT),
+            ))
+            .await;
 
             assert!(
                 service
-                    .is_paper(Request::new(proto::IsPaperRequest {}))
+                    .is_paper(account_request(proto::IsPaperRequest {}))
                     .await
                     .unwrap()
                     .into_inner()
@@ -858,7 +909,7 @@ mod tests {
             .await;
 
             let portfolio = service
-                .get_portfolio(Request::new(proto::GetPortfolioRequest {}))
+                .get_portfolio(account_request(proto::GetPortfolioRequest {}))
                 .await
                 .unwrap()
                 .into_inner()
@@ -884,7 +935,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_portfolio(Request::new(proto::GetPortfolioRequest {}))
+                    .get_portfolio(account_request(proto::GetPortfolioRequest {}))
                     .await
                     .unwrap()
                     .into_inner()
@@ -910,7 +961,7 @@ mod tests {
             .await;
 
             let response = service
-                .submit_order(Request::new(proto::SubmitOrderRequest {
+                .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting a sample order".into(),
                 }))
@@ -928,7 +979,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .cancel_order(Request::new(proto::CancelOrderRequest {
+                    .cancel_order(account_request(proto::CancelOrderRequest {
                         order_id: Some(Uuid::now_v7().into()),
                     }))
                     .await
@@ -948,7 +999,7 @@ mod tests {
             .await;
 
             let order = service
-                .submit_order(Request::new(proto::SubmitOrderRequest {
+                .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting before cancellation".into(),
                 }))
@@ -959,7 +1010,7 @@ mod tests {
                 .unwrap();
 
             service
-                .cancel_order(Request::new(proto::CancelOrderRequest {
+                .cancel_order(account_request(proto::CancelOrderRequest {
                     order_id: order.id,
                 }))
                 .await
@@ -977,7 +1028,7 @@ mod tests {
             .await;
 
             let analysis = service
-                .analyze_order(Request::new(proto::AnalyzeOrderRequest {
+                .analyze_order(account_request(proto::AnalyzeOrderRequest {
                     order: Some(proto::OrderValue {
                         contract_id: Some(sample_contract_id()),
                         side: proto::OrderSide::Buy as i32,
@@ -1004,7 +1055,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .analyze_order(Request::new(proto::AnalyzeOrderRequest {
+                    .analyze_order(account_request(proto::AnalyzeOrderRequest {
                         order: Some(proto::OrderValue {
                             contract_id: Some(sample_contract_id()),
                             side: 0,
@@ -1037,7 +1088,7 @@ mod tests {
         async fn return_pending_result_for_submitted_order() {
             let service = create_default_service().await;
             let order = service
-                .submit_order(Request::new(proto::SubmitOrderRequest {
+                .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
                 }))
@@ -1048,7 +1099,7 @@ mod tests {
                 .unwrap();
 
             let result = service
-                .get_order_result(Request::new(proto::GetOrderResultRequest {
+                .get_order_result(account_request(proto::GetOrderResultRequest {
                     order_id: order.id.clone(),
                 }))
                 .await
@@ -1067,7 +1118,7 @@ mod tests {
 
             assert!(
                 service
-                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
                         order_id: Some(Uuid::now_v7().into()),
                     }))
                     .await
@@ -1084,7 +1135,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
                         order_id: None,
                     }))
                     .await
@@ -1104,7 +1155,7 @@ mod tests {
             .await;
             let service = BrokerService::new(broker);
             let order = service
-                .submit_order(Request::new(proto::SubmitOrderRequest {
+                .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
                 }))
@@ -1124,7 +1175,7 @@ mod tests {
 
             assert!(matches!(
                 service
-                    .get_order_result(Request::new(proto::GetOrderResultRequest {
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
                         order_id: order.id,
                     }))
                     .await
@@ -1143,7 +1194,7 @@ mod tests {
 
             assert!(
                 service
-                    .list_order_results(Request::new(proto::ListOrderResultsRequest {
+                    .list_order_results(account_request(proto::ListOrderResultsRequest {
                         from: Some(sample_time().try_into().unwrap()),
                         to: Some(Utc::now().try_into().unwrap()),
                     }))
@@ -1161,7 +1212,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_order_results(Request::new(proto::ListOrderResultsRequest {
+                    .list_order_results(account_request(proto::ListOrderResultsRequest {
                         from: None,
                         to: Some(Utc::now().try_into().unwrap()),
                     }))

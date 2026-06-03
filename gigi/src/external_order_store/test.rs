@@ -1,6 +1,6 @@
 macro_rules! external_order_store_tests {
     ($create_stores:expr) => {
-        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, trade_store::TradeStore};
+        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::LIVE_ACCOUNT, trade_store::TradeStore};
         use mafty::{BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce};
         use rust_decimal::Decimal;
         use serde_json::json;
@@ -29,6 +29,7 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    LIVE_ACCOUNT,
                 )
                 .await
                 .unwrap();
@@ -74,6 +75,7 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "intraday momentum",
+                    LIVE_ACCOUNT,
                 )
                 .await
                 .unwrap();
@@ -90,7 +92,10 @@ macro_rules! external_order_store_tests {
                 .await
                 .unwrap();
 
-            assert_eq!(store.resolve_id("ext-2").await.unwrap(), Some(order.id()));
+            assert_eq!(
+                store.resolve_id("ext-2").await.unwrap(),
+                Some(order.id()),
+            );
         }
 
         #[tokio::test]

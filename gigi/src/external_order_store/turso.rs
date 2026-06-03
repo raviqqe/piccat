@@ -78,7 +78,8 @@ impl ExternalOrderStore for TursoExternalOrderStore {
         let connection = self.database.connect()?;
         let mut rows = connection
             .query(
-                "select order_id from external_orders where external_id = ?1 \
+                "select order_id from external_orders \
+                 where external_id = ?1 \
                  order by created_at desc limit 1",
                 [external_id.to_owned()],
             )
