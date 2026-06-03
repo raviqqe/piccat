@@ -51,12 +51,6 @@ pub trait TradeStore {
     async fn order_result(
         &self,
         order_id: Uuid,
-    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
-
-    /// Returns an order and its result for an account.
-    async fn order_result_for_account(
-        &self,
-        order_id: Uuid,
         account: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 

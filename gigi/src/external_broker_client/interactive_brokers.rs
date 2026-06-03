@@ -562,6 +562,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError> {
         debug!("subscribing to order updates");
 
+        let accounts = Arc::new(
+            self.connections
+                .iter()
+                .map(|(account, connection)| (connection.ib_account.clone(), *account))
+                .collect::<BTreeMap<_, _>>(),
+        );
+
         let mut streams = vec![];
 
         for (client, namespace) in once((&self.live_client, "live"))
@@ -572,6 +579,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                 self.cache.clone(),
                 namespace.into(),
                 ORDER_UPDATE_STATE_TTL,
+                accounts.clone(),
             )));
         }
 

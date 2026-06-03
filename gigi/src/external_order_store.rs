@@ -28,5 +28,9 @@ pub trait ExternalOrderStore {
     async fn get(&self, order_id: Uuid) -> Result<Option<ExternalOrder>, StoreError>;
 
     /// Resolves an order ID by an external ID.
-    async fn resolve_id(&self, external_id: &str) -> Result<Option<Uuid>, StoreError>;
+    async fn resolve_id(
+        &self,
+        external_id: &str,
+        account: Uuid,
+    ) -> Result<Option<Uuid>, StoreError>;
 }

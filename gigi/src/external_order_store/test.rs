@@ -1,6 +1,6 @@
 macro_rules! external_order_store_tests {
     ($create_stores:expr) => {
-        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::LIVE_ACCOUNT, trade_store::TradeStore};
+        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::{LIVE_ACCOUNT, PAPER_ACCOUNT}, trade_store::TradeStore};
         use mafty::{BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce};
         use rust_decimal::Decimal;
         use serde_json::json;
@@ -93,7 +93,7 @@ macro_rules! external_order_store_tests {
                 .unwrap();
 
             assert_eq!(
-                store.resolve_id("ext-2").await.unwrap(),
+                store.resolve_id("ext-2", LIVE_ACCOUNT).await.unwrap(),
                 Some(order.id()),
             );
         }
@@ -102,7 +102,100 @@ macro_rules! external_order_store_tests {
         async fn return_none_when_resolving_unknown_external_id() {
             let (_contract_store, _trade_store, store) = $create_stores;
 
-            assert!(store.resolve_id("missing").await.unwrap().is_none());
+            assert!(store.resolve_id("missing", LIVE_ACCOUNT).await.unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn disambiguate_resolution_by_account() {
+            let (contract_store, trade_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order_value = OrderValue::new(
+                contract_id,
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(10, 0),
+                TimeInForce::FillOrKill,
+            );
+
+            let live_order = trade_store
+                .create_order(&order_value, "live momentum", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+            let paper_order = trade_store
+                .create_order(&order_value, "paper momentum", PAPER_ACCOUNT)
+                .await
+                .unwrap();
+
+            for order_id in [live_order.id(), paper_order.id()] {
+                store
+                    .create(
+                        order_id,
+                        &ExternalOrder::new(
+                            "42".into(),
+                            BrokerKind::InteractiveBrokers,
+                            json!({}),
+                        ),
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            assert_eq!(
+                store.resolve_id("42", LIVE_ACCOUNT).await.unwrap(),
+                Some(live_order.id()),
+            );
+            assert_eq!(
+                store.resolve_id("42", PAPER_ACCOUNT).await.unwrap(),
+                Some(paper_order.id()),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_none_when_account_mismatches() {
+            let (contract_store, trade_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            let order = trade_store
+                .create_order(
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "live only",
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap();
+
+            store
+                .create(
+                    order.id(),
+                    &ExternalOrder::new("7".into(), BrokerKind::InteractiveBrokers, json!({})),
+                )
+                .await
+                .unwrap();
+
+            assert!(store.resolve_id("7", PAPER_ACCOUNT).await.unwrap().is_none());
         }
     };
 }
