@@ -14,6 +14,7 @@ mod conversion;
 mod external_broker_client;
 mod external_order_store;
 mod grpc_broker_client;
+mod metadata;
 mod metrics;
 mod news_store;
 #[cfg(all(test, feature = "postgres-test"))]

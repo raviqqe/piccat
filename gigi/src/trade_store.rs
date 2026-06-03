@@ -32,11 +32,11 @@ pub trait TradeStore {
     ) -> Result<bool, StoreError>;
 
     /// Returns orders within a time range.
-    // TODO Filter orders by an account.
     async fn orders(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<Order>, StoreError>;
 
     /// Returns order results within a time range.

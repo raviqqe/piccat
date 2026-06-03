@@ -3,6 +3,7 @@
 use crate::{
     BrokerClient, ClientError,
     conversion::{DecodeError, decode_completed_order_result, decode_order_result},
+    metadata::ACCOUNT_KEY,
     proto,
 };
 use alloc::collections::BTreeSet;
@@ -20,8 +21,6 @@ use tonic::{
 };
 use uuid::Uuid;
 
-const ACCOUNT_METADATA_KEY: &str = "account";
-
 /// An account interceptor.
 #[derive(Clone, Debug)]
 pub struct AccountInterceptor {
@@ -32,7 +31,7 @@ impl Interceptor for AccountInterceptor {
     fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
         request
             .metadata_mut()
-            .insert(ACCOUNT_METADATA_KEY, self.account.clone());
+            .insert(ACCOUNT_KEY, self.account.clone());
 
         Ok(request)
     }

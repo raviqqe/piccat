@@ -132,8 +132,9 @@ impl TradeStore for PostgresTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<Order>, StoreError> {
-        debug!(%from, %to, "fetching orders");
+        debug!(%from, %to, %account, "fetching orders");
 
         sqlx::query(
             "select orders.id, orders.contract_id, orders.buy, \
@@ -141,11 +142,12 @@ impl TradeStore for PostgresTradeStore {
              orders.time_in_force::text, orders.created_at \
              from orders \
              left join limit_orders on limit_orders.order_id = orders.id \
-             where orders.created_at between $1 and $2 \
+             where orders.created_at between $1 and $2 and orders.account = $3 \
              order by orders.created_at",
         )
         .bind(from)
         .bind(to)
+        .bind(account)
         .fetch_all(&self.pool)
         .await?
         .iter()

@@ -142,8 +142,9 @@ impl TradeStore for TursoTradeStore {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        account: Uuid,
     ) -> Result<Vec<Order>, StoreError> {
-        debug!(%from, %to, "fetching orders");
+        debug!(%from, %to, %account, "fetching orders");
 
         let connection = self.database.connect()?;
         let mut rows = connection
@@ -153,9 +154,13 @@ impl TradeStore for TursoTradeStore {
                      orders.time_in_force, orders.created_at \
                  from orders \
                  left join limit_orders on limit_orders.order_id = orders.id \
-                 where orders.created_at between ?1 and ?2 \
+                 where orders.created_at between ?1 and ?2 and orders.account = ?3 \
                  order by orders.created_at",
-                (format_timestamp(from), format_timestamp(to)),
+                (
+                    format_timestamp(from),
+                    format_timestamp(to),
+                    account.to_string(),
+                ),
             )
             .await?;
 
