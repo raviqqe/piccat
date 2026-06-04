@@ -109,7 +109,16 @@ macro_rules! memory_store_tests {
             store.create("alpha", "older", "value").await.unwrap();
             store.create("alpha", "newer", "value").await.unwrap();
 
-            assert_eq!(store.keys("alpha").await.unwrap(), ["newer", "older"]);
+            assert_eq!(
+                store
+                    .keys("alpha")
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|memory_key| memory_key.key())
+                    .collect::<Vec<_>>(),
+                ["newer", "older"],
+            );
         }
 
         #[tokio::test]
@@ -119,7 +128,16 @@ macro_rules! memory_store_tests {
             store.create("alpha", "mine", "value").await.unwrap();
             store.create("beta", "yours", "value").await.unwrap();
 
-            assert_eq!(store.keys("alpha").await.unwrap(), ["mine"]);
+            assert_eq!(
+                store
+                    .keys("alpha")
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|memory_key| memory_key.key())
+                    .collect::<Vec<_>>(),
+                ["mine"],
+            );
         }
 
         #[tokio::test]
@@ -130,7 +148,16 @@ macro_rules! memory_store_tests {
             store.create("alpha", "removed", "value").await.unwrap();
             store.delete("alpha", "removed").await.unwrap();
 
-            assert_eq!(store.keys("alpha").await.unwrap(), ["kept"]);
+            assert_eq!(
+                store
+                    .keys("alpha")
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|memory_key| memory_key.key())
+                    .collect::<Vec<_>>(),
+                ["kept"],
+            );
         }
 
         #[tokio::test]

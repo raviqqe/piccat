@@ -1,7 +1,7 @@
 //! A Turso memory store.
 
 use super::MemoryStore;
-use crate::Memory;
+use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use mafty::{
@@ -87,12 +87,12 @@ impl MemoryStore for TursoMemoryStore {
         Ok(memories)
     }
 
-    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError> {
+    async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
-                "select key from memories \
+                "select key, created_at from memories \
                  where agent = ?1 and deleted_at is null \
                  order by created_at desc, id desc",
                 [agent.to_owned()],
@@ -102,7 +102,7 @@ impl MemoryStore for TursoMemoryStore {
         let mut keys = vec![];
 
         while let Some(row) = rows.next().await? {
-            keys.push(text_column(&row, 0)?);
+            keys.push(row.try_into()?);
         }
 
         Ok(keys)
@@ -149,6 +149,17 @@ impl TryFrom<Row> for Memory {
             text_column(&row, 0)?,
             text_column(&row, 1)?,
             parse_timestamp(&text_column(&row, 2)?)?,
+        ))
+    }
+}
+
+impl TryFrom<Row> for MemoryKey {
+    type Error = StoreError;
+
+    fn try_from(row: Row) -> Result<Self, Self::Error> {
+        Ok(Self::restore(
+            text_column(&row, 0)?,
+            parse_timestamp(&text_column(&row, 1)?)?,
         ))
     }
 }

@@ -35,7 +35,7 @@ pub use self::{
     chat_store::{ChatStore, TursoChatStore},
     default_topology::default_topology,
     error::Error,
-    memory::Memory,
+    memory::{Memory, MemoryKey},
     memory_store::{MemoryStore, TursoMemoryStore},
     portfolio_monitor::PortfolioMonitor,
     prompt::{

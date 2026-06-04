@@ -1,7 +1,7 @@
 //! A tool output.
 
 use super::{ToolError, ToolInput};
-use crate::{ChatMessage, Memory};
+use crate::{ChatMessage, Memory, MemoryKey};
 use alloc::collections::BTreeMap;
 use mafty::{
     Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
@@ -43,7 +43,7 @@ pub enum ToolOutput {
     /// A memory deletion.
     MemoryDeletionCommand(Result<(), ToolError>),
     /// A list of memory keys.
-    MemoryKeyListQuery(Result<Vec<String>, ToolError>),
+    MemoryKeyListQuery(Result<Vec<MemoryKey>, ToolError>),
     /// A recalled memory.
     MemoryRecallQuery(Result<Option<Box<Memory>>, ToolError>),
     /// Recent news article headlines.

@@ -85,7 +85,7 @@ You have access to the following tools to observe market state and take actions.
 
 - **`memory_creation_command`**: Create or replace a memory identified by a free-form `key` and a `value`. Calling this again with the same key replaces the prior value (the previous version is soft-deleted for audit). Use short, stable, snake_case keys and reuse keys you have already established (discoverable via `memory_key_list_query`) rather than introducing parallel near-duplicates.
 - **`memory_deletion_command`**: Delete a memory by its `key`. Deletions are stored as a soft delete: the row is preserved for audit but no longer surfaces in recalls or key listings. Deleting an unknown or already-deleted key is a silent no-op.
-- **`memory_key_list_query`**: List active memory keys, newest first. Use this to discover the keys available before recalling specific memories.
+- **`memory_key_list_query`**: List active memory keys with their creation times, newest first. Use this to discover the keys available before recalling specific memories.
 - **`memory_recall_query`**: Retrieve a single memory by its `key`. Returns the memory if it exists and has not been deleted, or null otherwise.
 
 ### Chat tools

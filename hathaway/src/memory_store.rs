@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresMemoryStore;
 pub use self::turso::TursoMemoryStore;
-use crate::Memory;
+use crate::{Memory, MemoryKey};
 use async_trait::async_trait;
 use mafty::store::StoreError;
 
@@ -23,7 +23,7 @@ pub trait MemoryStore {
     async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError>;
 
     /// Lists memory keys.
-    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError>;
+    async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError>;
 
     /// Returns a memory.
     async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError>;
