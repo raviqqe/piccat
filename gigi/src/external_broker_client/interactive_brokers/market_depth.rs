@@ -13,9 +13,9 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
     Box::pin(stream::unfold(
         subscription,
         |mut subscription| async move {
-            loop {
-                break Some((
-                    match subscription.next().await? {
+            Some((
+                loop {
+                    break match subscription.next().await? {
                         Ok(SubscriptionItem::Data(depths)) => convert_depths(depths),
                         Ok(SubscriptionItem::Notice(notice)) => {
                             match process_notice(&notice, "market depth") {
@@ -24,10 +24,10 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
                             }
                         }
                         Err(error) => Err(error.into()),
-                    },
-                    subscription,
-                ));
-            }
+                    };
+                },
+                subscription,
+            ))
         },
     ))
 }

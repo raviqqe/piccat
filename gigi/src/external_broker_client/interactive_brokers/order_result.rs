@@ -1,13 +1,12 @@
 use crate::external_broker_client::{
-    ExternalBrokerClientError, OrderResultEntry,
-    interactive_brokers::{FILLED_ORDER_STATUS, TERMINAL_ORDER_STATUSES},
+    ExternalBrokerClientError, OrderResultEntry, interactive_brokers::TERMINAL_ORDER_STATUSES,
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Notice,
-    orders::OrderUpdate,
+    orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{Cache, Currency, OrderFulfillment};
@@ -57,7 +56,7 @@ impl OrderUpdateHandler {
                     "order update status",
                 );
 
-                if TERMINAL_ORDER_STATUSES.contains(&status.status.as_str()) {
+                if TERMINAL_ORDER_STATUSES.contains(&status.status) {
                     let account = self.order_account(status.order_id).await?.ok_or_else(|| {
                         ExternalBrokerClientError::new(format!(
                             "terminal order status without a known account for order {}: {}",
@@ -68,10 +67,18 @@ impl OrderUpdateHandler {
                     Some(OrderResultEntry {
                         account,
                         external_id: status.order_id.to_string(),
-                        result: if status.status.as_str() == FILLED_ORDER_STATUS {
+                        result: if status.status == OrderStatusKind::Filled {
                             Ok(Self::finalize_fulfillment(
                                 status.order_id,
-                                status.average_fill_price.unwrap_or_default().try_into()?,
+                                status
+                                    .average_fill_price
+                                    .ok_or_else(|| {
+                                        ExternalBrokerClientError::new(format!(
+                                            "filled order {} reported with no average fill price",
+                                            status.order_id,
+                                        ))
+                                    })?
+                                    .try_into()?,
                                 status.filled.try_into()?,
                                 self.commissions(status.order_id).await?,
                             )?)
@@ -379,13 +386,13 @@ mod tests {
 
     fn status_update(
         order_id: i32,
-        status: &str,
+        status: OrderStatusKind,
         average_fill_price: f64,
         filled: f64,
     ) -> OrderUpdate {
         OrderUpdate::OrderStatus(OrderStatus {
             order_id,
-            status: status.parse().unwrap(),
+            status,
             average_fill_price: Some(average_fill_price),
             filled,
             ..Default::default()
@@ -396,7 +403,7 @@ mod tests {
     async fn skip_non_terminal_status() {
         assert!(
             create_handler()
-                .handle(status_update(1, "Submitted", 0.0, 0.0))
+                .handle(status_update(1, OrderStatusKind::Submitted, 0.0, 0.0))
                 .await
                 .unwrap()
                 .is_none()
@@ -424,7 +431,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(7, FILLED_ORDER_STATUS, 150.25, 4.0))
+                .handle(status_update(7, OrderStatusKind::Filled, 150.25, 4.0))
                 .await
                 .unwrap()
                 .unwrap(),
@@ -449,7 +456,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(8, FILLED_ORDER_STATUS, 100.0, 2.0))
+                .handle(status_update(8, OrderStatusKind::Filled, 100.0, 2.0))
                 .await
                 .unwrap()
                 .unwrap(),
@@ -466,7 +473,11 @@ mod tests {
         );
     }
 
-    fn open_order_update(order_id: i32, status: &str, reject_reason: &str) -> OrderUpdate {
+    fn open_order_update(
+        order_id: i32,
+        status: OrderStatusKind,
+        reject_reason: &str,
+    ) -> OrderUpdate {
         OrderUpdate::OpenOrder(OrderData {
             order_id,
             order: Order {
@@ -475,7 +486,7 @@ mod tests {
                 ..Default::default()
             },
             order_state: OrderState {
-                status: status.parse().unwrap(),
+                status,
                 reject_reason: reject_reason.into(),
                 ..Default::default()
             },
@@ -488,7 +499,7 @@ mod tests {
         let handler = create_handler();
 
         handler
-            .handle(open_order_update(9, "Cancelled", ""))
+            .handle(open_order_update(9, OrderStatusKind::Cancelled, ""))
             .await
             .unwrap();
 
@@ -497,7 +508,7 @@ mod tests {
             result: fulfillment,
             ..
         } = handler
-            .handle(status_update(9, "Cancelled", 0.0, 0.0))
+            .handle(status_update(9, OrderStatusKind::Cancelled, 0.0, 0.0))
             .await
             .unwrap()
             .unwrap();
@@ -513,7 +524,7 @@ mod tests {
         handler
             .handle(open_order_update(
                 16,
-                "Cancelled",
+                OrderStatusKind::Cancelled,
                 "Margin requirement not met",
             ))
             .await
@@ -523,7 +534,7 @@ mod tests {
             result: fulfillment,
             ..
         } = handler
-            .handle(status_update(16, "Cancelled", 0.0, 0.0))
+            .handle(status_update(16, OrderStatusKind::Cancelled, 0.0, 0.0))
             .await
             .unwrap()
             .unwrap();
@@ -539,11 +550,15 @@ mod tests {
         let handler = create_handler();
 
         handler
-            .handle(open_order_update(18, "Cancelled", "Reason for order 18"))
+            .handle(open_order_update(
+                18,
+                OrderStatusKind::Cancelled,
+                "Reason for order 18",
+            ))
             .await
             .unwrap();
         handler
-            .handle(open_order_update(19, "Cancelled", ""))
+            .handle(open_order_update(19, OrderStatusKind::Cancelled, ""))
             .await
             .unwrap();
 
@@ -551,7 +566,7 @@ mod tests {
             result: fulfillment,
             ..
         } = handler
-            .handle(status_update(19, "Cancelled", 0.0, 0.0))
+            .handle(status_update(19, OrderStatusKind::Cancelled, 0.0, 0.0))
             .await
             .unwrap()
             .unwrap();
@@ -581,7 +596,7 @@ mod tests {
             .unwrap();
 
         let error = handler
-            .handle(status_update(10, FILLED_ORDER_STATUS, 100.0, 1.0))
+            .handle(status_update(10, OrderStatusKind::Filled, 100.0, 1.0))
             .await
             .unwrap_err();
 
@@ -629,7 +644,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(20, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(20, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .unwrap()
                 .unwrap()
@@ -653,7 +668,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(20, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(20, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .unwrap()
                 .unwrap()
@@ -686,7 +701,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(11, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(11, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .unwrap()
                 .unwrap()
@@ -719,7 +734,7 @@ mod tests {
             .await
             .unwrap();
         handler
-            .handle(status_update(23, FILLED_ORDER_STATUS, 50.0, 1.0))
+            .handle(status_update(23, OrderStatusKind::Filled, 50.0, 1.0))
             .await
             .unwrap();
 
@@ -761,7 +776,7 @@ mod tests {
         handler
             .handle(open_order_update(
                 40,
-                "Cancelled",
+                OrderStatusKind::Cancelled,
                 "Margin requirement not met",
             ))
             .await
@@ -798,7 +813,7 @@ mod tests {
 
         assert_eq!(
             handler
-                .handle(status_update(5, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(5, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .unwrap()
                 .unwrap()
@@ -811,7 +826,7 @@ mod tests {
     async fn fail_terminal_result_without_known_account() {
         assert!(
             create_handler()
-                .handle(status_update(9, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(9, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .is_err()
         );
@@ -828,9 +843,32 @@ mod tests {
 
         assert!(
             handler
-                .handle(status_update(5, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .handle(status_update(5, OrderStatusKind::Filled, 100.0, 1.0))
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn fail_filled_result_without_average_fill_price() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(12, "exec-12"))
+            .await
+            .unwrap();
+
+        let error = handler
+            .handle(OrderUpdate::OrderStatus(OrderStatus {
+                order_id: 12,
+                status: OrderStatusKind::Filled,
+                average_fill_price: None,
+                filled: 1.0,
+                ..Default::default()
+            }))
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("average fill price"));
     }
 }
