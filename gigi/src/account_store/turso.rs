@@ -37,7 +37,7 @@ impl AccountStore for TursoAccountStore {
                  values (?1, ?2, ?3) \
                  on conflict (external_account) do nothing",
                 (
-                    Uuid::now_v7().to_string(),
+                    Uuid::new_v4().to_string(),
                     external_account.to_owned(),
                     format_timestamp(self.timer.now().await),
                 ),

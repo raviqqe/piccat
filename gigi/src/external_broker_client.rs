@@ -40,8 +40,11 @@ pub type NewsArticleStream =
 /// An external broker client.
 #[async_trait]
 pub trait ExternalBrokerClient {
-    /// Returns `true` if the account is a paper account.
+    /// Returns `true` if an account is a paper account.
     fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError>;
+
+    /// Returns `true` if an account is configured.
+    fn has_account(&self, account: Uuid) -> bool;
 
     /// Returns contracts.
     async fn contracts(

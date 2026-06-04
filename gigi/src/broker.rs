@@ -171,7 +171,17 @@ impl Broker {
 
     /// Returns `true` if the account is a paper account.
     pub fn is_paper(&self, account: Uuid) -> Result<bool, BrokerError> {
+        self.validate_account(account)?;
+
         Ok(self.client.is_paper(account)?)
+    }
+
+    fn validate_account(&self, account: Uuid) -> Result<(), BrokerError> {
+        if self.client.has_account(account) {
+            Ok(())
+        } else {
+            Err(BrokerError::AccountNotFound(account))
+        }
     }
 
     /// Returns a contract by ID.
@@ -501,6 +511,8 @@ impl Broker {
 
     /// Returns a portfolio.
     pub async fn portfolio(&self, account: Uuid) -> Result<Portfolio, BrokerError> {
+        self.validate_account(account)?;
+
         let (cash, positions) =
             try_join!(self.client.cash(account), self.client.positions(account))?;
 
@@ -609,12 +621,14 @@ impl Broker {
         rationale: &str,
         account: Uuid,
     ) -> Result<Order, BrokerError> {
+        self.validate_account(account)?;
+
         let contract = self.contract_store.get(order.contract_id()).await?;
         let order = self
             .trade_store
             .create_order(order, rationale, account)
             .await?;
-        let attributes = order_attributes(&contract, &order);
+        let attributes = order_attributes(&contract, &order, account);
         let quantity = order.quantity().try_into()?;
 
         self.metrics.orders.add(1, &attributes);
@@ -725,6 +739,8 @@ impl Broker {
         order: &OrderValue,
         account: Uuid,
     ) -> Result<OrderAnalysis, BrokerError> {
+        self.validate_account(account)?;
+
         Ok(self
             .client
             .analyze_order(
@@ -774,7 +790,11 @@ async fn process_order_results(
             .order_result(order_id, entry.account)
             .await?
             .ok_or(BrokerError::OrderNotFound(order_id))?;
-        let attributes = order_attributes(&contract_store.get(order.contract_id()).await?, &order);
+        let attributes = order_attributes(
+            &contract_store.get(order.contract_id()).await?,
+            &order,
+            entry.account,
+        );
 
         match &entry.result {
             Ok(fulfillment) => {
@@ -825,11 +845,12 @@ async fn resolve_order_id(
     Err(BrokerError::ExternalOrderNotFound(external_id.to_owned()))
 }
 
-fn order_attributes(contract: &Contract, order: &Order) -> [KeyValue; 3] {
+fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [KeyValue; 4] {
     [
         KeyValue::new("symbol", contract.symbol().to_owned()),
         KeyValue::new("exchange", contract.exchange().to_owned()),
         KeyValue::new("side", order.side().to_string()),
+        KeyValue::new("account", account.to_string()),
     ]
 }
 
@@ -3483,6 +3504,47 @@ mod tests {
 
             assert_eq!(client.cancelled_orders_for(LIVE_ACCOUNT).await.len(), 1);
             assert!(client.cancelled_orders_for(PAPER_ACCOUNT).await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reject_order_for_unknown_account() {
+            let client = Arc::new(multi_account_client());
+            let broker = create_broker_with_client(client.clone()).await;
+            let account = Uuid::from_u128(99);
+
+            assert_eq!(
+                broker
+                    .submit_order(&sample_order_value(), "unknown account", account)
+                    .await
+                    .unwrap_err(),
+                BrokerError::AccountNotFound(account),
+            );
+            assert!(client.submitted_orders().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reject_is_paper_for_unknown_account() {
+            let broker = create_broker_with_client(Arc::new(multi_account_client())).await;
+            let account = Uuid::from_u128(99);
+
+            assert_eq!(
+                broker.is_paper(account),
+                Err(BrokerError::AccountNotFound(account)),
+            );
+        }
+
+        #[tokio::test]
+        async fn tag_order_metrics_with_account() {
+            let broker = create_broker_with_client(Arc::new(multi_account_client())).await;
+            let order = broker
+                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert!(
+                order_attributes(&sample_contract(), &order, PAPER_ACCOUNT)
+                    .contains(&KeyValue::new("account", PAPER_ACCOUNT.to_string())),
+            );
         }
     }
 

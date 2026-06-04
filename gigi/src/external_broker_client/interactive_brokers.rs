@@ -354,6 +354,10 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         Ok(is_paper_account(&self.connection(account)?.ib_account))
     }
 
+    fn has_account(&self, account: Uuid) -> bool {
+        self.connections.contains_key(&account)
+    }
+
     async fn contracts(
         &self,
         symbol: &str,
