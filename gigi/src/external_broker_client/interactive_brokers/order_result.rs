@@ -126,10 +126,10 @@ impl OrderUpdateHandler {
                                     .await?
                                     .into_iter()
                                     .chain([(
-                                        report.commission.try_into()?,
-                                        report.currency.parse()?,
+                                        report.execution_id,
+                                        (report.commission.try_into()?, report.currency.parse()?),
                                     )])
-                                    .collect::<Vec<_>>(),
+                                    .collect::<BTreeMap<_, _>>(),
                             )?,
                             Some(self.ttl),
                         )
@@ -203,7 +203,7 @@ impl OrderUpdateHandler {
     async fn commissions(
         &self,
         order_id: i32,
-    ) -> Result<Vec<(Decimal, Currency)>, ExternalBrokerClientError> {
+    ) -> Result<BTreeMap<String, (Decimal, Currency)>, ExternalBrokerClientError> {
         Ok(
             if let Some(value) = self
                 .cache
@@ -229,10 +229,10 @@ impl OrderUpdateHandler {
         order_id: i32,
         price: Decimal,
         quantity: Decimal,
-        commissions: Vec<(Decimal, Currency)>,
+        commissions: BTreeMap<String, (Decimal, Currency)>,
     ) -> Result<OrderFulfillment, ExternalBrokerClientError> {
-        if let Some((_, currency)) = commissions.first()
-            && !commissions.iter().all(|(_, other)| other == currency)
+        if let Some((_, currency)) = commissions.values().next()
+            && !commissions.values().all(|(_, other)| other == currency)
         {
             return Err(ExternalBrokerClientError::new(format!(
                 "commissions in mixed currencies for order {order_id}",
@@ -242,9 +242,10 @@ impl OrderUpdateHandler {
         Ok(OrderFulfillment::new(
             price,
             quantity,
-            commissions.iter().map(|(price, _)| *price).sum(),
+            commissions.values().map(|(price, _)| *price).sum(),
             commissions
-                .first()
+                .values()
+                .next()
                 .map(|(_, currency)| *currency)
                 .unwrap_or_default(),
         ))
@@ -659,6 +660,39 @@ mod tests {
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
                 Decimal::new(15, 1),
+                Currency::Usd,
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn dedupe_redelivered_commission_report() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(11, "exec-dup"))
+            .await
+            .unwrap();
+        handler
+            .handle(commission_update("exec-dup", 1.25, "USD"))
+            .await
+            .unwrap();
+        handler
+            .handle(commission_update("exec-dup", 1.25, "USD"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(11, FILLED_ORDER_STATUS, 100.0, 1.0))
+                .await
+                .unwrap()
+                .unwrap()
+                .result,
+            Ok(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(1, 0),
+                Decimal::new(125, 2),
                 Currency::Usd,
             )),
         );

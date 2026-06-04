@@ -660,18 +660,12 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             // Break a loop as soon as an order ends up in a submission success or failure
             // state. The TWS API does not stop the subscription stream even after
             // cancellation on some occasions.
-            if status.as_deref().is_some_and(|status| {
-                SUBMITTED_ORDER_STATUSES.contains(&status) || FILLED_ORDER_STATUS.contains(status)
-            }) {
+            if status.as_deref().is_some_and(is_submitted_status) {
                 break;
             }
         }
 
-        if status
-            .as_deref()
-            .map(|status| SUBMITTED_ORDER_STATUSES.contains(&status))
-            .unwrap_or_default()
-        {
+        if status.as_deref().is_some_and(is_submitted_status) {
             Ok(ExternalOrder::new(
                 order_id.to_string(),
                 BrokerKind::InteractiveBrokers,
@@ -824,6 +818,10 @@ fn is_paper_account(account_id: &str) -> bool {
     account_id.starts_with('D')
 }
 
+fn is_submitted_status(status: &str) -> bool {
+    SUBMITTED_ORDER_STATUSES.contains(&status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -839,6 +837,30 @@ mod tests {
         #[test]
         fn detect_live_account() {
             assert!(!is_paper_account("U1234567"));
+        }
+    }
+
+    mod submission {
+        use super::super::is_submitted_status;
+
+        #[test]
+        fn accept_filled_status() {
+            assert!(is_submitted_status("Filled"));
+        }
+
+        #[test]
+        fn accept_submitted_status() {
+            assert!(is_submitted_status("Submitted"));
+        }
+
+        #[test]
+        fn reject_empty_status() {
+            assert!(!is_submitted_status(""));
+        }
+
+        #[test]
+        fn reject_cancelled_status() {
+            assert!(!is_submitted_status("Cancelled"));
         }
     }
 
