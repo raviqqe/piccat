@@ -31,15 +31,15 @@ use core::{
 };
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
-    Client, ConnectionOptions,
+    Client,
     accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
-    contracts::{Contract, SecurityType},
-    market_data::realtime::{TickType, TickTypes},
+    contracts::{Contract, SecurityType, tick_types::TickType},
+    market_data::{SmartDepth, realtime::TickTypes},
     orders::{
         Action, Order, PlaceOrder, TimeInForce as IbTimeInForce,
         order_builder::{limit_order, market_order},
     },
-    subscriptions::Subscription,
+    subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
@@ -74,7 +74,7 @@ const GENERIC_TICKS: [&str; 6] = [
     SHORT_TERM_VOLUME_TICK,
 ];
 const REALTIME_VOLUME_VWAP_INDEX: usize = 4;
-const SMART_DEPTH: bool = true;
+const SMART_DEPTH: SmartDepth = SmartDepth::Yes;
 const FILLED_ORDER_STATUS: &str = "Filled";
 const SUBMITTED_ORDER_STATUSES: &[&str] =
     &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
@@ -110,13 +110,9 @@ impl InteractiveBrokersExternalBrokerClient {
         cache: Arc<dyn Cache + Send + Sync>,
         news_providers: BTreeSet<String>,
     ) -> Result<Self, ExternalBrokerClientError> {
-        let options = ConnectionOptions::default().tcp_no_delay(!nagle);
-        let live_client =
-            Arc::new(Client::connect_with_options(live_address, client_id, options.clone()).await?);
+        let live_client = Arc::new(connect(live_address, client_id, nagle).await?);
         let paper_client = if let Some(address) = paper_address {
-            Some(Arc::new(
-                Client::connect_with_options(address, client_id, options).await?,
-            ))
+            Some(Arc::new(connect(address, client_id, nagle).await?))
         } else {
             None
         };
@@ -195,8 +191,14 @@ impl InteractiveBrokersExternalBrokerClient {
     ) -> impl Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send {
         stream::unfold(subscription, |mut subscription| async move {
             match subscription.next().await? {
-                Ok(TickTypes::SnapshotEnd) => None,
-                Ok(types) => Some((Self::convert_ticks(types), subscription)),
+                Ok(SubscriptionItem::Data(TickTypes::SnapshotEnd)) => None,
+                Ok(SubscriptionItem::Data(types)) => {
+                    Some((Self::convert_ticks(types), subscription))
+                }
+                Ok(SubscriptionItem::Notice(notice)) => Some((
+                    process_notice(&notice, "market data").map(|()| TickSet::default()),
+                    subscription,
+                )),
                 Err(error) => Some((Err(error.into()), subscription)),
             }
         })
@@ -249,7 +251,6 @@ impl InteractiveBrokersExternalBrokerClient {
                     now,
                 ));
             }
-            TickTypes::Notice(notice) => process_notice(&notice, "market data")?,
             TickTypes::Generic(tick) => {
                 prices.push(Tick::new(
                     try_tick_type!(tick.tick_type),
@@ -265,10 +266,10 @@ impl InteractiveBrokersExternalBrokerClient {
             TickTypes::Price(_)
             | TickTypes::PriceSize(_)
             | TickTypes::String(_)
-            | TickTypes::EFP(_)
             | TickTypes::OptionComputation(_)
             | TickTypes::SnapshotEnd
-            | TickTypes::RequestParameters(_) => {}
+            | TickTypes::RequestParameters(_)
+            | TickTypes::MarketDataType(_) => {}
         }
 
         Ok(TickSet::new(prices, sizes))
@@ -401,9 +402,9 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         let mut cash = BTreeMap::new();
         let mut skipped_tags = BTreeSet::default();
 
-        while let Some(result) = subscription.next().await.transpose()? {
-            match result {
-                AccountSummaryResult::Summary(summary)
+        while let Some(item) = subscription.next().await.transpose()? {
+            match item {
+                SubscriptionItem::Data(AccountSummaryResult::Summary(summary))
                     if summary.tag.as_str() == CASH_BALANCE_TAG
                         && summary.account == connection.ib_account =>
                 {
@@ -416,10 +417,11 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                     *cash.entry(summary.currency.parse()?).or_default() +=
                         summary.value.parse::<Decimal>()?
                 }
-                AccountSummaryResult::Summary(summary) => {
+                SubscriptionItem::Data(AccountSummaryResult::Summary(summary)) => {
                     skipped_tags.insert(summary.tag);
                 }
-                AccountSummaryResult::End => break,
+                SubscriptionItem::Data(AccountSummaryResult::End) => break,
+                SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
             }
         }
 
@@ -443,10 +445,12 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         let mut subscription = connection.client.positions().await?;
         let mut positions = BTreeMap::new();
 
-        while let Some(update) = subscription.next().await.transpose()? {
-            match update {
-                PositionUpdate::PositionEnd => break,
-                PositionUpdate::Position(position) if position.account == connection.ib_account => {
+        while let Some(item) = subscription.next().await.transpose()? {
+            match item {
+                SubscriptionItem::Data(PositionUpdate::PositionEnd) => break,
+                SubscriptionItem::Data(PositionUpdate::Position(position))
+                    if position.account == connection.ib_account =>
+                {
                     let contract = &position.contract;
 
                     if contract.security_type != SecurityType::Stock {
@@ -470,7 +474,8 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                         ),
                     );
                 }
-                PositionUpdate::Position(_) => {}
+                SubscriptionItem::Data(PositionUpdate::Position(_)) => {}
+                SubscriptionItem::Notice(notice) => process_notice(&notice, "positions")?,
             }
         }
 
@@ -523,7 +528,9 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         Ok(market_depth_stream(
             self.connection(self.primary_account)?
                 .client
-                .market_depth(&build_contract(contract), levels.try_into()?, SMART_DEPTH)
+                .market_depth(&build_contract(contract), levels.try_into()?)
+                .smart_depth(SMART_DEPTH)
+                .subscribe()
                 .await?,
         ))
     }
@@ -619,42 +626,44 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         let mut metadata = None;
         let mut status = None;
 
-        while let Some(order) = subscription.next().await.transpose()? {
-            match order {
-                PlaceOrder::OpenOrder(order) => {
+        while let Some(item) = subscription.next().await.transpose()? {
+            match item {
+                SubscriptionItem::Data(PlaceOrder::OpenOrder(order)) => {
                     info!(
                         order_id = order.order_id,
-                        status = order.order_state.status,
+                        status = order.order_state.status.as_str(),
                         "order submission open",
                     );
 
-                    status = Some(order.order_state.status.clone());
+                    status = Some(order.order_state.status.as_str().to_owned());
                     metadata = Some(json!({
                         "perm_id": order.order.perm_id,
                         "parent_id": order.order.parent_id,
                         "client_id": order.order.client_id,
-                        "status": order.order_state.status,
+                        "status": order.order_state.status.as_str(),
                     }));
                 }
-                PlaceOrder::OrderStatus(order) => {
+                SubscriptionItem::Data(PlaceOrder::OrderStatus(order)) => {
                     info!(
                         filled = order.filled,
                         order_id = order.order_id,
                         perm_id = order.perm_id,
-                        status = order.status,
+                        status = order.status.as_str(),
                         "order submission status",
                     );
 
-                    status = Some(order.status.clone());
+                    status = Some(order.status.as_str().to_owned());
                     metadata = Some(json!({
                         "perm_id": order.perm_id,
                         "parent_id": order.parent_id,
                         "client_id": order.client_id,
-                        "status": order.status,
+                        "status": order.status.as_str(),
                     }));
                 }
-                PlaceOrder::Message(notice) => process_notice(&notice, "order submission")?,
-                PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_) => {}
+                SubscriptionItem::Notice(notice) => process_notice(&notice, "order submission")?,
+                SubscriptionItem::Data(
+                    PlaceOrder::CommissionReport(_) | PlaceOrder::ExecutionData(_),
+                ) => {}
             }
 
             // Break a loop as soon as an order ends up in a submission success or failure
@@ -692,7 +701,10 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     ) -> Result<(), ExternalBrokerClientError> {
         debug!(external_id, "cancelling order");
 
-        self.connection(account)?
+        // The cancellation is dispatched on submission, so the resulting update
+        // subscription is intentionally dropped without awaiting confirmation.
+        let _ = self
+            .connection(account)?
             .client
             .cancel_order(
                 external_id.parse().map_err(|error| {
@@ -735,6 +747,15 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     }
 }
 
+async fn connect(address: &str, client_id: i32, nagle: bool) -> Result<Client, ibapi::Error> {
+    Client::builder()
+        .address(address)
+        .client_id(client_id)
+        .tcp_no_delay(!nagle)
+        .connect()
+        .await
+}
+
 fn build_contract(contract: &mafty::Contract) -> Contract {
     // We ignore exchanges specified in orders for smart routing by IB.
     Contract::stock(contract.symbol())
@@ -746,9 +767,9 @@ async fn wait_for_analysis(
     order_id: i32,
     mut subscription: Subscription<PlaceOrder>,
 ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
-    while let Some(order) = subscription.next().await.transpose()? {
-        match order {
-            PlaceOrder::OpenOrder(data) => {
+    while let Some(item) = subscription.next().await.transpose()? {
+        match item {
+            SubscriptionItem::Data(PlaceOrder::OpenOrder(data)) => {
                 let commission = data
                     .order_state
                     .commission
@@ -779,12 +800,14 @@ async fn wait_for_analysis(
                     ))
                 };
             }
-            PlaceOrder::Message(notice) => {
+            SubscriptionItem::Notice(notice) => {
                 process_notice(&notice, &format!("what-if order {order_id}"))?
             }
-            PlaceOrder::OrderStatus(_)
-            | PlaceOrder::ExecutionData(_)
-            | PlaceOrder::CommissionReport(_) => {}
+            SubscriptionItem::Data(
+                PlaceOrder::OrderStatus(_)
+                | PlaceOrder::ExecutionData(_)
+                | PlaceOrder::CommissionReport(_),
+            ) => {}
         }
     }
 

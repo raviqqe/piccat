@@ -1,13 +1,14 @@
+use super::notice::process_notice;
 use crate::external_broker_client::{ExternalBrokerClientError, NewsArticleStream};
 use alloc::{collections::BTreeSet, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::DateTime;
-use futures::{Stream, future::try_join_all, stream, stream::select_all};
+use futures::{Stream, StreamExt, future::try_join_all, stream, stream::select_all};
 use ibapi::{
     Client,
     contracts::Contract,
     news::{ArticleType, NewsArticle as IbNewsArticle},
-    subscriptions::Subscription,
+    subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::NewsArticle;
 use tokio::task::spawn_blocking;
@@ -80,13 +81,23 @@ fn article_stream(
     stream::unfold(
         (client, subscription),
         |(client, mut subscription)| async move {
-            Some((
-                match subscription.next().await? {
-                    Ok(article) => convert_article(&client, article).await,
-                    Err(error) => Err(error.into()),
-                },
-                (client, subscription),
-            ))
+            loop {
+                break Some((
+                    match subscription.next().await? {
+                        Ok(SubscriptionItem::Data(article)) => {
+                            convert_article(&client, article).await
+                        }
+                        Ok(SubscriptionItem::Notice(notice)) => {
+                            match process_notice(&notice, "news") {
+                                Ok(()) => continue,
+                                Err(error) => Err(error),
+                            }
+                        }
+                        Err(error) => Err(error.into()),
+                    },
+                    (client, subscription),
+                ));
+            }
         },
     )
 }

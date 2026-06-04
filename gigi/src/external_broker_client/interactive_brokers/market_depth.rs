@@ -1,10 +1,10 @@
 use super::notice::process_notice;
 use crate::external_broker_client::{ExternalBrokerClientError, MarketDepthStream};
 use chrono::{DateTime, Utc};
-use futures::stream;
+use futures::{StreamExt, stream};
 use ibapi::{
     market_data::realtime::{MarketDepth, MarketDepthL2, MarketDepths},
-    subscriptions::Subscription,
+    subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
 use rust_decimal::Decimal;
@@ -13,36 +13,32 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
     Box::pin(stream::unfold(
         subscription,
         |mut subscription| async move {
-            Some((
-                loop {
+            loop {
+                break Some((
                     match subscription.next().await? {
-                        Ok(depths) => match convert_depths(depths) {
-                            Ok(Some(update)) => break Ok(update),
-                            Ok(None) => continue,
-                            Err(error) => break Err(error),
-                        },
-                        Err(error) => break Err(error.into()),
-                    }
-                },
-                subscription,
-            ))
+                        Ok(SubscriptionItem::Data(depths)) => convert_depths(depths),
+                        Ok(SubscriptionItem::Notice(notice)) => {
+                            match process_notice(&notice, "market depth") {
+                                Ok(()) => continue,
+                                Err(error) => Err(error),
+                            }
+                        }
+                        Err(error) => Err(error.into()),
+                    },
+                    subscription,
+                ));
+            }
         },
     ))
 }
 
-fn convert_depths(
-    depths: MarketDepths,
-) -> Result<Option<MarketDepthUpdate>, ExternalBrokerClientError> {
+fn convert_depths(depths: MarketDepths) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
     let now = Utc::now();
 
-    Ok(match depths {
-        MarketDepths::MarketDepth(depth) => Some(convert_market_depth(depth, now)?),
-        MarketDepths::MarketDepthL2(depth) => Some(convert_market_depth_l2(depth, now)?),
-        MarketDepths::Notice(notice) => {
-            process_notice(&notice, "market depth")?;
-            None
-        }
-    })
+    match depths {
+        MarketDepths::MarketDepth(depth) => convert_market_depth(depth, now),
+        MarketDepths::MarketDepthL2(depth) => convert_market_depth_l2(depth, now),
+    }
 }
 
 fn convert_market_depth(
