@@ -115,7 +115,9 @@ impl Reporter {
         for agent in &self.agents {
             memories.insert(
                 agent.clone(),
-                self.memory_store.list(agent, MEMORY_LIMIT).await?,
+                self.memory_store
+                    .list(agent, now - self.interval, MEMORY_LIMIT)
+                    .await?,
             );
         }
 
@@ -525,12 +527,22 @@ mod tests {
         memory_store: Arc<TursoMemoryStore>,
     }
 
+    fn report_time() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
+            .unwrap()
+            .into()
+    }
+
     async fn create_fixture(stub: StubBrokerClient, interval: Duration) -> Fixture {
-        let timer = Arc::new(StubTimer::new(vec![
-            DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
-                .unwrap()
-                .into(),
-        ]));
+        create_fixture_with_times(stub, interval, vec![report_time(), report_time()]).await
+    }
+
+    async fn create_fixture_with_times(
+        stub: StubBrokerClient,
+        interval: Duration,
+        times: Vec<DateTime<Utc>>,
+    ) -> Fixture {
+        let timer = Arc::new(StubTimer::new(times));
         let database = create_test_database().await;
         let memory_store = Arc::new(TursoMemoryStore::new(database, timer.clone()));
         let report_client = Arc::new(StubReportClient::new());
@@ -686,6 +698,36 @@ mod tests {
         let report = fixture.report_client.sent().await[0].clone();
 
         assert!(report.contains("no memories recorded"));
+    }
+
+    #[tokio::test]
+    async fn exclude_memories_created_before_interval() {
+        let fixture = create_fixture_with_times(
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+            Duration::from_secs(24 * 60 * 60),
+            vec![
+                DateTime::parse_from_rfc3339("2026-05-10T12:00:00Z")
+                    .unwrap()
+                    .into(),
+                report_time(),
+            ],
+        )
+        .await;
+
+        fixture
+            .memory_store
+            .create("alpha", "earnings_run", "fade by day three")
+            .await
+            .unwrap();
+
+        fixture.reporter.report().await.unwrap();
+
+        let report = fixture.report_client.sent().await[0].clone();
+
+        assert!(report.contains("no memories recorded"));
+        assert!(!report.contains("fade by day three"));
     }
 
     mod snapshots {

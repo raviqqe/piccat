@@ -11,6 +11,7 @@ pub use self::postgres::PostgresMemoryStore;
 pub use self::turso::TursoMemoryStore;
 use crate::{Memory, MemoryKey};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use mafty::store::StoreError;
 
 /// A memory store.
@@ -19,8 +20,13 @@ pub trait MemoryStore {
     /// Creates or updates a memory.
     async fn create(&self, agent: &str, key: &str, value: &str) -> Result<(), StoreError>;
 
-    /// Lists memories.
-    async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError>;
+    /// Lists memories created or updated at or after a given time.
+    async fn list(
+        &self,
+        agent: &str,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<Memory>, StoreError>;
 
     /// Lists memory keys.
     async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError>;
