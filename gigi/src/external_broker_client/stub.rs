@@ -300,6 +300,10 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         }
     }
 
+    fn has_account(&self, account: Uuid) -> bool {
+        self.accounts.contains(&account)
+    }
+
     async fn contracts(
         &self,
         symbol: &str,

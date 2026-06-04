@@ -28,6 +28,13 @@ macro_rules! account_store_tests {
                 store.get("U2222222").await.unwrap(),
             );
         }
+
+        #[tokio::test]
+        async fn create_version_4_uuid() {
+            let store = $create_store;
+
+            assert_eq!(store.get("DU1111111").await.unwrap().get_version_num(), 4);
+        }
     };
 }
 
