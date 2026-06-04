@@ -81,9 +81,9 @@ fn article_stream(
     stream::unfold(
         (client, subscription),
         |(client, mut subscription)| async move {
-            loop {
-                break Some((
-                    match subscription.next().await? {
+            Some((
+                loop {
+                    break match subscription.next().await? {
                         Ok(SubscriptionItem::Data(article)) => {
                             convert_article(&client, article).await
                         }
@@ -94,10 +94,10 @@ fn article_stream(
                             }
                         }
                         Err(error) => Err(error.into()),
-                    },
-                    (client, subscription),
-                ));
-            }
+                    };
+                },
+                (client, subscription),
+            ))
         },
     )
 }

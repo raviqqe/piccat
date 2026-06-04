@@ -36,7 +36,7 @@ use ibapi::{
     contracts::{Contract, SecurityType, tick_types::TickType},
     market_data::{SmartDepth, realtime::TickTypes},
     orders::{
-        Action, Order, PlaceOrder, TimeInForce as IbTimeInForce,
+        Action, Order, OrderStatusKind, PlaceOrder, TimeInForce as IbTimeInForce,
         order_builder::{limit_order, market_order},
     },
     subscriptions::{Subscription, SubscriptionItem},
@@ -74,13 +74,19 @@ const GENERIC_TICKS: [&str; 6] = [
     SHORT_TERM_VOLUME_TICK,
 ];
 const REALTIME_VOLUME_VWAP_INDEX: usize = 4;
-const SMART_DEPTH: SmartDepth = SmartDepth::Yes;
-const FILLED_ORDER_STATUS: &str = "Filled";
-const SUBMITTED_ORDER_STATUSES: &[&str] =
-    &[FILLED_ORDER_STATUS, "Inactive", "PreSubmitted", "Submitted"];
+const SUBMITTED_ORDER_STATUSES: &[OrderStatusKind] = &[
+    OrderStatusKind::Filled,
+    OrderStatusKind::Inactive,
+    OrderStatusKind::PreSubmitted,
+    OrderStatusKind::Submitted,
+];
 // Note that the "Inactive" state is NOT a terminal state.
 // See https://www.interactivebrokers.com/campus/ibkr-api-page/twsapi-doc/#order-status.
-const TERMINAL_ORDER_STATUSES: &[&str] = &[FILLED_ORDER_STATUS, "ApiCancelled", "Cancelled"];
+const TERMINAL_ORDER_STATUSES: &[OrderStatusKind] = &[
+    OrderStatusKind::Filled,
+    OrderStatusKind::ApiCancelled,
+    OrderStatusKind::Cancelled,
+];
 const ORDER_UPDATE_STATE_TTL: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
 /// An account connection to an IB Gateway.
@@ -529,7 +535,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             self.connection(self.primary_account)?
                 .client
                 .market_depth(&build_contract(contract), levels.try_into()?)
-                .smart_depth(SMART_DEPTH)
+                .smart_depth(SmartDepth::Yes)
                 .subscribe()
                 .await?,
         ))
@@ -635,7 +641,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                         "order submission open",
                     );
 
-                    status = Some(order.order_state.status.as_str().to_owned());
+                    status = Some(order.order_state.status);
                     metadata = Some(json!({
                         "perm_id": order.order.perm_id,
                         "parent_id": order.order.parent_id,
@@ -652,7 +658,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                         "order submission status",
                     );
 
-                    status = Some(order.status.as_str().to_owned());
+                    status = Some(order.status);
                     metadata = Some(json!({
                         "perm_id": order.perm_id,
                         "parent_id": order.parent_id,
@@ -669,12 +675,12 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             // Break a loop as soon as an order ends up in a submission success or failure
             // state. The TWS API does not stop the subscription stream even after
             // cancellation on some occasions.
-            if status.as_deref().is_some_and(is_submitted_status) {
+            if status.is_some_and(is_submitted_status) {
                 break;
             }
         }
 
-        if status.as_deref().is_some_and(is_submitted_status) {
+        if status.is_some_and(is_submitted_status) {
             Ok(ExternalOrder::new(
                 order_id.to_string(),
                 BrokerKind::InteractiveBrokers,
@@ -689,7 +695,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             Err(ExternalBrokerClientError::new(format!(
                 "submission failed for order {}: {}",
                 order.id(),
-                status.unwrap_or_default()
+                status.map(|status| status.as_str()).unwrap_or_default()
             )))
         }
     }
@@ -803,11 +809,15 @@ async fn wait_for_analysis(
             SubscriptionItem::Notice(notice) => {
                 process_notice(&notice, &format!("what-if order {order_id}"))?
             }
-            SubscriptionItem::Data(
-                PlaceOrder::OrderStatus(_)
-                | PlaceOrder::ExecutionData(_)
-                | PlaceOrder::CommissionReport(_),
-            ) => {}
+            SubscriptionItem::Data(PlaceOrder::OrderStatus(_)) => {
+                warn!(order_id, "skipping order status for what-if order");
+            }
+            SubscriptionItem::Data(PlaceOrder::ExecutionData(_)) => {
+                warn!(order_id, "skipping execution data for what-if order");
+            }
+            SubscriptionItem::Data(PlaceOrder::CommissionReport(_)) => {
+                warn!(order_id, "skipping commission report for what-if order");
+            }
         }
     }
 
@@ -841,7 +851,7 @@ fn is_paper_account(account_id: &str) -> bool {
     account_id.starts_with('D')
 }
 
-fn is_submitted_status(status: &str) -> bool {
+fn is_submitted_status(status: OrderStatusKind) -> bool {
     SUBMITTED_ORDER_STATUSES.contains(&status)
 }
 
@@ -865,25 +875,21 @@ mod tests {
 
     mod submission {
         use super::super::is_submitted_status;
+        use ibapi::orders::OrderStatusKind;
 
         #[test]
         fn accept_filled_status() {
-            assert!(is_submitted_status("Filled"));
+            assert!(is_submitted_status(OrderStatusKind::Filled));
         }
 
         #[test]
         fn accept_submitted_status() {
-            assert!(is_submitted_status("Submitted"));
-        }
-
-        #[test]
-        fn reject_empty_status() {
-            assert!(!is_submitted_status(""));
+            assert!(is_submitted_status(OrderStatusKind::Submitted));
         }
 
         #[test]
         fn reject_cancelled_status() {
-            assert!(!is_submitted_status("Cancelled"));
+            assert!(!is_submitted_status(OrderStatusKind::Cancelled));
         }
     }
 
