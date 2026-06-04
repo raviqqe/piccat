@@ -169,9 +169,9 @@ pub(crate) fn tools() -> [Tool; 25] {
         },
         Tool {
             name: "memory_key_list_query",
-            description: "List all active memory keys, newest first. Use this to discover the \
-                          keys available before recalling specific memories with \
-                          memory_recall_query.",
+            description: "List all active memory keys with their creation times, newest first. \
+                          Use this to discover the keys available before recalling specific \
+                          memories with memory_recall_query.",
             parameters: None,
         },
         Tool {

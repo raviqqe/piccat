@@ -1,7 +1,7 @@
 //! A PostgreSQL memory store.
 
 use super::MemoryStore;
-use crate::Memory;
+use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use mafty::{Timer, store::StoreError};
@@ -82,11 +82,11 @@ impl MemoryStore for PostgresMemoryStore {
         .collect()
     }
 
-    async fn keys(&self, agent: &str) -> Result<Vec<String>, StoreError> {
+    async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError> {
         debug!(agent, "listing memory keys");
 
         sqlx::query(
-            "select key from memories \
+            "select key, created_at from memories \
              where agent = $1 and deleted_at is null \
              order by created_at desc, id desc",
         )
@@ -94,7 +94,12 @@ impl MemoryStore for PostgresMemoryStore {
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .map(|row| Ok(row.try_get("key")?))
+        .map(|row| {
+            Ok(MemoryKey::restore(
+                row.try_get("key")?,
+                row.try_get("created_at")?,
+            ))
+        })
         .collect()
     }
 

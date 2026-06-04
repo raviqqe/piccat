@@ -4,7 +4,7 @@ mod config;
 
 pub use self::config::ToolExecutorConfig;
 use crate::{
-    ChatMessage, Memory, TotalValueCalculator,
+    ChatMessage, Memory, MemoryKey, TotalValueCalculator,
     chat_store::ChatStore,
     memory_store::MemoryStore,
     tool::{
@@ -421,7 +421,7 @@ impl ToolExecutor {
             .ok_or(ToolError::LookBackOverflow)
     }
 
-    async fn list_memory_keys(&self) -> Result<Vec<String>, ToolError> {
+    async fn list_memory_keys(&self) -> Result<Vec<MemoryKey>, ToolError> {
         info!("listing memory keys");
 
         Ok(self.memory_store.keys(self.config.agent()).await?)
@@ -2228,7 +2228,12 @@ mod tests {
         let ToolOutput::MemoryKeyListQuery(Ok(keys)) = output.value() else {
             panic!("expected keys");
         };
-        assert_eq!(keys, &["newer".to_owned(), "older".to_owned()]);
+        assert_eq!(
+            keys.iter()
+                .map(|memory_key| memory_key.key())
+                .collect::<Vec<_>>(),
+            ["newer", "older"],
+        );
     }
 
     #[tokio::test]

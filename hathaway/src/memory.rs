@@ -1,5 +1,8 @@
 //! A memory.
 
+mod key;
+
+pub use self::key::MemoryKey;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
@@ -22,17 +25,17 @@ impl Memory {
         }
     }
 
-    /// Returns the key.
+    /// Returns a key.
     pub fn key(&self) -> &str {
         &self.key
     }
 
-    /// Returns the value.
+    /// Returns a value.
     pub fn value(&self) -> &str {
         &self.value
     }
 
-    /// Returns the creation time.
+    /// Returns a creation time.
     pub const fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
