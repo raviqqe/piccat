@@ -1,5 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use ibapi::messages::Notice;
+use ibapi::Notice;
 use tracing::{info, warn};
 
 const DELAYED_DATA_NOTICE_CODES: [i32; 2] = [10089, 10167];

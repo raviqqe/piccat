@@ -4,8 +4,12 @@ use crate::external_broker_client::{
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
-use futures::{Stream, stream};
-use ibapi::{messages::Notice, orders::OrderUpdate, subscriptions::Subscription};
+use futures::{Stream, StreamExt, stream};
+use ibapi::{
+    Notice,
+    orders::OrderUpdate,
+    subscriptions::{Subscription, SubscriptionItem},
+};
 use mafty::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
@@ -49,11 +53,11 @@ impl OrderUpdateHandler {
                     filled = status.filled,
                     order_id = status.order_id,
                     perm_id = status.perm_id,
-                    status = status.status,
+                    status = status.status.as_str(),
                     "order update status",
                 );
 
-                if TERMINAL_ORDER_STATUSES.contains(&&*status.status) {
+                if TERMINAL_ORDER_STATUSES.contains(&status.status.as_str()) {
                     let account = self.order_account(status.order_id).await?.ok_or_else(|| {
                         ExternalBrokerClientError::new(format!(
                             "terminal order status without a known account for order {}: {}",
@@ -64,10 +68,10 @@ impl OrderUpdateHandler {
                     Some(OrderResultEntry {
                         account,
                         external_id: status.order_id.to_string(),
-                        result: if status.status == FILLED_ORDER_STATUS {
+                        result: if status.status.as_str() == FILLED_ORDER_STATUS {
                             Ok(Self::finalize_fulfillment(
                                 status.order_id,
-                                status.average_fill_price.try_into()?,
+                                status.average_fill_price.unwrap_or_default().try_into()?,
                                 status.filled.try_into()?,
                                 self.commissions(status.order_id).await?,
                             )?)
@@ -148,7 +152,7 @@ impl OrderUpdateHandler {
                     order_id = data.order_id,
                     perm_id = data.order.perm_id,
                     reject_reason = data.order_state.reject_reason,
-                    status = data.order_state.status,
+                    status = data.order_state.status.as_str(),
                     warning_text = data.order_state.warning_text,
                     "open order"
                 );
@@ -162,11 +166,6 @@ impl OrderUpdateHandler {
                         Some(self.ttl),
                     )
                     .await?;
-
-                None
-            }
-            OrderUpdate::Message(notice) => {
-                Self::log_notice(&notice);
 
                 None
             }
@@ -310,10 +309,13 @@ pub fn convert_order_updates(
             Some((
                 loop {
                     match subscription.next().await? {
-                        Ok(update) => {
+                        Ok(SubscriptionItem::Data(update)) => {
                             if let Some(result) = handler.handle(update).await.transpose() {
                                 break result;
                             }
+                        }
+                        Ok(SubscriptionItem::Notice(notice)) => {
+                            OrderUpdateHandler::log_notice(&notice)
                         }
                         Err(error) => break Err(error.into()),
                     }
@@ -383,8 +385,8 @@ mod tests {
     ) -> OrderUpdate {
         OrderUpdate::OrderStatus(OrderStatus {
             order_id,
-            status: status.into(),
-            average_fill_price,
+            status: status.parse().unwrap(),
+            average_fill_price: Some(average_fill_price),
             filled,
             ..Default::default()
         })
@@ -473,7 +475,7 @@ mod tests {
                 ..Default::default()
             },
             order_state: OrderState {
-                status: status.into(),
+                status: status.parse().unwrap(),
                 reject_reason: reject_reason.into(),
                 ..Default::default()
             },
