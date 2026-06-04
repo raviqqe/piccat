@@ -405,40 +405,54 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .client
             .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
             .await?;
-        let mut cash = BTreeMap::new();
-        let mut skipped_tags = BTreeSet::default();
 
-        while let Some(item) = subscription.next().await.transpose()? {
-            match item {
-                SubscriptionItem::Data(AccountSummaryResult::Summary(summary))
-                    if summary.tag.as_str() == CASH_BALANCE_TAG
-                        && summary.account == connection.ib_account =>
-                {
-                    info!(
-                        account = summary.account,
-                        currency = summary.currency,
-                        tag = summary.tag,
-                        "account summary entry received"
-                    );
-                    *cash.entry(summary.currency.parse()?).or_default() +=
-                        summary.value.parse::<Decimal>()?
+        // Interactive Brokers allows only two account summary subscriptions at a time
+        // and keeps each one open until it is explicitly cancelled. Relying on
+        // the subscription being dropped is not enough because the cancellation
+        // is then sent without ordering or delivery guarantees, so cancel it
+        // here on every exit path before returning.
+        let result: Result<_, ExternalBrokerClientError> = async {
+            let mut cash = BTreeMap::new();
+            let mut skipped_tags = BTreeSet::default();
+
+            while let Some(item) = subscription.next().await.transpose()? {
+                match item {
+                    SubscriptionItem::Data(AccountSummaryResult::Summary(summary))
+                        if summary.tag.as_str() == CASH_BALANCE_TAG
+                            && summary.account == connection.ib_account =>
+                    {
+                        info!(
+                            account = summary.account,
+                            currency = summary.currency,
+                            tag = summary.tag,
+                            "account summary entry received"
+                        );
+
+                        *cash.entry(summary.currency.parse()?).or_default() +=
+                            summary.value.parse::<Decimal>()?
+                    }
+                    SubscriptionItem::Data(AccountSummaryResult::Summary(summary)) => {
+                        skipped_tags.insert(summary.tag);
+                    }
+                    SubscriptionItem::Data(AccountSummaryResult::End) => break,
+                    SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
                 }
-                SubscriptionItem::Data(AccountSummaryResult::Summary(summary)) => {
-                    skipped_tags.insert(summary.tag);
-                }
-                SubscriptionItem::Data(AccountSummaryResult::End) => break,
-                SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
             }
-        }
 
-        if !skipped_tags.is_empty() {
-            debug!(
-                tags = skipped_tags.into_iter().collect::<Vec<_>>().join(","),
-                "account summary entries skipped"
-            );
-        }
+            if !skipped_tags.is_empty() {
+                debug!(
+                    tags = skipped_tags.into_iter().collect::<Vec<_>>().join(","),
+                    "account summary entries skipped"
+                );
+            }
 
-        Ok(cash)
+            Ok(cash)
+        }
+        .await;
+
+        subscription.cancel().await;
+
+        result
     }
 
     async fn positions(
@@ -1114,6 +1128,18 @@ mod tests {
                     .values()
                     .all(|&value| value >= Decimal::ZERO)
             );
+        }
+
+        #[tokio::test]
+        async fn fetch_cash_repeatedly() {
+            let (client, account) = create_client(105).await;
+
+            // Interactive Brokers allows only two account summary subscriptions at a time,
+            // so fetching cash balances more times than that succeeds only when
+            // each subscription is cancelled before the next request.
+            for _ in 0..5 {
+                client.cash(account).await.unwrap();
+            }
         }
 
         #[tokio::test]
