@@ -64,6 +64,8 @@ impl OrderUpdateHandler {
                         ))
                     })?;
 
+                    // TODO Support out of order updates.
+                    // (e.g. commission reports after order statuses)
                     Some(OrderResultEntry {
                         account,
                         external_id: status.order_id.to_string(),
