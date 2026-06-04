@@ -1,6 +1,11 @@
 macro_rules! memory_store_tests {
-    ($create_store:expr) => {
+    ($create_store:expr, $build_store:expr) => {
         use crate::MemoryStore;
+        use chrono::{DateTime, Utc};
+
+        const fn epoch() -> DateTime<Utc> {
+            DateTime::from_timestamp(0, 0).unwrap()
+        }
 
         #[tokio::test]
         async fn create_and_list_memory() {
@@ -11,7 +16,7 @@ macro_rules! memory_store_tests {
                 .await
                 .unwrap();
 
-            let listed = store.list("alpha", 10).await.unwrap();
+            let listed = store.list("alpha", epoch(), 10).await.unwrap();
 
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].key(), "earnings_run");
@@ -25,7 +30,7 @@ macro_rules! memory_store_tests {
             store.create("alpha", "older", "older note").await.unwrap();
             store.create("alpha", "newer", "newer note").await.unwrap();
 
-            let listed = store.list("alpha", 10).await.unwrap();
+            let listed = store.list("alpha", epoch(), 10).await.unwrap();
 
             assert_eq!(
                 listed.iter().map(|memory| memory.key()).collect::<Vec<_>>(),
@@ -44,7 +49,43 @@ macro_rules! memory_store_tests {
                     .unwrap();
             }
 
-            assert_eq!(store.list("alpha", 2).await.unwrap().len(), 2);
+            assert_eq!(store.list("alpha", epoch(), 2).await.unwrap().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn list_includes_memory_created_at_since() {
+            let store = $create_store;
+
+            store.create("alpha", "edge", "value").await.unwrap();
+            let created_at = store
+                .get("alpha", "edge")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at();
+
+            assert_eq!(store.list("alpha", created_at, 10).await.unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn list_excludes_memory_created_before_since() {
+            let store = $create_store;
+
+            store.create("alpha", "edge", "value").await.unwrap();
+            let created_at = store
+                .get("alpha", "edge")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at();
+
+            assert!(
+                store
+                    .list("alpha", created_at + chrono::Duration::seconds(1), 10)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         }
 
         #[tokio::test]
@@ -60,7 +101,7 @@ macro_rules! memory_store_tests {
                 .await
                 .unwrap();
 
-            let listed = store.list("alpha", 10).await.unwrap();
+            let listed = store.list("alpha", epoch(), 10).await.unwrap();
 
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].value(), "alpha note");
@@ -79,10 +120,42 @@ macro_rules! memory_store_tests {
                 .await
                 .unwrap();
 
-            let listed = store.list("alpha", 10).await.unwrap();
+            let listed = store.list("alpha", epoch(), 10).await.unwrap();
 
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].value(), "bearish after gap down");
+        }
+
+        #[tokio::test]
+        async fn create_refreshes_creation_time_on_update() {
+            let earlier: DateTime<Utc> = DateTime::parse_from_rfc3339("2026-05-15T09:00:00Z")
+                .unwrap()
+                .into();
+            let later: DateTime<Utc> = DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
+                .unwrap()
+                .into();
+            let timer: alloc::sync::Arc<dyn mafty::Timer + Send + Sync> =
+                alloc::sync::Arc::new(mafty::StubTimer::new(vec![earlier, later]));
+            let store = ($build_store)(timer).await;
+
+            store
+                .create("alpha", "aapl", "bullish on earnings")
+                .await
+                .unwrap();
+            store
+                .create("alpha", "aapl", "bearish after gap down")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .get("alpha", "aapl")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .created_at(),
+                later,
+            );
         }
 
         #[tokio::test]
@@ -214,7 +287,7 @@ macro_rules! memory_store_tests {
             store.create("alpha", "doomed", "value").await.unwrap();
             store.delete("alpha", "doomed").await.unwrap();
 
-            assert!(store.list("alpha", 10).await.unwrap().is_empty());
+            assert!(store.list("alpha", epoch(), 10).await.unwrap().is_empty());
         }
 
         #[tokio::test]

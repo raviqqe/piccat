@@ -4,6 +4,7 @@ use super::MemoryStore;
 use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use mafty::{
     Timer,
     store::{
@@ -64,17 +65,22 @@ impl MemoryStore for TursoMemoryStore {
         Ok(())
     }
 
-    async fn list(&self, agent: &str, limit: usize) -> Result<Vec<Memory>, StoreError> {
+    async fn list(
+        &self,
+        agent: &str,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<Memory>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select key, value, created_at \
                  from memories \
-                 where agent = ?1 and deleted_at is null \
+                 where agent = ?1 and deleted_at is null and created_at >= ?2 \
                  order by created_at desc, id desc \
-                 limit ?2",
-                (agent.to_owned(), limit as i64),
+                 limit ?3",
+                (agent.to_owned(), format_timestamp(since), limit as i64),
             )
             .await?;
 
@@ -170,8 +176,8 @@ mod tests {
     use crate::store::turso::create_test_database;
     use mafty::ClockTimer;
 
-    memory_store_tests!(TursoMemoryStore::new(
-        create_test_database().await,
-        Arc::new(ClockTimer::new()),
-    ));
+    memory_store_tests!(
+        TursoMemoryStore::new(create_test_database().await, Arc::new(ClockTimer::new())),
+        |timer| async move { TursoMemoryStore::new(create_test_database().await, timer) }
+    );
 }
