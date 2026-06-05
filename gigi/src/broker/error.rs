@@ -26,20 +26,14 @@ pub enum BrokerError {
     ContractNotSubscribed(ContractId),
     /// A decimal conversion error.
     Decimal(String),
-    /// An external order not found.
-    ExternalOrderNotFound(String),
     /// A job error.
     Job(JobError),
     /// A task join error.
     Join(String),
-    /// The broad tape news stream from the broker client ended unexpectedly.
-    NewsStreamEnded,
     /// An order has already completed.
     OrderAlreadyCompleted(Uuid),
     /// An order not found.
     OrderNotFound(Uuid),
-    /// The order result stream from the broker client ended unexpectedly.
-    OrderResultStreamEnded,
     /// A portfolio error.
     Portfolio(PortfolioError),
     /// A store error.
@@ -68,19 +62,14 @@ impl Display for BrokerError {
                 write!(formatter, "contract {contract_id} not subscribed")
             }
             Self::Decimal(message) => write!(formatter, "{message}"),
-            Self::ExternalOrderNotFound(id) => {
-                write!(formatter, "external order {id} not found")
-            }
             Self::Job(error) => write!(formatter, "job: {error}"),
             Self::Join(message) => write!(formatter, "join: {message}"),
-            Self::NewsStreamEnded => write!(formatter, "news stream ended"),
             Self::OrderAlreadyCompleted(id) => {
                 write!(formatter, "order {id} already completed")
             }
             Self::OrderNotFound(id) => {
                 write!(formatter, "order {id} not found")
             }
-            Self::OrderResultStreamEnded => write!(formatter, "order result stream ended"),
             Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
             Self::Store(message) => write!(formatter, "store: {message}"),
         }
@@ -194,26 +183,10 @@ mod tests {
     }
 
     #[test]
-    fn display_external_order_not_found() {
-        assert_eq!(
-            BrokerError::ExternalOrderNotFound("ext-1".into()).to_string(),
-            "external order ext-1 not found",
-        );
-    }
-
-    #[test]
     fn display_join() {
         assert_eq!(
             BrokerError::Join("cancelled".into()).to_string(),
             "join: cancelled",
-        );
-    }
-
-    #[test]
-    fn display_news_stream_ended() {
-        assert_eq!(
-            BrokerError::NewsStreamEnded.to_string(),
-            "news stream ended",
         );
     }
 
@@ -234,14 +207,6 @@ mod tests {
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
-        );
-    }
-
-    #[test]
-    fn display_order_result_stream_ended() {
-        assert_eq!(
-            BrokerError::OrderResultStreamEnded.to_string(),
-            "order result stream ended",
         );
     }
 
