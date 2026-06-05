@@ -11,6 +11,7 @@ use ibapi::{
 use mafty::{Cache, Currency};
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
+use tracing::debug;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
 const CASH_BALANCE_TAG: &str = "CashBalance";
@@ -67,16 +68,21 @@ async fn write_cash_balance(
     cache: &(dyn Cache + Send + Sync),
     result: AccountSummaryResult,
 ) -> Result<(), ExternalBrokerClientError> {
-    if let AccountSummaryResult::Summary(summary) = result
-        && summary.tag.as_str() == CASH_BALANCE_TAG
-    {
-        cache
-            .set(
-                &balance_key(&summary.account, &summary.currency),
-                &summary.value,
-                Some(CASH_BALANCE_TTL),
-            )
-            .await?;
+    match result {
+        AccountSummaryResult::Summary(summary) => {
+            if summary.tag.as_str().ends_with(CASH_BALANCE_TAG) {
+                cache
+                    .set(
+                        &balance_key(&summary.account, &summary.currency),
+                        &summary.value,
+                        Some(CASH_BALANCE_TTL),
+                    )
+                    .await?;
+            } else {
+                debug!(tag = %summary.tag, "account summary result skipped");
+            }
+        }
+        AccountSummaryResult::End => {}
     }
 
     Ok(())
@@ -187,6 +193,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cache_balance_with_total_cash_balance_tag() {
+        let cache = MemoryCache::new();
+
+        drive(&cache, [summary("U1", "TotalCashBalance", "USD", "100")]).await;
+
+        assert_eq!(
+            cash_balance(&cache, "U1").await.unwrap(),
+            balances([("USD", "100")]),
+        );
+    }
+
+    #[tokio::test]
     async fn ignore_non_cash_balance_tags() {
         let cache = MemoryCache::new();
 
@@ -195,6 +213,25 @@ mod tests {
             [
                 summary("U1", "NetLiquidation", "USD", "999"),
                 summary("U1", CASH_BALANCE_TAG, "USD", "100"),
+            ],
+        )
+        .await;
+
+        assert_eq!(
+            cash_balance(&cache, "U1").await.unwrap(),
+            balances([("USD", "100")]),
+        );
+    }
+
+    #[tokio::test]
+    async fn ignore_end_marker() {
+        let cache = MemoryCache::new();
+
+        drive(
+            &cache,
+            [
+                summary("U1", CASH_BALANCE_TAG, "USD", "100"),
+                AccountSummaryResult::End,
             ],
         )
         .await;
