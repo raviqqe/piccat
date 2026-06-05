@@ -1,6 +1,7 @@
 use super::process_notice;
 use crate::external_broker_client::ExternalBrokerClientError;
 use alloc::{collections::BTreeMap, sync::Arc};
+use core::time::Duration;
 use futures::{StreamExt, future::try_join_all};
 use ibapi::{
     Client,
@@ -13,6 +14,7 @@ use std::sync::LazyLock;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
 const CASH_BALANCE_TAG: &str = "CashBalance";
+const CASH_BALANCE_TTL: Duration = Duration::from_hours(2 * 7 * 24);
 
 static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     Currency::ALL
@@ -72,7 +74,7 @@ async fn write_cash_balance(
             .set(
                 &balance_key(&summary.account, &summary.currency),
                 &summary.value,
-                None,
+                Some(CASH_BALANCE_TTL),
             )
             .await?;
     }
@@ -88,7 +90,7 @@ fn balance_key(account: &str, currency: &str) -> String {
 mod tests {
     use super::*;
     use ibapi::accounts::AccountSummary;
-    use mafty::MemoryCache;
+    use mafty::{MemoryCache, StubCache};
 
     fn summary(account: &str, tag: &str, currency: &str, value: &str) -> AccountSummaryResult {
         AccountSummaryResult::Summary(AccountSummary {
@@ -131,6 +133,18 @@ mod tests {
         assert_eq!(
             cash_balance(&cache, "U1").await.unwrap(),
             balances([("USD", "100"), ("EUR", "50")]),
+        );
+    }
+
+    #[tokio::test]
+    async fn cache_balance_with_ttl() {
+        let cache = StubCache::default();
+
+        drive(&cache, [summary("U1", CASH_BALANCE_TAG, "USD", "100")]).await;
+
+        assert_eq!(
+            cache.ttl(&balance_key("U1", "USD")).await,
+            Some(Some(CASH_BALANCE_TTL)),
         );
     }
 

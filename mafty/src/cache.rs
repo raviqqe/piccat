@@ -2,9 +2,13 @@
 
 mod error;
 mod memory;
+#[cfg(any(test, feature = "test"))]
+mod stub;
 #[cfg(feature = "valkey")]
 mod valkey;
 
+#[cfg(any(test, feature = "test"))]
+pub use self::stub::StubCache;
 #[cfg(feature = "valkey")]
 pub use self::valkey::ValkeyCache;
 pub use self::{error::CacheError, memory::MemoryCache};
