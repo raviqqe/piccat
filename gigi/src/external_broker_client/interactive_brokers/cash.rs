@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use tracing::debug;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
-const CASH_BALANCE_TAG: &str = "CashBalance";
+const CASH_BALANCE_TAG: &str = "$LEDGER-CashBalance";
 const CASH_BALANCE_TTL: Duration = Duration::from_hours(2 * 7 * 24);
 
 static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
@@ -70,7 +70,7 @@ async fn write_cash_balance(
 ) -> Result<(), ExternalBrokerClientError> {
     match result {
         AccountSummaryResult::Summary(summary) => {
-            if summary.tag.as_str().ends_with(CASH_BALANCE_TAG) {
+            if summary.tag == CASH_BALANCE_TAG {
                 cache
                     .set(
                         &balance_key(&summary.account, &summary.currency),
@@ -143,6 +143,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cache_balance_with_ledger_prefixed_tag() {
+        let cache = MemoryCache::new();
+
+        drive(&cache, [summary("U1", "$LEDGER-CashBalance", "USD", "100")]).await;
+
+        assert_eq!(
+            cash_balance(&cache, "U1").await.unwrap(),
+            balances([("USD", "100")]),
+        );
+    }
+
+    #[tokio::test]
     async fn cache_balance_with_ttl() {
         let cache = StubCache::default();
 
@@ -193,18 +205,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cache_balance_with_total_cash_balance_tag() {
-        let cache = MemoryCache::new();
-
-        drive(&cache, [summary("U1", "TotalCashBalance", "USD", "100")]).await;
-
-        assert_eq!(
-            cash_balance(&cache, "U1").await.unwrap(),
-            balances([("USD", "100")]),
-        );
-    }
-
-    #[tokio::test]
     async fn ignore_non_cash_balance_tags() {
         let cache = MemoryCache::new();
 
@@ -221,6 +221,34 @@ mod tests {
             cash_balance(&cache, "U1").await.unwrap(),
             balances([("USD", "100")]),
         );
+    }
+
+    #[tokio::test]
+    async fn ignore_total_cash_balance_tag() {
+        let cache = MemoryCache::new();
+
+        drive(
+            &cache,
+            [
+                summary("U1", CASH_BALANCE_TAG, "USD", "100"),
+                summary("U1", "$LEDGER-TotalCashBalance", "USD", "999"),
+            ],
+        )
+        .await;
+
+        assert_eq!(
+            cash_balance(&cache, "U1").await.unwrap(),
+            balances([("USD", "100")]),
+        );
+    }
+
+    #[tokio::test]
+    async fn ignore_cash_balance_tag_without_ledger_prefix() {
+        let cache = MemoryCache::new();
+
+        drive(&cache, [summary("U1", "CashBalance", "USD", "100")]).await;
+
+        assert_eq!(cash_balance(&cache, "U1").await.unwrap(), balances([]));
     }
 
     #[tokio::test]
