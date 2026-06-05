@@ -9,7 +9,10 @@ use gigi::{
     BroadNewsSubscriber, Broker, BrokerServer, BrokerService,
     InteractiveBrokersExternalBrokerClient, MetricsLayer, OrderResultProcessor,
 };
-use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor, health_check};
+use mafty::{
+    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
+    health_check,
+};
 use rustls::crypto::aws_lc_rs::default_provider;
 use tokio::{select, signal};
 use tonic::transport::{Identity, Server, ServerTlsConfig};
@@ -195,6 +198,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     let transient_job_processor = Arc::new(TransientJobProcessor::new());
+    let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
 
     info!(
         client_id = arguments.ib_client_id,
@@ -212,6 +216,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.ib_nagle,
             cache,
             parse_news_providers(arguments.ib_news_providers),
+            &permanent_job_processor,
         )
         .await?,
     );
@@ -255,6 +260,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     select! {
         result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
         result = transient_job_processor.run() => result?,
+        result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,
         result = broad_news_subscriber.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
