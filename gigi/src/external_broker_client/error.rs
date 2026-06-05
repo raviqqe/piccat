@@ -6,7 +6,7 @@ use core::{
     fmt::{self, Display, Formatter},
     num::{ParseIntError, TryFromIntError},
 };
-use mafty::{CacheError, CurrencyError, store::StoreError};
+use mafty::{CacheError, CurrencyError, JobError, store::StoreError};
 use pdf_extract::OutputError;
 use rust_decimal::Error as DecimalError;
 use tokio::{task::JoinError, time::error::Elapsed};
@@ -68,6 +68,12 @@ impl From<CacheError> for ExternalBrokerClientError {
 
 impl From<StoreError> for ExternalBrokerClientError {
     fn from(error: StoreError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<JobError> for ExternalBrokerClientError {
+    fn from(error: JobError) -> Self {
         Self::new(error)
     }
 }

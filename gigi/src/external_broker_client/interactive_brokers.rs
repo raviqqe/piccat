@@ -1,11 +1,13 @@
 //! A broker client for the Interactive Brokers TWS API.
 
+mod cash;
 mod market_depth;
 mod news;
 mod notice;
 mod order_result;
 
 use self::{
+    cash::{cash_balance, subscribe_cash_balance},
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
     notice::process_notice,
@@ -32,7 +34,7 @@ use core::{
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client,
-    accounts::{AccountSummaryResult, PositionUpdate, types::AccountGroup},
+    accounts::PositionUpdate,
     contracts::{Contract, SecurityType, tick_types::TickType},
     market_data::{SmartDepth, realtime::TickTypes},
     orders::{
@@ -43,22 +45,13 @@ use ibapi::{
 };
 use mafty::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
-    OrderValue, Position, Tick, TickSet, TimeInForce,
+    OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
-use std::sync::LazyLock;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    Currency::ALL
-        .iter()
-        .map(|currency| -> &'static str { format!("$LEDGER:{currency}").leak() })
-        .collect()
-});
-
-const CASH_BALANCE_TAG: &str = "CashBalance";
 const HISTORICAL_VOLATILITY_TICK: &str = "104";
 const IMPLIED_VOLATILITY_TICK: &str = "106";
 const MISC_STATS_TICK: &str = "165";
@@ -107,6 +100,7 @@ pub struct InteractiveBrokersExternalBrokerClient {
 
 impl InteractiveBrokersExternalBrokerClient {
     /// Creates a broker client.
+    #[allow(clippy::too_many_arguments)]
     pub async fn try_new(
         live_address: &str,
         paper_address: Option<&str>,
@@ -115,6 +109,7 @@ impl InteractiveBrokersExternalBrokerClient {
         nagle: bool,
         cache: Arc<dyn Cache + Send + Sync>,
         news_providers: BTreeSet<String>,
+        permanent_job_processor: &PermanentJobProcessor,
     ) -> Result<Self, ExternalBrokerClientError> {
         let live_client = Arc::new(connect(live_address, client_id, nagle).await?);
         let paper_client = if let Some(address) = paper_address {
@@ -146,11 +141,17 @@ impl InteractiveBrokersExternalBrokerClient {
             }
         }
 
+        let primary_account = primary_account
+            .ok_or_else(|| ExternalBrokerClientError::new("no managed account on gateways"))?;
+
+        for client in once(&live_client).chain(&paper_client) {
+            permanent_job_processor.spawn(subscribe_cash_balance(client.clone(), cache.clone()))?;
+        }
+
         Ok(Self {
             live_client,
             paper_client,
-            primary_account: primary_account
-                .ok_or_else(|| ExternalBrokerClientError::new("no managed account on gateways"))?,
+            primary_account,
             connections,
             cache,
             news_providers,
@@ -398,61 +399,19 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
-        debug!("fetching cash balances");
+        debug!("reading cash balances");
 
         let connection = self.connection(account)?;
-        let mut subscription = connection
-            .client
-            .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
-            .await?;
+        let balances = cash_balance(self.cache.as_ref(), &connection.ib_account).await?;
 
-        // Interactive Brokers allows only two account summary subscriptions at a time
-        // and keeps each one open until it is explicitly cancelled. Relying on
-        // the subscription being dropped is not enough because the cancellation
-        // is then sent without ordering or delivery guarantees, so cancel it
-        // here on every exit path before returning.
-        let result: Result<_, ExternalBrokerClientError> = async {
-            let mut cash = BTreeMap::new();
-            let mut skipped_tags = BTreeSet::default();
-
-            while let Some(item) = subscription.next().await.transpose()? {
-                match item {
-                    SubscriptionItem::Data(AccountSummaryResult::Summary(summary))
-                        if summary.tag.as_str() == CASH_BALANCE_TAG
-                            && summary.account == connection.ib_account =>
-                    {
-                        info!(
-                            account = summary.account,
-                            currency = summary.currency,
-                            tag = summary.tag,
-                            "account summary entry received"
-                        );
-
-                        *cash.entry(summary.currency.parse()?).or_default() +=
-                            summary.value.parse::<Decimal>()?
-                    }
-                    SubscriptionItem::Data(AccountSummaryResult::Summary(summary)) => {
-                        skipped_tags.insert(summary.tag);
-                    }
-                    SubscriptionItem::Data(AccountSummaryResult::End) => break,
-                    SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
-                }
-            }
-
-            if !skipped_tags.is_empty() {
-                debug!(
-                    tags = skipped_tags.into_iter().collect::<Vec<_>>().join(","),
-                    "account summary entries skipped"
-                );
-            }
-
-            Ok(cash)
+        if balances.is_empty() {
+            Err(ExternalBrokerClientError::new(format!(
+                "cash balances not available for account {}",
+                connection.ib_account,
+            )))
+        } else {
+            Ok(balances)
         }
-        .await;
-
-        subscription.cancel().await;
-
-        result
     }
 
     async fn positions(
@@ -1086,8 +1045,8 @@ mod tests {
         use super::*;
         use crate::{TursoAccountStore, store::turso::create_test_database};
         use futures::StreamExt;
-        use mafty::{ClockTimer, ContractId, MemoryCache};
-        use tokio::time::timeout;
+        use mafty::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
+        use tokio::time::{sleep, timeout};
         use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
@@ -1103,6 +1062,7 @@ mod tests {
                 false,
                 Arc::new(MemoryCache::new()),
                 BTreeSet::new(),
+                &PermanentJobProcessor::new(),
             )
             .await
             .unwrap();
@@ -1120,26 +1080,21 @@ mod tests {
         async fn fetch_cash() {
             let (client, account) = create_client(101).await;
 
-            assert!(
-                client
-                    .cash(account)
-                    .await
-                    .unwrap()
-                    .values()
-                    .all(|&value| value >= Decimal::ZERO)
-            );
-        }
+            // The background account summary subscription populates the cache shortly after
+            // connecting, so wait for the first snapshot before reading.
+            let cash = timeout(Duration::from_secs(30), async {
+                loop {
+                    if let Ok(cash) = client.cash(account).await {
+                        break cash;
+                    }
 
-        #[tokio::test]
-        async fn fetch_cash_repeatedly() {
-            let (client, account) = create_client(105).await;
+                    sleep(Duration::from_millis(200)).await;
+                }
+            })
+            .await
+            .unwrap();
 
-            // Interactive Brokers allows only two account summary subscriptions at a time,
-            // so fetching cash balances more times than that succeeds only when
-            // each subscription is cancelled before the next request.
-            for _ in 0..5 {
-                client.cash(account).await.unwrap();
-            }
+            assert!(cash.values().all(|&value| value >= Decimal::ZERO));
         }
 
         #[tokio::test]
