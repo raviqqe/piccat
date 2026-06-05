@@ -25,7 +25,7 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
-chrono = { version = "0.4.41", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 comrak = { version = "0.52.0", default-features = false }
 duration-string = "0.5.3"

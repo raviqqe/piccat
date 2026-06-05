@@ -12,7 +12,7 @@ aws-smithy-http-client = { version = "1.1.12", default-features = false, feature
   "default-client",
   "rustls-aws-lc",
 ], optional = true }
-chrono = { version = "0.4.41", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
 futures = "0.3.32"
 moka = { version = "0.12.15", features = ["future"] }
 opentelemetry = { version = "0.32.0", optional = true }
