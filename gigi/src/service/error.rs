@@ -7,7 +7,6 @@ impl From<BrokerError> for Status {
             BrokerError::AccountNotFound(_)
             | BrokerError::ContractNewsNotSubscribed(_)
             | BrokerError::ContractNotSubscribed(_)
-            | BrokerError::ExternalOrderNotFound(_)
             | BrokerError::OrderNotFound(_) => Self::not_found(error.to_string()),
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
@@ -17,8 +16,6 @@ impl From<BrokerError> for Status {
             | BrokerError::Decimal(_)
             | BrokerError::Job(_)
             | BrokerError::Join(_)
-            | BrokerError::NewsStreamEnded
-            | BrokerError::OrderResultStreamEnded
             | BrokerError::Store(_) => Self::internal(error.to_string()),
         }
     }
@@ -42,13 +39,6 @@ mod tests {
     #[test]
     fn map_contract_not_subscribed_to_not_found() {
         let status = Status::from(BrokerError::ContractNotSubscribed(ContractId::new(1)));
-
-        assert_eq!(status.code(), tonic::Code::NotFound);
-    }
-
-    #[test]
-    fn map_external_order_not_found_to_not_found() {
-        let status = Status::from(BrokerError::ExternalOrderNotFound("ext-1".into()));
 
         assert_eq!(status.code(), tonic::Code::NotFound);
     }
@@ -131,20 +121,6 @@ mod tests {
     #[test]
     fn map_join_error_to_internal() {
         let status = Status::from(BrokerError::Join("cancelled".into()));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_news_stream_ended_to_internal() {
-        let status = Status::from(BrokerError::NewsStreamEnded);
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_order_result_stream_ended_to_internal() {
-        let status = Status::from(BrokerError::OrderResultStreamEnded);
 
         assert_eq!(status.code(), tonic::Code::Internal);
     }

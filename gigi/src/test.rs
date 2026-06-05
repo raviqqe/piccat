@@ -69,7 +69,7 @@ pub async fn create_broker(
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
     (
-        Broker::try_new(
+        Broker::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
@@ -84,9 +84,7 @@ pub async fn create_broker(
             Arc::new(TransientJobProcessor::new()),
             timer,
             &opentelemetry::global::meter("gigi"),
-        )
-        .await
-        .unwrap(),
+        ),
         trade_store,
     )
 }

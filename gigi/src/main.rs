@@ -6,7 +6,8 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{
-    Broker, BrokerServer, BrokerService, InteractiveBrokersExternalBrokerClient, MetricsLayer,
+    BroadNewsSubscriber, Broker, BrokerServer, BrokerService,
+    InteractiveBrokersExternalBrokerClient, MetricsLayer, OrderResultProcessor,
 };
 use mafty::{Cache, ClockTimer, SecretError, SecretStore, TransientJobProcessor, health_check};
 use rustls::crypto::aws_lc_rs::default_provider;
@@ -202,31 +203,42 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "connecting to interactive brokers gateways",
     );
 
-    let broker = Broker::try_new(
-        Arc::new(
-            InteractiveBrokersExternalBrokerClient::try_new(
-                &arguments.live_ib_gateway_address,
-                arguments.paper_ib_gateway_address.as_deref(),
-                arguments.ib_client_id,
-                account_store.as_ref(),
-                arguments.ib_nagle,
-                cache,
-                parse_news_providers(arguments.ib_news_providers),
-            )
-            .await?,
-        ),
-        contract_store,
+    let client = Arc::new(
+        InteractiveBrokersExternalBrokerClient::try_new(
+            &arguments.live_ib_gateway_address,
+            arguments.paper_ib_gateway_address.as_deref(),
+            arguments.ib_client_id,
+            account_store.as_ref(),
+            arguments.ib_nagle,
+            cache,
+            parse_news_providers(arguments.ib_news_providers),
+        )
+        .await?,
+    );
+
+    let broker = Broker::new(
+        client.clone(),
+        contract_store.clone(),
         price_tick_store,
         size_tick_store,
         bar_store,
-        external_order_store,
-        trade_store,
-        news_store,
+        external_order_store.clone(),
+        trade_store.clone(),
+        news_store.clone(),
         transient_job_processor.clone(),
         timer,
         &opentelemetry::global::meter(SCOPE_NAME),
-    )
-    .await?;
+    );
+
+    let order_result_processor = OrderResultProcessor::new(
+        client.clone(),
+        contract_store,
+        external_order_store,
+        trade_store,
+        &opentelemetry::global::meter(SCOPE_NAME),
+    );
+
+    let broad_news_subscriber = BroadNewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
 
@@ -243,6 +255,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     select! {
         result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
         result = transient_job_processor.run() => result?,
+        result = order_result_processor.run() => result?,
+        result = broad_news_subscriber.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 
