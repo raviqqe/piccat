@@ -59,6 +59,8 @@ pub use self::{
     utility::initialize_tracing,
 };
 
+#[cfg(any(test, feature = "test"))]
+pub use self::cache::StubCache;
 #[cfg(feature = "valkey")]
 pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
