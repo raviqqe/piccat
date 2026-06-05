@@ -1,15 +1,15 @@
 services:
-  hathaway:
+  gigi:
     build:
       context: .
-      dockerfile: hathaway/Dockerfile
+      dockerfile: gigi/Dockerfile
       args:
         FEATURES: postgres,valkey
         PROFILE: dev
     develop:
       watch:
         - action: rebuild
-          path: hathaway/src
+          path: gigi/src
     depends_on:
       ib-gateway:
         condition: service_healthy
@@ -18,13 +18,43 @@ services:
       valkey:
         condition: service_healthy
     environment:
-      IB_ACCOUNT_ID: ${IB_ACCOUNT_ID}
-      IB_GATEWAY_ADDRESS: ib-gateway:4004
+      LIVE_IB_GATEWAY_ADDRESS: ib-gateway:4004
+      POSTGRES_URL: postgres://postgres@postgres/gigi
+      RUST_BACKTRACE: full
+      RUST_LOG: gigi=info
+      VALKEY_URL: redis://valkey:6379
+    healthcheck:
+      test:
+        - CMD
+        - /gigi
+        - health-check
+      interval: 1s
+      timeout: 5s
+      retries: 30
+    restart: on-failure:20
+  hathaway:
+    build:
+      context: .
+      dockerfile: hathaway/Dockerfile
+      args:
+        FEATURES: postgres
+        PROFILE: dev
+    develop:
+      watch:
+        - action: rebuild
+          path: hathaway/src
+    depends_on:
+      gigi:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      GIGI_ACCOUNT: ${GIGI_ACCOUNT}
+      GIGI_ENDPOINT: http://gigi:50051
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       POSTGRES_URL: postgres://postgres@postgres/hathaway
       RUST_BACKTRACE: full
       RUST_LOG: hathaway=info
-      VALKEY_URL: redis://valkey:6379
     healthcheck:
       test:
         - CMD
@@ -34,15 +64,6 @@ services:
       timeout: 5s
       retries: 30
     restart: on-failure:20
-  valkey:
-    image: valkey/valkey:9.0.3
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - valkey-cli ping | grep PONG
-      interval: 1s
-      timeout: 5s
-      retries: 30
   ib-gateway:
     build:
       context: ib-gateway
@@ -73,6 +94,9 @@ services:
     restart: always
   postgres:
     image: postgres:18.3
+    configs:
+      - source: postgres-databases
+        target: /docker-entrypoint-initdb.d/create-databases.sql
     environment:
       POSTGRES_DB: hathaway
       POSTGRES_HOST_AUTH_METHOD: trust
@@ -89,5 +113,18 @@ services:
         target: 5432
     volumes:
       - postgres-data:/var/lib/postgresql
+  valkey:
+    image: valkey/valkey:9.0.3
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - valkey-cli ping | grep PONG
+      interval: 1s
+      timeout: 5s
+      retries: 30
+configs:
+  postgres-databases:
+    content: |
+      create database gigi;
 volumes:
   postgres-data:
