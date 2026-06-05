@@ -12,6 +12,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /adot
+      - /gigi
       - /hathaway
       - /ib-gateway
     schedule:
