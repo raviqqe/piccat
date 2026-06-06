@@ -1,0 +1,31 @@
+//! A subscription store.
+
+#[cfg(feature = "postgres")]
+mod postgres;
+#[cfg(test)]
+mod test;
+mod turso;
+
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresSubscriptionStore;
+pub use self::turso::TursoSubscriptionStore;
+use crate::subscription::{Subscription, SubscriptionKind};
+use async_trait::async_trait;
+use mafty::{ContractId, store::StoreError};
+
+/// A store for market subscriptions.
+#[async_trait]
+pub trait SubscriptionStore {
+    /// Creates a subscription, overwriting any existing one of the same kind.
+    async fn create(&self, subscription: &Subscription) -> Result<(), StoreError>;
+
+    /// Deletes a subscription.
+    async fn delete(
+        &self,
+        contract_id: ContractId,
+        kind: SubscriptionKind,
+    ) -> Result<(), StoreError>;
+
+    /// Lists all subscriptions.
+    async fn list(&self) -> Result<Vec<Subscription>, StoreError>;
+}

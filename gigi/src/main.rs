@@ -20,11 +20,11 @@ use tracing::{error, info};
 
 cfg_select! {
     feature = "postgres" => {
-        use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresTradeStore};
+        use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore};
         use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
     }
     _ => {
-        use gigi::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore, run_turso_migrations};
+        use gigi::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, run_turso_migrations};
     }
 }
 
@@ -142,6 +142,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store,
         trade_store,
         news_store,
+        subscription_store,
     ) = cfg_select! {
         feature = "postgres" => {{
             let pool = PgPool::connect_with({
@@ -168,7 +169,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(PostgresBarStore::new(pool.clone())),
                 Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
                 Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresNewsStore::new(pool, timer.clone())),
+                Arc::new(PostgresNewsStore::new(pool.clone(), timer.clone())),
+                Arc::new(PostgresSubscriptionStore::new(pool)),
             )
         }}
         _ => {{
@@ -187,7 +189,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
             )
         }}
     };
@@ -230,10 +233,13 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
+        subscription_store,
         transient_job_processor.clone(),
         timer,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
+
+    broker.restore_subscriptions().await?;
 
     let order_result_processor = OrderResultProcessor::new(
         client.clone(),

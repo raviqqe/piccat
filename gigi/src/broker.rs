@@ -21,6 +21,8 @@ use crate::{
     order_attributes::order_attributes,
     price_tick_store::PriceTickStore,
     size_tick_store::SizeTickStore,
+    subscription::{Subscription, SubscriptionKind},
+    subscription_store::SubscriptionStore,
     trade_store::TradeStore,
 };
 use alloc::{
@@ -79,6 +81,7 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
+    subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
     metrics: Metrics,
@@ -99,6 +102,7 @@ impl Broker {
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         news_store: Arc<dyn NewsStore + Send + Sync>,
+        subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
         meter: &Meter,
@@ -112,6 +116,7 @@ impl Broker {
             external_order_store,
             trade_store,
             news_store,
+            subscription_store,
             transient_job_processor,
             timer,
             metrics: Metrics::new(meter),
@@ -146,6 +151,29 @@ impl Broker {
         Ok(self.contract_store.list(ids).await?)
     }
 
+    /// Restores subscriptions.
+    pub async fn restore_subscriptions(&self) -> Result<(), BrokerError> {
+        for subscription in self.subscription_store.list().await? {
+            let contract_id = subscription.contract_id();
+
+            match subscription.kind() {
+                SubscriptionKind::MarketData => {
+                    self.start_market_data_subscription(contract_id, subscription.subscribed_at())
+                        .await?;
+                }
+                SubscriptionKind::MarketDepth => {
+                    self.start_market_depth_subscription(contract_id, self.timer.now().await)
+                        .await?;
+                }
+                SubscriptionKind::ContractNews => {
+                    self.start_contract_news_subscription(contract_id).await?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Returns whether a contract is subscribed to market data.
     pub async fn is_market_data_subscribed(&self, contract_id: ContractId) -> bool {
         self.market_data_subscriptions
@@ -173,80 +201,99 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
-            self.market_data_subscriptions
-                .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
-                .await;
+            let subscribed_at = self.timer.now().await;
 
-            let Entry::Vacant(entry) = self
-                .market_data_subscriptions
-                .entry_async(contract_id)
-                .await
-            else {
-                continue;
-            };
-
-            let contract = self.contract_store.get(contract_id).await?;
-            let mut stream = self.client.subscribe_market_data(&contract).await?;
-
-            let mut occupied = entry.insert_entry(MarketDataSubscription::new(Utc::now()));
-
-            let subscriptions = self.market_data_subscriptions.clone();
-            let price_tick_store = self.price_tick_store.clone();
-            let size_tick_store = self.size_tick_store.clone();
-            let bar_store = self.bar_store.clone();
-            let mut bar_builder = BarBuilder::new(BAR_INTERVAL);
-            let consumer = spawn(async move {
-                let error = loop {
-                    match stream.next().await {
-                        Some(Ok(ticks)) => {
-                            price_tick_store.create(contract_id, ticks.prices()).await?;
-                            size_tick_store.create(contract_id, ticks.sizes()).await?;
-
-                            let last_sizes = last_sizes_by_time(ticks.sizes());
-
-                            for tick in ticks.prices() {
-                                if tick.r#type() == TickType::Last
-                                    && let Some(&size) = last_sizes.get(&tick.time())
-                                {
-                                    for bar in
-                                        bar_builder.update(tick.value(), size, tick.time())?
-                                    {
-                                        bar_store.create(contract_id, &bar).await?;
-                                    }
-                                }
-                            }
-                        }
-                        Some(Err(error)) => break error,
-                        None => {
-                            break ExternalBrokerClientError::new(
-                                SUBSCRIPTION_STREAM_ENDED_MESSAGE,
-                            );
-                        }
-                    }
-                };
-
-                subscriptions
-                    .update_async(&contract_id, |_, subscription| {
-                        subscription.set_error(error);
-                    })
-                    .await;
-
-                Ok::<_, BrokerError>(())
-            });
-
-            occupied.get_mut().set_handle(consumer.abort_handle());
-            drop(occupied);
-
-            self.transient_job_processor.spawn(async move {
-                match consumer.await {
-                    Ok(result) => result,
-                    Err(error) if error.is_cancelled() => Ok(()),
-                    Err(error) => Err(error.into()),
-                }
-            })?;
+            if self
+                .start_market_data_subscription(contract_id, subscribed_at)
+                .await?
+            {
+                self.subscription_store
+                    .create(&Subscription::new(
+                        contract_id,
+                        SubscriptionKind::MarketData,
+                        subscribed_at,
+                    ))
+                    .await?;
+            }
         }
 
         Ok(())
+    }
+
+    async fn start_market_data_subscription(
+        &self,
+        contract_id: ContractId,
+        subscribed_at: DateTime<Utc>,
+    ) -> Result<bool, BrokerError> {
+        self.market_data_subscriptions
+            .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
+            .await;
+
+        let Entry::Vacant(entry) = self
+            .market_data_subscriptions
+            .entry_async(contract_id)
+            .await
+        else {
+            return Ok(false);
+        };
+
+        let contract = self.contract_store.get(contract_id).await?;
+        let mut stream = self.client.subscribe_market_data(&contract).await?;
+
+        let mut occupied = entry.insert_entry(MarketDataSubscription::new(subscribed_at));
+
+        let subscriptions = self.market_data_subscriptions.clone();
+        let price_tick_store = self.price_tick_store.clone();
+        let size_tick_store = self.size_tick_store.clone();
+        let bar_store = self.bar_store.clone();
+        let mut bar_builder = BarBuilder::new(BAR_INTERVAL);
+        let consumer = spawn(async move {
+            let error = loop {
+                match stream.next().await {
+                    Some(Ok(ticks)) => {
+                        price_tick_store.create(contract_id, ticks.prices()).await?;
+                        size_tick_store.create(contract_id, ticks.sizes()).await?;
+
+                        let last_sizes = last_sizes_by_time(ticks.sizes());
+
+                        for tick in ticks.prices() {
+                            if tick.r#type() == TickType::Last
+                                && let Some(&size) = last_sizes.get(&tick.time())
+                            {
+                                for bar in bar_builder.update(tick.value(), size, tick.time())? {
+                                    bar_store.create(contract_id, &bar).await?;
+                                }
+                            }
+                        }
+                    }
+                    Some(Err(error)) => break error,
+                    None => {
+                        break ExternalBrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE);
+                    }
+                }
+            };
+
+            subscriptions
+                .update_async(&contract_id, |_, subscription| {
+                    subscription.set_error(error);
+                })
+                .await;
+
+            Ok::<_, BrokerError>(())
+        });
+
+        occupied.get_mut().set_handle(consumer.abort_handle());
+        drop(occupied);
+
+        self.transient_job_processor.spawn(async move {
+            match consumer.await {
+                Ok(result) => result,
+                Err(error) if error.is_cancelled() => Ok(()),
+                Err(error) => Err(error.into()),
+            }
+        })?;
+
+        Ok(true)
     }
 
     /// Returns whether a contract is subscribed to market depth.
@@ -272,6 +319,29 @@ impl Broker {
 
     /// Subscribes to market depth updates for a contract.
     pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), BrokerError> {
+        let subscribed_at = self.timer.now().await;
+
+        if self
+            .start_market_depth_subscription(contract_id, subscribed_at)
+            .await?
+        {
+            self.subscription_store
+                .create(&Subscription::new(
+                    contract_id,
+                    SubscriptionKind::MarketDepth,
+                    subscribed_at,
+                ))
+                .await?;
+        }
+
+        Ok(())
+    }
+
+    async fn start_market_depth_subscription(
+        &self,
+        contract_id: ContractId,
+        time: DateTime<Utc>,
+    ) -> Result<bool, BrokerError> {
         self.market_depth_subscriptions
             .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
             .await;
@@ -281,7 +351,7 @@ impl Broker {
             .entry_async(contract_id)
             .await
         else {
-            return Ok(());
+            return Ok(false);
         };
 
         let contract = self.contract_store.get(contract_id).await?;
@@ -293,7 +363,7 @@ impl Broker {
         let mut occupied = entry.insert_entry(MarketDepthSubscription::new(MarketDepth::new(
             vec![],
             vec![],
-            self.timer.now().await,
+            time,
         )));
 
         let subscriptions = self.market_depth_subscriptions.clone();
@@ -334,7 +404,7 @@ impl Broker {
             }
         })?;
 
-        Ok(())
+        Ok(true)
     }
 
     /// Unsubscribes from market depth updates for a contract.
@@ -346,6 +416,10 @@ impl Broker {
             .remove_async(&contract_id)
             .await
             .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
+
+        self.subscription_store
+            .delete(contract_id, SubscriptionKind::MarketDepth)
+            .await?;
 
         Ok(())
     }
@@ -363,6 +437,23 @@ impl Broker {
         &self,
         contract_id: ContractId,
     ) -> Result<(), BrokerError> {
+        if self.start_contract_news_subscription(contract_id).await? {
+            self.subscription_store
+                .create(&Subscription::new(
+                    contract_id,
+                    SubscriptionKind::ContractNews,
+                    self.timer.now().await,
+                ))
+                .await?;
+        }
+
+        Ok(())
+    }
+
+    async fn start_contract_news_subscription(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<bool, BrokerError> {
         self.contract_news_subscriptions
             .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
             .await;
@@ -372,7 +463,7 @@ impl Broker {
             .entry_async(contract_id)
             .await
         else {
-            return Ok(());
+            return Ok(false);
         };
 
         let mut stream = self
@@ -419,7 +510,7 @@ impl Broker {
             }
         })?;
 
-        Ok(())
+        Ok(true)
     }
 
     /// Returns news articles for a contract.
@@ -799,10 +890,11 @@ mod tests {
     use super::*;
     use crate::{
         TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-        TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
+        TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
         bar_store::BarStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
+        subscription_store::SubscriptionStore,
         test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
         trade_store::TradeStore,
     };
@@ -906,7 +998,8 @@ mod tests {
                     timer.clone(),
                 )),
                 trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -1013,7 +1106,8 @@ mod tests {
                         timer.clone(),
                     )),
                     Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                    Arc::new(TursoNewsStore::new(database, timer.clone())),
+                    Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                    Arc::new(TursoSubscriptionStore::new(database)),
                     transient_job_processor.clone(),
                     timer,
                     &opentelemetry::global::meter("gigi"),
@@ -1143,7 +1237,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -1220,7 +1315,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -1491,7 +1587,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -1711,7 +1808,8 @@ mod tests {
                         timer.clone(),
                     )),
                     Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                    Arc::new(TursoNewsStore::new(database, timer.clone())),
+                    Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                    Arc::new(TursoSubscriptionStore::new(database)),
                     transient_job_processor.clone(),
                     timer,
                     &opentelemetry::global::meter("gigi"),
@@ -1814,7 +1912,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -1885,7 +1984,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2061,7 +2161,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 transient_job_processor.clone(),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2209,7 +2310,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2242,7 +2344,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2286,7 +2389,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2344,7 +2448,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 transient_job_processor.clone(),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2411,7 +2516,8 @@ mod tests {
                 Arc::new(TursoBarStore::new(database.clone())),
                 external_order_store.clone(),
                 trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2588,7 +2694,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2624,7 +2731,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2673,7 +2781,8 @@ mod tests {
                     timer.clone(),
                 )),
                 trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -2833,7 +2942,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -3074,7 +3184,11 @@ mod tests {
                 database.clone(),
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
+            Arc::new(TursoNewsStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
+            Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
             &opentelemetry::global::meter("gigi"),
@@ -3127,7 +3241,11 @@ mod tests {
                 database.clone(),
                 Arc::new(ClockTimer::new()),
             )),
-            Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
+            Arc::new(TursoNewsStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
+            Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
             &opentelemetry::global::meter("gigi"),
@@ -3401,7 +3519,11 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
+                Arc::new(TursoNewsStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("gigi"),
@@ -3479,7 +3601,11 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
+                Arc::new(TursoNewsStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("gigi"),
@@ -3541,7 +3667,8 @@ mod tests {
                     timer.clone(),
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database, timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 timer,
                 &opentelemetry::global::meter("gigi"),
@@ -3638,6 +3765,218 @@ mod tests {
             assert_eq!(bars[1].close(), Decimal::new(100, 0));
             assert_eq!(bars[2].volume(), 0);
             assert_eq!(bars[2].close(), Decimal::new(100, 0));
+        }
+    }
+
+    mod subscription_persistence {
+        use super::*;
+        use crate::external_broker_client::ExternalBrokerClientError;
+
+        fn stub_client() -> Arc<StubExternalBrokerClient> {
+            Arc::new(StubExternalBrokerClient::new(
+                sample_cash(),
+                sample_positions(),
+                vec![],
+            ))
+        }
+
+        async fn create_broker_on(
+            database: Database,
+            client: Arc<StubExternalBrokerClient>,
+        ) -> Broker {
+            let timer = Arc::new(ClockTimer::new());
+
+            Broker::new(
+                client,
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    timer.clone(),
+                )),
+                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
+                Arc::new(TransientJobProcessor::new()),
+                timer,
+                &opentelemetry::global::meter("gigi"),
+            )
+        }
+
+        #[tokio::test]
+        async fn persist_market_data_subscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let broker = create_broker_on(database, stub_client()).await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            let subscriptions = store.list().await.unwrap();
+
+            assert_eq!(subscriptions.len(), 1);
+            assert_eq!(subscriptions[0].contract_id(), sample_contract().id());
+        }
+
+        #[tokio::test]
+        async fn persist_market_depth_subscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let broker = create_broker_on(database, stub_client()).await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert_eq!(store.list().await.unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn persist_contract_news_subscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let broker = create_broker_on(database, stub_client()).await;
+
+            broker
+                .subscribe_contract_news(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert_eq!(store.list().await.unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn drop_market_depth_subscription_on_unsubscribe() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let broker = create_broker_on(database, stub_client()).await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+            broker
+                .unsubscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert!(store.list().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn restore_market_data_subscription_across_restart() {
+            let database = create_database_with_sample_contract().await;
+            create_broker_on(database.clone(), stub_client())
+                .await
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(database, stub_client()).await;
+
+            assert!(
+                !broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+
+            broker.restore_subscriptions().await.unwrap();
+
+            assert!(
+                broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn restore_preserves_market_data_subscription_time() {
+            let database = create_database_with_sample_contract().await;
+            TursoSubscriptionStore::new(database.clone())
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(database, stub_client()).await;
+            broker.restore_subscriptions().await.unwrap();
+
+            assert_eq!(
+                broker
+                    .market_data_subscription(sample_contract().id())
+                    .await
+                    .unwrap(),
+                Some(sample_time()),
+            );
+        }
+
+        #[tokio::test]
+        async fn restore_market_depth_subscription_across_restart() {
+            let database = create_database_with_sample_contract().await;
+            create_broker_on(database.clone(), stub_client())
+                .await
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(database, stub_client()).await;
+            broker.restore_subscriptions().await.unwrap();
+
+            assert!(
+                broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn restore_contract_news_subscription_across_restart() {
+            let database = create_database_with_sample_contract().await;
+            create_broker_on(database.clone(), stub_client())
+                .await
+                .subscribe_contract_news(sample_contract().id())
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(database, stub_client()).await;
+            broker.restore_subscriptions().await.unwrap();
+
+            broker
+                .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn fail_when_a_subscription_cannot_be_restored() {
+            let database = create_database_with_sample_contract().await;
+            TursoSubscriptionStore::new(database.clone())
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketDepth,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(
+                database,
+                Arc::new(
+                    StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                        .enqueue_depth_subscription(Err(ExternalBrokerClientError::new("denied"))),
+                ),
+            )
+            .await;
+
+            assert!(broker.restore_subscriptions().await.is_err());
         }
     }
 }

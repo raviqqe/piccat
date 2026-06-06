@@ -1,8 +1,8 @@
 use crate::{
     Broker, BrokerService, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoTradeStore,
-    contract_store::ContractStore, external_broker_client::StubExternalBrokerClient, proto,
-    run_turso_migrations,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore, contract_store::ContractStore,
+    external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -80,7 +80,8 @@ pub async fn create_broker(
                 timer.clone(),
             )),
             trade_store.clone(),
-            Arc::new(TursoNewsStore::new(database, timer.clone())),
+            Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+            Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             timer,
             &opentelemetry::global::meter("gigi"),
