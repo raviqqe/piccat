@@ -165,11 +165,19 @@ impl ToolExecutor {
             ToolInput::MarketDataSubscriptionCommand(value) => {
                 ToolOutput::MarketDataSubscriptionCommand(self.subscribe_market_data(value).await)
             }
+            ToolInput::MarketDataSubscriptionListQuery => {
+                ToolOutput::MarketDataSubscriptionListQuery(self.market_data_subscriptions().await)
+            }
             ToolInput::MarketDepthQuery(value) => {
                 ToolOutput::MarketDepthQuery(self.market_depth(value).await)
             }
             ToolInput::MarketDepthSubscriptionCommand(value) => {
                 ToolOutput::MarketDepthSubscriptionCommand(self.subscribe_market_depth(value).await)
+            }
+            ToolInput::MarketDepthSubscriptionListQuery => {
+                ToolOutput::MarketDepthSubscriptionListQuery(
+                    self.market_depth_subscriptions().await,
+                )
             }
             ToolInput::MarketDepthUnsubscriptionCommand(value) => {
                 ToolOutput::MarketDepthUnsubscriptionCommand(
@@ -240,6 +248,12 @@ impl ToolExecutor {
         Ok(())
     }
 
+    async fn market_data_subscriptions(&self) -> Result<Vec<Contract>, ToolError> {
+        info!("listing market data subscriptions");
+
+        Ok(self.broker.market_data_subscriptions().await?)
+    }
+
     async fn market_data_history(
         &self,
         input: &MarketDataHistoryInput,
@@ -298,6 +312,12 @@ impl ToolExecutor {
             .await?;
 
         Ok(())
+    }
+
+    async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, ToolError> {
+        info!("listing market depth subscriptions");
+
+        Ok(self.broker.market_depth_subscriptions().await?)
     }
 
     async fn analyze_order(
@@ -583,7 +603,7 @@ impl ToolExecutor {
             self.broker.portfolio(),
             try_join_all(
                 self.broker
-                    .subscribed_contracts()
+                    .market_data_subscriptions()
                     .await?
                     .iter()
                     .filter(|contract| contract.currency() == currency)
@@ -1236,6 +1256,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_market_depth_subscriptions() {
+        let executor = create_executor(
+            default_stub().with_subscribed_depth_contracts([AAPL_ID].into()),
+            default_executor_config(),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth-subscriptions".into(),
+                ToolInput::MarketDepthSubscriptionListQuery,
+            ))
+            .await;
+
+        assert_eq!(output.id(), "call-depth-subscriptions");
+
+        let ToolOutput::MarketDepthSubscriptionListQuery(Ok(contracts)) = output.value() else {
+            panic!("expected market depth subscriptions");
+        };
+        assert_eq!(contracts.len(), 1);
+        assert_eq!(contracts[0].id(), AAPL_ID);
+    }
+
+    #[tokio::test]
+    async fn exclude_market_data_only_subscription_from_market_depth_subscriptions() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-depth-subscriptions-empty".into(),
+                ToolInput::MarketDepthSubscriptionListQuery,
+            ))
+            .await;
+
+        let ToolOutput::MarketDepthSubscriptionListQuery(Ok(contracts)) = output.value() else {
+            panic!("expected market depth subscriptions");
+        };
+        assert!(contracts.is_empty());
+    }
+
+    #[tokio::test]
     async fn fail_market_depth_unsubscription_for_unknown_contract() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
 
@@ -1854,6 +1915,49 @@ mod tests {
             *output.value(),
             ToolOutput::MarketDataSubscriptionCommand(Ok(()))
         );
+    }
+
+    #[tokio::test]
+    async fn list_market_data_subscriptions() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-data-subscriptions".into(),
+                ToolInput::MarketDataSubscriptionListQuery,
+            ))
+            .await;
+
+        assert_eq!(output.id(), "call-data-subscriptions");
+
+        let ToolOutput::MarketDataSubscriptionListQuery(Ok(contracts)) = output.value() else {
+            panic!("expected market data subscriptions");
+        };
+        assert_eq!(contracts.len(), 1);
+        assert_eq!(contracts[0].id(), AAPL_ID);
+    }
+
+    #[tokio::test]
+    async fn exclude_market_depth_only_subscription_from_market_data_subscriptions() {
+        let executor = create_executor(
+            StubBrokerClient::new()
+                .with_contracts(vec![aapl_contract()])
+                .with_subscribed_depth_contracts([AAPL_ID].into()),
+            default_executor_config(),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-data-subscriptions-empty".into(),
+                ToolInput::MarketDataSubscriptionListQuery,
+            ))
+            .await;
+
+        let ToolOutput::MarketDataSubscriptionListQuery(Ok(contracts)) = output.value() else {
+            panic!("expected market data subscriptions");
+        };
+        assert!(contracts.is_empty());
     }
 
     #[tokio::test]

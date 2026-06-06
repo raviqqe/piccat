@@ -10,8 +10,10 @@ service Broker {
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
   rpc IsMarketDataSubscribed(IsMarketDataSubscribedRequest) returns (IsMarketDataSubscribedResponse);
-  rpc ListSubscribedContracts(ListSubscribedContractsRequest) returns (ListSubscribedContractsResponse);
+  rpc ListMarketDataSubscriptions(ListMarketDataSubscriptionsRequest) returns (ListMarketDataSubscriptionsResponse);
   rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (SubscribeMarketDataResponse);
+  rpc IsMarketDepthSubscribed(IsMarketDepthSubscribedRequest) returns (IsMarketDepthSubscribedResponse);
+  rpc ListMarketDepthSubscriptions(ListMarketDepthSubscriptionsRequest) returns (ListMarketDepthSubscriptionsResponse);
   rpc SubscribeMarketDepth(SubscribeMarketDepthRequest) returns (SubscribeMarketDepthResponse);
   rpc UnsubscribeMarketDepth(UnsubscribeMarketDepthRequest) returns (UnsubscribeMarketDepthResponse);
   rpc ListNewsArticles(ListNewsArticlesRequest) returns (ListNewsArticlesResponse);

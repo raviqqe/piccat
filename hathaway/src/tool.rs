@@ -55,7 +55,7 @@ pub fn tool_names() -> alloc::collections::BTreeSet<String> {
     tools().iter().map(|tool| tool.name().to_owned()).collect()
 }
 
-pub(crate) fn tools() -> [Tool; 25] {
+pub(crate) fn tools() -> [Tool; 27] {
     [
         Tool {
             name: "chat_message_list_query",
@@ -122,6 +122,14 @@ pub(crate) fn tools() -> [Tool; 25] {
             parameters: Some(json_schema::<MarketDataSubscriptionInput>()),
         },
         Tool {
+            name: "market_data_subscription_list_query",
+            description: "List the contracts currently subscribed to market data. Each entry \
+                          includes the contract ID, symbol, currency, and exchange. Use this to \
+                          review which contracts have live market data before querying \
+                          market_data_query or market_data_history_query.",
+            parameters: None,
+        },
+        Tool {
             name: "market_depth_query",
             description: "Query the latest order book snapshot for a single contract. Returns up \
                           to the depth the broker has been subscribed for (currently up to 20 \
@@ -139,6 +147,13 @@ pub(crate) fn tools() -> [Tool; 25] {
                           Market depth subscriptions are independent from market data \
                           subscriptions and may require a separate broker entitlement.",
             parameters: Some(json_schema::<MarketDepthSubscriptionInput>()),
+        },
+        Tool {
+            name: "market_depth_subscription_list_query",
+            description: "List the contracts currently subscribed to market depth. Each entry \
+                          includes the contract ID, symbol, currency, and exchange. Market depth \
+                          subscriptions are independent from market data subscriptions.",
+            parameters: None,
         },
         Tool {
             name: "market_depth_unsubscription_command",
@@ -281,7 +296,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 25);
+        assert_eq!(tools().len(), 27);
     }
 
     #[test]

@@ -153,8 +153,8 @@ impl Broker {
             .await
     }
 
-    /// Returns subscribed contracts.
-    pub async fn subscribed_contracts(&self) -> Result<Vec<Contract>, BrokerError> {
+    /// Returns contracts with market data subscriptions.
+    pub async fn market_data_subscriptions(&self) -> Result<Vec<Contract>, BrokerError> {
         let mut ids = vec![];
 
         self.market_data_subscriptions
@@ -247,6 +247,27 @@ impl Broker {
         }
 
         Ok(())
+    }
+
+    /// Returns whether a contract is subscribed to market depth.
+    pub async fn is_market_depth_subscribed(&self, contract_id: ContractId) -> bool {
+        self.market_depth_subscriptions
+            .contains_async(&contract_id)
+            .await
+    }
+
+    /// Returns contracts with market depth subscriptions.
+    pub async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, BrokerError> {
+        let mut ids = vec![];
+
+        self.market_depth_subscriptions
+            .iter_async(|id, _| {
+                ids.push(*id);
+                true
+            })
+            .await;
+
+        Ok(self.contract_store.list(&ids).await?)
     }
 
     /// Subscribes to market depth updates for a contract.
@@ -3163,14 +3184,14 @@ mod tests {
         }
     }
 
-    mod subscribed_contracts {
+    mod market_data_subscriptions {
         use super::*;
 
         #[tokio::test]
         async fn list_nothing_initially() {
             let (broker, ..) = create_broker().await;
 
-            assert_eq!(broker.subscribed_contracts().await.unwrap(), vec![]);
+            assert_eq!(broker.market_data_subscriptions().await.unwrap(), vec![]);
         }
 
         #[tokio::test]
@@ -3183,9 +3204,130 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                broker.subscribed_contracts().await.unwrap(),
+                broker.market_data_subscriptions().await.unwrap(),
                 vec![sample_contract()],
             );
+        }
+    }
+
+    mod is_market_depth_subscribed {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_false_initially() {
+            let (broker, ..) = create_broker().await;
+
+            assert!(
+                !broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn return_true_after_subscription() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert!(
+                broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn return_false_for_other_contract() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert!(
+                !broker
+                    .is_market_depth_subscribed(ContractId::new(999))
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn return_false_after_unsubscription() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+            broker
+                .unsubscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert!(
+                !broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn return_false_for_market_data_only_subscription() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert!(
+                !broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+    }
+
+    mod market_depth_subscriptions {
+        use super::*;
+
+        #[tokio::test]
+        async fn list_nothing_initially() {
+            let (broker, ..) = create_broker().await;
+
+            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn list_after_subscription() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                broker.market_depth_subscriptions().await.unwrap(),
+                vec![sample_contract()],
+            );
+        }
+
+        #[tokio::test]
+        async fn exclude_market_data_only_subscription() {
+            let (broker, ..) = create_broker().await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
         }
     }
 

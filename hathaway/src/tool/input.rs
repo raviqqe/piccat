@@ -30,10 +30,14 @@ pub enum ToolInput {
     MarketDataQuery(MarketDataInput),
     /// Subscribes to market data for a contract.
     MarketDataSubscriptionCommand(MarketDataSubscriptionInput),
+    /// Lists contracts subscribed to market data.
+    MarketDataSubscriptionListQuery,
     /// Queries the latest market depth snapshot for a contract.
     MarketDepthQuery(MarketDepthInput),
     /// Subscribes to market depth updates for a contract.
     MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput),
+    /// Lists contracts subscribed to market depth.
+    MarketDepthSubscriptionListQuery,
     /// Unsubscribes from market depth updates for a contract.
     MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput),
     /// Creates or replaces a memory.
@@ -78,8 +82,10 @@ impl ToolInput {
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
+            Self::MarketDataSubscriptionListQuery => "market_data_subscription_list_query",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
+            Self::MarketDepthSubscriptionListQuery => "market_depth_subscription_list_query",
             Self::MarketDepthUnsubscriptionCommand(_) => "market_depth_unsubscription_command",
             Self::MemoryCreationCommand(_) => "memory_creation_command",
             Self::MemoryDeletionCommand(_) => "memory_deletion_command",
@@ -369,6 +375,10 @@ mod tests {
             "market_data_subscription_command",
         );
         assert_eq!(
+            ToolInput::MarketDataSubscriptionListQuery.name(),
+            "market_data_subscription_list_query",
+        );
+        assert_eq!(
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(1),
             })
@@ -381,6 +391,10 @@ mod tests {
             })
             .name(),
             "market_depth_subscription_command",
+        );
+        assert_eq!(
+            ToolInput::MarketDepthSubscriptionListQuery.name(),
+            "market_depth_subscription_list_query",
         );
         assert_eq!(
             ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
