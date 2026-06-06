@@ -28,7 +28,7 @@ pub use self::{
     agent_topology::{AgentTopology, AgentTopologyEntry, AgentTopologyError},
     ai_client::{
         AiClient, AiClientError, AiResponse, JsonAiClient, JsonAiClientAdapter, JsonToolInput,
-        JsonToolOutput, OpenaiClient,
+        JsonToolOutput, OpenaiClient, OpenaiRetryConfig,
     },
     ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
     chat_message::ChatMessage,
