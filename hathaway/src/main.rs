@@ -292,6 +292,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker.clone(),
         total_value_calculator.clone(),
         memory_store.clone(),
+        chat_store.clone(),
         cfg_select! {
             feature = "aws" => {
                 Arc::new(

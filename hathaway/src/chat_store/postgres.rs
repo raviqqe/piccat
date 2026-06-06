@@ -1,9 +1,10 @@
 //! A PostgreSQL chat store.
 
 use super::ChatStore;
-use crate::ChatMessage;
+use crate::{ChatGroup, ChatMessage};
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use mafty::{Timer, store::StoreError};
 use sqlx::{PgPool, Row};
 use tracing::debug;
@@ -48,6 +49,17 @@ impl ChatStore for PostgresChatStore {
             .await?
             .map(|row| Ok(row.try_get("id")?))
             .transpose()
+    }
+
+    async fn groups(&self) -> Result<Vec<ChatGroup>, StoreError> {
+        debug!("listing chat groups");
+
+        sqlx::query("select id, name from chat_groups order by name asc")
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| Ok(ChatGroup::restore(row.try_get("id")?, row.try_get("name")?)))
+            .collect()
     }
 
     async fn send_message(
@@ -100,6 +112,40 @@ impl ChatStore for PostgresChatStore {
              ) recent order by created_at asc, id asc",
         )
         .bind(group_id)
+        .bind(i64::try_from(limit)?)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(ChatMessage::restore(
+                row.try_get("group_id")?,
+                row.try_get("sender")?,
+                row.try_get("content")?,
+                row.try_get("created_at")?,
+            ))
+        })
+        .collect()
+    }
+
+    async fn messages_since(
+        &self,
+        group_id: Uuid,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<ChatMessage>, StoreError> {
+        debug!(%group_id, %since, limit, "listing chat messages since time");
+
+        sqlx::query(
+            "select group_id, sender, content, created_at from ( \
+                 select id, group_id, sender, content, created_at \
+                 from chat_messages \
+                 where group_id = $1 and created_at >= $2 \
+                 order by created_at desc, id desc \
+                 limit $3 \
+             ) recent order by created_at asc, id asc",
+        )
+        .bind(group_id)
+        .bind(since)
         .bind(i64::try_from(limit)?)
         .fetch_all(&self.pool)
         .await?
