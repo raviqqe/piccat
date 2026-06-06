@@ -9,7 +9,7 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresChatStore;
 pub use self::turso::TursoChatStore;
-use crate::{ChatGroup, ChatMessage};
+use crate::ChatMessage;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::store::StoreError;
@@ -23,9 +23,6 @@ pub trait ChatStore {
 
     /// Finds a chat group.
     async fn find_group(&self, name: &str) -> Result<Option<Uuid>, StoreError>;
-
-    /// Lists chat groups.
-    async fn groups(&self) -> Result<Vec<ChatGroup>, StoreError>;
 
     /// Sends a chat message.
     async fn send_message(

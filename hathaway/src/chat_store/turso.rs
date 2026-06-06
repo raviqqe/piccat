@@ -1,7 +1,7 @@
 //! A Turso chat store.
 
 use super::ChatStore;
-use crate::{ChatGroup, ChatMessage};
+use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -62,22 +62,6 @@ impl ChatStore for TursoChatStore {
             .await?
             .map(|row| parse_uuid(&text_column(&row, 0)?))
             .transpose()
-    }
-
-    async fn groups(&self) -> Result<Vec<ChatGroup>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
-            .query("select id, name from chat_groups order by name asc", ())
-            .await?;
-
-        let mut groups = vec![];
-
-        while let Some(row) = rows.next().await? {
-            groups.push(row.try_into()?);
-        }
-
-        Ok(groups)
     }
 
     async fn send_message(
@@ -175,17 +159,6 @@ impl ChatStore for TursoChatStore {
         }
 
         Ok(messages)
-    }
-}
-
-impl TryFrom<Row> for ChatGroup {
-    type Error = StoreError;
-
-    fn try_from(row: Row) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
-            parse_uuid(&text_column(&row, 0)?)?,
-            text_column(&row, 1)?,
-        ))
     }
 }
 

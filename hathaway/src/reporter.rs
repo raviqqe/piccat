@@ -51,6 +51,7 @@ pub struct Reporter {
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
     agents: BTreeSet<String>,
+    chat_groups: BTreeSet<String>,
 }
 
 impl Reporter {
@@ -65,6 +66,7 @@ impl Reporter {
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
         agents: BTreeSet<String>,
+        chat_groups: BTreeSet<String>,
     ) -> Self {
         Self {
             broker,
@@ -75,6 +77,7 @@ impl Reporter {
             timer,
             interval,
             agents,
+            chat_groups,
         }
     }
 
@@ -129,13 +132,15 @@ impl Reporter {
 
         let mut conversations = BTreeMap::new();
 
-        for group in self.chat_store.groups().await? {
-            conversations.insert(
-                group.name().to_owned(),
-                self.chat_store
-                    .messages_since(group.id(), now - self.interval, MESSAGE_LIMIT)
-                    .await?,
-            );
+        for name in &self.chat_groups {
+            if let Some(id) = self.chat_store.find_group(name).await? {
+                conversations.insert(
+                    name.clone(),
+                    self.chat_store
+                        .messages_since(id, now - self.interval, MESSAGE_LIMIT)
+                        .await?,
+                );
+            }
         }
 
         self.report_client
@@ -615,6 +620,7 @@ mod tests {
                 timer,
                 interval,
                 ["alpha".into()].into(),
+                ["traders".into()].into(),
             ),
             report_client,
             memory_store,
@@ -864,6 +870,46 @@ mod tests {
 
         assert!(report.contains("no conversations recorded"));
         assert!(!report.contains("stale chatter"));
+    }
+
+    #[tokio::test]
+    async fn exclude_chat_group_not_configured() {
+        let fixture = create_fixture_with_times(
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+            Duration::from_secs(24 * 60 * 60),
+            vec![
+                report_time(),
+                report_time(),
+                report_time(),
+                report_time(),
+                report_time(),
+            ],
+        )
+        .await;
+
+        let traders = fixture.chat_store.create_group("traders").await.unwrap();
+        let analysts = fixture.chat_store.create_group("analysts").await.unwrap();
+        fixture
+            .chat_store
+            .send_message(traders, "trader_alpha", "scaling into AAPL on the dip")
+            .await
+            .unwrap();
+        fixture
+            .chat_store
+            .send_message(analysts, "analyst_gamma", "rotating into bonds")
+            .await
+            .unwrap();
+
+        fixture.reporter.report().await.unwrap();
+
+        let report = fixture.report_client.sent().await[0].clone();
+
+        assert!(report.contains("### `traders`"));
+        assert!(report.contains("scaling into AAPL on the dip"));
+        assert!(!report.contains("analysts"));
+        assert!(!report.contains("rotating into bonds"));
     }
 
     mod snapshots {

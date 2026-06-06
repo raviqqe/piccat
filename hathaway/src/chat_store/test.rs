@@ -27,30 +27,6 @@ macro_rules! chat_store_tests {
         }
 
         #[tokio::test]
-        async fn groups_returns_empty_when_none() {
-            assert!($create_store.groups().await.unwrap().is_empty());
-        }
-
-        #[tokio::test]
-        async fn groups_returns_all_sorted_by_name() {
-            let store = $create_store;
-
-            store.create_group("traders").await.unwrap();
-            store.create_group("analysts").await.unwrap();
-
-            assert_eq!(
-                store
-                    .groups()
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(|group| group.name().to_owned())
-                    .collect::<Vec<_>>(),
-                ["analysts", "traders"],
-            );
-        }
-
-        #[tokio::test]
         async fn send_and_list_messages() {
             let store = $create_store;
             let group_id = store.create_group("traders").await.unwrap();
