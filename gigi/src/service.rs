@@ -106,14 +106,14 @@ impl proto::broker_server::Broker for BrokerService {
         }))
     }
 
-    async fn list_subscribed_contracts(
+    async fn list_market_data_subscriptions(
         &self,
-        _request: Request<proto::ListSubscribedContractsRequest>,
-    ) -> Result<Response<proto::ListSubscribedContractsResponse>, Status> {
-        Ok(Response::new(proto::ListSubscribedContractsResponse {
+        _request: Request<proto::ListMarketDataSubscriptionsRequest>,
+    ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
+        Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
             contracts: self
                 .broker
-                .subscribed_contracts()
+                .market_data_subscriptions()
                 .await?
                 .into_iter()
                 .map(Into::into)
@@ -137,6 +137,39 @@ impl proto::broker_server::Broker for BrokerService {
             .await?;
 
         Ok(Response::new(proto::SubscribeMarketDataResponse {}))
+    }
+
+    async fn is_market_depth_subscribed(
+        &self,
+        request: Request<proto::IsMarketDepthSubscribedRequest>,
+    ) -> Result<Response<proto::IsMarketDepthSubscribedResponse>, Status> {
+        Ok(Response::new(proto::IsMarketDepthSubscribedResponse {
+            subscribed: self
+                .broker
+                .is_market_depth_subscribed(
+                    request
+                        .into_inner()
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                )
+                .await,
+        }))
+    }
+
+    async fn list_market_depth_subscriptions(
+        &self,
+        _request: Request<proto::ListMarketDepthSubscriptionsRequest>,
+    ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
+        Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
+            contracts: self
+                .broker
+                .market_depth_subscriptions()
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
     }
 
     async fn subscribe_market_depth(
@@ -673,7 +706,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn list_subscribed_contracts() {
+        async fn list_market_data_subscriptions() {
             let service = create_default_service().await;
 
             service
@@ -685,8 +718,8 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_subscribed_contracts(Request::new(
-                        proto::ListSubscribedContractsRequest {}
+                    .list_market_data_subscriptions(Request::new(
+                        proto::ListMarketDataSubscriptionsRequest {}
                     ))
                     .await
                     .unwrap()
@@ -718,6 +751,74 @@ mod tests {
                 }))
                 .await
                 .unwrap();
+        }
+
+        #[tokio::test]
+        async fn report_unsubscribed_before_subscription() {
+            let service = create_default_service().await;
+
+            assert!(
+                !service
+                    .is_market_depth_subscribed(Request::new(
+                        proto::IsMarketDepthSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn report_subscribed_after_subscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                service
+                    .is_market_depth_subscribed(Request::new(
+                        proto::IsMarketDepthSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn list_market_depth_subscriptions() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_market_depth_subscriptions(Request::new(
+                        proto::ListMarketDepthSubscriptionsRequest {}
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
         }
 
         #[tokio::test]

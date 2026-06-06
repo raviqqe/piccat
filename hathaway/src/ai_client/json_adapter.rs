@@ -95,8 +95,10 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataSubscriptionCommand(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataSubscriptionListQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthSubscriptionCommand(value) => serde_json::to_string(value),
+        ToolOutput::MarketDepthSubscriptionListQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthUnsubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MemoryCreationCommand(value) => serde_json::to_string(value),
         ToolOutput::MemoryDeletionCommand(value) => serde_json::to_string(value),
@@ -141,12 +143,14 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "market_data_subscription_command" => Ok(ToolInput::MarketDataSubscriptionCommand(
             serde_json::from_str(arguments)?,
         )),
+        "market_data_subscription_list_query" => Ok(ToolInput::MarketDataSubscriptionListQuery),
         "market_depth_query" => Ok(ToolInput::MarketDepthQuery(serde_json::from_str(
             arguments,
         )?)),
         "market_depth_subscription_command" => Ok(ToolInput::MarketDepthSubscriptionCommand(
             serde_json::from_str(arguments)?,
         )),
+        "market_depth_subscription_list_query" => Ok(ToolInput::MarketDepthSubscriptionListQuery),
         "market_depth_unsubscription_command" => Ok(ToolInput::MarketDepthUnsubscriptionCommand(
             serde_json::from_str(arguments)?,
         )),
@@ -479,6 +483,22 @@ mod tests {
         assert_eq!(
             deserialize_input("total_value_query", "{}").unwrap(),
             ToolInput::TotalValueQuery,
+        );
+    }
+
+    #[test]
+    fn deserialize_market_data_subscription_list_query_input() {
+        assert_eq!(
+            deserialize_input("market_data_subscription_list_query", "{}").unwrap(),
+            ToolInput::MarketDataSubscriptionListQuery,
+        );
+    }
+
+    #[test]
+    fn deserialize_market_depth_subscription_list_query_input() {
+        assert_eq!(
+            deserialize_input("market_depth_subscription_list_query", "{}").unwrap(),
+            ToolInput::MarketDepthSubscriptionListQuery,
         );
     }
 

@@ -32,8 +32,10 @@ const MARKET_DATA_TOOLS: &[&str] = &[
     "market_data_history_query",
     "market_data_query",
     "market_data_subscription_command",
+    "market_data_subscription_list_query",
     "market_depth_query",
     "market_depth_subscription_command",
+    "market_depth_subscription_list_query",
     "market_depth_unsubscription_command",
 ];
 

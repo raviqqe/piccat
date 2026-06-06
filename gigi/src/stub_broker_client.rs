@@ -190,7 +190,7 @@ impl BrokerClient for StubBrokerClient {
         Ok(self.subscribed_contract_ids.contains(&contract_id))
     }
 
-    async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
+    async fn market_data_subscriptions(&self) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .contracts
             .iter()
@@ -209,6 +209,22 @@ impl BrokerClient for StubBrokerClient {
             .push(contract_ids.clone());
 
         Ok(())
+    }
+
+    async fn is_market_depth_subscribed(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<bool, ClientError> {
+        Ok(self.subscribed_depth_contract_ids.contains(&contract_id))
+    }
+
+    async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .contracts
+            .iter()
+            .filter(|contract| self.subscribed_depth_contract_ids.contains(&contract.id()))
+            .cloned()
+            .collect())
     }
 
     async fn subscribe_market_depth(&self, _contract_id: ContractId) -> Result<(), ClientError> {

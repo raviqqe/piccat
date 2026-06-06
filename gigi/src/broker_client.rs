@@ -29,13 +29,22 @@ pub trait BrokerClient {
     -> Result<bool, ClientError>;
 
     /// Lists contracts with market data subscriptions.
-    async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError>;
+    async fn market_data_subscriptions(&self) -> Result<Vec<Contract>, ClientError>;
 
     /// Subscribes to market data for contracts.
     async fn subscribe_market_data(
         &self,
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), ClientError>;
+
+    /// Returns whether market depth is subscribed for a contract.
+    async fn is_market_depth_subscribed(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<bool, ClientError>;
+
+    /// Lists contracts with market depth subscriptions.
+    async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, ClientError>;
 
     /// Subscribes to market depth for a contract.
     async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError>;

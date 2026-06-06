@@ -25,11 +25,19 @@ message IsMarketDataSubscribedResponse {
   bool subscribed = 1;
 }
 
-message ListSubscribedContractsResponse {
+message ListMarketDataSubscriptionsResponse {
   repeated Contract contracts = 1;
 }
 
 message SubscribeMarketDataResponse {}
+
+message IsMarketDepthSubscribedResponse {
+  bool subscribed = 1;
+}
+
+message ListMarketDepthSubscriptionsResponse {
+  repeated Contract contracts = 1;
+}
 
 message SubscribeMarketDepthResponse {}
 

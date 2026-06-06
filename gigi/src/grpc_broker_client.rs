@@ -117,11 +117,11 @@ impl BrokerClient for GrpcBrokerClient {
             .subscribed)
     }
 
-    async fn subscribed_contracts(&self) -> Result<Vec<Contract>, ClientError> {
+    async fn market_data_subscriptions(&self) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .client
             .clone()
-            .list_subscribed_contracts(proto::ListSubscribedContractsRequest {})
+            .list_market_data_subscriptions(proto::ListMarketDataSubscriptionsRequest {})
             .await?
             .into_inner()
             .contracts
@@ -142,6 +142,34 @@ impl BrokerClient for GrpcBrokerClient {
             .await?;
 
         Ok(())
+    }
+
+    async fn is_market_depth_subscribed(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<bool, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .is_market_depth_subscribed(proto::IsMarketDepthSubscribedRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .subscribed)
+    }
+
+    async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_market_depth_subscriptions(proto::ListMarketDepthSubscriptionsRequest {})
+            .await?
+            .into_inner()
+            .contracts
+            .into_iter()
+            .map(Contract::try_from)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError> {
@@ -548,7 +576,7 @@ mod tests {
                     .await
                     .unwrap(),
             );
-            assert_eq!(client.subscribed_contracts().await.unwrap().len(), 1);
+            assert_eq!(client.market_data_subscriptions().await.unwrap().len(), 1);
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -611,6 +639,35 @@ mod tests {
                 .unsubscribe_market_depth(ContractId::new(1))
                 .await
                 .unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_report_subscription() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_market_depth(ContractId::new(1))
+                .await
+                .unwrap();
+
+            assert!(
+                client
+                    .is_market_depth_subscribed(ContractId::new(1))
+                    .await
+                    .unwrap(),
+            );
+            assert_eq!(client.market_depth_subscriptions().await.unwrap().len(), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn report_unsubscribed_before_subscription() {
+            assert!(
+                !connect_default()
+                    .await
+                    .is_market_depth_subscribed(ContractId::new(1))
+                    .await
+                    .unwrap(),
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]

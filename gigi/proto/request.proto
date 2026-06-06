@@ -19,11 +19,17 @@ message IsMarketDataSubscribedRequest {
   ContractId contract_id = 1;
 }
 
-message ListSubscribedContractsRequest {}
+message ListMarketDataSubscriptionsRequest {}
 
 message SubscribeMarketDataRequest {
   repeated ContractId contract_ids = 1;
 }
+
+message IsMarketDepthSubscribedRequest {
+  ContractId contract_id = 1;
+}
+
+message ListMarketDepthSubscriptionsRequest {}
 
 message SubscribeMarketDepthRequest {
   ContractId contract_id = 1;

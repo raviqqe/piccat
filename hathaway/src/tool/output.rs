@@ -32,10 +32,14 @@ pub enum ToolOutput {
     MarketDataQuery(Result<Box<MarketData>, ToolError>),
     /// A market data subscription.
     MarketDataSubscriptionCommand(Result<(), ToolError>),
+    /// Contracts subscribed to market data.
+    MarketDataSubscriptionListQuery(Result<Vec<Contract>, ToolError>),
     /// A market depth snapshot.
     MarketDepthQuery(Result<Box<MarketDepth>, ToolError>),
     /// A market depth subscription.
     MarketDepthSubscriptionCommand(Result<(), ToolError>),
+    /// Contracts subscribed to market depth.
+    MarketDepthSubscriptionListQuery(Result<Vec<Contract>, ToolError>),
     /// A market depth unsubscription.
     MarketDepthUnsubscriptionCommand(Result<(), ToolError>),
     /// A memory creation.
@@ -79,8 +83,10 @@ impl ToolOutput {
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
+            Self::MarketDataSubscriptionListQuery(_) => "market_data_subscription_list_query",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
+            Self::MarketDepthSubscriptionListQuery(_) => "market_depth_subscription_list_query",
             Self::MarketDepthUnsubscriptionCommand(_) => "market_depth_unsubscription_command",
             Self::MemoryCreationCommand(_) => "memory_creation_command",
             Self::MemoryDeletionCommand(_) => "memory_deletion_command",
@@ -114,9 +120,15 @@ impl ToolOutput {
             ToolInput::MarketDataSubscriptionCommand(_) => {
                 Self::MarketDataSubscriptionCommand(Err(error))
             }
+            ToolInput::MarketDataSubscriptionListQuery => {
+                Self::MarketDataSubscriptionListQuery(Err(error))
+            }
             ToolInput::MarketDepthQuery(_) => Self::MarketDepthQuery(Err(error)),
             ToolInput::MarketDepthSubscriptionCommand(_) => {
                 Self::MarketDepthSubscriptionCommand(Err(error))
+            }
+            ToolInput::MarketDepthSubscriptionListQuery => {
+                Self::MarketDepthSubscriptionListQuery(Err(error))
             }
             ToolInput::MarketDepthUnsubscriptionCommand(_) => {
                 Self::MarketDepthUnsubscriptionCommand(Err(error))
@@ -149,8 +161,10 @@ impl ToolOutput {
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
             | Self::MarketDataSubscriptionCommand(Err(error))
+            | Self::MarketDataSubscriptionListQuery(Err(error))
             | Self::MarketDepthQuery(Err(error))
             | Self::MarketDepthSubscriptionCommand(Err(error))
+            | Self::MarketDepthSubscriptionListQuery(Err(error))
             | Self::MarketDepthUnsubscriptionCommand(Err(error))
             | Self::MemoryCreationCommand(Err(error))
             | Self::MemoryDeletionCommand(Err(error))
@@ -174,8 +188,10 @@ impl ToolOutput {
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
             | Self::MarketDataSubscriptionCommand(Ok(_))
+            | Self::MarketDataSubscriptionListQuery(Ok(_))
             | Self::MarketDepthQuery(Ok(_))
             | Self::MarketDepthSubscriptionCommand(Ok(_))
+            | Self::MarketDepthSubscriptionListQuery(Ok(_))
             | Self::MarketDepthUnsubscriptionCommand(Ok(_))
             | Self::MemoryCreationCommand(Ok(_))
             | Self::MemoryDeletionCommand(Ok(_))
@@ -267,12 +283,14 @@ mod tests {
             ToolInput::MarketDataSubscriptionCommand(MarketDataSubscriptionInput {
                 contract_id: ContractId::new(1),
             }),
+            ToolInput::MarketDataSubscriptionListQuery,
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(1),
             }),
             ToolInput::MarketDepthSubscriptionCommand(MarketDepthSubscriptionInput {
                 contract_id: ContractId::new(1),
             }),
+            ToolInput::MarketDepthSubscriptionListQuery,
             ToolInput::MarketDepthUnsubscriptionCommand(MarketDepthUnsubscriptionInput {
                 contract_id: ContractId::new(1),
             }),
