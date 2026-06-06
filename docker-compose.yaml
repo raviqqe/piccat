@@ -93,7 +93,7 @@ services:
         target: 4004
     restart: always
   postgres:
-    image: postgres:18.3
+    image: postgres:18.4
     configs:
       - source: postgres-databases
         target: /docker-entrypoint-initdb.d/create-databases.sql
