@@ -309,6 +309,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         timer.clone(),
         arguments.report_interval.into(),
         topology.agents().keys().cloned().collect(),
+        topology.chat_groups().clone(),
     );
 
     let currencies = arguments.currencies.into_iter().collect::<BTreeSet<_>>();

@@ -1,7 +1,7 @@
 //! A PostgreSQL chat store.
 
 use super::ChatStore;
-use crate::{ChatGroup, ChatMessage};
+use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -49,17 +49,6 @@ impl ChatStore for PostgresChatStore {
             .await?
             .map(|row| Ok(row.try_get("id")?))
             .transpose()
-    }
-
-    async fn groups(&self) -> Result<Vec<ChatGroup>, StoreError> {
-        debug!("listing chat groups");
-
-        sqlx::query("select id, name from chat_groups order by name asc")
-            .fetch_all(&self.pool)
-            .await?
-            .into_iter()
-            .map(|row| Ok(ChatGroup::restore(row.try_get("id")?, row.try_get("name")?)))
-            .collect()
     }
 
     async fn send_message(
