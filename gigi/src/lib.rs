@@ -29,6 +29,8 @@ mod size_tick_store;
 mod store;
 #[cfg(any(test, feature = "test"))]
 mod stub_broker_client;
+mod subscription;
+mod subscription_store;
 #[cfg(test)]
 mod test;
 mod trade_store;
@@ -40,7 +42,8 @@ pub use self::{
     account_store::PostgresAccountStore, bar_store::PostgresBarStore,
     contract_store::PostgresContractStore, external_order_store::PostgresExternalOrderStore,
     news_store::PostgresNewsStore, price_tick_store::PostgresPriceTickStore,
-    size_tick_store::PostgresSizeTickStore, trade_store::PostgresTradeStore,
+    size_tick_store::PostgresSizeTickStore, subscription_store::PostgresSubscriptionStore,
+    trade_store::PostgresTradeStore,
 };
 pub use self::{
     account_store::TursoAccountStore,
@@ -61,5 +64,6 @@ pub use self::{
     service::BrokerService,
     size_tick_store::TursoSizeTickStore,
     store::turso::run_turso_migrations,
+    subscription_store::TursoSubscriptionStore,
     trade_store::TursoTradeStore,
 };
