@@ -1,6 +1,6 @@
 //! Postgres test utilities.
 
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 use std::env;
 use uuid::Uuid;
 
@@ -10,7 +10,7 @@ pub async fn create_pool() -> PgPool {
     let schema = format!("test_{}", Uuid::now_v7().simple());
 
     let pool = PgPool::connect(&url).await.unwrap();
-    sqlx::query(&format!(r#"create schema "{schema}""#))
+    sqlx::query(AssertSqlSafe(format!(r#"create schema "{schema}""#)))
         .execute(&pool)
         .await
         .unwrap();
@@ -21,7 +21,7 @@ pub async fn create_pool() -> PgPool {
             let schema = schema.clone();
 
             Box::pin(async move {
-                sqlx::query(&format!(r#"set search_path to "{schema}""#))
+                sqlx::query(AssertSqlSafe(format!(r#"set search_path to "{schema}""#)))
                     .execute(connection)
                     .await?;
                 Ok(())
