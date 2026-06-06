@@ -18,7 +18,7 @@ pub use self::{
     error::AiClientError,
     json::{JsonAiClient, JsonToolInput, JsonToolOutput},
     json_adapter::JsonAiClientAdapter,
-    openai::OpenaiClient,
+    openai::{OpenaiClient, OpenaiRetryConfig},
     response::AiResponse,
 };
 use crate::tool::{ToolCall, ToolInput, ToolOutput};

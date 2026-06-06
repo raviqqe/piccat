@@ -2243,6 +2243,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-sesv2",
  "aws-smithy-http-client",
+ "backoff",
  "chrono",
  "clap",
  "comrak",
