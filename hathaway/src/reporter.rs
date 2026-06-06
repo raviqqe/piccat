@@ -6,7 +6,8 @@ mod error;
 
 pub use self::error::ReportError;
 use crate::{
-    Error, Memory, TotalValueCalculator, memory_store::MemoryStore, report_client::ReportClient,
+    ChatMessage, Error, Memory, TotalValueCalculator, chat_store::ChatStore,
+    memory_store::MemoryStore, report_client::ReportClient,
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -31,11 +32,13 @@ use tracing::info;
 const EMPTY_SECTION: &str = "(none)";
 const EMPTY_ACTIVITY: &str = "(no orders in the reporting window)";
 const EMPTY_MEMORIES: &str = "(no memories recorded)";
+const EMPTY_CONVERSATIONS: &str = "(no conversations recorded)";
 const ACTIVITY_TABLE_HEADERS: [&str; 7] = [
     "Created", "Side", "Quantity", "Symbol", "Currency", "Type", "Outcome",
 ];
 const ORIGIN: LineColumn = LineColumn { line: 1, column: 1 };
 const MEMORY_LIMIT: usize = 64;
+const MESSAGE_LIMIT: usize = 256;
 const INITIAL_REPORT_DELAY: Duration = Duration::from_hours(1);
 
 /// A reporter.
@@ -43,6 +46,7 @@ pub struct Reporter {
     broker: Arc<dyn BrokerClient + Send + Sync>,
     total_value_calculator: Arc<TotalValueCalculator>,
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
+    chat_store: Arc<dyn ChatStore + Send + Sync>,
     report_client: Arc<dyn ReportClient + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
     interval: Duration,
@@ -56,6 +60,7 @@ impl Reporter {
         broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
         memory_store: Arc<dyn MemoryStore + Send + Sync>,
+        chat_store: Arc<dyn ChatStore + Send + Sync>,
         report_client: Arc<dyn ReportClient + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
         interval: Duration,
@@ -65,6 +70,7 @@ impl Reporter {
             broker,
             total_value_calculator,
             memory_store,
+            chat_store,
             report_client,
             timer,
             interval,
@@ -121,6 +127,17 @@ impl Reporter {
             );
         }
 
+        let mut conversations = BTreeMap::new();
+
+        for group in self.chat_store.groups().await? {
+            conversations.insert(
+                group.name().to_owned(),
+                self.chat_store
+                    .messages_since(group.id(), now - self.interval, MESSAGE_LIMIT)
+                    .await?,
+            );
+        }
+
         self.report_client
             .send(&build_report(
                 now,
@@ -131,6 +148,7 @@ impl Reporter {
                 &self.total_value_calculator.total_values(&portfolio).await?,
                 &order_results,
                 &memories,
+                &conversations,
             )?)
             .await?;
 
@@ -148,6 +166,7 @@ fn build_report(
     total_values: &BTreeMap<Currency, Decimal>,
     order_results: &[(Order, Result<OrderFulfillment, String>)],
     memories: &BTreeMap<String, Vec<Memory>>,
+    conversations: &BTreeMap<String, Vec<ChatMessage>>,
 ) -> Result<String, ReportError> {
     let arena = Arena::new();
     let document = node(&arena, NodeValue::Document);
@@ -166,6 +185,8 @@ fn build_report(
         heading(&arena, 2, [text(&arena, "Memories")]),
     ]);
     document.extend(memory_section(&arena, memories));
+    document.append(heading(&arena, 2, [text(&arena, "Conversations")]));
+    document.extend(conversation_section(&arena, conversations));
 
     let mut buffer = String::new();
     format_commonmark(document, &serialize_options(), &mut buffer)
@@ -313,6 +334,39 @@ fn memory_section<'a>(
                     [heading(arena, 4, [code(arena, memory.key().to_owned())])]
                         .into_iter()
                         .chain(parse_blocks(arena, memory.value()))
+                }))
+        })
+        .collect()
+}
+
+fn conversation_section<'a>(
+    arena: &'a Arena<'a>,
+    channels: &BTreeMap<String, Vec<ChatMessage>>,
+) -> Vec<&'a AstNode<'a>> {
+    if channels.values().all(Vec::is_empty) {
+        return vec![paragraph(
+            arena,
+            [emphasis(arena, [text(arena, EMPTY_CONVERSATIONS)])],
+        )];
+    }
+
+    channels
+        .iter()
+        .filter(|(_, messages)| !messages.is_empty())
+        .flat_map(|(channel, messages)| {
+            [heading(arena, 3, [code(arena, channel.clone())])]
+                .into_iter()
+                .chain(messages.iter().flat_map(|message| {
+                    [heading(
+                        arena,
+                        4,
+                        [
+                            text(arena, format!("{} ", message.created_at().to_rfc3339())),
+                            code(arena, message.sender().to_owned()),
+                        ],
+                    )]
+                    .into_iter()
+                    .chain(parse_blocks(arena, message.content()))
                 }))
         })
         .collect()
@@ -478,7 +532,8 @@ fn serialize_options() -> Options<'static> {
 mod tests {
     use super::*;
     use crate::{
-        TursoMemoryStore, report_client::StubReportClient, store::turso::create_test_database,
+        TursoChatStore, TursoMemoryStore, report_client::StubReportClient,
+        store::turso::create_test_database,
     };
     use gigi::StubBrokerClient;
     use mafty::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
@@ -525,6 +580,7 @@ mod tests {
         reporter: Reporter,
         report_client: Arc<StubReportClient>,
         memory_store: Arc<TursoMemoryStore>,
+        chat_store: Arc<TursoChatStore>,
     }
 
     fn report_time() -> DateTime<Utc> {
@@ -544,7 +600,8 @@ mod tests {
     ) -> Fixture {
         let timer = Arc::new(StubTimer::new(times));
         let database = create_test_database().await;
-        let memory_store = Arc::new(TursoMemoryStore::new(database, timer.clone()));
+        let memory_store = Arc::new(TursoMemoryStore::new(database.clone(), timer.clone()));
+        let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let report_client = Arc::new(StubReportClient::new());
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
@@ -553,6 +610,7 @@ mod tests {
                 broker.clone(),
                 Arc::new(TotalValueCalculator::new(broker)),
                 memory_store.clone(),
+                chat_store.clone(),
                 report_client.clone(),
                 timer,
                 interval,
@@ -560,6 +618,7 @@ mod tests {
             ),
             report_client,
             memory_store,
+            chat_store,
         }
     }
 
@@ -730,6 +789,83 @@ mod tests {
         assert!(!report.contains("fade by day three"));
     }
 
+    #[tokio::test]
+    async fn include_conversations_in_report() {
+        let fixture = create_fixture_with_times(
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+            Duration::from_secs(24 * 60 * 60),
+            vec![report_time(), report_time(), report_time()],
+        )
+        .await;
+
+        let group_id = fixture.chat_store.create_group("traders").await.unwrap();
+        fixture
+            .chat_store
+            .send_message(group_id, "trader_alpha", "scaling into AAPL on the dip")
+            .await
+            .unwrap();
+
+        fixture.reporter.report().await.unwrap();
+
+        let report = fixture.report_client.sent().await[0].clone();
+
+        assert!(report.contains("## Conversations"));
+        assert!(report.contains("### `traders`"));
+        assert!(report.contains("`trader_alpha`"));
+        assert!(report.contains("scaling into AAPL on the dip"));
+    }
+
+    #[tokio::test]
+    async fn report_no_conversations_fallback() {
+        let fixture = create_fixture(
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+            Duration::from_secs(24 * 60 * 60),
+        )
+        .await;
+
+        fixture.reporter.report().await.unwrap();
+
+        let report = fixture.report_client.sent().await[0].clone();
+
+        assert!(report.contains("no conversations recorded"));
+    }
+
+    #[tokio::test]
+    async fn exclude_messages_sent_before_interval() {
+        let fixture = create_fixture_with_times(
+            StubBrokerClient::new()
+                .with_paper(true)
+                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+            Duration::from_secs(24 * 60 * 60),
+            vec![
+                report_time(),
+                DateTime::parse_from_rfc3339("2026-05-10T12:00:00Z")
+                    .unwrap()
+                    .into(),
+                report_time(),
+            ],
+        )
+        .await;
+
+        let group_id = fixture.chat_store.create_group("traders").await.unwrap();
+        fixture
+            .chat_store
+            .send_message(group_id, "trader_alpha", "stale chatter")
+            .await
+            .unwrap();
+
+        fixture.reporter.report().await.unwrap();
+
+        let report = fixture.report_client.sent().await[0].clone();
+
+        assert!(report.contains("no conversations recorded"));
+        assert!(!report.contains("stale chatter"));
+    }
+
     mod snapshots {
         use super::*;
         use chrono::DateTime;
@@ -803,6 +939,7 @@ mod tests {
                     &Default::default(),
                     &[],
                     &BTreeMap::new(),
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -842,6 +979,7 @@ mod tests {
                     .into(),
                     &[],
                     &BTreeMap::new(),
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -877,6 +1015,7 @@ mod tests {
                         )),
                     )],
                     &BTreeMap::new(),
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -908,6 +1047,7 @@ mod tests {
                         ),
                         Err("insufficient liquidity".into()),
                     )],
+                    &BTreeMap::new(),
                     &BTreeMap::new(),
                 )
                 .unwrap()
@@ -976,6 +1116,7 @@ mod tests {
                         ),
                     ],
                     &BTreeMap::new(),
+                    &BTreeMap::new(),
                 )
                 .unwrap()
             );
@@ -1025,6 +1166,62 @@ mod tests {
                                     .unwrap()
                                     .into(),
                             )],
+                        ),
+                    ]),
+                    &BTreeMap::new(),
+                )
+                .unwrap()
+            );
+        }
+
+        #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
+        fn build_report_with_conversations() {
+            assert_snapshot!(
+                build_report(
+                    fixed_now(),
+                    INTERVAL,
+                    false,
+                    &Portfolio::new(
+                        [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                        Default::default(),
+                    ),
+                    &contracts(),
+                    &[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                    &[],
+                    &BTreeMap::new(),
+                    &BTreeMap::from([
+                        (
+                            "analysts".into(),
+                            vec![ChatMessage::restore(
+                                fixed_uuid(0x0000_0000_0000_0010),
+                                "analyst_gamma".into(),
+                                "hello world".into(),
+                                DateTime::parse_from_rfc3339("2026-05-15T08:00:00Z")
+                                    .unwrap()
+                                    .into(),
+                            )],
+                        ),
+                        (
+                            "traders".into(),
+                            vec![
+                                ChatMessage::restore(
+                                    fixed_uuid(0x0000_0000_0000_0020),
+                                    "trader_alpha".into(),
+                                    "scaling into AAPL on the dip".into(),
+                                    DateTime::parse_from_rfc3339("2026-05-15T09:30:00Z")
+                                        .unwrap()
+                                        .into(),
+                                ),
+                                ChatMessage::restore(
+                                    fixed_uuid(0x0000_0000_0000_0021),
+                                    "trader_beta".into(),
+                                    "- trimming MSFT\n- watching FOMC minutes".into(),
+                                    DateTime::parse_from_rfc3339("2026-05-15T10:15:00Z")
+                                        .unwrap()
+                                        .into(),
+                                ),
+                            ],
                         ),
                     ]),
                 )

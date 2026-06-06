@@ -6,6 +6,7 @@ mod agent;
 mod agent_topology;
 mod ai_client;
 mod ai_client_factory;
+mod chat_group;
 mod chat_message;
 mod chat_store;
 mod default_topology;
@@ -31,6 +32,7 @@ pub use self::{
         JsonToolOutput, OpenaiClient,
     },
     ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
+    chat_group::ChatGroup,
     chat_message::ChatMessage,
     chat_store::{ChatStore, TursoChatStore},
     default_topology::default_topology,

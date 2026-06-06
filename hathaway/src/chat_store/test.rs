@@ -27,6 +27,30 @@ macro_rules! chat_store_tests {
         }
 
         #[tokio::test]
+        async fn groups_returns_empty_when_none() {
+            assert!($create_store.groups().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn groups_returns_all_sorted_by_name() {
+            let store = $create_store;
+
+            store.create_group("traders").await.unwrap();
+            store.create_group("analysts").await.unwrap();
+
+            assert_eq!(
+                store
+                    .groups()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|group| group.name().to_owned())
+                    .collect::<Vec<_>>(),
+                ["analysts", "traders"],
+            );
+        }
+
+        #[tokio::test]
         async fn send_and_list_messages() {
             let store = $create_store;
             let group_id = store.create_group("traders").await.unwrap();
@@ -126,6 +150,103 @@ macro_rules! chat_store_tests {
                     .map(|message| message.content().to_owned())
                     .collect::<Vec<_>>(),
                 ["for traders"],
+            );
+        }
+
+        #[tokio::test]
+        async fn messages_since_returns_oldest_first() {
+            let store = $create_store;
+            let group_id = store.create_group("traders").await.unwrap();
+
+            let first = store
+                .send_message(group_id, "trader_a", "first")
+                .await
+                .unwrap();
+            store
+                .send_message(group_id, "trader_b", "second")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .messages_since(group_id, first.created_at(), 10)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|message| message.content().to_owned())
+                    .collect::<Vec<_>>(),
+                ["first", "second"],
+            );
+        }
+
+        #[tokio::test]
+        async fn messages_since_clamps_to_limit_keeping_latest() {
+            let store = $create_store;
+            let group_id = store.create_group("traders").await.unwrap();
+
+            let first = store
+                .send_message(group_id, "trader_a", "first")
+                .await
+                .unwrap();
+            store
+                .send_message(group_id, "trader_a", "second")
+                .await
+                .unwrap();
+            store
+                .send_message(group_id, "trader_a", "third")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .messages_since(group_id, first.created_at(), 2)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|message| message.content().to_owned())
+                    .collect::<Vec<_>>(),
+                ["second", "third"],
+            );
+        }
+
+        #[tokio::test]
+        async fn messages_since_includes_message_sent_at_since() {
+            let store = $create_store;
+            let group_id = store.create_group("traders").await.unwrap();
+            let message = store
+                .send_message(group_id, "trader_a", "hello")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .messages_since(group_id, message.created_at(), 10)
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn messages_since_excludes_message_sent_before_since() {
+            let store = $create_store;
+            let group_id = store.create_group("traders").await.unwrap();
+            let message = store
+                .send_message(group_id, "trader_a", "hello")
+                .await
+                .unwrap();
+
+            assert!(
+                store
+                    .messages_since(
+                        group_id,
+                        message.created_at() + chrono::Duration::seconds(1),
+                        10,
+                    )
+                    .await
+                    .unwrap()
+                    .is_empty()
             );
         }
 

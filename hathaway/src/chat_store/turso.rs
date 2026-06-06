@@ -1,9 +1,10 @@
 //! A Turso chat store.
 
 use super::ChatStore;
-use crate::ChatMessage;
+use crate::{ChatGroup, ChatMessage};
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use mafty::{
     Timer,
     store::{
@@ -61,6 +62,22 @@ impl ChatStore for TursoChatStore {
             .await?
             .map(|row| parse_uuid(&text_column(&row, 0)?))
             .transpose()
+    }
+
+    async fn groups(&self) -> Result<Vec<ChatGroup>, StoreError> {
+        let mut rows = self
+            .database
+            .connect()?
+            .query("select id, name from chat_groups order by name asc", ())
+            .await?;
+
+        let mut groups = vec![];
+
+        while let Some(row) = rows.next().await? {
+            groups.push(row.try_into()?);
+        }
+
+        Ok(groups)
     }
 
     async fn send_message(
@@ -124,6 +141,51 @@ impl ChatStore for TursoChatStore {
         }
 
         Ok(messages)
+    }
+
+    async fn messages_since(
+        &self,
+        group_id: Uuid,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<ChatMessage>, StoreError> {
+        let mut rows = self
+            .database
+            .connect()?
+            .query(
+                "select group_id, sender, content, created_at from ( \
+                     select id, group_id, sender, content, created_at \
+                     from chat_messages \
+                     where group_id = ?1 and created_at >= ?2 \
+                     order by created_at desc, id desc \
+                     limit ?3 \
+                 ) order by created_at asc, id asc",
+                (
+                    group_id.to_string(),
+                    format_timestamp(since),
+                    i64::try_from(limit)?,
+                ),
+            )
+            .await?;
+
+        let mut messages = vec![];
+
+        while let Some(row) = rows.next().await? {
+            messages.push(row.try_into()?);
+        }
+
+        Ok(messages)
+    }
+}
+
+impl TryFrom<Row> for ChatGroup {
+    type Error = StoreError;
+
+    fn try_from(row: Row) -> Result<Self, Self::Error> {
+        Ok(Self::restore(
+            parse_uuid(&text_column(&row, 0)?)?,
+            text_column(&row, 1)?,
+        ))
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 source: hathaway/src/reporter.rs
-expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default::default(), Default::default()), &Default::default(),\n&Default::default(), &[], &[],).unwrap()"
+expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default::default(), Default::default()), &Default::default(),\n&Default::default(), &[], &BTreeMap::new(), &BTreeMap::new(),).unwrap()"
 ---
 # Hathaway report
 
@@ -27,3 +27,7 @@ expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default:
 ## Memories
 
 *(no memories recorded)*
+
+## Conversations
+
+*(no conversations recorded)*
