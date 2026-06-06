@@ -1,36 +1,23 @@
 //! An AI client factory by OpenAI.
 
 use super::AiClientFactory;
-use crate::ai_client::{
-    AiClient, AiClientError, JsonAiClientAdapter, OpenaiClient, OpenaiRetryConfig,
-};
+use crate::ai_client::{AiClient, AiClientError, JsonAiClientAdapter, OpenaiClient};
 use async_trait::async_trait;
-use opentelemetry::metrics::Meter;
 
 /// An AI client factory by the OpenAI Responses API.
 pub struct OpenaiAiClientFactory {
     api_key: String,
     model: String,
     temperature: Option<f32>,
-    retry_config: OpenaiRetryConfig,
-    meter: Meter,
 }
 
 impl OpenaiAiClientFactory {
     /// Creates an AI client factory.
-    pub fn new(
-        api_key: String,
-        model: String,
-        temperature: Option<f32>,
-        retry_config: OpenaiRetryConfig,
-        meter: &Meter,
-    ) -> Self {
+    pub const fn new(api_key: String, model: String, temperature: Option<f32>) -> Self {
         Self {
             api_key,
             model,
             temperature,
-            retry_config,
-            meter: meter.clone(),
         }
     }
 }
@@ -47,8 +34,6 @@ impl AiClientFactory for OpenaiAiClientFactory {
                 self.model.clone(),
                 system_prompt.into(),
                 self.temperature,
-                self.retry_config.clone(),
-                &self.meter,
             ),
         ))))
     }

@@ -6,11 +6,11 @@ publish.workspace = true
 
 [dependencies]
 async-openai = {
-  version = "0.35.0",
+  version = "0.41.0",
   default-features = false,
   features = [
     "responses",
-    "rustls-webpki-roots",
+    "rustls-no-provider",
   ]
 }
 async-trait = "0.1.89"
@@ -25,7 +25,6 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
-backoff = { version = "0.4.0", features = ["tokio"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 comrak = { version = "0.52.0", default-features = false }

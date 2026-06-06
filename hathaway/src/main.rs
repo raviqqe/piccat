@@ -31,12 +31,6 @@ use uuid::Uuid;
 
 #[cfg(not(feature = "claude"))]
 const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
-#[cfg(not(feature = "claude"))]
-const DEFAULT_OPENAI_INITIAL_RETRY_INTERVAL: &str = "1s";
-#[cfg(not(feature = "claude"))]
-const DEFAULT_OPENAI_MAX_RETRY_INTERVAL: &str = "1m";
-#[cfg(not(feature = "claude"))]
-const DEFAULT_OPENAI_RETRY_MULTIPLIER: f64 = 2.0;
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
@@ -66,19 +60,6 @@ struct Arguments {
     #[cfg(not(feature = "claude"))]
     #[arg(long, env)]
     openai_temperature: Option<f32>,
-    /// An initial interval before retrying a failed OpenAI request.
-    #[cfg(not(feature = "claude"))]
-    #[arg(long, env, default_value = DEFAULT_OPENAI_INITIAL_RETRY_INTERVAL)]
-    openai_initial_retry_interval: DurationString,
-    /// A maximum interval between OpenAI request retries.
-    #[cfg(not(feature = "claude"))]
-    #[arg(long, env, default_value = DEFAULT_OPENAI_MAX_RETRY_INTERVAL)]
-    openai_max_retry_interval: DurationString,
-    /// A multiplier applied to the OpenAI request retry interval after each
-    /// attempt.
-    #[cfg(not(feature = "claude"))]
-    #[arg(long, env, default_value_t = DEFAULT_OPENAI_RETRY_MULTIPLIER)]
-    openai_retry_multiplier: f64,
     /// The Claude model to use.
     #[cfg(feature = "claude")]
     #[arg(long, env, default_value = DEFAULT_CLAUDE_MODEL)]
@@ -202,15 +183,6 @@ fn parse_ratio(value: &str) -> Result<Decimal, String> {
     Ok(number)
 }
 
-#[cfg(not(feature = "claude"))]
-fn openai_retry_config(arguments: &Arguments) -> hathaway::OpenaiRetryConfig {
-    hathaway::OpenaiRetryConfig::new(
-        arguments.openai_initial_retry_interval.into(),
-        arguments.openai_max_retry_interval.into(),
-        arguments.openai_retry_multiplier,
-    )
-}
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     default_provider()
@@ -316,9 +288,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         default_topology()?
     };
 
-    #[cfg(not(feature = "claude"))]
-    let retry_config = openai_retry_config(&arguments);
-
     let reporter = Reporter::new(
         broker.clone(),
         total_value_calculator.clone(),
@@ -358,8 +327,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 secret_store.get("openai_api_key").await?,
                 arguments.openai_model,
                 arguments.openai_temperature,
-                retry_config,
-                &meter,
             )
         }}
     };
@@ -568,58 +535,6 @@ mod tests {
         fn reject_tls_endpoint_without_https() {
             assert!(
                 gigi_endpoint(&arguments("http://gigi:50051", Some("certificate"), None)).is_err()
-            );
-        }
-    }
-
-    #[cfg(not(feature = "claude"))]
-    mod openai_retry {
-        use super::*;
-        use core::time::Duration;
-
-        fn arguments(overrides: &[&str]) -> Arguments {
-            let mut arguments = vec![
-                "hathaway".to_owned(),
-                "--gigi-account=00000000-0000-0000-0000-000000000000".to_owned(),
-            ];
-
-            #[cfg(feature = "aws")]
-            arguments.extend([
-                "--report-subject=subject".to_owned(),
-                "--report-sender=sender".to_owned(),
-                "--report-recipient=recipient".to_owned(),
-            ]);
-
-            arguments.extend(overrides.iter().map(|argument| (*argument).to_owned()));
-
-            Arguments::parse_from(arguments)
-        }
-
-        #[test]
-        fn build_default_config() {
-            assert_eq!(
-                openai_retry_config(&arguments(&[])),
-                hathaway::OpenaiRetryConfig::new(
-                    Duration::from_secs(1),
-                    Duration::from_secs(60),
-                    2.0,
-                ),
-            );
-        }
-
-        #[test]
-        fn build_overridden_config() {
-            assert_eq!(
-                openai_retry_config(&arguments(&[
-                    "--openai-initial-retry-interval=2s",
-                    "--openai-max-retry-interval=2m",
-                    "--openai-retry-multiplier=2",
-                ])),
-                hathaway::OpenaiRetryConfig::new(
-                    Duration::from_secs(2),
-                    Duration::from_secs(120),
-                    2.0,
-                ),
             );
         }
     }
