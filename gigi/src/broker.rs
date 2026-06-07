@@ -158,8 +158,7 @@ impl Broker {
 
             match subscription.kind() {
                 SubscriptionKind::MarketData => {
-                    self.start_market_data_subscription(contract_id, subscription.subscribed_at())
-                        .await?;
+                    self.start_market_data_subscription(contract_id).await?;
                 }
                 SubscriptionKind::MarketDepth => {
                     self.start_market_depth_subscription(contract_id, self.timer.now().await)
@@ -201,17 +200,14 @@ impl Broker {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), BrokerError> {
         for &contract_id in contract_ids {
-            let subscribed_at = self.timer.now().await;
+            let time = self.timer.now().await;
 
-            if self
-                .start_market_data_subscription(contract_id, subscribed_at)
-                .await?
-            {
+            if self.start_market_data_subscription(contract_id).await? {
                 self.subscription_store
                     .create(&Subscription::new(
                         contract_id,
                         SubscriptionKind::MarketData,
-                        subscribed_at,
+                        time,
                     ))
                     .await?;
             }
@@ -223,7 +219,6 @@ impl Broker {
     async fn start_market_data_subscription(
         &self,
         contract_id: ContractId,
-        subscribed_at: DateTime<Utc>,
     ) -> Result<bool, BrokerError> {
         self.market_data_subscriptions
             .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
@@ -240,7 +235,7 @@ impl Broker {
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self.client.subscribe_market_data(&contract).await?;
 
-        let mut occupied = entry.insert_entry(MarketDataSubscription::new(subscribed_at));
+        let mut occupied = entry.insert_entry(MarketDataSubscription::new());
 
         let subscriptions = self.market_data_subscriptions.clone();
         let price_tick_store = self.price_tick_store.clone();
@@ -819,15 +814,22 @@ impl Broker {
         &self,
         contract_id: ContractId,
     ) -> Result<Option<DateTime<Utc>>, BrokerError> {
-        self.market_data_subscriptions
+        if let Some(error) = self
+            .market_data_subscriptions
             .read_async(&contract_id, |_, subscription| {
-                subscription.error().cloned().map_or_else(
-                    || Ok(subscription.subscribed_at()),
-                    |error| Err(BrokerError::from(error)),
-                )
+                subscription.error().cloned()
             })
             .await
-            .transpose()
+            .flatten()
+        {
+            Err(error.into())
+        } else {
+            Ok(self
+                .subscription_store
+                .get(contract_id, SubscriptionKind::MarketData)
+                .await?
+                .map(|subscription| subscription.subscribed_at()))
+        }
     }
 }
 
@@ -898,7 +900,7 @@ mod tests {
         test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
         trade_store::TradeStore,
     };
-    use chrono::DateTime;
+    use chrono::{DateTime, SubsecRound};
     use core::time::Duration;
     use mafty::{
         ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
@@ -1064,7 +1066,8 @@ mod tests {
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
 
-        let before = Utc::now();
+        // Subscription times are persisted at whole-second precision on Turso.
+        let before = Utc::now().trunc_subsecs(0);
         broker
             .subscribe_market_data(&[sample_contract().id()].into())
             .await
