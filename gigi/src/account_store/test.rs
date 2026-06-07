@@ -1,12 +1,19 @@
 macro_rules! account_store_tests {
     ($create_store:expr) => {
         use crate::account_store::AccountStore;
+        use mafty::BrokerKind;
 
         #[tokio::test]
         async fn create_mapping() {
             let store = $create_store;
 
-            assert!(!store.get("DU1111111").await.unwrap().is_nil());
+            assert!(
+                !store
+                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
+                    .await
+                    .unwrap()
+                    .is_nil()
+            );
         }
 
         #[tokio::test]
@@ -14,8 +21,14 @@ macro_rules! account_store_tests {
             let store = $create_store;
 
             assert_eq!(
-                store.get("DU1111111").await.unwrap(),
-                store.get("DU1111111").await.unwrap(),
+                store
+                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
+                    .await
+                    .unwrap(),
+                store
+                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
+                    .await
+                    .unwrap(),
             );
         }
 
@@ -24,8 +37,14 @@ macro_rules! account_store_tests {
             let store = $create_store;
 
             assert_ne!(
-                store.get("DU1111111").await.unwrap(),
-                store.get("U2222222").await.unwrap(),
+                store
+                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
+                    .await
+                    .unwrap(),
+                store
+                    .get(BrokerKind::InteractiveBrokers, "U2222222")
+                    .await
+                    .unwrap(),
             );
         }
 
@@ -33,7 +52,14 @@ macro_rules! account_store_tests {
         async fn create_version_4_uuid() {
             let store = $create_store;
 
-            assert_eq!(store.get("DU1111111").await.unwrap().get_version_num(), 4);
+            assert_eq!(
+                store
+                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
+                    .await
+                    .unwrap()
+                    .get_version_num(),
+                4,
+            );
         }
     };
 }

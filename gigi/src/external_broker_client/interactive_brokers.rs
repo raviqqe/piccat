@@ -125,7 +125,9 @@ impl InteractiveBrokersExternalBrokerClient {
             client.next_valid_order_id().await?;
 
             for ib_account in client.managed_accounts().await? {
-                let account = account_store.get(&ib_account).await?;
+                let account = account_store
+                    .get(BrokerKind::InteractiveBrokers, &ib_account)
+                    .await?;
 
                 info!(%account, %ib_account, "interactive brokers account registered");
 

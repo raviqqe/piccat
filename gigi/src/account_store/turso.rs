@@ -4,7 +4,7 @@ use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use mafty::{
-    Timer,
+    BrokerKind, Timer,
     store::{
         StoreError,
         turso::{format_timestamp, text_column},
@@ -28,16 +28,22 @@ impl TursoAccountStore {
 
 #[async_trait]
 impl AccountStore for TursoAccountStore {
-    async fn get(&self, external_account: &str) -> Result<Uuid, StoreError> {
+    async fn get(&self, broker: BrokerKind, external_account: &str) -> Result<Uuid, StoreError> {
         let connection = self.database.connect()?;
 
+        // Turso cannot drop the existing uniqueness on external accounts, so an
+        // external account belongs to a single broker. Inserting deduplicates on the
+        // external account, while querying by both rejects the same external account
+        // under a different broker, which PostgreSQL instead resolves to a distinct
+        // per-broker account.
         connection
             .execute(
-                "insert into accounts (id, external_account, created_at) \
-                 values (?1, ?2, ?3) \
+                "insert into accounts (id, broker, external_account, created_at) \
+                 values (?1, ?2, ?3, ?4) \
                  on conflict (external_account) do nothing",
                 (
                     Uuid::new_v4().to_string(),
+                    broker.to_string(),
                     external_account.to_owned(),
                     format_timestamp(self.timer.now().await),
                 ),
@@ -46,14 +52,18 @@ impl AccountStore for TursoAccountStore {
 
         let mut rows = connection
             .query(
-                "select id from accounts where external_account = ?1",
-                [external_account.to_owned()],
+                "select id from accounts where broker = ?1 and external_account = ?2",
+                (broker.to_string(), external_account.to_owned()),
             )
             .await?;
 
         rows.next()
             .await?
-            .ok_or_else(|| StoreError::new("account missing after insertion"))
+            .ok_or_else(|| {
+                StoreError::new(format!(
+                    "external account {external_account} is already registered for another broker"
+                ))
+            })
             .and_then(|row| {
                 text_column(&row, 0)?
                     .parse()
@@ -72,4 +82,28 @@ mod tests {
         let database = create_test_database().await;
         TursoAccountStore::new(database, Arc::new(ClockTimer::new()))
     });
+
+    #[tokio::test]
+    async fn reject_external_account_reuse_across_brokers() {
+        let store =
+            TursoAccountStore::new(create_test_database().await, Arc::new(ClockTimer::new()));
+        let account = store
+            .get(mafty::BrokerKind::InteractiveBrokers, "DU1111111")
+            .await
+            .unwrap();
+
+        assert!(
+            store
+                .get(mafty::BrokerKind::Stub, "DU1111111")
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .get(mafty::BrokerKind::InteractiveBrokers, "DU1111111")
+                .await
+                .unwrap(),
+            account,
+        );
+    }
 }
