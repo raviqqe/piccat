@@ -1410,6 +1410,38 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn list_only_healthy_among_mixed_subscriptions() {
+            let (broker, _) =
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
+            let healthy = broker
+                .contracts("MSFT", Currency::Usd, Some("SMART"))
+                .await
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap();
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            broker
+                .subscribe_market_data(&[healthy.id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                broker.market_data_subscriptions().await.unwrap(),
+                vec![healthy],
+            );
+        }
+
+        #[tokio::test]
         async fn report_subscribed_after_recovery() {
             let (broker, _) =
                 create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
@@ -2085,6 +2117,36 @@ mod tests {
             }
 
             assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn list_only_healthy_among_mixed_market_depth_subscriptions() {
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
+            let healthy = broker
+                .contracts("MSFT", Currency::Usd, Some("SMART"))
+                .await
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap();
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+            broker.subscribe_market_depth(healthy.id()).await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                broker.market_depth_subscriptions().await.unwrap(),
+                vec![healthy],
+            );
         }
 
         #[tokio::test]
