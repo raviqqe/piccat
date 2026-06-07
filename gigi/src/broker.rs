@@ -176,8 +176,11 @@ impl Broker {
     /// Returns whether a contract is subscribed to market data.
     pub async fn is_market_data_subscribed(&self, contract_id: ContractId) -> bool {
         self.market_data_subscriptions
-            .contains_async(&contract_id)
+            .read_async(&contract_id, |_, subscription| {
+                subscription.error().is_none()
+            })
             .await
+            .unwrap_or(false)
     }
 
     /// Returns contracts with market data subscriptions.
@@ -185,8 +188,11 @@ impl Broker {
         let mut ids = vec![];
 
         self.market_data_subscriptions
-            .iter_async(|id, _| {
-                ids.push(*id);
+            .iter_async(|id, subscription| {
+                if subscription.error().is_none() {
+                    ids.push(*id);
+                }
+
                 true
             })
             .await;
@@ -294,8 +300,11 @@ impl Broker {
     /// Returns whether a contract is subscribed to market depth.
     pub async fn is_market_depth_subscribed(&self, contract_id: ContractId) -> bool {
         self.market_depth_subscriptions
-            .contains_async(&contract_id)
+            .read_async(&contract_id, |_, subscription| {
+                subscription.error().is_none()
+            })
             .await
+            .unwrap_or(false)
     }
 
     /// Returns contracts with market depth subscriptions.
@@ -303,8 +312,11 @@ impl Broker {
         let mut ids = vec![];
 
         self.market_depth_subscriptions
-            .iter_async(|id, _| {
-                ids.push(*id);
+            .iter_async(|id, subscription| {
+                if subscription.error().is_none() {
+                    ids.push(*id);
+                }
+
                 true
             })
             .await;
@@ -1356,6 +1368,73 @@ mod tests {
                 sample_size_ticks(sample_time()).len(),
             );
         }
+
+        #[tokio::test]
+        async fn report_unsubscribed_after_stream_error() {
+            let (broker, _) =
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(
+                !broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn exclude_errored_subscription_from_list() {
+            let (broker, _) =
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(broker.market_data_subscriptions().await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn report_subscribed_after_recovery() {
+            let (broker, _) =
+                create_broker_with_tick_error(ExternalBrokerClientError::new("stream broken"))
+                    .await;
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            broker
+                .subscribe_market_data(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert!(
+                broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+        }
     }
 
     mod market_data_history {
@@ -1964,6 +2043,76 @@ mod tests {
                 .unwrap();
 
             broker.market_depth(sample_contract().id()).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn report_unsubscribed_after_market_depth_stream_error() {
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(
+                !broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn exclude_errored_market_depth_subscription_from_list() {
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
+        }
+
+        #[tokio::test]
+        async fn report_subscribed_after_market_depth_recovery() {
+            let (broker, _) = create_broker_with_depth_stream_error(
+                ExternalBrokerClientError::new("stream broken"),
+            )
+            .await;
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            broker
+                .subscribe_market_depth(sample_contract().id())
+                .await
+                .unwrap();
+
+            assert!(
+                broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
         }
 
         #[tokio::test]
