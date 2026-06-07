@@ -3,7 +3,7 @@
 use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use mafty::{Timer, store::StoreError};
+use mafty::{BrokerKind, Timer, store::StoreError};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -22,13 +22,14 @@ impl PostgresAccountStore {
 
 #[async_trait]
 impl AccountStore for PostgresAccountStore {
-    async fn get(&self, external_account: &str) -> Result<Uuid, StoreError> {
+    async fn get(&self, broker: BrokerKind, external_account: &str) -> Result<Uuid, StoreError> {
         Ok(sqlx::query(
-            "insert into accounts (external_account, created_at) \
-             values ($1, $2) \
-             on conflict (external_account) do update set external_account = excluded.external_account \
+            "insert into accounts (broker, external_account, created_at) \
+             values ($1::broker, $2, $3) \
+             on conflict (broker, external_account) do update set external_account = excluded.external_account \
              returning id",
         )
+        .bind(broker.to_string())
         .bind(external_account)
         .bind(self.timer.now().await)
         .fetch_one(&self.pool)
