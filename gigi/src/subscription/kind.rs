@@ -1,10 +1,12 @@
 //! A market subscription kind.
 
+mod error;
+
+pub use self::error::SubscriptionKindError;
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
-use mafty::store::StoreError;
 
 /// A market subscription kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,16 +30,14 @@ impl Display for SubscriptionKind {
 }
 
 impl FromStr for SubscriptionKind {
-    type Err = StoreError;
+    type Err = SubscriptionKindError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "market_data" => Ok(Self::MarketData),
             "market_depth" => Ok(Self::MarketDepth),
             "contract_news" => Ok(Self::ContractNews),
-            _ => Err(StoreError::new(format!(
-                "invalid subscription kind: {value}"
-            ))),
+            _ => Err(SubscriptionKindError::Parse(value.into())),
         }
     }
 }
@@ -71,6 +71,9 @@ mod tests {
 
     #[test]
     fn reject_unknown_kind() {
-        assert!("dividends".parse::<SubscriptionKind>().is_err());
+        assert_eq!(
+            "dividends".parse::<SubscriptionKind>().unwrap_err(),
+            SubscriptionKindError::Parse("dividends".into()),
+        );
     }
 }
