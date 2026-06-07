@@ -2,7 +2,7 @@
 
 mod kind;
 
-pub use self::kind::SubscriptionKind;
+pub use self::kind::{SubscriptionKind, SubscriptionKindError};
 use chrono::{DateTime, Utc};
 use mafty::ContractId;
 

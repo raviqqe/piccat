@@ -9,9 +9,15 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresSubscriptionStore;
 pub use self::turso::TursoSubscriptionStore;
-use crate::subscription::{Subscription, SubscriptionKind};
+use crate::subscription::{Subscription, SubscriptionKind, SubscriptionKindError};
 use async_trait::async_trait;
 use mafty::{ContractId, store::StoreError};
+
+impl From<SubscriptionKindError> for StoreError {
+    fn from(error: SubscriptionKindError) -> Self {
+        Self::new(format!("invalid subscription kind in database: {error}"))
+    }
+}
 
 /// A store for market subscriptions.
 #[async_trait]
