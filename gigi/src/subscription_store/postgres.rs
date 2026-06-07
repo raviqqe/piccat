@@ -52,6 +52,29 @@ impl SubscriptionStore for PostgresSubscriptionStore {
         Ok(())
     }
 
+    async fn get(
+        &self,
+        contract_id: ContractId,
+        kind: SubscriptionKind,
+    ) -> Result<Option<Subscription>, StoreError> {
+        sqlx::query(
+            "select contract_id, kind::text, subscribed_at from subscriptions \
+             where contract_id = $1 and kind = $2::subscription_kind",
+        )
+        .bind(contract_id.value() as i32)
+        .bind(kind.to_string())
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|row| {
+            Ok(Subscription::new(
+                ContractId::new(row.try_get::<i32, _>("contract_id")? as u32),
+                row.try_get::<String, _>("kind")?.parse()?,
+                row.try_get("subscribed_at")?,
+            ))
+        })
+        .transpose()
+    }
+
     async fn list(&self) -> Result<Vec<Subscription>, StoreError> {
         sqlx::query(
             "select contract_id, kind::text, subscribed_at from subscriptions \

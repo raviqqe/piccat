@@ -77,6 +77,70 @@ macro_rules! subscription_store_tests {
         }
 
         #[tokio::test]
+        async fn get_none() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store).await;
+
+            assert!(
+                store
+                    .get(contract_id, SubscriptionKind::MarketData)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn create_and_get() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store).await;
+
+            store
+                .create(&Subscription::new(
+                    contract_id,
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store
+                    .get(contract_id, SubscriptionKind::MarketData)
+                    .await
+                    .unwrap(),
+                Some(Subscription::new(
+                    contract_id,
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn get_only_matching_kind() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store).await;
+
+            store
+                .create(&Subscription::new(
+                    contract_id,
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+
+            assert!(
+                store
+                    .get(contract_id, SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+
+        #[tokio::test]
         async fn overwrite_subscription_time_on_repeat() {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
