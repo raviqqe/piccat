@@ -83,17 +83,16 @@ fn article_stream(
         |(client, mut subscription)| async move {
             Some((
                 loop {
-                    break match subscription.next().await? {
+                    match subscription.next().await? {
                         Ok(SubscriptionItem::Data(article)) => {
-                            convert_article(&client, article).await
+                            break convert_article(&client, article).await;
                         }
                         Ok(SubscriptionItem::Notice(notice)) => {
-                            match process_notice(&notice, "news") {
-                                Ok(()) => continue,
-                                Err(error) => Err(error),
+                            if let Err(error) = process_notice(&notice, "news") {
+                                break Err(error);
                             }
                         }
-                        Err(error) => Err(error.into()),
+                        Err(error) => break Err(error.into()),
                     };
                 },
                 (client, subscription),

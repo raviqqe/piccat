@@ -1,23 +1,24 @@
 use crate::external_broker_client::{
-    ExternalBrokerClientError, OrderResultEntry, interactive_brokers::TERMINAL_ORDER_STATUSES,
+    ExternalBrokerClientError, OrderResultEntry,
+    interactive_brokers::{TERMINAL_ORDER_STATUSES, notice::process_notice},
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
-    Notice,
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use uuid::Uuid;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
 const ACCOUNT_KEY_KIND: &str = "account";
 const COMMISSION_KEY_KIND: &str = "commission";
 const EXECUTION_KEY_KIND: &str = "execution";
+const FILL_KEY_KIND: &str = "fill";
 const REJECT_REASON_KEY_KIND: &str = "reject_reason";
 
 struct OrderUpdateHandler {
@@ -56,41 +57,30 @@ impl OrderUpdateHandler {
                     "order update status",
                 );
 
-                if TERMINAL_ORDER_STATUSES.contains(&status.status) {
-                    let account = self.order_account(status.order_id).await?.ok_or_else(|| {
-                        ExternalBrokerClientError::new(format!(
-                            "terminal order status without a known account for order {}: {}",
-                            status.order_id, status.status,
-                        ))
-                    })?;
-
-                    // TODO Support out of order updates.
-                    // (e.g. commission reports after order statuses)
-                    Some(OrderResultEntry {
-                        account,
-                        external_id: status.order_id.to_string(),
-                        result: if status.status == OrderStatusKind::Filled {
-                            Ok(Self::finalize_fulfillment(
+                if status.status == OrderStatusKind::Filled {
+                    let price = status
+                        .average_fill_price
+                        .ok_or_else(|| {
+                            ExternalBrokerClientError::new(format!(
+                                "filled order {} reported with no average fill price",
                                 status.order_id,
-                                status
-                                    .average_fill_price
-                                    .ok_or_else(|| {
-                                        ExternalBrokerClientError::new(format!(
-                                            "filled order {} reported with no average fill price",
-                                            status.order_id,
-                                        ))
-                                    })?
-                                    .try_into()?,
-                                status.filled.try_into()?,
-                                self.commissions(status.order_id).await?,
-                            )?)
-                        } else {
-                            Err(format!(
-                                "order cancelled as {}: {}",
-                                status.status,
-                                self.reject_reason(status.order_id).await?,
                             ))
-                        },
+                        })?
+                        .try_into()?;
+                    let quantity = status.filled.try_into()?;
+
+                    self.set_fill(status.order_id, price, quantity).await?;
+
+                    Some(self.filled_result(status.order_id, price, quantity).await?)
+                } else if TERMINAL_ORDER_STATUSES.contains(&status.status) {
+                    Some(OrderResultEntry {
+                        account: self.order_account(status.order_id).await?,
+                        external_id: status.order_id.to_string(),
+                        result: Err(format!(
+                            "order cancelled as {}: {}",
+                            status.status,
+                            self.reject_reason(status.order_id).await?,
+                        )),
                     })
                 } else {
                     None
@@ -98,6 +88,7 @@ impl OrderUpdateHandler {
             }
             OrderUpdate::ExecutionData(data) => {
                 info!(
+                    account = data.execution.account_number,
                     execution_id = data.execution.execution_id,
                     order_id = data.execution.order_id,
                     "execution data received"
@@ -117,8 +108,8 @@ impl OrderUpdateHandler {
             }
             OrderUpdate::CommissionReport(report) => {
                 info!(
-                    commission = report.commission,
-                    commission_currency = report.currency,
+                    amount = report.commission,
+                    currency = report.currency,
                     execution_id = report.execution_id,
                     "commission report received"
                 );
@@ -147,17 +138,25 @@ impl OrderUpdateHandler {
                             Some(self.ttl),
                         )
                         .await?;
+
+                    if let Some((price, quantity)) = self.fill(order_id).await? {
+                        Some(self.filled_result(order_id, price, quantity).await?)
+                    } else {
+                        None
+                    }
                 } else {
-                    warn!(
+                    // TODO Make this an error of `Result`.
+                    error!(
                         execution_id = report.execution_id,
                         "commission report without execution data",
                     );
-                }
 
-                None
+                    None
+                }
             }
             OrderUpdate::OpenOrder(data) => {
                 info!(
+                    account = data.order.account,
                     order_id = data.order_id,
                     perm_id = data.order.perm_id,
                     reject_reason = data.order_state.reject_reason,
@@ -181,15 +180,14 @@ impl OrderUpdateHandler {
         })
     }
 
-    async fn order_account(
-        &self,
-        order_id: i32,
-    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
-        Ok(self
-            .cache
+    async fn order_account(&self, order_id: i32) -> Result<Uuid, ExternalBrokerClientError> {
+        self.cache
             .get(&account_key(&self.namespace, order_id))
             .await?
-            .and_then(|ib_account| self.accounts.get(&ib_account).copied()))
+            .and_then(|ib_account| self.accounts.get(&ib_account).copied())
+            .ok_or_else(|| {
+                ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
+            })
     }
 
     async fn set_order_account(
@@ -201,6 +199,35 @@ impl OrderUpdateHandler {
             .set(
                 &account_key(&self.namespace, order_id),
                 ib_account,
+                Some(self.ttl),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn fill(
+        &self,
+        order_id: i32,
+    ) -> Result<Option<(Decimal, Decimal)>, ExternalBrokerClientError> {
+        Ok(self
+            .cache
+            .get(&fill_key(&self.namespace, order_id))
+            .await?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()?)
+    }
+
+    async fn set_fill(
+        &self,
+        order_id: i32,
+        price: Decimal,
+        quantity: Decimal,
+    ) -> Result<(), ExternalBrokerClientError> {
+        self.cache
+            .set(
+                &fill_key(&self.namespace, order_id),
+                &serde_json::to_string(&(price, quantity))?,
                 Some(self.ttl),
             )
             .await?;
@@ -233,6 +260,24 @@ impl OrderUpdateHandler {
             .unwrap_or_default())
     }
 
+    async fn filled_result(
+        &self,
+        order_id: i32,
+        price: Decimal,
+        quantity: Decimal,
+    ) -> Result<OrderResultEntry, ExternalBrokerClientError> {
+        Ok(OrderResultEntry {
+            account: self.order_account(order_id).await?,
+            external_id: order_id.to_string(),
+            result: Ok(Self::finalize_fulfillment(
+                order_id,
+                price,
+                quantity,
+                self.commissions(order_id).await?,
+            )?),
+        })
+    }
+
     fn finalize_fulfillment(
         order_id: i32,
         price: Decimal,
@@ -258,28 +303,6 @@ impl OrderUpdateHandler {
                 .unwrap_or_default(),
         ))
     }
-
-    fn log_notice(notice: &Notice) {
-        if notice.is_error() {
-            error!(
-                code = notice.code,
-                message = notice.message.as_str(),
-                "order update error",
-            );
-        } else if notice.is_warning() {
-            warn!(
-                code = notice.code,
-                message = notice.message.as_str(),
-                "order update warning",
-            );
-        } else {
-            info!(
-                code = notice.code,
-                message = notice.message.as_str(),
-                "order update notice",
-            );
-        }
-    }
 }
 
 fn key(parts: &[&str]) -> String {
@@ -296,6 +319,10 @@ fn execution_key(namespace: &str, execution_id: &str) -> String {
 
 fn commission_key(namespace: &str, order_id: i32) -> String {
     key(&[namespace, COMMISSION_KEY_KIND, &order_id.to_string()])
+}
+
+fn fill_key(namespace: &str, order_id: i32) -> String {
+    key(&[namespace, FILL_KEY_KIND, &order_id.to_string()])
 }
 
 fn reject_reason_key(namespace: &str, order_id: i32) -> String {
@@ -324,7 +351,9 @@ pub fn convert_order_updates(
                             }
                         }
                         Ok(SubscriptionItem::Notice(notice)) => {
-                            OrderUpdateHandler::log_notice(&notice)
+                            if let Err(error) = process_notice(&notice, "order update") {
+                                break Err(error);
+                            }
                         }
                         Err(error) => break Err(error.into()),
                     }
@@ -681,6 +710,109 @@ mod tests {
                 Decimal::new(15, 1),
                 Currency::Usd,
             )),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_updated_result_for_late_commissions() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(25, "exec-late"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(25, OrderStatusKind::Filled, 100.0, 1.0))
+                .await
+                .unwrap()
+                .unwrap()
+                .result,
+            Ok(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(1, 0),
+                Decimal::ZERO,
+                Currency::default(),
+            )),
+        );
+
+        assert_eq!(
+            handler
+                .handle(commission_update("exec-late", 1.25, "USD"))
+                .await
+                .unwrap()
+                .unwrap(),
+            OrderResultEntry {
+                account: TEST_ACCOUNT,
+                external_id: "25".into(),
+                result: Ok(OrderFulfillment::new(
+                    Decimal::new(100, 0),
+                    Decimal::new(1, 0),
+                    Decimal::new(125, 2),
+                    Currency::Usd,
+                )),
+            },
+        );
+
+        handler
+            .handle(execution_update(25, "exec-late-2"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("exec-late-2", 0.75, "USD"))
+                .await
+                .unwrap()
+                .unwrap()
+                .result,
+            Ok(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(1, 0),
+                Decimal::new(200, 2),
+                Currency::Usd,
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_commission_before_terminal_status() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(26, "exec-early"))
+            .await
+            .unwrap();
+
+        assert!(
+            handler
+                .handle(commission_update("exec-early", 1.0, "USD"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_commission_after_cancelled_status() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(27, "exec-cancelled"))
+            .await
+            .unwrap();
+        handler
+            .handle(status_update(27, OrderStatusKind::Cancelled, 0.0, 0.0))
+            .await
+            .unwrap();
+
+        assert!(
+            handler
+                .handle(commission_update("exec-cancelled", 1.0, "USD"))
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 
