@@ -156,17 +156,24 @@ impl Broker {
         for subscription in self.subscription_store.list().await? {
             let contract_id = subscription.contract_id();
 
-            match subscription.kind() {
+            if let Err(error) = match subscription.kind() {
                 SubscriptionKind::MarketData => {
-                    self.start_market_data_subscription(contract_id).await?;
+                    self.start_market_data_subscription(contract_id).await
                 }
                 SubscriptionKind::MarketDepth => {
                     self.start_market_depth_subscription(contract_id, self.timer.now().await)
-                        .await?;
+                        .await
                 }
                 SubscriptionKind::ContractNews => {
-                    self.start_contract_news_subscription(contract_id).await?;
+                    self.start_contract_news_subscription(contract_id).await
                 }
+            } {
+                warn!(
+                    %contract_id,
+                    kind = ?subscription.kind(),
+                    %error,
+                    "failed to restore subscription",
+                );
             }
         }
 
@@ -4170,9 +4177,18 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fail_when_a_subscription_cannot_be_restored() {
+        async fn continue_when_a_subscription_cannot_be_restored() {
             let database = create_database_with_sample_contract().await;
-            TursoSubscriptionStore::new(database.clone())
+            let store = TursoSubscriptionStore::new(database.clone());
+            store
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            store
                 .create(&Subscription::new(
                     sample_contract().id(),
                     SubscriptionKind::MarketDepth,
@@ -4185,12 +4201,25 @@ mod tests {
                 database,
                 Arc::new(
                     StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                        .enqueue_depth_subscription(Err(ExternalBrokerClientError::new("denied"))),
+                        .enqueue_market_data_subscription(Err(ExternalBrokerClientError::new(
+                            "max number of tickers has been reached",
+                        ))),
                 ),
             )
             .await;
 
-            assert!(broker.restore_subscriptions().await.is_err());
+            broker.restore_subscriptions().await.unwrap();
+
+            assert!(
+                !broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+            assert!(
+                broker
+                    .is_market_depth_subscribed(sample_contract().id())
+                    .await
+            );
         }
     }
 }

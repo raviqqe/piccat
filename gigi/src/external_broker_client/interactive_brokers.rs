@@ -480,17 +480,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         let contract = build_contract(contract);
         let client = &self.connection(self.primary_account)?.client;
 
-        Ok(Box::pin(
-            Self::tick_stream(client.market_data(&contract).snapshot().subscribe().await?).chain(
-                Self::tick_stream(
-                    client
-                        .market_data(&contract)
-                        .generic_ticks(&GENERIC_TICKS)
-                        .subscribe()
-                        .await?,
-                ),
-            ),
-        ))
+        Ok(Box::pin(Self::tick_stream(
+            client
+                .market_data(&contract)
+                .generic_ticks(&GENERIC_TICKS)
+                .subscribe()
+                .await?,
+        )))
     }
 
     async fn subscribe_market_depth(
