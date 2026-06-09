@@ -826,21 +826,20 @@ impl Broker {
         &self,
         contract_id: ContractId,
     ) -> Result<Option<DateTime<Utc>>, BrokerError> {
-        if let Some(error) = self
+        match self
             .market_data_subscriptions
             .read_async(&contract_id, |_, subscription| {
                 subscription.error().cloned()
             })
             .await
-            .flatten()
         {
-            Err(error.into())
-        } else {
-            Ok(self
+            None => Ok(None),
+            Some(Some(error)) => Err(error.into()),
+            Some(None) => Ok(self
                 .subscription_store
                 .get(contract_id, SubscriptionKind::MarketData)
                 .await?
-                .map(|subscription| subscription.subscribed_at()))
+                .map(|subscription| subscription.subscribed_at())),
         }
     }
 }
@@ -4193,6 +4192,50 @@ mod tests {
             .await;
 
             assert!(broker.restore_subscriptions().await.is_err());
+        }
+
+        // A subscription can stay persisted while its live stream is absent, for
+        // example after a failed restoration or re-subscription. Such a contract
+        // must be reported as unsubscribed rather than served with the last
+        // persisted ticks.
+        #[tokio::test]
+        async fn treat_persisted_subscription_without_live_stream_as_unsubscribed() {
+            let database = create_database_with_sample_contract().await;
+            TursoSubscriptionStore::new(database.clone())
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            TursoPriceTickStore::new(database.clone())
+                .create(sample_contract().id(), &sample_price_ticks(sample_time()))
+                .await
+                .unwrap();
+
+            let broker = create_broker_on(database, stub_client()).await;
+
+            assert!(
+                !broker
+                    .is_market_data_subscribed(sample_contract().id())
+                    .await
+            );
+            assert_eq!(
+                broker.market_data(sample_contract().id()).await,
+                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
+            );
+            assert_eq!(
+                broker
+                    .market_data_history(
+                        sample_contract().id(),
+                        DateTime::<Utc>::MIN_UTC,
+                        &[],
+                        &[],
+                    )
+                    .await,
+                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
+            );
         }
     }
 }
