@@ -156,24 +156,17 @@ impl Broker {
         for subscription in self.subscription_store.list().await? {
             let contract_id = subscription.contract_id();
 
-            if let Err(error) = match subscription.kind() {
+            match subscription.kind() {
                 SubscriptionKind::MarketData => {
-                    self.start_market_data_subscription(contract_id).await
+                    self.start_market_data_subscription(contract_id).await?;
                 }
                 SubscriptionKind::MarketDepth => {
                     self.start_market_depth_subscription(contract_id, self.timer.now().await)
-                        .await
+                        .await?;
                 }
                 SubscriptionKind::ContractNews => {
-                    self.start_contract_news_subscription(contract_id).await
+                    self.start_contract_news_subscription(contract_id).await?;
                 }
-            } {
-                warn!(
-                    %contract_id,
-                    kind = ?subscription.kind(),
-                    %error,
-                    "failed to restore subscription",
-                );
             }
         }
 
@@ -4177,21 +4170,12 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn continue_when_a_subscription_cannot_be_restored() {
+        async fn fail_when_a_subscription_cannot_be_restored() {
             let database = create_database_with_sample_contract().await;
-            let store = TursoSubscriptionStore::new(database.clone());
-            store
+            TursoSubscriptionStore::new(database.clone())
                 .create(&Subscription::new(
                     sample_contract().id(),
                     SubscriptionKind::MarketData,
-                    sample_time(),
-                ))
-                .await
-                .unwrap();
-            store
-                .create(&Subscription::new(
-                    sample_contract().id(),
-                    SubscriptionKind::MarketDepth,
                     sample_time(),
                 ))
                 .await
@@ -4208,18 +4192,7 @@ mod tests {
             )
             .await;
 
-            broker.restore_subscriptions().await.unwrap();
-
-            assert!(
-                !broker
-                    .is_market_data_subscribed(sample_contract().id())
-                    .await
-            );
-            assert!(
-                broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
+            assert!(broker.restore_subscriptions().await.is_err());
         }
     }
 }
