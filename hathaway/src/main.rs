@@ -23,7 +23,10 @@ use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_che
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
-use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
+use sqlx::{
+    migrate::MigrateError,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use tokio::select;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use tracing::{error, info};
@@ -38,6 +41,8 @@ const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
+#[cfg(feature = "postgres")]
+const DEFAULT_POSTGRES_MAX_CONNECTIONS: u32 = 50;
 #[cfg(not(feature = "postgres"))]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
@@ -85,6 +90,10 @@ struct Arguments {
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
     postgres_url: String,
+    /// A maximum number of PostgreSQL connections in the pool.
+    #[cfg(feature = "postgres")]
+    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
+    postgres_max_connections: u32,
     /// The Turso database path.
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -219,16 +228,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let (memory_store, chat_store) = cfg_select! {
         feature = "postgres" => {{
-            let pool = PgPool::connect_with({
-                let options: PgConnectOptions = arguments.postgres_url.parse()?;
+            let pool = PgPoolOptions::new()
+                .max_connections(arguments.postgres_max_connections)
+                .connect_with({
+                    let options: PgConnectOptions = arguments.postgres_url.parse()?;
 
-                if let Ok(password) = secret_store.get("postgres_password").await {
-                    options.password(&password)
-                } else {
-                    options
-                }
-            })
-            .await?;
+                    if let Ok(password) = secret_store.get("postgres_password").await {
+                        options.password(&password)
+                    } else {
+                        options
+                    }
+                })
+                .await?;
 
             match sqlx::migrate!("migrations/postgres").run(&pool).await {
                 Ok(()) | Err(MigrateError::VersionMissing(_)) => {}

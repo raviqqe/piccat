@@ -21,7 +21,7 @@ use tracing::{error, info};
 cfg_select! {
     feature = "postgres" => {
         use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore};
-        use sqlx::{PgPool, migrate::MigrateError, postgres::PgConnectOptions};
+        use sqlx::{migrate::MigrateError, postgres::{PgConnectOptions, PgPoolOptions}};
     }
     _ => {
         use gigi::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, run_turso_migrations};
@@ -39,6 +39,7 @@ const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 cfg_select! {
     feature = "postgres" => {
         const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/gigi";
+        const DEFAULT_POSTGRES_MAX_CONNECTIONS: u32 = 50;
     }
     _ => {
         const DEFAULT_TURSO_DATABASE_PATH: &str = "gigi.db";
@@ -70,6 +71,10 @@ struct Arguments {
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
     postgres_url: String,
+    /// A maximum number of PostgreSQL connections in the pool.
+    #[cfg(feature = "postgres")]
+    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
+    postgres_max_connections: u32,
     /// The Turso database path.
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -144,16 +149,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         subscription_store,
     ) = cfg_select! {
         feature = "postgres" => {{
-            let pool = PgPool::connect_with({
-                let options: PgConnectOptions = arguments.postgres_url.parse()?;
+            let pool = PgPoolOptions::new()
+                .max_connections(arguments.postgres_max_connections)
+                .connect_with({
+                    let options: PgConnectOptions = arguments.postgres_url.parse()?;
 
-                if let Ok(password) = secret_store.get("postgres_password").await {
-                    options.password(&password)
-                } else {
-                    options
-                }
-            })
-            .await?;
+                    if let Ok(password) = secret_store.get("postgres_password").await {
+                        options.password(&password)
+                    } else {
+                        options
+                    }
+                })
+                .await?;
 
             match sqlx::migrate!("migrations/postgres").run(&pool).await {
                 Ok(()) | Err(MigrateError::VersionMissing(_)) => {}
