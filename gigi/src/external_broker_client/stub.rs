@@ -42,6 +42,7 @@ pub struct StubExternalBrokerClient {
     analyses: Mutex<VecDeque<Result<OrderAnalysis, ExternalBrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     order_results: Mutex<VecDeque<Result<OrderResultEntry, ExternalBrokerClientError>>>,
+    market_data_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     depth_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
@@ -76,6 +77,7 @@ impl StubExternalBrokerClient {
             analyses: Default::default(),
             cancellations: Default::default(),
             order_results: Default::default(),
+            market_data_subscriptions: Default::default(),
             depth_subscriptions: Default::default(),
             news_subscriptions: Default::default(),
             contract_news_subscriptions: Default::default(),
@@ -132,6 +134,16 @@ impl StubExternalBrokerClient {
     /// stream.
     pub fn enqueue_tick_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.ticks.get_mut().push(Err(error));
+        self
+    }
+
+    /// Queues a result to surface from the next market data subscription
+    /// request.
+    pub fn enqueue_market_data_subscription(
+        mut self,
+        result: Result<(), ExternalBrokerClientError>,
+    ) -> Self {
+        self.market_data_subscriptions.get_mut().push_back(result);
         self
     }
 
@@ -339,6 +351,12 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         ExternalBrokerClientError,
     > {
         self.subscription_count.fetch_add(1, Ordering::Relaxed);
+
+        self.market_data_subscriptions
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or(Ok(()))?;
 
         let items = stream::iter(take(&mut *self.ticks.lock().await));
 
