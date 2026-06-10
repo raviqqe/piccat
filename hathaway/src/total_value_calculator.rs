@@ -14,6 +14,7 @@ pub struct TotalValueCalculator {
     broker: Arc<dyn BrokerClient + Send + Sync>,
 }
 
+// TODO Move this to Gigi.
 impl TotalValueCalculator {
     /// Creates a calculator.
     pub const fn new(broker: Arc<dyn BrokerClient + Send + Sync>) -> Self {
