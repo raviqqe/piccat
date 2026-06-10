@@ -1,0 +1,3 @@
+drop index bars_contract_id_interval_opened_at_index;
+drop index news_articles_created_at_index;
+drop index orders_created_at_index;
