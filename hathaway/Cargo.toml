@@ -78,7 +78,7 @@ tonic = {
 }
 tracing = { version = "0.1.44", features = ["valuable"] }
 turso = { version = "0.6.1", default-features = false }
-uuid = { version = "1.23.2", features = ["serde", "v7"] }
+uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
 gigi = { path = "../gigi", features = ["test"] }
