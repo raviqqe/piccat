@@ -54,10 +54,15 @@ impl PriceTickStore for PostgresPriceTickStore {
         since: DateTime<Utc>,
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         sqlx::query(
-            "select distinct on (type) type::text, value, created_at \
-             from price_ticks \
-             where contract_id = $1 and created_at >= $2 \
-             order by type, created_at desc",
+            "select tick_types.type::text, latest.value, latest.created_at \
+             from unnest(enum_range(null::tick_type)) as tick_types (type) \
+             cross join lateral ( \
+                 select value, created_at \
+                 from price_ticks \
+                 where contract_id = $1 and type = tick_types.type and created_at >= $2 \
+                 order by created_at desc \
+                 limit 1 \
+             ) latest",
         )
         .bind(contract_id.value() as i32)
         .bind(since)
