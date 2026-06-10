@@ -20,7 +20,7 @@ use crate::{
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
-use futures::future::try_join_all;
+use futures::{StreamExt, TryStreamExt, stream};
 use gigi::BrokerClient;
 use mafty::{
     Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
@@ -35,6 +35,8 @@ use std::{collections::HashMap, time::Instant};
 use tokio::try_join;
 use tracing::{error, info};
 use uuid::Uuid;
+
+const MAX_CONCURRENT_QUERIES: usize = 8;
 
 struct Metrics {
     tools: Counter<u64>,
@@ -601,14 +603,17 @@ impl ToolExecutor {
         // TODO Cache these computation.
         let (portfolio, market_data) = try_join!(
             self.broker.portfolio(),
-            try_join_all(
+            stream::iter(
                 self.broker
                     .market_data_subscriptions()
                     .await?
                     .iter()
                     .filter(|contract| contract.currency() == currency)
-                    .map(|contract| self.broker.market_data(contract.id())),
-            ),
+                    .map(|contract| self.broker.market_data(contract.id()))
+                    .collect::<Vec<_>>(),
+            )
+            .buffer_unordered(MAX_CONCURRENT_QUERIES)
+            .try_collect::<Vec<_>>(),
         )?;
 
         let market_data = market_data
@@ -1497,6 +1502,47 @@ mod tests {
         assert_eq!(status.order.id(), canned_id);
         assert_eq!(status.order.contract_id(), AAPL_ID);
         assert_eq!(status.order.side(), OrderSide::Buy);
+    }
+
+    #[tokio::test]
+    async fn submit_order_with_subscriptions_beyond_query_concurrency() {
+        let canned = canned_buy_order();
+        let canned_id = canned.id();
+        let contracts = (0..2 * MAX_CONCURRENT_QUERIES as u32)
+            .map(|index| {
+                Contract::restore(
+                    ContractId::new(index + 100),
+                    format!("SYM{index}"),
+                    Currency::Usd,
+                    "SMART".into(),
+                )
+            })
+            .chain([aapl_contract()])
+            .collect::<Vec<_>>();
+        let stub = contracts
+            .iter()
+            .fold(
+                StubBrokerClient::new()
+                    .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                    .with_submitted_order(canned),
+                |stub, contract| {
+                    stub.with_market_data(
+                        contract.id(),
+                        MarketData::new(contract.id(), Utc::now())
+                            .with_close(Some(Decimal::new(15100, 2))),
+                    )
+                },
+            )
+            .with_subscribed_contracts(contracts.iter().map(Contract::id).collect())
+            .with_contracts(contracts);
+        let executor = create_executor(stub, default_executor_config()).await;
+
+        let output = executor.execute(&submit_limit_order_input()).await;
+
+        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+            panic!("expected submit order success");
+        };
+        assert_eq!(status.order.id(), canned_id);
     }
 
     #[tokio::test]

@@ -30,7 +30,7 @@ use alloc::{
     sync::Arc,
 };
 use chrono::{DateTime, Utc};
-use futures::{StreamExt, future::try_join_all};
+use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use mafty::{
     Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
     NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
@@ -43,6 +43,7 @@ use tokio::{spawn, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
 
+const MAX_CONCURRENT_QUERIES: usize = 8;
 const MARKET_DEPTH_LEVELS: usize = 20;
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
@@ -589,7 +590,7 @@ impl Broker {
 
         Ok(Portfolio::new(
             cash,
-            try_join_all(
+            stream::iter(
                 positions
                     .into_iter()
                     .map(|(contract, position)| async move {
@@ -608,9 +609,9 @@ impl Broker {
                         ))
                     }),
             )
-            .await?
-            .into_iter()
-            .collect(),
+            .buffer_unordered(MAX_CONCURRENT_QUERIES)
+            .try_collect()
+            .await?,
         ))
     }
 
@@ -3703,6 +3704,61 @@ mod tests {
                     .unwrap()
                     .quantity(),
                 Decimal::new(10, 0),
+            );
+        }
+
+        #[tokio::test]
+        async fn resolve_positions_beyond_query_concurrency() {
+            let database = create_test_database().await;
+            let broker = Broker::new(
+                Arc::new(StubExternalBrokerClient::new(
+                    sample_cash(),
+                    (0..2 * MAX_CONCURRENT_QUERIES as i64)
+                        .map(|index| {
+                            (
+                                ContractValue::new(
+                                    format!("SYM{index}"),
+                                    Currency::Usd,
+                                    "SMART".into(),
+                                ),
+                                Position::new(Decimal::new(index + 1, 0), Decimal::new(100, 0)),
+                            )
+                        })
+                        .collect(),
+                    vec![],
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
+                Arc::new(TursoExternalOrderStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+                Arc::new(TursoTradeStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+                Arc::new(TursoNewsStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+                Arc::new(TursoSubscriptionStore::new(database)),
+                Arc::new(TransientJobProcessor::new()),
+                Arc::new(ClockTimer::new()),
+                &opentelemetry::global::meter("gigi"),
+            );
+
+            let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
+
+            assert_eq!(portfolio.positions().len(), 2 * MAX_CONCURRENT_QUERIES);
+            assert_eq!(
+                portfolio
+                    .positions()
+                    .values()
+                    .map(Position::quantity)
+                    .sum::<Decimal>(),
+                (1..=2 * MAX_CONCURRENT_QUERIES as i64).sum::<i64>().into(),
             );
         }
 
