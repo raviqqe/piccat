@@ -3,7 +3,7 @@
 mod error;
 
 use crate::{
-    Broker,
+    Broker, MarketDepthProvider,
     conversion::{decode_currency, decode_tick_type, encode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
@@ -15,12 +15,16 @@ use uuid::Uuid;
 /// A broker service.
 pub struct BrokerService {
     broker: Broker,
+    market_depth_provider: MarketDepthProvider,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(broker: Broker) -> Self {
-        Self { broker }
+    pub const fn new(broker: Broker, market_depth_provider: MarketDepthProvider) -> Self {
+        Self {
+            broker,
+            market_depth_provider,
+        }
     }
 }
 
@@ -145,8 +149,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::IsMarketDepthSubscribedResponse>, Status> {
         Ok(Response::new(proto::IsMarketDepthSubscribedResponse {
             subscribed: self
-                .broker
-                .is_market_depth_subscribed(
+                .market_depth_provider
+                .is_subscribed(
                     request
                         .into_inner()
                         .contract_id
@@ -163,8 +167,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
             contracts: self
-                .broker
-                .market_depth_subscriptions()
+                .market_depth_provider
+                .subscriptions()
                 .await?
                 .into_iter()
                 .map(Into::into)
@@ -176,8 +180,8 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::SubscribeMarketDepthRequest>,
     ) -> Result<Response<proto::SubscribeMarketDepthResponse>, Status> {
-        self.broker
-            .subscribe_market_depth(
+        self.market_depth_provider
+            .subscribe(
                 request
                     .into_inner()
                     .contract_id
@@ -193,8 +197,8 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::UnsubscribeMarketDepthRequest>,
     ) -> Result<Response<proto::UnsubscribeMarketDepthResponse>, Status> {
-        self.broker
-            .unsubscribe_market_depth(
+        self.market_depth_provider
+            .unsubscribe(
                 request
                     .into_inner()
                     .contract_id
@@ -368,8 +372,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::GetMarketDepthResponse>, Status> {
         Ok(Response::new(proto::GetMarketDepthResponse {
             depth: Some(
-                self.broker
-                    .market_depth(
+                self.market_depth_provider
+                    .depth(
                         request
                             .into_inner()
                             .contract_id
@@ -1348,13 +1352,11 @@ mod tests {
 
         #[tokio::test]
         async fn return_fulfilled_result() {
-            let (broker, trade_store) = create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            let (broker, market_depth_provider, trade_store) = create_broker(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+            ))
             .await;
-            let service = BrokerService::new(broker);
+            let service = BrokerService::new(broker, market_depth_provider);
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),

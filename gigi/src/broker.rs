@@ -2,14 +2,10 @@
 
 mod error;
 mod market_data_subscription;
-mod market_depth_subscription;
 mod news_subscription;
 
 pub use self::error::BrokerError;
-use self::{
-    market_data_subscription::MarketDataSubscription,
-    market_depth_subscription::MarketDepthSubscription, news_subscription::NewsSubscription,
-};
+use self::{market_data_subscription::MarketDataSubscription, news_subscription::NewsSubscription};
 use crate::{
     bar_builder::BarBuilder,
     bar_interval::BarInterval,
@@ -32,9 +28,9 @@ use alloc::{
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use mafty::{
-    Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, MarketDepth,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType,
-    Timer, TransientJobProcessor,
+    Contract, ContractId, ContractValue, Currency, MarketData, MarketDataHistory, NewsArticle,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Tick, TickType, Timer,
+    TransientJobProcessor,
 };
 use opentelemetry::metrics::{Counter, Meter};
 use rust_decimal::Decimal;
@@ -44,7 +40,6 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 const MAX_CONCURRENT_QUERIES: usize = 8;
-const MARKET_DEPTH_LEVELS: usize = 20;
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
 // TODO Record bars for every interval.
@@ -87,7 +82,6 @@ pub struct Broker {
     timer: Arc<dyn Timer + Send + Sync>,
     metrics: Metrics,
     market_data_subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
-    market_depth_subscriptions: Arc<HashMap<ContractId, MarketDepthSubscription>>,
     contract_news_subscriptions: Arc<HashMap<ContractId, NewsSubscription>>,
 }
 
@@ -122,7 +116,6 @@ impl Broker {
             timer,
             metrics: Metrics::new(meter),
             market_data_subscriptions: Default::default(),
-            market_depth_subscriptions: Default::default(),
             contract_news_subscriptions: Default::default(),
         }
     }
@@ -161,13 +154,11 @@ impl Broker {
                 SubscriptionKind::MarketData => {
                     self.start_market_data_subscription(contract_id).await?;
                 }
-                SubscriptionKind::MarketDepth => {
-                    self.start_market_depth_subscription(contract_id, self.timer.now().await)
-                        .await?;
-                }
                 SubscriptionKind::ContractNews => {
                     self.start_contract_news_subscription(contract_id).await?;
                 }
+                // TODO Remove this.
+                SubscriptionKind::MarketDepth => {}
             }
         }
 
@@ -296,140 +287,6 @@ impl Broker {
         })?;
 
         Ok(true)
-    }
-
-    /// Returns whether a contract is subscribed to market depth.
-    pub async fn is_market_depth_subscribed(&self, contract_id: ContractId) -> bool {
-        self.market_depth_subscriptions
-            .read_async(&contract_id, |_, subscription| {
-                subscription.error().is_none()
-            })
-            .await
-            .unwrap_or(false)
-    }
-
-    /// Returns contracts with market depth subscriptions.
-    pub async fn market_depth_subscriptions(&self) -> Result<Vec<Contract>, BrokerError> {
-        let mut ids = vec![];
-
-        self.market_depth_subscriptions
-            .iter_async(|id, subscription| {
-                if subscription.error().is_none() {
-                    ids.push(*id);
-                }
-
-                true
-            })
-            .await;
-
-        Ok(self.contract_store.list(&ids).await?)
-    }
-
-    /// Subscribes to market depth updates for a contract.
-    pub async fn subscribe_market_depth(&self, contract_id: ContractId) -> Result<(), BrokerError> {
-        let subscribed_at = self.timer.now().await;
-
-        if self
-            .start_market_depth_subscription(contract_id, subscribed_at)
-            .await?
-        {
-            self.subscription_store
-                .create(&Subscription::new(
-                    contract_id,
-                    SubscriptionKind::MarketDepth,
-                    subscribed_at,
-                ))
-                .await?;
-        }
-
-        Ok(())
-    }
-
-    async fn start_market_depth_subscription(
-        &self,
-        contract_id: ContractId,
-        time: DateTime<Utc>,
-    ) -> Result<bool, BrokerError> {
-        self.market_depth_subscriptions
-            .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
-            .await;
-
-        let Entry::Vacant(entry) = self
-            .market_depth_subscriptions
-            .entry_async(contract_id)
-            .await
-        else {
-            return Ok(false);
-        };
-
-        let contract = self.contract_store.get(contract_id).await?;
-        let mut stream = self
-            .client
-            .subscribe_market_depth(&contract, MARKET_DEPTH_LEVELS)
-            .await?;
-
-        let mut occupied = entry.insert_entry(MarketDepthSubscription::new(MarketDepth::new(
-            vec![],
-            vec![],
-            time,
-        )));
-
-        let subscriptions = self.market_depth_subscriptions.clone();
-        let consumer = spawn(async move {
-            let error = loop {
-                match stream.next().await {
-                    Some(Ok(update)) => {
-                        subscriptions
-                            .update_async(&contract_id, |_, subscription| {
-                                subscription.depth_mut().apply(update);
-                            })
-                            .await;
-                    }
-                    Some(Err(error)) => break error,
-                    None => {
-                        break ExternalBrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE);
-                    }
-                }
-            };
-
-            subscriptions
-                .update_async(&contract_id, |_, subscription| {
-                    subscription.set_error(error);
-                })
-                .await;
-
-            Ok::<_, BrokerError>(())
-        });
-
-        occupied.get_mut().set_handle(consumer.abort_handle());
-        drop(occupied);
-
-        self.transient_job_processor.spawn(async move {
-            match consumer.await {
-                Ok(result) => result,
-                Err(error) if error.is_cancelled() => Ok(()),
-                Err(error) => Err(error.into()),
-            }
-        })?;
-
-        Ok(true)
-    }
-
-    /// Unsubscribes from market depth updates for a contract.
-    pub async fn unsubscribe_market_depth(
-        &self,
-        contract_id: ContractId,
-    ) -> Result<(), BrokerError> {
-        self.market_depth_subscriptions
-            .remove_async(&contract_id)
-            .await
-            .ok_or(BrokerError::ContractNotSubscribed(contract_id))?;
-
-        self.subscription_store
-            .delete(contract_id, SubscriptionKind::MarketDepth)
-            .await?;
-
-        Ok(())
     }
 
     /// Returns news articles.
@@ -673,19 +530,6 @@ impl Broker {
         ))
     }
 
-    /// Returns a market depth snapshot.
-    pub async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, BrokerError> {
-        self.market_depth_subscriptions
-            .read_async(&contract_id, |_, subscription| {
-                subscription.error().cloned().map_or_else(
-                    || Ok(subscription.depth().clone()),
-                    |error| Err(error.into()),
-                )
-            })
-            .await
-            .ok_or(BrokerError::ContractNotSubscribed(contract_id))?
-    }
-
     /// Submits an order.
     pub async fn submit_order(
         &self,
@@ -915,8 +759,8 @@ mod tests {
     use chrono::{DateTime, SubsecRound};
     use core::time::Duration;
     use mafty::{
-        ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
-        MarketDepthUpdate, OrderSide, OrderType, OrderValue, Position, TickSet, TimeInForce,
+        ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position, TickSet,
+        TimeInForce,
     };
     use opentelemetry::KeyValue;
     use rust_decimal::Decimal;
@@ -1673,671 +1517,6 @@ mod tests {
 
             assert!(history.price_ticks().is_empty());
             assert!(history.size_ticks().is_empty());
-        }
-    }
-
-    mod market_depth {
-        use super::*;
-        use crate::external_broker_client::ExternalBrokerClientError;
-        use tokio::time::timeout;
-
-        async fn create_broker_with_depth(
-            updates: Vec<MarketDepthUpdate>,
-        ) -> (Broker, Arc<StubExternalBrokerClient>) {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_depth_updates(updates),
-            );
-            let broker = Broker::new(
-                client.clone(),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            (broker, client)
-        }
-
-        #[tokio::test]
-        async fn fail_for_unsubscribed_contract() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            assert_eq!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
-            );
-        }
-
-        #[tokio::test]
-        async fn fail_for_market_data_only_subscription() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-
-            assert_eq!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
-            );
-        }
-
-        #[tokio::test]
-        async fn return_empty_book_when_no_updates() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            yield_now().await;
-
-            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
-
-            assert!(depth.bids().is_empty());
-            assert!(depth.asks().is_empty());
-        }
-
-        #[tokio::test]
-        async fn populate_book_from_inserts() {
-            let time = sample_time();
-            let (broker, _) = create_broker_with_depth(vec![
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Bid,
-                    MarketDepthOperation::Insert,
-                    0,
-                    Decimal::new(15010, 2),
-                    200,
-                    Some("ARCA".into()),
-                    time,
-                ),
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Bid,
-                    MarketDepthOperation::Insert,
-                    1,
-                    Decimal::new(15005, 2),
-                    300,
-                    None,
-                    time,
-                ),
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Ask,
-                    MarketDepthOperation::Insert,
-                    0,
-                    Decimal::new(15020, 2),
-                    150,
-                    Some("NSDQ".into()),
-                    time,
-                ),
-            ])
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
-
-            assert_eq!(depth.time(), time);
-            assert_eq!(depth.bids().len(), 2);
-            assert_eq!(depth.bids()[0].price(), Decimal::new(15010, 2));
-            assert_eq!(depth.bids()[0].market_maker(), Some("ARCA"));
-            assert_eq!(depth.bids()[1].price(), Decimal::new(15005, 2));
-            assert_eq!(depth.bids()[1].market_maker(), None);
-            assert_eq!(depth.asks().len(), 1);
-            assert_eq!(depth.asks()[0].price(), Decimal::new(15020, 2));
-        }
-
-        #[tokio::test]
-        async fn return_full_book() {
-            let (broker, _) = create_broker_with_depth(
-                (0..6)
-                    .map(|index| {
-                        MarketDepthUpdate::new(
-                            MarketDepthSide::Bid,
-                            MarketDepthOperation::Insert,
-                            index,
-                            Decimal::new(15000 - i64::from(index), 2),
-                            100,
-                            None,
-                            sample_time(),
-                        )
-                    })
-                    .collect(),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..8 {
-                yield_now().await;
-            }
-
-            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
-
-            assert_eq!(depth.bids().len(), 6);
-        }
-
-        #[tokio::test]
-        async fn apply_update_and_delete() {
-            let time = sample_time();
-            let (broker, _) = create_broker_with_depth(vec![
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Ask,
-                    MarketDepthOperation::Insert,
-                    0,
-                    Decimal::new(15020, 2),
-                    150,
-                    None,
-                    time,
-                ),
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Ask,
-                    MarketDepthOperation::Insert,
-                    1,
-                    Decimal::new(15025, 2),
-                    250,
-                    None,
-                    time,
-                ),
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Ask,
-                    MarketDepthOperation::Update,
-                    0,
-                    Decimal::new(15022, 2),
-                    175,
-                    None,
-                    time,
-                ),
-                MarketDepthUpdate::new(
-                    MarketDepthSide::Ask,
-                    MarketDepthOperation::Delete,
-                    1,
-                    Decimal::ZERO,
-                    0,
-                    None,
-                    time,
-                ),
-            ])
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..6 {
-                yield_now().await;
-            }
-
-            let depth = broker.market_depth(sample_contract().id()).await.unwrap();
-
-            assert_eq!(depth.asks().len(), 1);
-            assert_eq!(depth.asks()[0].price(), Decimal::new(15022, 2));
-            assert_eq!(depth.asks()[0].size(), 175);
-        }
-
-        async fn create_broker_with_depth_stream_error(
-            error: ExternalBrokerClientError,
-        ) -> (Broker, Arc<TransientJobProcessor>) {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_depth_stream_error(error),
-            );
-            let transient_job_processor = Arc::new(TransientJobProcessor::new());
-
-            (
-                Broker::new(
-                    client,
-                    Arc::new(TursoContractStore::new(database.clone())),
-                    Arc::new(TursoPriceTickStore::new(database.clone())),
-                    Arc::new(TursoSizeTickStore::new(database.clone())),
-                    Arc::new(TursoBarStore::new(database.clone())),
-                    Arc::new(TursoExternalOrderStore::new(
-                        database.clone(),
-                        timer.clone(),
-                    )),
-                    Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                    Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                    Arc::new(TursoSubscriptionStore::new(database)),
-                    transient_job_processor.clone(),
-                    timer,
-                    &opentelemetry::global::meter("gigi"),
-                ),
-                transient_job_processor,
-            )
-        }
-
-        #[tokio::test]
-        async fn surface_stream_error_on_market_depth_query() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert_eq!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(ExternalBrokerClientError::new(
-                    "stream broken",
-                ))),
-            );
-        }
-
-        #[tokio::test]
-        async fn keep_returning_market_depth_stream_error_across_queries() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            for _ in 0..3 {
-                assert!(matches!(
-                    broker.market_depth(sample_contract().id()).await,
-                    Err(BrokerError::Client(_)),
-                ));
-            }
-        }
-
-        #[tokio::test]
-        async fn keep_transient_job_processor_running_after_market_depth_stream_error() {
-            let (broker, transient_job_processor) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(_)),
-            ));
-            assert!(
-                timeout(Duration::from_millis(50), transient_job_processor.run())
-                    .await
-                    .is_err(),
-            );
-        }
-
-        #[tokio::test]
-        async fn surface_market_depth_stream_end_as_error() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .close_streams_after_items(),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(_)),
-            ));
-        }
-
-        #[tokio::test]
-        async fn recover_via_resubscribe_after_market_depth_stream_error() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(_)),
-            ));
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            broker.market_depth(sample_contract().id()).await.unwrap();
-        }
-
-        #[tokio::test]
-        async fn report_unsubscribed_after_market_depth_stream_error() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(
-                !broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn exclude_errored_market_depth_subscription_from_list() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
-        }
-
-        #[tokio::test]
-        async fn list_only_healthy_among_mixed_market_depth_subscriptions() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-            let healthy = broker
-                .contracts("MSFT", Currency::Usd, Some("SMART"))
-                .await
-                .unwrap()
-                .into_iter()
-                .next()
-                .unwrap();
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker.subscribe_market_depth(healthy.id()).await.unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert_eq!(
-                broker.market_depth_subscriptions().await.unwrap(),
-                vec![healthy],
-            );
-        }
-
-        #[tokio::test]
-        async fn report_subscribed_after_market_depth_recovery() {
-            let (broker, _) = create_broker_with_depth_stream_error(
-                ExternalBrokerClientError::new("stream broken"),
-            )
-            .await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn fail_when_client_subscription_fails() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
-                        "no entitlement",
-                    ))),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            assert!(matches!(
-                broker.subscribe_market_depth(sample_contract().id()).await,
-                Err(BrokerError::Client(_)),
-            ));
-        }
-
-        #[tokio::test]
-        async fn skip_market_depth_during_market_data_subscription() {
-            let (broker, client) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-
-            assert_eq!(client.depth_subscription_count(), 0);
-        }
-
-        #[tokio::test]
-        async fn skip_market_data_during_market_depth_subscription() {
-            let (broker, client) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(client.subscription_count(), 0);
-            assert_eq!(client.depth_subscription_count(), 1);
-        }
-
-        #[tokio::test]
-        async fn skip_duplicate_subscription() {
-            let (broker, client) = create_broker_with_depth(vec![]).await;
-            let id = sample_contract().id();
-
-            broker.subscribe_market_depth(id).await.unwrap();
-            broker.subscribe_market_depth(id).await.unwrap();
-
-            assert_eq!(client.depth_subscription_count(), 1);
-        }
-
-        #[tokio::test]
-        async fn fail_unsubscribe_for_unknown_contract() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            assert_eq!(
-                broker
-                    .unsubscribe_market_depth(sample_contract().id())
-                    .await,
-                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
-            );
-        }
-
-        #[tokio::test]
-        async fn fail_unsubscribe_for_market_data_only_subscription() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-
-            assert_eq!(
-                broker
-                    .unsubscribe_market_depth(sample_contract().id())
-                    .await,
-                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
-            );
-        }
-
-        #[tokio::test]
-        async fn drop_book_after_unsubscribe() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .unsubscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(
-                broker.market_depth(sample_contract().id()).await,
-                Err(BrokerError::ContractNotSubscribed(sample_contract().id())),
-            );
-        }
-
-        #[tokio::test]
-        async fn resubscribe_after_unsubscribe() {
-            let (broker, client) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .unsubscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(client.depth_subscription_count(), 2);
-            broker.market_depth(sample_contract().id()).await.unwrap();
-        }
-
-        #[tokio::test]
-        async fn keep_market_data_subscription_after_unsubscribe() {
-            let (broker, _) = create_broker_with_depth(vec![]).await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .unsubscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                broker
-                    .is_market_data_subscribed(sample_contract().id())
-                    .await
-            );
         }
     }
 
@@ -3542,127 +2721,6 @@ mod tests {
         }
     }
 
-    mod is_market_depth_subscribed {
-        use super::*;
-
-        #[tokio::test]
-        async fn return_false_initially() {
-            let (broker, ..) = create_broker().await;
-
-            assert!(
-                !broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn return_true_after_subscription() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn return_false_for_other_contract() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                !broker
-                    .is_market_depth_subscribed(ContractId::new(999))
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn return_false_after_unsubscription() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .unsubscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                !broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-
-        #[tokio::test]
-        async fn return_false_for_market_data_only_subscription() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-
-            assert!(
-                !broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
-            );
-        }
-    }
-
-    mod market_depth_subscriptions {
-        use super::*;
-
-        #[tokio::test]
-        async fn list_nothing_initially() {
-            let (broker, ..) = create_broker().await;
-
-            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
-        }
-
-        #[tokio::test]
-        async fn list_after_subscription() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(
-                broker.market_depth_subscriptions().await.unwrap(),
-                vec![sample_contract()],
-            );
-        }
-
-        #[tokio::test]
-        async fn exclude_market_data_only_subscription() {
-            let (broker, ..) = create_broker().await;
-
-            broker
-                .subscribe_market_data(&[sample_contract().id()].into())
-                .await
-                .unwrap();
-
-            assert_eq!(broker.market_depth_subscriptions().await.unwrap(), vec![]);
-        }
-    }
-
     mod get_contract {
         use super::*;
 
@@ -4092,20 +3150,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn persist_market_depth_subscription() {
-            let database = create_database_with_sample_contract().await;
-            let store = TursoSubscriptionStore::new(database.clone());
-            let broker = create_broker_on(database, stub_client()).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(store.list().await.unwrap().len(), 1);
-        }
-
-        #[tokio::test]
         async fn persist_contract_news_subscription() {
             let database = create_database_with_sample_contract().await;
             let store = TursoSubscriptionStore::new(database.clone());
@@ -4117,24 +3161,6 @@ mod tests {
                 .unwrap();
 
             assert_eq!(store.list().await.unwrap().len(), 1);
-        }
-
-        #[tokio::test]
-        async fn drop_market_depth_subscription_on_unsubscribe() {
-            let database = create_database_with_sample_contract().await;
-            let store = TursoSubscriptionStore::new(database.clone());
-            let broker = create_broker_on(database, stub_client()).await;
-
-            broker
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .unsubscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(store.list().await.unwrap().is_empty());
         }
 
         #[tokio::test]
@@ -4184,25 +3210,6 @@ mod tests {
                     .await
                     .unwrap(),
                 Some(sample_time()),
-            );
-        }
-
-        #[tokio::test]
-        async fn restore_market_depth_subscription_across_restart() {
-            let database = create_database_with_sample_contract().await;
-            create_broker_on(database.clone(), stub_client())
-                .await
-                .subscribe_market_depth(sample_contract().id())
-                .await
-                .unwrap();
-
-            let broker = create_broker_on(database, stub_client()).await;
-            broker.restore_subscriptions().await.unwrap();
-
-            assert!(
-                broker
-                    .is_market_depth_subscribed(sample_contract().id())
-                    .await
             );
         }
 

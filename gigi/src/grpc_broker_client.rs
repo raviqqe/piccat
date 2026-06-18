@@ -425,7 +425,7 @@ impl BrokerClient for GrpcBrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerServer, BrokerService,
+        Broker, BrokerServer, BrokerService, MarketDepthProvider,
         external_broker_client::StubExternalBrokerClient,
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
@@ -447,13 +447,19 @@ mod tests {
         )
     }
 
-    async fn connect(broker: Broker) -> GrpcBrokerClient {
+    async fn connect(
+        broker: Broker,
+        market_depth_provider: MarketDepthProvider,
+    ) -> GrpcBrokerClient {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
         spawn(async move {
             Server::builder()
-                .add_service(BrokerServer::new(BrokerService::new(broker)))
+                .add_service(BrokerServer::new(BrokerService::new(
+                    broker,
+                    market_depth_provider,
+                )))
                 .serve_with_incoming(incoming)
                 .await
                 .unwrap();
@@ -471,16 +477,12 @@ mod tests {
     }
 
     async fn connect_default() -> GrpcBrokerClient {
-        connect(
-            create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
-            .await
-            .0,
-        )
-        .await
+        let (broker, market_depth_provider, _) = create_broker(Arc::new(
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+        ))
+        .await;
+
+        connect(broker, market_depth_provider).await
     }
 
     mod paper {
@@ -488,15 +490,12 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_true_for_paper_account() {
-            let client = connect(
-                create_broker(Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .with_paper_account(LIVE_ACCOUNT),
-                ))
-                .await
-                .0,
-            )
+            let (broker, market_depth_provider, _) = create_broker(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_paper_account(LIVE_ACCOUNT),
+            ))
             .await;
+            let client = connect(broker, market_depth_provider).await;
 
             assert!(client.paper().await.unwrap());
         }
@@ -724,16 +723,14 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_cash_balances() {
-            let client = connect(
+            let (broker, market_depth_provider, _) =
                 create_broker(Arc::new(StubExternalBrokerClient::new(
                     [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
                     Default::default(),
                     vec![],
                 )))
-                .await
-                .0,
-            )
-            .await;
+                .await;
+            let client = connect(broker, market_depth_provider).await;
 
             assert_eq!(client.portfolio().await.unwrap().cash().len(), 1);
         }
@@ -778,13 +775,11 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_fulfilled_result() {
-            let (broker, trade_store) = create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            let (broker, market_depth_provider, trade_store) = create_broker(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+            ))
             .await;
-            let client = connect(broker).await;
+            let client = connect(broker, market_depth_provider).await;
 
             let order = client
                 .submit_order(&sample_order_value(), "submitting an order")
@@ -804,18 +799,12 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn analyze_order() {
-            let client = connect(
-                create_broker(Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_analysis(Ok(OrderAnalysis::new(
-                            Decimal::new(150, 2),
-                            Currency::Usd,
-                        ))),
-                ))
-                .await
-                .0,
-            )
+            let (broker, market_depth_provider, _) = create_broker(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd))),
+            ))
             .await;
+            let client = connect(broker, market_depth_provider).await;
 
             assert_eq!(
                 client

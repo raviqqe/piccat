@@ -7,7 +7,8 @@ use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{
     BroadNewsSubscriber, Broker, BrokerServer, BrokerService,
-    InteractiveBrokersExternalBrokerClient, MetricsLayer, OrderResultProcessor,
+    InteractiveBrokersExternalBrokerClient, MarketDepthProvider, MetricsLayer,
+    OrderResultProcessor,
 };
 use mafty::{
     Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
@@ -230,6 +231,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .await?,
     );
 
+    let market_depth_provider = MarketDepthProvider::new(
+        client.clone(),
+        contract_store.clone(),
+        subscription_store.clone(),
+        transient_job_processor.clone(),
+        timer.clone(),
+    );
+
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
@@ -246,6 +255,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     broker.restore_subscriptions().await?;
+    market_depth_provider.restore_subscriptions().await?;
 
     let order_result_processor = OrderResultProcessor::new(
         client.clone(),
@@ -267,7 +277,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         Server::builder()
     }
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
-    .add_service(BrokerServer::new(BrokerService::new(broker)));
+    .add_service(BrokerServer::new(BrokerService::new(
+        broker,
+        market_depth_provider,
+    )));
 
     select! {
         result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
