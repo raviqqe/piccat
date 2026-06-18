@@ -1,8 +1,9 @@
 use crate::{
-    Broker, BrokerService, MarketDataProvider, MarketDepthProvider, TursoBarStore,
-    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, contract_store::ContractStore,
-    external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
+    Broker, BrokerService, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
+    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
+    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    contract_store::ContractStore, external_broker_client::StubExternalBrokerClient, proto,
+    run_turso_migrations,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -55,6 +56,7 @@ pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
 ) -> (
     Broker,
+    ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
     Arc<TursoTradeStore>,
@@ -73,6 +75,7 @@ pub async fn create_broker(
     let timer = Arc::new(ClockTimer::new());
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
     let contract_store = Arc::new(TursoContractStore::new(database.clone()));
+    let news_store = Arc::new(TursoNewsStore::new(database.clone(), timer.clone()));
     let subscription_store = Arc::new(TursoSubscriptionStore::new(database.clone()));
     let transient_job_processor = Arc::new(TransientJobProcessor::new());
 
@@ -85,11 +88,16 @@ pub async fn create_broker(
                 timer.clone(),
             )),
             trade_store.clone(),
-            Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+            news_store.clone(),
+            &opentelemetry::global::meter("gigi"),
+        ),
+        ContractNewsProvider::new(
+            client.clone(),
+            contract_store.clone(),
+            news_store,
             subscription_store.clone(),
             transient_job_processor.clone(),
             timer.clone(),
-            &opentelemetry::global::meter("gigi"),
         ),
         MarketDataProvider::new(
             client.clone(),
@@ -115,11 +123,16 @@ pub async fn create_broker(
 pub async fn create_service(
     client: Arc<StubExternalBrokerClient>,
 ) -> (BrokerService, Arc<StubExternalBrokerClient>) {
-    let (broker, market_data_provider, market_depth_provider, _) =
+    let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
         create_broker(client.clone()).await;
 
     (
-        BrokerService::new(broker, market_data_provider, market_depth_provider),
+        BrokerService::new(
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+        ),
         client,
     )
 }

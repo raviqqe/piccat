@@ -425,7 +425,8 @@ impl BrokerClient for GrpcBrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerServer, BrokerService, MarketDataProvider, MarketDepthProvider,
+        Broker, BrokerServer, BrokerService, ContractNewsProvider, MarketDataProvider,
+        MarketDepthProvider,
         external_broker_client::StubExternalBrokerClient,
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
@@ -449,6 +450,7 @@ mod tests {
 
     async fn connect(
         broker: Broker,
+        contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
     ) -> GrpcBrokerClient {
@@ -459,6 +461,7 @@ mod tests {
             Server::builder()
                 .add_service(BrokerServer::new(BrokerService::new(
                     broker,
+                    contract_news_provider,
                     market_data_provider,
                     market_depth_provider,
                 )))
@@ -479,12 +482,21 @@ mod tests {
     }
 
     async fn connect_default() -> GrpcBrokerClient {
-        let (broker, market_data_provider, market_depth_provider, _) = create_broker(Arc::new(
-            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
-        ))
-        .await;
+        let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+            create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
 
-        connect(broker, market_data_provider, market_depth_provider).await
+        connect(
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+        )
+        .await
     }
 
     mod paper {
@@ -492,12 +504,19 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_true_for_paper_account() {
-            let (broker, market_data_provider, market_depth_provider, _) = create_broker(Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_paper_account(LIVE_ACCOUNT),
-            ))
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_paper_account(LIVE_ACCOUNT),
+                ))
+                .await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
             .await;
-            let client = connect(broker, market_data_provider, market_depth_provider).await;
 
             assert!(client.paper().await.unwrap());
         }
@@ -725,14 +744,20 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_cash_balances() {
-            let (broker, market_data_provider, market_depth_provider, _) =
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
                 create_broker(Arc::new(StubExternalBrokerClient::new(
                     [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
                     Default::default(),
                     vec![],
                 )))
                 .await;
-            let client = connect(broker, market_data_provider, market_depth_provider).await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await;
 
             assert_eq!(client.portfolio().await.unwrap().cash().len(), 1);
         }
@@ -777,14 +802,25 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn return_fulfilled_result() {
-            let (broker, market_data_provider, market_depth_provider, trade_store) =
-                create_broker(Arc::new(StubExternalBrokerClient::new(
-                    Default::default(),
-                    Default::default(),
-                    vec![],
-                )))
-                .await;
-            let client = connect(broker, market_data_provider, market_depth_provider).await;
+            let (
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                trade_store,
+            ) = create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await;
 
             let order = client
                 .submit_order(&sample_order_value(), "submitting an order")
@@ -804,12 +840,22 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn analyze_order() {
-            let (broker, market_data_provider, market_depth_provider, _) = create_broker(Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd))),
-            ))
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_analysis(Ok(OrderAnalysis::new(
+                            Decimal::new(150, 2),
+                            Currency::Usd,
+                        ))),
+                ))
+                .await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
             .await;
-            let client = connect(broker, market_data_provider, market_depth_provider).await;
 
             assert_eq!(
                 client

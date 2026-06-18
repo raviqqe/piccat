@@ -1,12 +1,12 @@
-use crate::{BrokerError, MarketDataError, MarketDepthError};
+use crate::{BrokerError, ContractNewsError, MarketDataError, MarketDepthError};
 use tonic::Status;
 
 impl From<BrokerError> for Status {
     fn from(error: BrokerError) -> Self {
         match error {
-            BrokerError::AccountNotFound(_)
-            | BrokerError::ContractNewsNotSubscribed(_)
-            | BrokerError::OrderNotFound(_) => Self::not_found(error.to_string()),
+            BrokerError::AccountNotFound(_) | BrokerError::OrderNotFound(_) => {
+                Self::not_found(error.to_string())
+            }
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
@@ -16,6 +16,18 @@ impl From<BrokerError> for Status {
             | BrokerError::Job(_)
             | BrokerError::Join(_)
             | BrokerError::Store(_) => Self::internal(error.to_string()),
+        }
+    }
+}
+
+impl From<ContractNewsError> for Status {
+    fn from(error: ContractNewsError) -> Self {
+        match error {
+            ContractNewsError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
+            ContractNewsError::Job(_)
+            | ContractNewsError::Join(_)
+            | ContractNewsError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -52,13 +64,6 @@ mod tests {
     use chrono::TimeZone;
     use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
-
-    #[test]
-    fn map_contract_news_not_subscribed_to_not_found() {
-        let status = Status::from(BrokerError::ContractNewsNotSubscribed(ContractId::new(1)));
-
-        assert_eq!(status.code(), tonic::Code::NotFound);
-    }
 
     #[test]
     fn map_order_not_found_to_not_found() {
@@ -151,9 +156,13 @@ mod tests {
 
     #[test]
     fn preserve_message() {
-        let status = Status::from(BrokerError::ContractNewsNotSubscribed(ContractId::new(42)));
+        let status = Status::from(BrokerError::ContractNotAvailable(ContractValue::new(
+            "AAPL".into(),
+            Currency::Usd,
+            "SMART".into(),
+        )));
 
-        assert_eq!(status.message(), "contract 42 news not subscribed");
+        assert_eq!(status.message(), "contract AAPL (USD/SMART) not available");
     }
 
     #[test]
