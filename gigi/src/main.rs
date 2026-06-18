@@ -6,7 +6,7 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{
-    BroadNewsSubscriber, Broker, BrokerServer, BrokerService,
+    BroadNewsSubscriber, Broker, BrokerServer, BrokerService, ContractNewsProvider,
     InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider, MetricsLayer,
     OrderResultProcessor,
 };
@@ -250,19 +250,25 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         timer.clone(),
     );
 
+    let contract_news_provider = ContractNewsProvider::new(
+        client.clone(),
+        contract_store.clone(),
+        news_store.clone(),
+        subscription_store,
+        transient_job_processor.clone(),
+        timer,
+    );
+
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
-        subscription_store,
-        transient_job_processor.clone(),
-        timer,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    broker.restore_subscriptions().await?;
+    contract_news_provider.restore_subscriptions().await?;
     market_data_provider.restore_subscriptions().await?;
     market_depth_provider.restore_subscriptions().await?;
 
@@ -288,6 +294,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
     .add_service(BrokerServer::new(BrokerService::new(
         broker,
+        contract_news_provider,
         market_data_provider,
         market_depth_provider,
     )));

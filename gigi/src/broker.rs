@@ -1,35 +1,26 @@
 //! A broker.
 
 mod error;
-mod news_subscription;
 
 pub use self::error::BrokerError;
-use self::news_subscription::NewsSubscription;
 use crate::{
-    contract_store::ContractStore,
-    external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
-    external_order_store::ExternalOrderStore,
-    news_store::NewsStore,
-    order_attributes::order_attributes,
-    subscription::{Subscription, SubscriptionKind},
-    subscription_store::SubscriptionStore,
-    trade_store::TradeStore,
+    contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
+    external_order_store::ExternalOrderStore, news_store::NewsStore,
+    order_attributes::order_attributes, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use mafty::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
-    OrderFulfillment, OrderValue, Portfolio, Timer, TransientJobProcessor,
+    OrderFulfillment, OrderValue, Portfolio,
 };
 use opentelemetry::metrics::{Counter, Meter};
-use scc::{HashMap, hash_map::Entry};
-use tokio::{spawn, try_join};
+use tokio::try_join;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 const MAX_CONCURRENT_QUERIES: usize = 8;
-const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
 struct Metrics {
     orders: Counter<u64>,
@@ -60,25 +51,17 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
-    transient_job_processor: Arc<TransientJobProcessor>,
-    timer: Arc<dyn Timer + Send + Sync>,
     metrics: Metrics,
-    contract_news_subscriptions: Arc<HashMap<ContractId, NewsSubscription>>,
 }
 
 impl Broker {
     /// Creates a broker.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         news_store: Arc<dyn NewsStore + Send + Sync>,
-        subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
-        transient_job_processor: Arc<TransientJobProcessor>,
-        timer: Arc<dyn Timer + Send + Sync>,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -87,11 +70,7 @@ impl Broker {
             external_order_store,
             trade_store,
             news_store,
-            subscription_store,
-            transient_job_processor,
-            timer,
             metrics: Metrics::new(meter),
-            contract_news_subscriptions: Default::default(),
         }
     }
 
@@ -120,132 +99,12 @@ impl Broker {
         Ok(self.contract_store.list(ids).await?)
     }
 
-    /// Restores subscriptions.
-    pub async fn restore_subscriptions(&self) -> Result<(), BrokerError> {
-        for subscription in self.subscription_store.list().await? {
-            let contract_id = subscription.contract_id();
-
-            match subscription.kind() {
-                SubscriptionKind::ContractNews => {
-                    self.start_contract_news_subscription(contract_id).await?;
-                }
-                // Market data and market depth subscriptions are restored by their providers.
-                SubscriptionKind::MarketData | SubscriptionKind::MarketDepth => {}
-            }
-        }
-
-        Ok(())
-    }
-
     /// Returns news articles.
     pub async fn news_articles(
         &self,
         since: DateTime<Utc>,
     ) -> Result<Vec<NewsArticle>, BrokerError> {
         Ok(self.news_store.latest(since).await?)
-    }
-
-    /// Subscribes to news for a contract.
-    pub async fn subscribe_contract_news(
-        &self,
-        contract_id: ContractId,
-    ) -> Result<(), BrokerError> {
-        if self.start_contract_news_subscription(contract_id).await? {
-            self.subscription_store
-                .create(&Subscription::new(
-                    contract_id,
-                    SubscriptionKind::ContractNews,
-                    self.timer.now().await,
-                ))
-                .await?;
-        }
-
-        Ok(())
-    }
-
-    async fn start_contract_news_subscription(
-        &self,
-        contract_id: ContractId,
-    ) -> Result<bool, BrokerError> {
-        self.contract_news_subscriptions
-            .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
-            .await;
-
-        let Entry::Vacant(entry) = self
-            .contract_news_subscriptions
-            .entry_async(contract_id)
-            .await
-        else {
-            return Ok(false);
-        };
-
-        let mut stream = self
-            .client
-            .subscribe_contract_news(&self.contract_store.get(contract_id).await?)
-            .await?;
-
-        let mut occupied = entry.insert_entry(NewsSubscription::new());
-
-        let subscriptions = self.contract_news_subscriptions.clone();
-        let news_store = self.news_store.clone();
-        let consumer = spawn(async move {
-            let error = loop {
-                match stream.next().await {
-                    Some(Ok(article)) => {
-                        news_store
-                            .create_for_contract(contract_id, &article)
-                            .await?
-                    }
-                    Some(Err(error)) => break error,
-                    None => {
-                        break ExternalBrokerClientError::new(SUBSCRIPTION_STREAM_ENDED_MESSAGE);
-                    }
-                }
-            };
-
-            subscriptions
-                .update_async(&contract_id, |_, subscription| {
-                    subscription.set_error(error);
-                })
-                .await;
-
-            Ok::<_, BrokerError>(())
-        });
-
-        occupied.get_mut().set_handle(consumer.abort_handle());
-        drop(occupied);
-
-        self.transient_job_processor.spawn(async move {
-            match consumer.await {
-                Ok(result) => result,
-                Err(error) if error.is_cancelled() => Ok(()),
-                Err(error) => Err(error.into()),
-            }
-        })?;
-
-        Ok(true)
-    }
-
-    /// Returns news articles for a contract.
-    pub async fn contract_news_articles(
-        &self,
-        contract_id: ContractId,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<NewsArticle>, BrokerError> {
-        self.contract_news_subscriptions
-            .read_async(&contract_id, |_, subscription| {
-                subscription
-                    .error()
-                    .cloned()
-                    .map_or(Ok(()), |error| Err(BrokerError::from(error)))
-            })
-            .await
-            .ok_or(BrokerError::ContractNewsNotSubscribed(contract_id))??;
-
-        Ok(self
-            .news_store
-            .latest_for_contract(contract_id, since)
-            .await?)
     }
 
     /// Returns contracts.
@@ -462,31 +321,20 @@ impl Broker {
 mod tests {
     use super::*;
     use crate::{
-        TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoSubscriptionStore,
-        TursoTradeStore,
+        TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        subscription_store::SubscriptionStore,
         test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
-    use chrono::DateTime;
-    use core::time::Duration;
     use mafty::{
         ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position,
         TimeInForce,
     };
     use opentelemetry::KeyValue;
     use rust_decimal::Decimal;
-    use tokio::task::yield_now;
     use turso::Database;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     fn sample_contract() -> Contract {
         Contract::restore(
@@ -544,351 +392,12 @@ mod tests {
                     timer.clone(),
                 )),
                 trade_store.clone(),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
+                Arc::new(TursoNewsStore::new(database.clone(), timer)),
                 &opentelemetry::global::meter("gigi"),
             ),
             client,
             trade_store,
         )
-    }
-
-    mod contract_news {
-        use super::*;
-        use crate::external_broker_client::ExternalBrokerClientError;
-        use tokio::time::timeout;
-
-        fn sample_article(headline: &str) -> NewsArticle {
-            NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
-        }
-
-        async fn create_broker_with_contract_news(
-            articles: Vec<NewsArticle>,
-        ) -> (
-            Broker,
-            Arc<StubExternalBrokerClient>,
-            Arc<TransientJobProcessor>,
-        ) {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let transient_job_processor = Arc::new(TransientJobProcessor::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_articles(articles),
-            );
-            let broker = Broker::new(
-                client.clone(),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                transient_job_processor.clone(),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            (broker, client, transient_job_processor)
-        }
-
-        #[tokio::test]
-        async fn reject_query_before_subscription() {
-            let (broker, _, _) = create_broker_with_contract_news(vec![]).await;
-
-            assert_eq!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await,
-                Err(BrokerError::ContractNewsNotSubscribed(
-                    sample_contract().id()
-                )),
-            );
-        }
-
-        #[tokio::test]
-        async fn return_empty_buffer_after_subscription() {
-            let (broker, _, _) = create_broker_with_contract_news(vec![]).await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await
-                    .unwrap()
-                    .is_empty(),
-            );
-        }
-
-        #[tokio::test]
-        async fn buffer_received_articles() {
-            let (broker, _, _) =
-                create_broker_with_contract_news(vec![sample_article("1"), sample_article("2")])
-                    .await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            let articles = broker
-                .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap();
-
-            assert_eq!(articles.len(), 2);
-            assert_eq!(articles[0].headline(), "1");
-            assert_eq!(articles[1].headline(), "2");
-        }
-
-        #[tokio::test]
-        async fn reuse_existing_subscription() {
-            let (broker, client, _) = create_broker_with_contract_news(vec![]).await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(client.contract_news_subscription_count(), 1);
-        }
-
-        #[tokio::test]
-        async fn pass_contract_to_external_broker_client() {
-            let (broker, client, _) = create_broker_with_contract_news(vec![]).await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(client.contract_news_subscribers().await, ["AAPL"]);
-        }
-
-        #[tokio::test]
-        async fn isolate_articles_from_global_feed() {
-            let (broker, _, _) =
-                create_broker_with_contract_news(vec![sample_article("scoped")]).await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..8 {
-                yield_now().await;
-            }
-
-            assert!(
-                broker
-                    .news_articles(DateTime::<Utc>::MIN_UTC)
-                    .await
-                    .unwrap()
-                    .is_empty(),
-            );
-            assert_eq!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(NewsArticle::headline)
-                    .collect::<Vec<_>>(),
-                ["scoped"],
-            );
-        }
-
-        #[tokio::test]
-        async fn surface_subscription_request_error() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_subscription(Err(ExternalBrokerClientError::new(
-                        "denied",
-                    ))),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            assert!(matches!(
-                broker.subscribe_contract_news(sample_contract().id()).await,
-                Err(BrokerError::Client(_)),
-            ));
-        }
-
-        #[tokio::test]
-        async fn surface_stream_error_on_query() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
-                        "stream broken",
-                    )),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await,
-                Err(BrokerError::Client(_)),
-            ));
-        }
-
-        #[tokio::test]
-        async fn recover_via_resubscribe_after_stream_error() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
-                        "stream broken",
-                    )),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await,
-                Err(BrokerError::Client(_)),
-            ));
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await
-                    .unwrap()
-                    .is_empty(),
-            );
-        }
-
-        #[tokio::test]
-        async fn keep_transient_job_processor_running_after_stream_error() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let transient_job_processor = Arc::new(TransientJobProcessor::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
-                        "stream broken",
-                    )),
-            );
-            let broker = Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                transient_job_processor.clone(),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            );
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            for _ in 0..4 {
-                yield_now().await;
-            }
-
-            assert!(matches!(
-                broker
-                    .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                    .await,
-                Err(BrokerError::Client(_)),
-            ));
-            assert!(
-                timeout(Duration::from_millis(50), transient_job_processor.run())
-                    .await
-                    .is_err(),
-            );
-        }
     }
 
     mod submit_order {
@@ -927,9 +436,6 @@ mod tests {
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1102,9 +608,6 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1136,9 +639,6 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1183,9 +683,6 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1341,9 +838,6 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
                 &opentelemetry::global::meter("gigi"),
             )
         }
@@ -1626,9 +1120,6 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1672,9 +1163,6 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1751,9 +1239,6 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("gigi"),
             );
 
@@ -1778,72 +1263,6 @@ mod tests {
                     .unwrap(),
                 contracts[0],
             );
-        }
-    }
-
-    mod subscription_persistence {
-        use super::*;
-
-        fn stub_client() -> Arc<StubExternalBrokerClient> {
-            Arc::new(StubExternalBrokerClient::new(
-                sample_cash(),
-                sample_positions(),
-                vec![],
-            ))
-        }
-
-        async fn create_broker_on(
-            database: Database,
-            client: Arc<StubExternalBrokerClient>,
-        ) -> Broker {
-            let timer = Arc::new(ClockTimer::new());
-
-            Broker::new(
-                client,
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(
-                    database.clone(),
-                    timer.clone(),
-                )),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                timer,
-                &opentelemetry::global::meter("gigi"),
-            )
-        }
-
-        #[tokio::test]
-        async fn persist_contract_news_subscription() {
-            let database = create_database_with_sample_contract().await;
-            let store = TursoSubscriptionStore::new(database.clone());
-            let broker = create_broker_on(database, stub_client()).await;
-
-            broker
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            assert_eq!(store.list().await.unwrap().len(), 1);
-        }
-
-        #[tokio::test]
-        async fn restore_contract_news_subscription_across_restart() {
-            let database = create_database_with_sample_contract().await;
-            create_broker_on(database.clone(), stub_client())
-                .await
-                .subscribe_contract_news(sample_contract().id())
-                .await
-                .unwrap();
-
-            let broker = create_broker_on(database, stub_client()).await;
-            broker.restore_subscriptions().await.unwrap();
-
-            broker
-                .contract_news_articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap();
         }
     }
 }

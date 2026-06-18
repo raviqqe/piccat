@@ -10,6 +10,7 @@ mod bar_store;
 mod broad_news_subscriber;
 mod broker;
 mod broker_client;
+mod contract_news_provider;
 mod contract_store;
 mod conversion;
 mod external_broker_client;
@@ -53,6 +54,7 @@ pub use self::{
     broad_news_subscriber::{BroadNewsSubscriber, BroadNewsSubscriptionError},
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},
+    contract_news_provider::{ContractNewsError, ContractNewsProvider},
     contract_store::TursoContractStore,
     conversion::{DecodeError, EncodeError},
     external_broker_client::InteractiveBrokersExternalBrokerClient,

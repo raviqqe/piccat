@@ -3,7 +3,7 @@
 mod error;
 
 use crate::{
-    Broker, MarketDataProvider, MarketDepthProvider,
+    Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
     conversion::{decode_currency, decode_tick_type, encode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
@@ -15,6 +15,7 @@ use uuid::Uuid;
 /// A broker service.
 pub struct BrokerService {
     broker: Broker,
+    contract_news_provider: ContractNewsProvider,
     market_data_provider: MarketDataProvider,
     market_depth_provider: MarketDepthProvider,
 }
@@ -23,11 +24,13 @@ impl BrokerService {
     /// Creates a broker service.
     pub const fn new(
         broker: Broker,
+        contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
     ) -> Self {
         Self {
             broker,
+            contract_news_provider,
             market_data_provider,
             market_depth_provider,
         }
@@ -241,8 +244,8 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::SubscribeContractNewsRequest>,
     ) -> Result<Response<proto::SubscribeContractNewsResponse>, Status> {
-        self.broker
-            .subscribe_contract_news(
+        self.contract_news_provider
+            .subscribe(
                 request
                     .into_inner()
                     .contract_id
@@ -262,8 +265,8 @@ impl proto::broker_server::Broker for BrokerService {
 
         Ok(Response::new(proto::ListContractNewsArticlesResponse {
             articles: self
-                .broker
-                .contract_news_articles(
+                .contract_news_provider
+                .articles(
                     request
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
@@ -1358,14 +1361,24 @@ mod tests {
 
         #[tokio::test]
         async fn return_fulfilled_result() {
-            let (broker, market_data_provider, market_depth_provider, trade_store) =
-                create_broker(Arc::new(StubExternalBrokerClient::new(
-                    Default::default(),
-                    Default::default(),
-                    vec![],
-                )))
-                .await;
-            let service = BrokerService::new(broker, market_data_provider, market_depth_provider);
+            let (
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                trade_store,
+            ) = create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+            let service = BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            );
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),

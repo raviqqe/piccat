@@ -5,7 +5,7 @@ use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
-use mafty::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
+use mafty::{ContractValue, JobError, PortfolioError, StoreError};
 use tokio::task::JoinError;
 use uuid::Uuid;
 
@@ -18,8 +18,6 @@ pub enum BrokerError {
     BarBuilder(BarBuilderError),
     /// A broker client error.
     Client(ExternalBrokerClientError),
-    /// Contract news has not been subscribed to.
-    ContractNewsNotSubscribed(ContractId),
     /// A contract not available at the broker.
     ContractNotAvailable(ContractValue),
     /// A decimal conversion error.
@@ -46,9 +44,6 @@ impl Display for BrokerError {
             Self::AccountNotFound(account) => write!(formatter, "account {account} not found"),
             Self::BarBuilder(error) => write!(formatter, "{error}"),
             Self::Client(error) => write!(formatter, "{error}"),
-            Self::ContractNewsNotSubscribed(contract_id) => {
-                write!(formatter, "contract {contract_id} news not subscribed")
-            }
             Self::ContractNotAvailable(value) => write!(
                 formatter,
                 "contract {} ({}/{}) not available",
@@ -116,7 +111,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mafty::Currency;
+    use mafty::{ContractId, Currency};
 
     #[test]
     fn display_bar_builder() {
@@ -137,14 +132,6 @@ mod tests {
         assert_eq!(
             BrokerError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
-        );
-    }
-
-    #[test]
-    fn display_contract_news_not_subscribed() {
-        assert_eq!(
-            BrokerError::ContractNewsNotSubscribed(ContractId::new(42)).to_string(),
-            "contract 42 news not subscribed",
         );
     }
 
