@@ -15,6 +15,7 @@ mod conversion;
 mod external_broker_client;
 mod external_order_store;
 mod grpc_broker_client;
+mod market_depth_provider;
 mod metadata;
 mod metrics;
 mod news_store;
@@ -56,6 +57,7 @@ pub use self::{
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
     grpc_broker_client::GrpcBrokerClient,
+    market_depth_provider::{MarketDepthError, MarketDepthProvider},
     metrics::MetricsLayer,
     news_store::TursoNewsStore,
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},

@@ -1,7 +1,7 @@
 use crate::{
-    Broker, BrokerService, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
-    TursoTradeStore, contract_store::ContractStore,
+    Broker, BrokerService, MarketDepthProvider, TursoBarStore, TursoContractStore,
+    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
+    TursoSubscriptionStore, TursoTradeStore, contract_store::ContractStore,
     external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
 };
 use alloc::sync::Arc;
@@ -50,10 +50,10 @@ async fn create_database() -> turso::Database {
     database
 }
 
-/// Creates a broker backed by in-memory stores and a seeded sample contract.
+/// Creates a broker and related types.
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
-) -> (Broker, Arc<TursoTradeStore>) {
+) -> (Broker, MarketDepthProvider, Arc<TursoTradeStore>) {
     let database = create_database().await;
 
     TursoContractStore::new(database.clone())
@@ -67,11 +67,14 @@ pub async fn create_broker(
 
     let timer = Arc::new(ClockTimer::new());
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+    let contract_store = Arc::new(TursoContractStore::new(database.clone()));
+    let subscription_store = Arc::new(TursoSubscriptionStore::new(database.clone()));
+    let transient_job_processor = Arc::new(TransientJobProcessor::new());
 
     (
         Broker::new(
-            client,
-            Arc::new(TursoContractStore::new(database.clone())),
+            client.clone(),
+            contract_store.clone(),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoBarStore::new(database.clone())),
@@ -81,10 +84,17 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-            Arc::new(TursoSubscriptionStore::new(database)),
-            Arc::new(TransientJobProcessor::new()),
-            timer,
+            subscription_store.clone(),
+            transient_job_processor.clone(),
+            timer.clone(),
             &opentelemetry::global::meter("gigi"),
+        ),
+        MarketDepthProvider::new(
+            client,
+            contract_store,
+            subscription_store,
+            transient_job_processor,
+            timer,
         ),
         trade_store,
     )
@@ -93,10 +103,9 @@ pub async fn create_broker(
 pub async fn create_service(
     client: Arc<StubExternalBrokerClient>,
 ) -> (BrokerService, Arc<StubExternalBrokerClient>) {
-    (
-        BrokerService::new(create_broker(client.clone()).await.0),
-        client,
-    )
+    let (broker, market_depth_provider, _) = create_broker(client.clone()).await;
+
+    (BrokerService::new(broker, market_depth_provider), client)
 }
 
 pub async fn create_default_service() -> BrokerService {

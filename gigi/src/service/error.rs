@@ -1,4 +1,4 @@
-use crate::BrokerError;
+use crate::{BrokerError, MarketDepthError};
 use tonic::Status;
 
 impl From<BrokerError> for Status {
@@ -21,12 +21,24 @@ impl From<BrokerError> for Status {
     }
 }
 
+impl From<MarketDepthError> for Status {
+    fn from(error: MarketDepthError) -> Self {
+        match error {
+            MarketDepthError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
+            MarketDepthError::Job(_) | MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
+                Self::internal(error.to_string())
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
     use chrono::TimeZone;
-    use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError};
+    use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
 
     #[test]
@@ -137,5 +149,42 @@ mod tests {
         let status = Status::from(BrokerError::ContractNotSubscribed(ContractId::new(42)));
 
         assert_eq!(status.message(), "contract 42 not subscribed");
+    }
+
+    #[test]
+    fn map_market_depth_contract_not_subscribed_to_not_found() {
+        let status = Status::from(MarketDepthError::ContractNotSubscribed(ContractId::new(1)));
+
+        assert_eq!(status.code(), tonic::Code::NotFound);
+    }
+
+    #[test]
+    fn map_market_depth_client_error_to_unavailable() {
+        let status = Status::from(MarketDepthError::Client(ExternalBrokerClientError::new(
+            "refused",
+        )));
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn map_market_depth_job_error_to_internal() {
+        let status = Status::from(MarketDepthError::Job(JobError::Job("boom".into())));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_depth_join_error_to_internal() {
+        let status = Status::from(MarketDepthError::Join("cancelled".into()));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_depth_store_error_to_internal() {
+        let status = Status::from(MarketDepthError::Store(StoreError::new("connection lost")));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
     }
 }
