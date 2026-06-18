@@ -7,7 +7,7 @@ use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr};
 use gigi::{
     BroadNewsSubscriber, Broker, BrokerServer, BrokerService,
-    InteractiveBrokersExternalBrokerClient, MarketDepthProvider, MetricsLayer,
+    InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider, MetricsLayer,
     OrderResultProcessor,
 };
 use mafty::{
@@ -231,6 +231,17 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .await?,
     );
 
+    let market_data_provider = MarketDataProvider::new(
+        client.clone(),
+        contract_store.clone(),
+        price_tick_store,
+        size_tick_store,
+        bar_store,
+        subscription_store.clone(),
+        transient_job_processor.clone(),
+        timer.clone(),
+    );
+
     let market_depth_provider = MarketDepthProvider::new(
         client.clone(),
         contract_store.clone(),
@@ -242,9 +253,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
-        price_tick_store,
-        size_tick_store,
-        bar_store,
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
@@ -255,6 +263,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     broker.restore_subscriptions().await?;
+    market_data_provider.restore_subscriptions().await?;
     market_depth_provider.restore_subscriptions().await?;
 
     let order_result_processor = OrderResultProcessor::new(
@@ -279,6 +288,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
     .add_service(BrokerServer::new(BrokerService::new(
         broker,
+        market_data_provider,
         market_depth_provider,
     )));
 

@@ -3,7 +3,7 @@
 mod error;
 
 use crate::{
-    Broker, MarketDepthProvider,
+    Broker, MarketDataProvider, MarketDepthProvider,
     conversion::{decode_currency, decode_tick_type, encode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
@@ -15,14 +15,20 @@ use uuid::Uuid;
 /// A broker service.
 pub struct BrokerService {
     broker: Broker,
+    market_data_provider: MarketDataProvider,
     market_depth_provider: MarketDepthProvider,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(broker: Broker, market_depth_provider: MarketDepthProvider) -> Self {
+    pub const fn new(
+        broker: Broker,
+        market_data_provider: MarketDataProvider,
+        market_depth_provider: MarketDepthProvider,
+    ) -> Self {
         Self {
             broker,
+            market_data_provider,
             market_depth_provider,
         }
     }
@@ -98,8 +104,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::IsMarketDataSubscribedResponse>, Status> {
         Ok(Response::new(proto::IsMarketDataSubscribedResponse {
             subscribed: self
-                .broker
-                .is_market_data_subscribed(
+                .market_data_provider
+                .is_subscribed(
                     request
                         .into_inner()
                         .contract_id
@@ -116,8 +122,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
             contracts: self
-                .broker
-                .market_data_subscriptions()
+                .market_data_provider
+                .subscriptions()
                 .await?
                 .into_iter()
                 .map(Into::into)
@@ -129,8 +135,8 @@ impl proto::broker_server::Broker for BrokerService {
         &self,
         request: Request<proto::SubscribeMarketDataRequest>,
     ) -> Result<Response<proto::SubscribeMarketDataResponse>, Status> {
-        self.broker
-            .subscribe_market_data(
+        self.market_data_provider
+            .subscribe(
                 &request
                     .into_inner()
                     .contract_ids
@@ -315,8 +321,8 @@ impl proto::broker_server::Broker for BrokerService {
     ) -> Result<Response<proto::GetMarketDataResponse>, Status> {
         Ok(Response::new(proto::GetMarketDataResponse {
             market_data: Some(
-                self.broker
-                    .market_data(
+                self.market_data_provider
+                    .data(
                         request
                             .into_inner()
                             .contract_id
@@ -337,8 +343,8 @@ impl proto::broker_server::Broker for BrokerService {
 
         Ok(Response::new(proto::GetMarketDataHistoryResponse {
             history: Some(
-                self.broker
-                    .market_data_history(
+                self.market_data_provider
+                    .history(
                         request
                             .contract_id
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
@@ -1352,11 +1358,14 @@ mod tests {
 
         #[tokio::test]
         async fn return_fulfilled_result() {
-            let (broker, market_depth_provider, trade_store) = create_broker(Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
-            ))
-            .await;
-            let service = BrokerService::new(broker, market_depth_provider);
+            let (broker, market_data_provider, market_depth_provider, trade_store) =
+                create_broker(Arc::new(StubExternalBrokerClient::new(
+                    Default::default(),
+                    Default::default(),
+                    vec![],
+                )))
+                .await;
+            let service = BrokerService::new(broker, market_data_provider, market_depth_provider);
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
