@@ -1,4 +1,4 @@
-use crate::{BrokerError, MarketDepthError};
+use crate::{BrokerError, MarketDataError, MarketDepthError};
 use tonic::Status;
 
 impl From<BrokerError> for Status {
@@ -6,7 +6,6 @@ impl From<BrokerError> for Status {
         match error {
             BrokerError::AccountNotFound(_)
             | BrokerError::ContractNewsNotSubscribed(_)
-            | BrokerError::ContractNotSubscribed(_)
             | BrokerError::OrderNotFound(_) => Self::not_found(error.to_string()),
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
@@ -17,6 +16,19 @@ impl From<BrokerError> for Status {
             | BrokerError::Job(_)
             | BrokerError::Join(_)
             | BrokerError::Store(_) => Self::internal(error.to_string()),
+        }
+    }
+}
+
+impl From<MarketDataError> for Status {
+    fn from(error: MarketDataError) -> Self {
+        match error {
+            MarketDataError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            MarketDataError::Client(_) => Self::unavailable(error.to_string()),
+            MarketDataError::BarBuilder(_)
+            | MarketDataError::Job(_)
+            | MarketDataError::Join(_)
+            | MarketDataError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -44,13 +56,6 @@ mod tests {
     #[test]
     fn map_contract_news_not_subscribed_to_not_found() {
         let status = Status::from(BrokerError::ContractNewsNotSubscribed(ContractId::new(1)));
-
-        assert_eq!(status.code(), tonic::Code::NotFound);
-    }
-
-    #[test]
-    fn map_contract_not_subscribed_to_not_found() {
-        let status = Status::from(BrokerError::ContractNotSubscribed(ContractId::new(1)));
 
         assert_eq!(status.code(), tonic::Code::NotFound);
     }
@@ -146,9 +151,9 @@ mod tests {
 
     #[test]
     fn preserve_message() {
-        let status = Status::from(BrokerError::ContractNotSubscribed(ContractId::new(42)));
+        let status = Status::from(BrokerError::ContractNewsNotSubscribed(ContractId::new(42)));
 
-        assert_eq!(status.message(), "contract 42 not subscribed");
+        assert_eq!(status.message(), "contract 42 news not subscribed");
     }
 
     #[test]
@@ -184,6 +189,54 @@ mod tests {
     #[test]
     fn map_market_depth_store_error_to_internal() {
         let status = Status::from(MarketDepthError::Store(StoreError::new("connection lost")));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_data_contract_not_subscribed_to_not_found() {
+        let status = Status::from(MarketDataError::ContractNotSubscribed(ContractId::new(1)));
+
+        assert_eq!(status.code(), tonic::Code::NotFound);
+    }
+
+    #[test]
+    fn map_market_data_client_error_to_unavailable() {
+        let status = Status::from(MarketDataError::Client(ExternalBrokerClientError::new(
+            "refused",
+        )));
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn map_market_data_bar_builder_error_to_internal() {
+        let status = Status::from(MarketDataError::BarBuilder(BarBuilderError::OutOfOrder(
+            chrono::Utc
+                .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
+                .unwrap(),
+        )));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_data_job_error_to_internal() {
+        let status = Status::from(MarketDataError::Job(JobError::Job("boom".into())));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_data_join_error_to_internal() {
+        let status = Status::from(MarketDataError::Join("cancelled".into()));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_market_data_store_error_to_internal() {
+        let status = Status::from(MarketDataError::Store(StoreError::new("connection lost")));
 
         assert_eq!(status.code(), tonic::Code::Internal);
     }

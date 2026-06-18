@@ -22,8 +22,6 @@ pub enum BrokerError {
     ContractNewsNotSubscribed(ContractId),
     /// A contract not available at the broker.
     ContractNotAvailable(ContractValue),
-    /// A contract not subscribed.
-    ContractNotSubscribed(ContractId),
     /// A decimal conversion error.
     Decimal(String),
     /// A job error.
@@ -58,9 +56,6 @@ impl Display for BrokerError {
                 value.currency(),
                 value.exchange(),
             ),
-            Self::ContractNotSubscribed(contract_id) => {
-                write!(formatter, "contract {contract_id} not subscribed")
-            }
             Self::Decimal(message) => write!(formatter, "{message}"),
             Self::Job(error) => write!(formatter, "job: {error}"),
             Self::Join(message) => write!(formatter, "join: {message}"),
@@ -163,14 +158,6 @@ mod tests {
             ))
             .to_string(),
             "contract AAPL (USD/SMART) not available",
-        );
-    }
-
-    #[test]
-    fn display_contract_not_subscribed() {
-        assert_eq!(
-            BrokerError::ContractNotSubscribed(ContractId::new(42)).to_string(),
-            "contract 42 not subscribed",
         );
     }
 
