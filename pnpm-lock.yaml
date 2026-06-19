@@ -43,8 +43,8 @@ importers:
         specifier: ^25.9.3
         version: 25.9.3
       aws-cdk:
-        specifier: ^2.1125.0
-        version: 2.1126.0
+        specifier: ^2.1128.0
+        version: 2.1128.0
       tsx:
         specifier: ^4.22.4
         version: 4.22.4
@@ -486,8 +486,8 @@ packages:
       - yaml
       - mime-types
 
-  aws-cdk@2.1126.0:
-    resolution: {integrity: sha512-uNoocb3vCPiAT3j9+SwL6pn/VVggHWBsgC2XpxyhNvYQYt6cE9BM/149GWwtdcwnLrPjnwW1+CV/5nSSh5dV+w==}
+  aws-cdk@2.1128.0:
+    resolution: {integrity: sha512-CXPl6Yu0gDqrS2GYDPoMCQbdJFS0tupzN8nuaTku3fewTdQJhHGK/2QpwMV/mVgsTTHB9riXT3Zt/k4trh8tCw==}
     engines: {node: '>= 18.0.0'}
     hasBin: true
 
@@ -771,7 +771,7 @@ snapshots:
       '@aws-cdk/cloud-assembly-schema': 54.3.0
       constructs: 10.6.0
 
-  aws-cdk@2.1126.0: {}
+  aws-cdk@2.1128.0: {}
 
   constructs@10.6.0: {}
 
