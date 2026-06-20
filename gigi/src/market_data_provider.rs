@@ -77,10 +77,12 @@ impl MarketDataProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), MarketDataError> {
-        for subscription in self.subscription_store.list().await? {
-            if subscription.kind() == SubscriptionKind::MarketData {
-                self.start_subscription(subscription.contract_id()).await?;
-            }
+        for subscription in self
+            .subscription_store
+            .list(SubscriptionKind::MarketData)
+            .await?
+        {
+            self.start_subscription(subscription.contract_id()).await?;
         }
 
         Ok(())
@@ -1348,7 +1350,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let subscriptions = store.list().await.unwrap();
+            let subscriptions = store.list(SubscriptionKind::MarketData).await.unwrap();
 
             assert_eq!(subscriptions.len(), 1);
             assert_eq!(subscriptions[0].contract_id(), sample_contract().id());

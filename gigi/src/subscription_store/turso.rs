@@ -87,14 +87,15 @@ impl SubscriptionStore for TursoSubscriptionStore {
         })
     }
 
-    async fn list(&self) -> Result<Vec<Subscription>, StoreError> {
+    async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         let mut rows = self
             .database
             .connect()?
             .query(
                 "select contract_id, kind, subscribed_at from subscriptions \
-                 order by contract_id, kind",
-                (),
+                 where kind = ?1 \
+                 order by contract_id",
+                (kind.to_string(),),
             )
             .await?;
 
@@ -109,6 +110,24 @@ impl SubscriptionStore for TursoSubscriptionStore {
         }
 
         Ok(subscriptions)
+    }
+
+    async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError> {
+        let mut rows = self
+            .database
+            .connect()?
+            .query(
+                "select count(*) from subscriptions where kind = ?1",
+                (kind.to_string(),),
+            )
+            .await?;
+
+        let row = rows
+            .next()
+            .await?
+            .ok_or_else(|| StoreError::new("count query returned no rows"))?;
+
+        Ok(integer_column(&row, 0)? as u64)
     }
 }
 

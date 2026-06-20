@@ -75,11 +75,13 @@ impl SubscriptionStore for PostgresSubscriptionStore {
         .transpose()
     }
 
-    async fn list(&self) -> Result<Vec<Subscription>, StoreError> {
+    async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         sqlx::query(
             "select contract_id, kind::text, subscribed_at from subscriptions \
-             order by contract_id, kind",
+             where kind = $1::subscription_kind \
+             order by contract_id",
         )
+        .bind(kind.to_string())
         .fetch_all(&self.pool)
         .await?
         .iter()
@@ -91,6 +93,16 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             ))
         })
         .collect()
+    }
+
+    async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError> {
+        Ok(
+            sqlx::query("select count(*) from subscriptions where kind = $1::subscription_kind")
+                .bind(kind.to_string())
+                .fetch_one(&self.pool)
+                .await?
+                .try_get::<i64, _>(0)? as u64,
+        )
     }
 }
 

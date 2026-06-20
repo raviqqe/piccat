@@ -55,10 +55,12 @@ impl ContractNewsProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), ContractNewsError> {
-        for subscription in self.subscription_store.list().await? {
-            if subscription.kind() == SubscriptionKind::ContractNews {
-                self.start_subscription(subscription.contract_id()).await?;
-            }
+        for subscription in self
+            .subscription_store
+            .list(SubscriptionKind::ContractNews)
+            .await?
+        {
+            self.start_subscription(subscription.contract_id()).await?;
         }
 
         Ok(())
@@ -477,7 +479,14 @@ mod tests {
 
             provider.subscribe(sample_contract().id()).await.unwrap();
 
-            assert_eq!(store.list().await.unwrap().len(), 1);
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::ContractNews)
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
         }
 
         #[tokio::test]
