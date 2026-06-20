@@ -33,6 +33,7 @@ mod store;
 #[cfg(any(test, feature = "test"))]
 mod stub_broker_client;
 mod subscription;
+mod subscription_monitor;
 mod subscription_store;
 #[cfg(test)]
 mod test;
@@ -70,6 +71,7 @@ pub use self::{
     service::BrokerService,
     size_tick_store::TursoSizeTickStore,
     store::turso::run_turso_migrations,
+    subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},
     subscription_store::TursoSubscriptionStore,
     trade_store::TursoTradeStore,
 };

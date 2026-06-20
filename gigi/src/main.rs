@@ -4,11 +4,11 @@ extern crate alloc;
 
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
-use core::{cfg_select, error::Error, net::SocketAddr};
+use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use gigi::{
     BroadNewsSubscriber, Broker, BrokerServer, BrokerService, ContractNewsProvider,
     InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider, MetricsLayer,
-    OrderResultProcessor,
+    OrderResultProcessor, SubscriptionMonitor,
 };
 use mafty::{
     Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
@@ -34,6 +34,7 @@ const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
+const SUBSCRIPTION_MONITOR_INTERVAL: Duration = Duration::from_secs(60);
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 
@@ -254,9 +255,16 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         client.clone(),
         contract_store.clone(),
         news_store.clone(),
-        subscription_store,
+        subscription_store.clone(),
         transient_job_processor.clone(),
+        timer.clone(),
+    );
+
+    let subscription_monitor = SubscriptionMonitor::new(
+        subscription_store,
         timer,
+        SUBSCRIPTION_MONITOR_INTERVAL,
+        &opentelemetry::global::meter(SCOPE_NAME),
     );
 
     let broker = Broker::new(
@@ -305,6 +313,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,
         result = broad_news_subscriber.run() => result?,
+        result = subscription_monitor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 

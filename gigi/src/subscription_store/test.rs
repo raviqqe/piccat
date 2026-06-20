@@ -30,7 +30,13 @@ macro_rules! subscription_store_tests {
         async fn list_none() {
             let (_contract_store, store) = $create_stores;
 
-            assert!(store.list().await.unwrap().is_empty());
+            assert!(
+                store
+                    .list(SubscriptionKind::MarketData)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         }
 
         #[tokio::test]
@@ -48,7 +54,7 @@ macro_rules! subscription_store_tests {
                 .unwrap();
 
             assert_eq!(
-                store.list().await.unwrap(),
+                store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
                     contract_id,
                     SubscriptionKind::MarketData,
@@ -58,14 +64,50 @@ macro_rules! subscription_store_tests {
         }
 
         #[tokio::test]
-        async fn distinguish_kinds() {
+        async fn list_only_matching_kind() {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for kind in [
-                SubscriptionKind::MarketData,
-                SubscriptionKind::MarketDepth,
-                SubscriptionKind::ContractNews,
+            for kind in SubscriptionKind::ALL {
+                store
+                    .create(&Subscription::new(contract_id, kind, sample_time()))
+                    .await
+                    .unwrap();
+            }
+
+            for kind in SubscriptionKind::ALL {
+                assert_eq!(
+                    store.list(kind).await.unwrap(),
+                    vec![Subscription::new(contract_id, kind, sample_time())],
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn count_none() {
+            let (_contract_store, store) = $create_stores;
+
+            assert_eq!(store.count(SubscriptionKind::MarketData).await.unwrap(), 0);
+        }
+
+        #[tokio::test]
+        async fn count_by_kind() {
+            let (contract_store, store) = $create_stores;
+            let apple = create_contract(&contract_store).await;
+            let micro = contract_store
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            for &(contract_id, kind) in &[
+                (apple, SubscriptionKind::MarketData),
+                (micro, SubscriptionKind::MarketData),
+                (apple, SubscriptionKind::MarketDepth),
             ] {
                 store
                     .create(&Subscription::new(contract_id, kind, sample_time()))
@@ -73,7 +115,12 @@ macro_rules! subscription_store_tests {
                     .unwrap();
             }
 
-            assert_eq!(store.list().await.unwrap().len(), 3);
+            assert_eq!(store.count(SubscriptionKind::MarketData).await.unwrap(), 2);
+            assert_eq!(store.count(SubscriptionKind::MarketDepth).await.unwrap(), 1);
+            assert_eq!(
+                store.count(SubscriptionKind::ContractNews).await.unwrap(),
+                0
+            );
         }
 
         #[tokio::test]
@@ -157,7 +204,7 @@ macro_rules! subscription_store_tests {
             }
 
             assert_eq!(
-                store.list().await.unwrap(),
+                store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
                     contract_id,
                     SubscriptionKind::MarketData,
@@ -184,7 +231,13 @@ macro_rules! subscription_store_tests {
                 .await
                 .unwrap();
 
-            assert!(store.list().await.unwrap().is_empty());
+            assert!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         }
 
         #[tokio::test]
@@ -205,12 +258,19 @@ macro_rules! subscription_store_tests {
                 .unwrap();
 
             assert_eq!(
-                store.list().await.unwrap(),
+                store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
                     contract_id,
                     SubscriptionKind::MarketData,
                     sample_time(),
                 )],
+            );
+            assert!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_empty()
             );
         }
 

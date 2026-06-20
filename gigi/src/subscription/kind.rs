@@ -19,6 +19,11 @@ pub enum SubscriptionKind {
     ContractNews,
 }
 
+impl SubscriptionKind {
+    /// All kinds.
+    pub const ALL: [Self; 3] = [Self::MarketData, Self::MarketDepth, Self::ContractNews];
+}
+
 impl Display for SubscriptionKind {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str(match self {
@@ -45,6 +50,18 @@ impl FromStr for SubscriptionKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enumerate_all_kinds() {
+        assert_eq!(
+            SubscriptionKind::ALL,
+            [
+                SubscriptionKind::MarketData,
+                SubscriptionKind::MarketDepth,
+                SubscriptionKind::ContractNews,
+            ],
+        );
+    }
 
     #[test]
     fn display_kinds() {

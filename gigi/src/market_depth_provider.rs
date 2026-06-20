@@ -52,11 +52,13 @@ impl MarketDepthProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), MarketDepthError> {
-        for subscription in self.subscription_store.list().await? {
-            if subscription.kind() == SubscriptionKind::MarketDepth {
-                self.start_subscription(subscription.contract_id(), self.timer.now().await)
-                    .await?;
-            }
+        for subscription in self
+            .subscription_store
+            .list(SubscriptionKind::MarketDepth)
+            .await?
+        {
+            self.start_subscription(subscription.contract_id(), self.timer.now().await)
+                .await?;
         }
 
         Ok(())
@@ -823,7 +825,14 @@ mod tests {
 
             provider.subscribe(sample_contract().id()).await.unwrap();
 
-            assert_eq!(store.list().await.unwrap().len(), 1);
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
         }
 
         #[tokio::test]
@@ -839,7 +848,13 @@ mod tests {
             provider.subscribe(sample_contract().id()).await.unwrap();
             provider.unsubscribe(sample_contract().id()).await.unwrap();
 
-            assert!(store.list().await.unwrap().is_empty());
+            assert!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         }
 
         #[tokio::test]
@@ -907,7 +922,7 @@ mod tests {
             provider.subscribe(sample_contract().id()).await.unwrap();
             provider.unsubscribe(sample_contract().id()).await.unwrap();
 
-            let remaining = store.list().await.unwrap();
+            let remaining = store.list(SubscriptionKind::MarketData).await.unwrap();
 
             assert_eq!(remaining.len(), 1);
             assert_eq!(remaining[0].kind(), SubscriptionKind::MarketData);
