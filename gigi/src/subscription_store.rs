@@ -39,9 +39,9 @@ pub trait SubscriptionStore {
         kind: SubscriptionKind,
     ) -> Result<Option<Subscription>, StoreError>;
 
-    /// Lists subscriptions of a kind.
+    /// Lists subscriptions.
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError>;
 
-    /// Counts subscriptions of a kind.
+    /// Counts subscriptions.
     async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError>;
 }

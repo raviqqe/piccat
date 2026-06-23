@@ -17,6 +17,7 @@ use futures::StreamExt;
 use mafty::{Contract, ContractId, MarketDepth, Timer, TransientJobProcessor};
 use scc::{HashMap, hash_map::Entry};
 use tokio::spawn;
+use tracing::warn;
 
 const MARKET_DEPTH_LEVELS: usize = 20;
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
@@ -51,13 +52,32 @@ impl MarketDepthProvider {
     }
 
     /// Restores subscriptions.
-    pub async fn restore_subscriptions(&self) -> Result<(), MarketDepthError> {
-        for subscription in self
+    pub async fn restore_subscriptions(
+        &self,
+        limit: Option<usize>,
+    ) -> Result<(), MarketDepthError> {
+        let subscriptions = self
             .subscription_store
             .list(SubscriptionKind::MarketDepth)
-            .await?
-        {
+            .await?;
+        let limit = limit.unwrap_or(usize::MAX);
+
+        if subscriptions.len() > limit {
+            warn!(
+                limit,
+                total = subscriptions.len(),
+                "deleting market depth subscriptions beyond the limit",
+            );
+        }
+
+        for subscription in subscriptions.iter().take(limit) {
             self.start_subscription(subscription.contract_id(), self.timer.now().await)
+                .await?;
+        }
+
+        for subscription in subscriptions.iter().skip(limit) {
+            self.subscription_store
+                .delete(subscription.contract_id(), SubscriptionKind::MarketDepth)
                 .await?;
         }
 
@@ -874,9 +894,67 @@ mod tests {
                 stub_client(),
                 Arc::new(TransientJobProcessor::new()),
             );
-            provider.restore_subscriptions().await.unwrap();
+            provider.restore_subscriptions(None).await.unwrap();
 
             assert!(provider.is_subscribed(sample_contract().id()).await);
+        }
+
+        #[tokio::test]
+        async fn restore_latest_and_delete_excess_subscriptions() {
+            let database = create_test_database().await;
+            let contract_store = TursoContractStore::new(database.clone());
+            let subscription_store = TursoSubscriptionStore::new(database.clone());
+
+            let mut ids = vec![];
+
+            for (symbol, hours) in [("AAPL", 0), ("MSFT", 1), ("GOOG", 2)] {
+                let id = contract_store
+                    .create(&ContractValue::new(
+                        symbol.into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
+                    .await
+                    .unwrap()
+                    .id();
+                subscription_store
+                    .create(&Subscription::new(
+                        id,
+                        SubscriptionKind::MarketDepth,
+                        sample_time() + chrono::Duration::hours(hours),
+                    ))
+                    .await
+                    .unwrap();
+                ids.push(id);
+            }
+
+            let client = stub_client();
+            let provider = create_provider(
+                &database,
+                client.clone(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+            provider.restore_subscriptions(Some(2)).await.unwrap();
+
+            assert_eq!(client.depth_subscription_count(), 2);
+            assert!(provider.is_subscribed(ids[2]).await);
+            assert!(provider.is_subscribed(ids[1]).await);
+            assert!(!provider.is_subscribed(ids[0]).await);
+            assert_eq!(
+                subscription_store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .len(),
+                2,
+            );
+            assert!(
+                subscription_store
+                    .get(ids[0], SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
         }
 
         #[tokio::test]
@@ -896,7 +974,7 @@ mod tests {
                 stub_client(),
                 Arc::new(TransientJobProcessor::new()),
             );
-            provider.restore_subscriptions().await.unwrap();
+            provider.restore_subscriptions(None).await.unwrap();
 
             assert!(!provider.is_subscribed(sample_contract().id()).await);
         }

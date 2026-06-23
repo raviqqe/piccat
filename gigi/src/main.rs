@@ -69,6 +69,15 @@ struct Arguments {
     /// IB news provider codes.
     #[arg(long, env, value_delimiter = ',')]
     ib_news_providers: Vec<String>,
+    /// A maximum number of market data subscriptions to restore on launch.
+    #[arg(long, env)]
+    market_data_subscription_limit: Option<usize>,
+    /// A maximum number of market depth subscriptions to restore on launch.
+    #[arg(long, env)]
+    market_depth_subscription_limit: Option<usize>,
+    /// A maximum number of contract news subscriptions to restore on launch.
+    #[arg(long, env)]
+    contract_news_subscription_limit: Option<usize>,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -276,9 +285,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    contract_news_provider.restore_subscriptions().await?;
-    market_data_provider.restore_subscriptions().await?;
-    market_depth_provider.restore_subscriptions().await?;
+    contract_news_provider
+        .restore_subscriptions(arguments.contract_news_subscription_limit)
+        .await?;
+    market_data_provider
+        .restore_subscriptions(arguments.market_data_subscription_limit)
+        .await?;
+    market_depth_provider
+        .restore_subscriptions(arguments.market_depth_subscription_limit)
+        .await?;
 
     let order_result_processor = OrderResultProcessor::new(
         client.clone(),

@@ -84,6 +84,50 @@ macro_rules! subscription_store_tests {
         }
 
         #[tokio::test]
+        async fn list_latest_first() {
+            let (contract_store, store) = $create_stores;
+            let apple = create_contract(&contract_store).await;
+            let micro = contract_store
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+                .id();
+
+            store
+                .create(&Subscription::new(
+                    apple,
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            store
+                .create(&Subscription::new(
+                    micro,
+                    SubscriptionKind::MarketData,
+                    sample_time() + Duration::hours(1),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                store.list(SubscriptionKind::MarketData).await.unwrap(),
+                vec![
+                    Subscription::new(
+                        micro,
+                        SubscriptionKind::MarketData,
+                        sample_time() + Duration::hours(1),
+                    ),
+                    Subscription::new(apple, SubscriptionKind::MarketData, sample_time()),
+                ],
+            );
+        }
+
+        #[tokio::test]
         async fn count_none() {
             let (_contract_store, store) = $create_stores;
 
