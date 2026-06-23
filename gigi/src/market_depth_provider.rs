@@ -112,6 +112,7 @@ impl MarketDepthProvider {
     }
 
     /// Subscribes to updates for a contract.
+    // TODO Enforce the subscription limit.
     pub async fn subscribe(&self, contract_id: ContractId) -> Result<(), MarketDepthError> {
         let subscribed_at = self.timer.now().await;
 
