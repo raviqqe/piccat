@@ -18,6 +18,7 @@ use futures::StreamExt;
 use mafty::{ContractId, NewsArticle, Timer, TransientJobProcessor};
 use scc::{HashMap, hash_map::Entry};
 use tokio::spawn;
+use tracing::warn;
 
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
@@ -54,13 +55,32 @@ impl ContractNewsProvider {
     }
 
     /// Restores subscriptions.
-    pub async fn restore_subscriptions(&self) -> Result<(), ContractNewsError> {
-        for subscription in self
+    pub async fn restore_subscriptions(
+        &self,
+        limit: Option<usize>,
+    ) -> Result<(), ContractNewsError> {
+        let subscriptions = self
             .subscription_store
             .list(SubscriptionKind::ContractNews)
-            .await?
-        {
+            .await?;
+        let limit = limit.unwrap_or(usize::MAX);
+
+        if subscriptions.len() > limit {
+            warn!(
+                limit,
+                total = subscriptions.len(),
+                "deleting contract news subscriptions beyond the limit",
+            );
+        }
+
+        for subscription in subscriptions.iter().take(limit) {
             self.start_subscription(subscription.contract_id()).await?;
+        }
+
+        for subscription in subscriptions.iter().skip(limit) {
+            self.subscription_store
+                .delete(subscription.contract_id(), SubscriptionKind::ContractNews)
+                .await?;
         }
 
         Ok(())
@@ -506,12 +526,68 @@ mod tests {
                 stub_client(),
                 Arc::new(TransientJobProcessor::new()),
             );
-            provider.restore_subscriptions().await.unwrap();
+            provider.restore_subscriptions(None).await.unwrap();
 
             provider
                 .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
                 .await
                 .unwrap();
+        }
+
+        #[tokio::test]
+        async fn restore_latest_and_delete_excess_subscriptions() {
+            let database = create_test_database().await;
+            let contract_store = TursoContractStore::new(database.clone());
+            let subscription_store = TursoSubscriptionStore::new(database.clone());
+
+            let mut ids = vec![];
+
+            for (symbol, hours) in [("AAPL", 0), ("MSFT", 1), ("GOOG", 2)] {
+                let id = contract_store
+                    .create(&ContractValue::new(
+                        symbol.into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
+                    .await
+                    .unwrap()
+                    .id();
+                subscription_store
+                    .create(&Subscription::new(
+                        id,
+                        SubscriptionKind::ContractNews,
+                        sample_time() + chrono::Duration::hours(hours),
+                    ))
+                    .await
+                    .unwrap();
+                ids.push(id);
+            }
+
+            let client = stub_client();
+            let provider = create_provider(
+                &database,
+                client.clone(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+            provider.restore_subscriptions(Some(2)).await.unwrap();
+
+            assert_eq!(client.contract_news_subscription_count(), 2);
+            assert_eq!(client.contract_news_subscribers().await, ["GOOG", "MSFT"]);
+            assert_eq!(
+                subscription_store
+                    .list(SubscriptionKind::ContractNews)
+                    .await
+                    .unwrap()
+                    .len(),
+                2,
+            );
+            assert!(
+                subscription_store
+                    .get(ids[0], SubscriptionKind::ContractNews)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
         }
     }
 }

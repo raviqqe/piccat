@@ -94,7 +94,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
             .query(
                 "select contract_id, kind, subscribed_at from subscriptions \
                  where kind = ?1 \
-                 order by contract_id",
+                 order by subscribed_at desc, contract_id desc",
                 (kind.to_string(),),
             )
             .await?;

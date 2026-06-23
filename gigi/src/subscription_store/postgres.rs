@@ -79,7 +79,7 @@ impl SubscriptionStore for PostgresSubscriptionStore {
         sqlx::query(
             "select contract_id, kind::text, subscribed_at from subscriptions \
              where kind = $1::subscription_kind \
-             order by contract_id",
+             order by subscribed_at desc, contract_id desc",
         )
         .bind(kind.to_string())
         .fetch_all(&self.pool)
