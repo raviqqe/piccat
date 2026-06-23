@@ -87,6 +87,7 @@ impl ContractNewsProvider {
     }
 
     /// Subscribes to news for a contract.
+    // TODO Enforce the subscription limit.
     pub async fn subscribe(&self, contract_id: ContractId) -> Result<(), ContractNewsError> {
         if self.start_subscription(contract_id).await? {
             self.subscription_store

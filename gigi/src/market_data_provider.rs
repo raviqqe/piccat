@@ -132,6 +132,7 @@ impl MarketDataProvider {
     }
 
     /// Subscribes to updates for given contracts.
+    // TODO Enforce the subscription limit.
     pub async fn subscribe(
         &self,
         contract_ids: &BTreeSet<ContractId>,
