@@ -17,7 +17,7 @@ http = "1.4.2"
 ibapi = "3.0.1"
 mafty = { path = "../mafty" }
 opentelemetry = "0.32.0"
-pdf-extract = "0.10.0"
+pdf-extract = "0.12.0"
 prost = "0.14.4"
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
