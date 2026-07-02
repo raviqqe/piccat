@@ -27,7 +27,7 @@ aws-smithy-http-client = {
 }
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
-comrak = { version = "0.52.0", default-features = false }
+comrak = { version = "0.53.0", default-features = false }
 duration-string = "0.5.3"
 futures = "0.3.32"
 gigi = { path = "../gigi" }
