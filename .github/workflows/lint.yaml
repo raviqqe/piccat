@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: ./.github/actions/setup
-      - run: cargo install --locked sqruff
+      - run: cargo install --locked sqruff@0.38.0
       - run: sqruff lint
         working-directory: ${{ matrix.crate }}/migrations/${{ matrix.directory }}
   javascript:
