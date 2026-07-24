@@ -9,7 +9,7 @@ ignored = ["tonic-prost"]
 
 [dependencies]
 async-trait = "0.1.89"
-base64 = "0.22.1"
+base64 = "0.23.0"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 futures = "0.3.32"
