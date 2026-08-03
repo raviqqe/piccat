@@ -25,10 +25,10 @@ importers:
     dependencies:
       aws-cdk-lib:
         specifier: ^2.262.1
-        version: 2.262.1(constructs@10.7.1)
+        version: 2.262.1(constructs@10.8.0)
       constructs:
-        specifier: ^10.7.1
-        version: 10.7.1
+        specifier: ^10.8.0
+        version: 10.8.0
       es-toolkit:
         specifier: ^1.50.0
         version: 1.50.0
@@ -458,8 +458,8 @@ packages:
     engines: {node: '>= 18.0.0'}
     hasBin: true
 
-  constructs@10.7.1:
-    resolution: {integrity: sha512-ulK25Sg2Nv1jW+A9VeV7fu9GFN9KdVTNWdXMoapNRwqkQzSdToro/Tttk3Ak5BGI80NRA/d2nSzKnoZ27LizLw==}
+  constructs@10.8.0:
+    resolution: {integrity: sha512-pJHp2CxvTG0ttp52rZvQfkbspPLZzttWPooIRLBwlZK8rV7ZhkjIkyZWJhIfBDC4YdcwIDmXyUFr1ieJaqjBbg==}
 
   es-toolkit@1.50.0:
     resolution: {integrity: sha512-OyZKhUVvEep9ITEiwHn8GKnMRQIVqoSIX7WnRbkWgJkllCujilqP2rD0u979tkl8wqyc8ICwlc1UBVv/Sl1G6w==}
@@ -701,16 +701,16 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  aws-cdk-lib@2.262.1(constructs@10.7.1):
+  aws-cdk-lib@2.262.1(constructs@10.8.0):
     dependencies:
       '@aws-cdk/asset-awscli-v1': 2.2.282
       '@aws-cdk/asset-node-proxy-agent-v6': 2.1.2
       '@aws-cdk/cloud-assembly-schema': 54.14.0
-      constructs: 10.7.1
+      constructs: 10.8.0
 
   aws-cdk@2.1133.0: {}
 
-  constructs@10.7.1: {}
+  constructs@10.8.0: {}
 
   es-toolkit@1.50.0: {}
 
