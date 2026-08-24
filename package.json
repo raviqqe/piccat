@@ -6,7 +6,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.9",
     "@raviqqe/biome-config": "^2.0.27",
-    "oxfmt": "^0.63.0",
+    "oxfmt": "^0.64.0",
     "tombi": "^1.4.1"
   },
   "engines": {
