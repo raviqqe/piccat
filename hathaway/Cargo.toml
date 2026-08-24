@@ -73,7 +73,7 @@ uuid = { version = "1.23.3", features = ["serde", "v7"] }
 [dev-dependencies]
 gigi = { path = "../gigi", features = ["test"] }
 insta = "1.47.2"
-jsonschema = "0.49.1"
+jsonschema = "0.50.0"
 mafty = { path = "../mafty", features = ["test"] }
 opentelemetry_sdk = { version = "0.32.1", features = ["metrics", "testing"] }
 pretty_assertions = "1.4.1"
