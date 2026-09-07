@@ -612,13 +612,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                         "order submission open",
                     );
 
-                    status = Some(order.order_state.status);
                     metadata = Some(json!({
                         "perm_id": order.order.perm_id,
                         "parent_id": order.order.parent_id,
                         "client_id": order.order.client_id,
                         "status": order.order_state.status.as_str(),
                     }));
+                    status = Some(order.order_state.status);
                 }
                 SubscriptionItem::Data(PlaceOrder::OrderStatus(order)) => {
                     info!(
@@ -629,13 +629,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                         "order submission status",
                     );
 
-                    status = Some(order.status);
                     metadata = Some(json!({
                         "perm_id": order.perm_id,
                         "parent_id": order.parent_id,
                         "client_id": order.client_id,
                         "status": order.status.as_str(),
                     }));
+                    status = Some(order.status);
                 }
                 SubscriptionItem::Notice(notice) => process_notice(&notice, "order submission")?,
                 SubscriptionItem::Data(
@@ -644,14 +644,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             }
 
             // Break a loop as soon as an order ends up in a submission success or failure
-            // state. The TWS API does not stop the subscription stream even after
-            // cancellation on some occasions.
-            if status.is_some_and(is_submitted_status) {
+            // state. The subscription stream stays open even after cancellation.
+            if status.as_ref().is_some_and(ends_submission) {
                 break;
             }
         }
 
-        if status.is_some_and(is_submitted_status) {
+        if status.as_ref().is_some_and(is_submitted_status) {
             Ok(ExternalOrder::new(
                 order_id.to_string(),
                 BrokerKind::InteractiveBrokers,
@@ -666,7 +665,10 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             Err(ExternalBrokerClientError::new(format!(
                 "submission failed for order {}: {}",
                 order.id(),
-                status.map(|status| status.as_str()).unwrap_or_default()
+                status
+                    .as_ref()
+                    .map(OrderStatusKind::as_str)
+                    .unwrap_or_default()
             )))
         }
     }
@@ -822,8 +824,12 @@ fn is_paper_account(account_id: &str) -> bool {
     account_id.starts_with('D')
 }
 
-fn is_submitted_status(status: OrderStatusKind) -> bool {
-    SUBMITTED_ORDER_STATUSES.contains(&status)
+fn is_submitted_status(status: &OrderStatusKind) -> bool {
+    SUBMITTED_ORDER_STATUSES.contains(status)
+}
+
+fn ends_submission(status: &OrderStatusKind) -> bool {
+    is_submitted_status(status) || TERMINAL_ORDER_STATUSES.contains(status)
 }
 
 #[cfg(test)]
@@ -845,22 +851,49 @@ mod tests {
     }
 
     mod submission {
-        use super::super::is_submitted_status;
+        use super::super::{ends_submission, is_submitted_status};
         use ibapi::orders::OrderStatusKind;
 
         #[test]
         fn accept_filled_status() {
-            assert!(is_submitted_status(OrderStatusKind::Filled));
+            assert!(is_submitted_status(&OrderStatusKind::Filled));
         }
 
         #[test]
         fn accept_submitted_status() {
-            assert!(is_submitted_status(OrderStatusKind::Submitted));
+            assert!(is_submitted_status(&OrderStatusKind::Submitted));
         }
 
         #[test]
         fn reject_cancelled_status() {
-            assert!(!is_submitted_status(OrderStatusKind::Cancelled));
+            assert!(!is_submitted_status(&OrderStatusKind::Cancelled));
+        }
+
+        #[test]
+        fn reject_unknown_status() {
+            assert!(!is_submitted_status(&OrderStatusKind::Unknown(
+                "Foo".into()
+            )));
+        }
+
+        #[test]
+        fn end_on_submitted_status() {
+            assert!(ends_submission(&OrderStatusKind::Submitted));
+        }
+
+        #[test]
+        fn end_on_cancelled_status() {
+            assert!(ends_submission(&OrderStatusKind::Cancelled));
+        }
+
+        #[test]
+        fn continue_on_pending_status() {
+            assert!(!ends_submission(&OrderStatusKind::PendingSubmit));
+        }
+
+        #[test]
+        fn continue_on_unknown_status() {
+            assert!(!ends_submission(&OrderStatusKind::Unknown("Foo".into())));
         }
     }
 
