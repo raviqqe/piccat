@@ -425,9 +425,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-sesv2"
-version = "1.132.0"
+version = "1.133.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eadce67de9f2aa4965b968898db72ef83a9b157f89cda2365bf86f87ce1401e7"
+checksum = "ff3764ca0e000175b6a755d54aaa1873587c2026af02416d4602a4c5f4ce907a"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
