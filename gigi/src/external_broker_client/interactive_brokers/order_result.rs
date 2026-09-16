@@ -177,6 +177,16 @@ impl OrderUpdateHandler {
 
                 None
             }
+            OrderUpdate::OrderBound(bound) => {
+                info!(
+                    client_id = bound.client_id,
+                    order_id = bound.order_id,
+                    perm_id = bound.perm_id,
+                    "order bound",
+                );
+
+                None
+            }
         })
     }
 
@@ -368,7 +378,8 @@ pub fn convert_order_updates(
 mod tests {
     use super::*;
     use ibapi::orders::{
-        CommissionReport, Execution, ExecutionData, Order, OrderData, OrderState, OrderStatus,
+        CommissionReport, Execution, ExecutionData, Order, OrderBound, OrderData, OrderState,
+        OrderStatus,
     };
     use mafty::MemoryCache;
 
@@ -435,6 +446,21 @@ mod tests {
         assert!(
             create_handler()
                 .handle(status_update(1, OrderStatusKind::Submitted, 0.0, 0.0))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_bound() {
+        assert!(
+            create_handler()
+                .handle(OrderUpdate::OrderBound(OrderBound {
+                    perm_id: 42,
+                    client_id: 1,
+                    order_id: 7,
+                }))
                 .await
                 .unwrap()
                 .is_none()
