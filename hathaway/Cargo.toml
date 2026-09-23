@@ -32,7 +32,7 @@ duration-string = "0.5.3"
 futures = "0.3.32"
 gigi = { path = "../gigi" }
 mafty = { path = "../mafty" }
-opentelemetry = "0.32.0"
+opentelemetry = "0.33.0"
 reqwest = {
   version = "0.12.28",
   default-features = false,
@@ -75,7 +75,7 @@ gigi = { path = "../gigi", features = ["test"] }
 insta = "1.47.2"
 jsonschema = "0.56.0"
 mafty = { path = "../mafty", features = ["test"] }
-opentelemetry_sdk = { version = "0.32.1", features = ["metrics", "testing"] }
+opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
 pretty_assertions = "1.4.1"
 regex = "1.12.4"
 
