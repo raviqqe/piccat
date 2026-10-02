@@ -62,7 +62,7 @@ tonic-prost = "0.14.6"
 tower-layer = "0.3.3"
 tower-service = "0.3.3"
 tracing = { version = "0.1.44", features = ["valuable"] }
-turso = { version = "0.7.0", default-features = false }
+turso = { version = "0.8.0", default-features = false }
 uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
