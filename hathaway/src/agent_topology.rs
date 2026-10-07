@@ -357,6 +357,20 @@ mod tests {
     }
 
     #[test]
+    fn parse_day_trade_config() {
+        let topology = include_str!("../config/day-trade.toml")
+            .parse::<AgentTopology>()
+            .unwrap();
+
+        assert_eq!(
+            topology.agents().keys().collect::<Vec<_>>(),
+            [
+                "manager", "trader_1", "trader_2", "trader_3", "trader_4", "trader_5"
+            ],
+        );
+    }
+
+    #[test]
     fn reject_unknown_role_from_toml() {
         assert_eq!(
             r#"
