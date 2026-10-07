@@ -9,8 +9,8 @@ use async_openai::{
     types::responses::{
         CodeInterpreterTool, CodeInterpreterToolContainer, CreateResponse, EasyInputContent,
         EasyInputMessage, FunctionCallOutput, FunctionCallOutputItemParam, FunctionTool, InputItem,
-        InputParam, MessageType, OutputItem, OutputMessageContent, Response, Role, Tool,
-        Truncation,
+        InputParam, MessageType, OutputItem, OutputMessageContent, Reasoning, ReasoningEffort,
+        Response, Role, Tool, Truncation,
     },
 };
 use async_trait::async_trait;
@@ -24,6 +24,7 @@ const CONTINUATION_PROMPT: &str = "Continue the work following the system prompt
 pub struct OpenaiClient {
     client: Client<OpenAIConfig>,
     model: String,
+    effort: Option<ReasoningEffort>,
     system_prompt: String,
     temperature: Option<f32>,
     tools: Vec<Tool>,
@@ -35,12 +36,14 @@ impl OpenaiClient {
     pub fn new(
         api_key: String,
         model: String,
+        effort: Option<ReasoningEffort>,
         system_prompt: String,
         temperature: Option<f32>,
     ) -> Self {
         Self {
             client: Client::with_config(OpenAIConfig::new().with_api_key(api_key)),
             model,
+            effort,
             system_prompt,
             temperature,
             tools: [
@@ -147,6 +150,10 @@ impl JsonAiClient for OpenaiClient {
             .responses()
             .create(CreateResponse {
                 model: Some(self.model.clone()),
+                reasoning: self.effort.clone().map(|effort| Reasoning {
+                    effort: Some(effort),
+                    summary: None,
+                }),
                 instructions: Some(self.system_prompt.clone()),
                 input: build_input(text, outputs),
                 parallel_tool_calls: Some(true),

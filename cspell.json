@@ -83,6 +83,7 @@
     "valkey",
     "vwap",
     "watchlist",
-    "webpki"
+    "webpki",
+    "xhigh"
   ]
 }
