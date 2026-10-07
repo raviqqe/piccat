@@ -6,6 +6,8 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+#[cfg(not(feature = "claude"))]
+use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
 use core::{cfg_select, error::Error, str::FromStr};
 use duration_string::DurationString;
@@ -22,6 +24,11 @@ use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_check};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
+#[cfg(not(feature = "claude"))]
+use serde::{
+    Deserialize,
+    de::{IntoDeserializer, value::Error as DeserializeError},
+};
 #[cfg(feature = "postgres")]
 use sqlx::{
     migrate::MigrateError,
@@ -61,6 +68,10 @@ struct Arguments {
     #[cfg(not(feature = "claude"))]
     #[arg(long, env, default_value = DEFAULT_OPENAI_MODEL)]
     openai_model: String,
+    /// The OpenAI model reasoning effort.
+    #[cfg(not(feature = "claude"))]
+    #[arg(long, env, value_parser = parse_effort)]
+    openai_effort: Option<ReasoningEffort>,
     /// The OpenAI model temperature.
     #[cfg(not(feature = "claude"))]
     #[arg(long, env)]
@@ -190,6 +201,13 @@ fn parse_ratio(value: &str) -> Result<Decimal, String> {
     }
 
     Ok(number)
+}
+
+// TODO Define the `openai` feature.
+#[cfg(not(feature = "claude"))]
+fn parse_effort(value: &str) -> Result<ReasoningEffort, String> {
+    ReasoningEffort::deserialize(value.into_deserializer())
+        .map_err(|error: DeserializeError| error.to_string())
 }
 
 #[tokio::main]
@@ -339,6 +357,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             hathaway::OpenaiAiClientFactory::new(
                 secret_store.get("openai_api_key").await?,
                 arguments.openai_model,
+                arguments.openai_effort,
                 arguments.openai_temperature,
             )
         }}
@@ -470,6 +489,41 @@ mod tests {
         #[test]
         fn reject_non_numeric() {
             assert!(parse_ratio("abc").is_err());
+        }
+    }
+
+    #[cfg(not(feature = "claude"))]
+    mod effort {
+        use super::*;
+
+        #[test]
+        fn parse_none() {
+            assert_eq!(parse_effort("none").unwrap(), ReasoningEffort::None);
+        }
+
+        #[test]
+        fn parse_high() {
+            assert_eq!(parse_effort("high").unwrap(), ReasoningEffort::High);
+        }
+
+        #[test]
+        fn parse_extra_high() {
+            assert_eq!(parse_effort("xhigh").unwrap(), ReasoningEffort::Xhigh);
+        }
+
+        #[test]
+        fn reject_capitalized() {
+            assert!(parse_effort("High").is_err());
+        }
+
+        #[test]
+        fn reject_unknown() {
+            assert!(parse_effort("max").is_err());
+        }
+
+        #[test]
+        fn reject_empty() {
+            assert!(parse_effort("").is_err());
         }
     }
 

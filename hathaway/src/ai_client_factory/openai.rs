@@ -2,21 +2,29 @@
 
 use super::AiClientFactory;
 use crate::ai_client::{AiClient, AiClientError, JsonAiClientAdapter, OpenaiClient};
+use async_openai::types::responses::ReasoningEffort;
 use async_trait::async_trait;
 
 /// An AI client factory by the OpenAI Responses API.
 pub struct OpenaiAiClientFactory {
     api_key: String,
     model: String,
+    effort: Option<ReasoningEffort>,
     temperature: Option<f32>,
 }
 
 impl OpenaiAiClientFactory {
     /// Creates an AI client factory.
-    pub const fn new(api_key: String, model: String, temperature: Option<f32>) -> Self {
+    pub const fn new(
+        api_key: String,
+        model: String,
+        effort: Option<ReasoningEffort>,
+        temperature: Option<f32>,
+    ) -> Self {
         Self {
             api_key,
             model,
+            effort,
             temperature,
         }
     }
@@ -32,6 +40,7 @@ impl AiClientFactory for OpenaiAiClientFactory {
             OpenaiClient::new(
                 self.api_key.clone(),
                 self.model.clone(),
+                self.effort.clone(),
                 system_prompt.into(),
                 self.temperature,
             ),
