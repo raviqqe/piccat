@@ -141,7 +141,7 @@ struct Arguments {
     /// Currencies.
     #[arg(long, env, value_delimiter = ',', default_value = DEFAULT_CURRENCIES)]
     currencies: Vec<Currency>,
-    /// A JSON-encoded agent topology.
+    /// A TOML-encoded agent topology.
     #[arg(long, env)]
     agent_topology: Option<String>,
     /// A health check port.

@@ -14,7 +14,7 @@ pub enum AgentTopologyError {
     InvalidChatGroupName(String),
     /// An invalid role name.
     InvalidRoleName(String),
-    /// A JSON parse failure.
+    /// A TOML parse failure.
     Parse(String),
     /// An unknown chat group.
     UnknownChatGroup {
@@ -63,8 +63,8 @@ impl Display for AgentTopologyError {
 
 impl Error for AgentTopologyError {}
 
-impl From<serde_json::Error> for AgentTopologyError {
-    fn from(error: serde_json::Error) -> Self {
+impl From<toml::de::Error> for AgentTopologyError {
+    fn from(error: toml::de::Error) -> Self {
         Self::Parse(error.to_string())
     }
 }
@@ -143,9 +143,7 @@ mod tests {
 
     #[test]
     fn convert_serde_error() {
-        let error: AgentTopologyError = serde_json::from_str::<Vec<u32>>("not json")
-            .unwrap_err()
-            .into();
+        let error: AgentTopologyError = toml::from_str::<Vec<u32>>("not toml").unwrap_err().into();
 
         assert!(matches!(error, AgentTopologyError::Parse(_)));
     }

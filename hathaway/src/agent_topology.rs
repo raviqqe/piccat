@@ -127,7 +127,7 @@ impl FromStr for AgentTopology {
     type Err = AgentTopologyError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let topology: Self = serde_json::from_str(value)?;
+        let topology: Self = toml::from_str(value)?;
 
         topology.validate()?;
 
@@ -288,18 +288,18 @@ mod tests {
     }
 
     #[test]
-    fn parse_from_json() {
-        let topology: AgentTopology = r#"{
-            "roles": {
-                "trader": {
-                    "prompt": "Trade.",
-                    "chat_groups": ["traders"],
-                    "tools": ["sleep_command"]
-                }
-            },
-            "agents": {"alpha": {"role": "trader"}},
-            "chat_groups": ["traders"]
-        }"#
+    fn parse_from_toml() {
+        let topology: AgentTopology = r#"
+            chat_groups = ["traders"]
+
+            [roles.trader]
+            prompt = "Trade."
+            chat_groups = ["traders"]
+            tools = ["sleep_command"]
+
+            [agents.alpha]
+            role = "trader"
+        "#
         .parse()
         .unwrap();
 
@@ -314,26 +314,26 @@ mod tests {
     }
 
     #[test]
-    fn parse_with_multiple_agents_from_json() {
-        let topology: AgentTopology = r#"{
-            "roles": {
-                "trader": {
-                    "prompt": "Trade.",
-                    "chat_groups": ["traders"],
-                    "tools": ["sleep_command"]
-                },
-                "analyst": {
-                    "prompt": "Analyze.",
-                    "chat_groups": ["traders", "analysts"],
-                    "tools": ["sleep_command"]
-                }
-            },
-            "agents": {
-                "alpha": {"role": "trader"},
-                "beta": {"role": "analyst"}
-            },
-            "chat_groups": ["traders", "analysts"]
-        }"#
+    fn parse_with_multiple_agents_from_toml() {
+        let topology: AgentTopology = r#"
+            chat_groups = ["traders", "analysts"]
+
+            [roles.trader]
+            prompt = "Trade."
+            chat_groups = ["traders"]
+            tools = ["sleep_command"]
+
+            [roles.analyst]
+            prompt = "Analyze."
+            chat_groups = ["traders", "analysts"]
+            tools = ["sleep_command"]
+
+            [agents.alpha]
+            role = "trader"
+
+            [agents.beta]
+            role = "analyst"
+        "#
         .parse()
         .unwrap();
 
@@ -357,13 +357,15 @@ mod tests {
     }
 
     #[test]
-    fn reject_unknown_role_from_json() {
+    fn reject_unknown_role_from_toml() {
         assert_eq!(
-            r#"{
-                "roles": {},
-                "agents": {"alpha": {"role": "missing"}},
-                "chat_groups": []
-            }"#
+            r#"
+                roles = {}
+                chat_groups = []
+
+                [agents.alpha]
+                role = "missing"
+            "#
             .parse::<AgentTopology>()
             .unwrap_err(),
             AgentTopologyError::UnknownRole {
@@ -374,19 +376,17 @@ mod tests {
     }
 
     #[test]
-    fn reject_unknown_chat_group_from_json() {
+    fn reject_unknown_chat_group_from_toml() {
         assert_eq!(
-            r#"{
-                "roles": {
-                    "trader": {
-                        "prompt": "Trade.",
-                        "chat_groups": ["missing"],
-                        "tools": []
-                    }
-                },
-                "agents": {},
-                "chat_groups": []
-            }"#
+            r#"
+                agents = {}
+                chat_groups = []
+
+                [roles.trader]
+                prompt = "Trade."
+                chat_groups = ["missing"]
+                tools = []
+            "#
             .parse::<AgentTopology>()
             .unwrap_err(),
             AgentTopologyError::UnknownChatGroup {
@@ -397,9 +397,9 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_json() {
+    fn reject_invalid_toml() {
         assert!(matches!(
-            "not json".parse::<AgentTopology>().unwrap_err(),
+            "not toml".parse::<AgentTopology>().unwrap_err(),
             AgentTopologyError::Parse(_),
         ));
     }
@@ -535,12 +535,12 @@ mod tests {
     #[test]
     fn reject_unknown_top_level_field() {
         assert!(
-            r#"{
-                "roles": {},
-                "agents": {},
-                "chat_groups": [],
-                "extra": "x"
-            }"#
+            r#"
+                roles = {}
+                agents = {}
+                chat_groups = []
+                extra = "x"
+            "#
             .parse::<AgentTopology>()
             .is_err(),
         );

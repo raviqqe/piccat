@@ -48,9 +48,14 @@ mod tests {
 
     #[test]
     fn deserialize_minimal_role() {
-        let role: AgentRole =
-            serde_json::from_str(r#"{"prompt": "trader", "chat_groups": [], "tools": []}"#)
-                .unwrap();
+        let role: AgentRole = toml::from_str(
+            r#"
+                prompt = "trader"
+                chat_groups = []
+                tools = []
+            "#,
+        )
+        .unwrap();
 
         assert_eq!(role.prompt(), "trader");
         assert!(role.chat_groups().is_empty());
@@ -59,12 +64,12 @@ mod tests {
 
     #[test]
     fn deserialize_role_with_chat_groups_and_tools() {
-        let role: AgentRole = serde_json::from_str(
-            r#"{
-                "prompt": "trader",
-                "chat_groups": ["traders", "ops"],
-                "tools": ["portfolio_query", "sleep_command"]
-            }"#,
+        let role: AgentRole = toml::from_str(
+            r#"
+                prompt = "trader"
+                chat_groups = ["traders", "ops"]
+                tools = ["portfolio_query", "sleep_command"]
+            "#,
         )
         .unwrap();
 
@@ -78,8 +83,13 @@ mod tests {
     #[test]
     fn reject_unknown_field() {
         assert!(
-            serde_json::from_str::<AgentRole>(
-                r#"{"prompt":"trader","chat_groups":[],"tools":[],"extra":"x"}"#,
+            toml::from_str::<AgentRole>(
+                r#"
+                    prompt = "trader"
+                    chat_groups = []
+                    tools = []
+                    extra = "x"
+                "#,
             )
             .is_err(),
         );
