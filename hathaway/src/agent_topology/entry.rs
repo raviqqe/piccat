@@ -27,7 +27,7 @@ mod tests {
 
     #[test]
     fn deserialize_minimal_entry() {
-        let entry: AgentTopologyEntry = serde_json::from_str(r#"{"role": "trader"}"#).unwrap();
+        let entry: AgentTopologyEntry = toml::from_str(r#"role = "trader""#).unwrap();
 
         assert_eq!(entry.role(), "trader");
     }
@@ -35,7 +35,13 @@ mod tests {
     #[test]
     fn reject_unknown_field() {
         assert!(
-            serde_json::from_str::<AgentTopologyEntry>(r#"{"role":"trader","extra":"x"}"#).is_err(),
+            toml::from_str::<AgentTopologyEntry>(
+                r#"
+                    role = "trader"
+                    extra = "x"
+                "#,
+            )
+            .is_err(),
         );
     }
 }
