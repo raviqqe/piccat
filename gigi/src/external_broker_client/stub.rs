@@ -9,6 +9,7 @@ use crate::{
 };
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use core::{
     mem::take,
     pin::Pin,
@@ -16,8 +17,8 @@ use core::{
 };
 use futures::{Stream, StreamExt, stream};
 use mafty::{
-    BrokerKind, Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order,
-    OrderAnalysis, OrderValue, Position, TickSet,
+    BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate,
+    NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -31,7 +32,7 @@ pub struct StubExternalBrokerClient {
     cash: BTreeMap<Currency, Decimal>,
     positions: BTreeMap<ContractValue, Position>,
     ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
-    depth_updates: Mutex<Vec<Result<MarketDepthUpdate, ExternalBrokerClientError>>>,
+    depth_events: Mutex<Vec<Result<MarketDepthEvent, ExternalBrokerClientError>>>,
     news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
     contract_news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
     submitted_orders: Mutex<Vec<(Uuid, Order)>>,
@@ -66,7 +67,7 @@ impl StubExternalBrokerClient {
             cash,
             positions,
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
-            depth_updates: Default::default(),
+            depth_events: Default::default(),
             news_articles: Default::default(),
             contract_news_articles: Default::default(),
             submitted_orders: Default::default(),
@@ -118,15 +119,23 @@ impl StubExternalBrokerClient {
 
     /// Queues depth row updates to be drained by the next subscription.
     pub fn enqueue_depth_updates(mut self, updates: Vec<MarketDepthUpdate>) -> Self {
-        self.depth_updates
+        self.depth_events
             .get_mut()
-            .extend(updates.into_iter().map(Ok));
+            .extend(updates.into_iter().map(MarketDepthEvent::Update).map(Ok));
+        self
+    }
+
+    /// Queues a depth reset to be drained by the next subscription.
+    pub fn enqueue_depth_reset(mut self, time: DateTime<Utc>) -> Self {
+        self.depth_events
+            .get_mut()
+            .push(Ok(MarketDepthEvent::Reset(time)));
         self
     }
 
     /// Queues an error to surface from the next depth subscription stream.
     pub fn enqueue_depth_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
-        self.depth_updates.get_mut().push(Err(error));
+        self.depth_events.get_mut().push(Err(error));
         self
     }
 
@@ -381,7 +390,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             .pop_front()
             .unwrap_or(Ok(()))?;
 
-        let items = stream::iter(take(&mut *self.depth_updates.lock().await));
+        let items = stream::iter(take(&mut *self.depth_events.lock().await));
 
         Ok(if self.close_streams_after_items {
             Box::pin(items)

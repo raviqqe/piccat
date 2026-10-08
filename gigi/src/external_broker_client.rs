@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use mafty::{
-    Contract, ContractValue, Currency, MarketDepthUpdate, NewsArticle, Order, OrderAnalysis,
+    Contract, ContractValue, Currency, MarketDepthEvent, NewsArticle, Order, OrderAnalysis,
     OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
@@ -29,9 +29,9 @@ use uuid::Uuid;
 pub type OrderResultStream =
     Pin<Box<dyn Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send>>;
 
-/// A stream of market depth updates.
+/// A stream of market depth events.
 pub type MarketDepthStream =
-    Pin<Box<dyn Stream<Item = Result<MarketDepthUpdate, ExternalBrokerClientError>> + Send>>;
+    Pin<Box<dyn Stream<Item = Result<MarketDepthEvent, ExternalBrokerClientError>> + Send>>;
 
 /// A stream of news articles.
 pub type NewsArticleStream =
