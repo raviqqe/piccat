@@ -686,7 +686,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .connection(account)?
             .client
             .cancel_order(
-                external_id.parse().map_err(|error| {
+                external_id.parse::<i32>().map_err(|error| {
                     ExternalBrokerClientError::new(format!("invalid order id: {error}"))
                 })?,
                 "",

@@ -6,7 +6,7 @@ use ibapi::{
     market_data::realtime::{MarketDepth, MarketDepthL2, MarketDepths},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use mafty::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
+use mafty::{MarketDepthEvent, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
 use rust_decimal::Decimal;
 
 pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDepthStream {
@@ -32,13 +32,18 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
     ))
 }
 
-fn convert_depths(depths: MarketDepths) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
+fn convert_depths(depths: MarketDepths) -> Result<MarketDepthEvent, ExternalBrokerClientError> {
     let now = Utc::now();
 
-    match depths {
-        MarketDepths::MarketDepth(depth) => convert_market_depth(depth, now),
-        MarketDepths::MarketDepthL2(depth) => convert_market_depth_l2(depth, now),
-    }
+    Ok(match depths {
+        MarketDepths::MarketDepth(depth) => {
+            MarketDepthEvent::Update(convert_market_depth(depth, now)?)
+        }
+        MarketDepths::MarketDepthL2(depth) => {
+            MarketDepthEvent::Update(convert_market_depth_l2(depth, now)?)
+        }
+        MarketDepths::Reset => MarketDepthEvent::Reset(now),
+    })
 }
 
 fn convert_market_depth(
@@ -200,5 +205,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(update.market_maker(), None);
+    }
+
+    #[test]
+    fn convert_reset() {
+        assert!(matches!(
+            convert_depths(MarketDepths::Reset).unwrap(),
+            MarketDepthEvent::Reset(_),
+        ));
     }
 }

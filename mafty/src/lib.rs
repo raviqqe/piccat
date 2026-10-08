@@ -39,7 +39,8 @@ pub use self::{
     market_data::MarketData,
     market_data_history::MarketDataHistory,
     market_depth::{
-        MarketDepth, MarketDepthLevel, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate,
+        MarketDepth, MarketDepthEvent, MarketDepthLevel, MarketDepthOperation, MarketDepthSide,
+        MarketDepthUpdate,
     },
     news_article::NewsArticle,
     order::{Order, OrderValue},

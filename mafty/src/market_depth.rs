@@ -1,9 +1,11 @@
 //! A market depth.
 
+mod event;
 mod level;
 mod update;
 
 pub use self::{
+    event::MarketDepthEvent,
     level::MarketDepthLevel,
     update::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate},
 };
@@ -88,6 +90,13 @@ impl MarketDepth {
                 }
             }
         }
+    }
+
+    /// Removes all rows.
+    pub fn reset(&mut self, time: DateTime<Utc>) {
+        self.bids = Default::default();
+        self.asks = Default::default();
+        self.time = time;
     }
 }
 
@@ -346,6 +355,32 @@ mod tests {
             assert_eq!(snapshot.bids()[0].price(), Decimal::new(15010, 2));
             assert_eq!(depth.bids().len(), 1);
             assert_eq!(depth.bids()[0].price(), Decimal::new(15005, 2));
+        }
+    }
+
+    mod reset {
+        use super::*;
+
+        #[test]
+        fn remove_all_rows() {
+            let later = sample_time() + chrono::Duration::seconds(1);
+            let mut depth = sample_depth();
+
+            depth.reset(later);
+
+            assert_eq!(depth, MarketDepth::new(vec![], vec![], later));
+        }
+
+        #[test]
+        fn snapshot_is_independent_of_subsequent_reset() {
+            let mut depth = sample_depth();
+
+            let snapshot = depth.clone();
+            depth.reset(sample_time());
+
+            assert_eq!(snapshot, sample_depth());
+            assert!(depth.bids().is_empty());
+            assert!(depth.asks().is_empty());
         }
     }
 }

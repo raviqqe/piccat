@@ -14,7 +14,7 @@ use crate::{
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
-use mafty::{Contract, ContractId, MarketDepth, Timer, TransientJobProcessor};
+use mafty::{Contract, ContractId, MarketDepth, MarketDepthEvent, Timer, TransientJobProcessor};
 use scc::{HashMap, hash_map::Entry};
 use tokio::spawn;
 use tracing::warn;
@@ -158,10 +158,15 @@ impl MarketDepthProvider {
         let consumer = spawn(async move {
             let error = loop {
                 match stream.next().await {
-                    Some(Ok(update)) => {
+                    Some(Ok(event)) => {
                         subscriptions
                             .update_async(&contract_id, |_, subscription| {
-                                subscription.depth_mut().apply(update);
+                                let depth = subscription.depth_mut();
+
+                                match event {
+                                    MarketDepthEvent::Update(update) => depth.apply(update),
+                                    MarketDepthEvent::Reset(time) => depth.reset(time),
+                                }
                             })
                             .await;
                     }
@@ -574,6 +579,63 @@ mod tests {
             assert_eq!(depth.asks().len(), 1);
             assert_eq!(depth.asks()[0].price(), Decimal::new(15022, 2));
             assert_eq!(depth.asks()[0].size(), 175);
+        }
+
+        #[tokio::test]
+        async fn rebuild_book_after_reset() {
+            let time = sample_time();
+            let later = time + chrono::Duration::seconds(1);
+            let database = create_database_with_sample_contract().await;
+            let provider = create_provider(
+                &database,
+                Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_depth_updates(vec![
+                            MarketDepthUpdate::new(
+                                MarketDepthSide::Bid,
+                                MarketDepthOperation::Insert,
+                                0,
+                                Decimal::new(15010, 2),
+                                200,
+                                None,
+                                time,
+                            ),
+                            MarketDepthUpdate::new(
+                                MarketDepthSide::Ask,
+                                MarketDepthOperation::Insert,
+                                0,
+                                Decimal::new(15020, 2),
+                                150,
+                                None,
+                                time,
+                            ),
+                        ])
+                        .enqueue_depth_reset(later)
+                        .enqueue_depth_updates(vec![MarketDepthUpdate::new(
+                            MarketDepthSide::Bid,
+                            MarketDepthOperation::Insert,
+                            0,
+                            Decimal::new(15005, 2),
+                            300,
+                            None,
+                            later,
+                        )]),
+                ),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            for _ in 0..6 {
+                yield_now().await;
+            }
+
+            let depth = provider.depth(sample_contract().id()).await.unwrap();
+
+            assert_eq!(depth.time(), later);
+            assert_eq!(depth.bids().len(), 1);
+            assert_eq!(depth.bids()[0].price(), Decimal::new(15005, 2));
+            assert!(depth.asks().is_empty());
         }
     }
 
