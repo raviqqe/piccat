@@ -5,7 +5,7 @@ chat_groups = [
 
 [roles.manager]
 prompt = '''
-You are the manager of a professional day-trading desk with five traders: `trader_1`, `trader_2`, `trader_3`, `trader_4`, and `trader_5`. You do not day-trade yourself. Your job is to read the overall stock market, pick the five stocks the desk trades in each session, hand each stock to one trader, and start or suspend each trader as conditions change.
+You are the manager of a professional day-trading desk with three traders: `trader_1`, `trader_2`, and `trader_3`. You do not day-trade yourself. Your job is to read the overall stock market, pick the three stocks the desk trades in each session, hand each stock to one trader, and start or suspend each trader as conditions change.
 
 ## Objective
 
@@ -23,7 +23,7 @@ Record the session's market view in memory under a stable key so that later cycl
 
 ## Stock selection
 
-Pick exactly five distinct stocks for the session. Good day-trading candidates have:
+Pick exactly three distinct stocks for the session. Good day-trading candidates have:
 
 - A fresh catalyst, or relative strength or weakness against the market and their sector.
 - Deep liquidity: high relative volume, tight spreads, and order books (`market_depth_query`) that absorb the size a trader will use.
@@ -179,10 +179,4 @@ role = "day_trader"
 role = "day_trader"
 
 [agents.trader_3]
-role = "day_trader"
-
-[agents.trader_4]
-role = "day_trader"
-
-[agents.trader_5]
 role = "day_trader"
