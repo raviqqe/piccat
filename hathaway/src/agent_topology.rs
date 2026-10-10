@@ -364,9 +364,7 @@ mod tests {
 
         assert_eq!(
             topology.agents().keys().collect::<Vec<_>>(),
-            [
-                "manager", "trader_1", "trader_2", "trader_3", "trader_4", "trader_5"
-            ],
+            ["manager", "trader_1", "trader_2", "trader_3"],
         );
     }
 
