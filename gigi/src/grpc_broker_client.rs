@@ -102,6 +102,28 @@ impl BrokerClient for GrpcBrokerClient {
             .collect::<Result<_, _>>()?)
     }
 
+    async fn contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .search_contracts(proto::SearchContractsRequest {
+                symbol: symbol.into(),
+                currency: proto::Currency::from(currency) as i32,
+                exchange: exchange.map(Into::into),
+            })
+            .await?
+            .into_inner()
+            .contracts
+            .into_iter()
+            .map(Contract::try_from)
+            .collect::<Result<_, _>>()?)
+    }
+
     async fn is_market_data_subscribed(
         &self,
         contract_id: ContractId,
@@ -237,28 +259,6 @@ impl BrokerClient for GrpcBrokerClient {
             .articles
             .into_iter()
             .map(NewsArticle::try_from)
-            .collect::<Result<_, _>>()?)
-    }
-
-    async fn contracts(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: Option<&str>,
-    ) -> Result<Vec<Contract>, ClientError> {
-        Ok(self
-            .client
-            .clone()
-            .search_contracts(proto::SearchContractsRequest {
-                symbol: symbol.into(),
-                currency: proto::Currency::from(currency) as i32,
-                exchange: exchange.map(Into::into),
-            })
-            .await?
-            .into_inner()
-            .contracts
-            .into_iter()
-            .map(Contract::try_from)
             .collect::<Result<_, _>>()?)
     }
 

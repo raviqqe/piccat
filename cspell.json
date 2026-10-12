@@ -1,4 +1,10 @@
 {
+  "overrides": [
+    {
+      "filename": "**/*.proto",
+      "ignoreWords": ["sint"]
+    }
+  ],
   "words": [
     "agentic",
     "aquasecurity",

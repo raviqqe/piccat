@@ -101,6 +101,27 @@ impl proto::broker_server::Broker for BrokerService {
         }))
     }
 
+    async fn search_contracts(
+        &self,
+        request: Request<proto::SearchContractsRequest>,
+    ) -> Result<Response<proto::SearchContractsResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::SearchContractsResponse {
+            contracts: self
+                .broker
+                .contracts(
+                    &request.symbol,
+                    decode_currency(request.currency)?,
+                    request.exchange.as_deref(),
+                )
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
     async fn is_market_data_subscribed(
         &self,
         request: Request<proto::IsMarketDataSubscribedRequest>,
@@ -280,27 +301,6 @@ impl proto::broker_server::Broker for BrokerService {
                 .into_iter()
                 .map(TryInto::try_into)
                 .collect::<Result<_, _>>()?,
-        }))
-    }
-
-    async fn search_contracts(
-        &self,
-        request: Request<proto::SearchContractsRequest>,
-    ) -> Result<Response<proto::SearchContractsResponse>, Status> {
-        let request = request.into_inner();
-
-        Ok(Response::new(proto::SearchContractsResponse {
-            contracts: self
-                .broker
-                .contracts(
-                    &request.symbol,
-                    decode_currency(request.currency)?,
-                    request.exchange.as_deref(),
-                )
-                .await?
-                .into_iter()
-                .map(Into::into)
-                .collect(),
         }))
     }
 
@@ -676,6 +676,48 @@ mod tests {
         }
     }
 
+    mod contracts {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_contract_from_client() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                        symbol: SAMPLE_SYMBOL.into(),
+                        currency: proto::Currency::Usd as i32,
+                        exchange: Some(SAMPLE_EXCHANGE.into()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unspecified_currency() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                        symbol: SAMPLE_SYMBOL.into(),
+                        currency: 0,
+                        exchange: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
     mod subscription_lifecycle {
         use super::*;
 
@@ -1002,48 +1044,6 @@ mod tests {
                     .into_inner()
                     .articles
                     .is_empty(),
-            );
-        }
-    }
-
-    mod contracts {
-        use super::*;
-
-        #[tokio::test]
-        async fn return_contract_from_client() {
-            let service = create_default_service().await;
-
-            assert_eq!(
-                service
-                    .search_contracts(Request::new(proto::SearchContractsRequest {
-                        symbol: SAMPLE_SYMBOL.into(),
-                        currency: proto::Currency::Usd as i32,
-                        exchange: Some(SAMPLE_EXCHANGE.into()),
-                    }))
-                    .await
-                    .unwrap()
-                    .into_inner()
-                    .contracts
-                    .len(),
-                1,
-            );
-        }
-
-        #[tokio::test]
-        async fn reject_unspecified_currency() {
-            let service = create_default_service().await;
-
-            assert_eq!(
-                service
-                    .search_contracts(Request::new(proto::SearchContractsRequest {
-                        symbol: SAMPLE_SYMBOL.into(),
-                        currency: 0,
-                        exchange: None,
-                    }))
-                    .await
-                    .unwrap_err()
-                    .code(),
-                tonic::Code::InvalidArgument,
             );
         }
     }

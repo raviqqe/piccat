@@ -183,6 +183,24 @@ impl BrokerClient for StubBrokerClient {
             .collect())
     }
 
+    async fn contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<Contract>, ClientError> {
+        Ok(self
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.symbol() == symbol
+                    && contract.currency() == currency
+                    && exchange.is_none_or(|value| contract.exchange() == value)
+            })
+            .cloned()
+            .collect())
+    }
+
     async fn is_market_data_subscribed(
         &self,
         contract_id: ContractId,
@@ -271,24 +289,6 @@ impl BrokerClient for StubBrokerClient {
             .into_iter()
             .flatten()
             .filter(|article| article.time() >= since)
-            .cloned()
-            .collect())
-    }
-
-    async fn contracts(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: Option<&str>,
-    ) -> Result<Vec<Contract>, ClientError> {
-        Ok(self
-            .contracts
-            .iter()
-            .filter(|contract| {
-                contract.symbol() == symbol
-                    && contract.currency() == currency
-                    && exchange.is_none_or(|value| contract.exchange() == value)
-            })
             .cloned()
             .collect())
     }

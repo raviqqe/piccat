@@ -24,6 +24,14 @@ pub trait BrokerClient {
     /// Lists contracts.
     async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError>;
 
+    /// Searches contracts.
+    async fn contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<Contract>, ClientError>;
+
     /// Returns whether market data is subscribed for a contract.
     async fn is_market_data_subscribed(&self, contract_id: ContractId)
     -> Result<bool, ClientError>;
@@ -64,14 +72,6 @@ pub trait BrokerClient {
         contract_id: ContractId,
         since: DateTime<Utc>,
     ) -> Result<Vec<NewsArticle>, ClientError>;
-
-    /// Searches contracts.
-    async fn contracts(
-        &self,
-        symbol: &str,
-        currency: Currency,
-        exchange: Option<&str>,
-    ) -> Result<Vec<Contract>, ClientError>;
 
     /// Returns a portfolio.
     async fn portfolio(&self) -> Result<Portfolio, ClientError>;

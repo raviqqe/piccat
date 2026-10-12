@@ -15,6 +15,12 @@ message ListContractsRequest {
   repeated ContractId ids = 1;
 }
 
+message SearchContractsRequest {
+  string symbol = 1;
+  Currency currency = 2;
+  optional string exchange = 3;
+}
+
 message IsMarketDataSubscribedRequest {
   ContractId contract_id = 1;
 }
@@ -50,12 +56,6 @@ message SubscribeContractNewsRequest {
 message ListContractNewsArticlesRequest {
   ContractId contract_id = 1;
   Timestamp since = 2;
-}
-
-message SearchContractsRequest {
-  string symbol = 1;
-  Currency currency = 2;
-  optional string exchange = 3;
 }
 
 message GetPortfolioRequest {}
