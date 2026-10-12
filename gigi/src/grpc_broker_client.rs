@@ -40,14 +40,16 @@ impl Interceptor for AccountInterceptor {
 /// A gRPC broker client.
 #[derive(Debug)]
 pub struct GrpcBrokerClient {
-    client: proto::broker_client::BrokerClient<InterceptedService<Channel, AccountInterceptor>>,
+    client: proto::broker_service_client::BrokerServiceClient<
+        InterceptedService<Channel, AccountInterceptor>,
+    >,
 }
 
 impl GrpcBrokerClient {
     /// Creates a gRPC broker client.
     pub fn new(channel: Channel, account: Uuid) -> Result<Self, ClientError> {
         Ok(Self {
-            client: proto::broker_client::BrokerClient::with_interceptor(
+            client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,
                 AccountInterceptor {
                     account: account.to_string().parse().map_err(|_| {
@@ -425,7 +427,7 @@ impl BrokerClient for GrpcBrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerServer, BrokerService, ContractNewsProvider, MarketDataProvider,
+        Broker, BrokerService, BrokerServiceServer, ContractNewsProvider, MarketDataProvider,
         MarketDepthProvider,
         external_broker_client::StubExternalBrokerClient,
         test::{
@@ -459,7 +461,7 @@ mod tests {
 
         spawn(async move {
             Server::builder()
-                .add_service(BrokerServer::new(BrokerService::new(
+                .add_service(BrokerServiceServer::new(BrokerService::new(
                     broker,
                     contract_news_provider,
                     market_data_provider,

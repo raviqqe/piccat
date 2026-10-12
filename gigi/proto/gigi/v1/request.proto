@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package gigi;
+package gigi.v1;
 
-import "common.proto";
-import "order.proto";
+import "gigi/v1/common.proto";
+import "gigi/v1/order.proto";
 
 message IsPaperRequest {}
 

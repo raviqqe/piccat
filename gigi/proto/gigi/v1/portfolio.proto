@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package gigi;
+package gigi.v1;
 
-import "common.proto";
+import "gigi/v1/common.proto";
 
 message Position {
   Decimal quantity = 1;
