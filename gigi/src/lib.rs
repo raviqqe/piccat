@@ -67,7 +67,7 @@ pub use self::{
     news_store::TursoNewsStore,
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::TursoPriceTickStore,
-    proto::broker_server::BrokerServer,
+    proto::broker_service_server::BrokerServiceServer,
     service::BrokerService,
     size_tick_store::TursoSizeTickStore,
     store::turso::run_turso_migrations,

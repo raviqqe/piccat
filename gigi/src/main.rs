@@ -6,7 +6,7 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use gigi::{
-    BroadNewsSubscriber, Broker, BrokerServer, BrokerService, ContractNewsProvider,
+    BroadNewsSubscriber, Broker, BrokerService, BrokerServiceServer, ContractNewsProvider,
     InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider, MetricsLayer,
     OrderResultProcessor, SubscriptionMonitor,
 };
@@ -315,7 +315,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         Server::builder()
     }
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
-    .add_service(BrokerServer::new(BrokerService::new(
+    .add_service(BrokerServiceServer::new(BrokerService::new(
         broker,
         contract_news_provider,
         market_data_provider,

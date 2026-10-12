@@ -49,7 +49,7 @@ fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
 }
 
 #[async_trait]
-impl proto::broker_server::Broker for BrokerService {
+impl proto::broker_service_server::BrokerService for BrokerService {
     async fn is_paper(
         &self,
         request: Request<proto::IsPaperRequest>,
@@ -520,8 +520,8 @@ impl proto::broker_server::Broker for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        external_broker_client::StubExternalBrokerClient, proto::broker_server::Broker as _,
-        test::*, trade_store::TradeStore,
+        external_broker_client::StubExternalBrokerClient,
+        proto::broker_service_server::BrokerService as _, test::*, trade_store::TradeStore,
     };
     use alloc::sync::Arc;
     use chrono::Utc;

@@ -255,10 +255,10 @@ mod tests {
         #[test]
         fn extract_method() {
             assert_eq!(
-                request_attributes("/gigi.Broker/SubmitOrder"),
+                request_attributes("/gigi.v1.BrokerService/SubmitOrder"),
                 vec![
                     KeyValue::new("rpc.system.name", "grpc"),
-                    KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"),
+                    KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder"),
                 ],
             );
         }
@@ -323,7 +323,8 @@ mod tests {
 
         #[test]
         fn record_success() {
-            let point = duration_point(&served("/gigi.Broker/SubmitOrder", None)).unwrap();
+            let point =
+                duration_point(&served("/gigi.v1.BrokerService/SubmitOrder", None)).unwrap();
 
             assert_eq!(point.count(), 1);
             assert!(
@@ -331,10 +332,8 @@ mod tests {
                     .attributes()
                     .any(|attribute| attribute == &KeyValue::new("rpc.system.name", "grpc")),
             );
-            assert!(
-                point.attributes().any(|attribute| attribute
-                    == &KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"))
-            );
+            assert!(point.attributes().any(|attribute| attribute
+                == &KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder")));
             assert!(
                 point
                     .attributes()
@@ -349,7 +348,8 @@ mod tests {
 
         #[test]
         fn record_error() {
-            let point = duration_point(&served("/gigi.Broker/SubmitOrder", Some(14))).unwrap();
+            let point =
+                duration_point(&served("/gigi.v1.BrokerService/SubmitOrder", Some(14))).unwrap();
 
             assert!(
                 point.attributes().any(|attribute| attribute
@@ -364,13 +364,11 @@ mod tests {
 
         #[test]
         fn count_calls() {
-            let point = call_point(&served("/gigi.Broker/SubmitOrder", None));
+            let point = call_point(&served("/gigi.v1.BrokerService/SubmitOrder", None));
 
             assert_eq!(point.value(), 1);
-            assert!(
-                point.attributes().any(|attribute| attribute
-                    == &KeyValue::new("rpc.method", "gigi.Broker/SubmitOrder"))
-            );
+            assert!(point.attributes().any(|attribute| attribute
+                == &KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder")));
         }
     }
 }
