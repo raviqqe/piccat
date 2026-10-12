@@ -99,14 +99,6 @@ impl Broker {
         Ok(self.contract_store.list(ids).await?)
     }
 
-    /// Returns news articles.
-    pub async fn news_articles(
-        &self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<NewsArticle>, BrokerError> {
-        Ok(self.news_store.latest(since).await?)
-    }
-
     /// Returns contracts.
     pub async fn contracts(
         &self,
@@ -143,6 +135,14 @@ impl Broker {
                 }),
         )
         .await
+    }
+
+    /// Returns news articles.
+    pub async fn news_articles(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<NewsArticle>, BrokerError> {
+        Ok(self.news_store.latest(since).await?)
     }
 
     /// Returns a portfolio.

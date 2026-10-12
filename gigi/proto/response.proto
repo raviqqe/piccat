@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package gigi;
 
-import "common.proto";
 import "contract.proto";
 import "market_data.proto";
 import "news.proto";
@@ -18,6 +17,10 @@ message GetContractResponse {
 }
 
 message ListContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message SearchContractsResponse {
   repeated Contract contracts = 1;
 }
 
@@ -51,10 +54,6 @@ message SubscribeContractNewsResponse {}
 
 message ListContractNewsArticlesResponse {
   repeated NewsArticle articles = 1;
-}
-
-message SearchContractsResponse {
-  repeated Contract contracts = 1;
 }
 
 message GetPortfolioResponse {
