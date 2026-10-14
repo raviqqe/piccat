@@ -1,9 +1,9 @@
 use crate::{
-    Broker, BrokerService, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
-    contract_store::ContractStore, external_broker_client::StubExternalBrokerClient, proto,
-    run_turso_migrations,
+    BarCalculator, Broker, BrokerService, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore, contract_store::ContractStore,
+    external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
 };
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
@@ -104,7 +104,9 @@ pub async fn create_broker(
             contract_store.clone(),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoBarStore::new(database.clone())),
+            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
+                database.clone(),
+            )))),
             subscription_store.clone(),
             transient_job_processor.clone(),
             timer.clone(),

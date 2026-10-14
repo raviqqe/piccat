@@ -6,9 +6,9 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use gigi::{
-    BroadNewsSubscriber, Broker, BrokerService, BrokerServiceServer, ContractNewsProvider,
-    InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider, MetricsLayer,
-    OrderResultProcessor, SubscriptionMonitor,
+    BarCalculator, BroadNewsSubscriber, Broker, BrokerService, BrokerServiceServer,
+    ContractNewsProvider, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
+    MarketDepthProvider, MetricsLayer, OrderResultProcessor, SubscriptionMonitor,
 };
 use mafty::{
     Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
@@ -246,7 +246,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store.clone(),
         price_tick_store,
         size_tick_store,
-        bar_store,
+        Arc::new(BarCalculator::new(bar_store)),
         subscription_store.clone(),
         transient_job_processor.clone(),
         timer.clone(),

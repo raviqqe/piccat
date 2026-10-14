@@ -1,6 +1,8 @@
 //! A market data error.
 
-use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
+use crate::{
+    bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
+};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
@@ -11,8 +13,8 @@ use tokio::task::JoinError;
 /// A market data error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum MarketDataError {
-    /// A bar builder error.
-    BarBuilder(BarBuilderError),
+    /// A bar calculator error.
+    BarCalculator(BarCalculatorError),
     /// A broker client error.
     Client(ExternalBrokerClientError),
     /// A contract not subscribed.
@@ -30,7 +32,7 @@ impl Error for MarketDataError {}
 impl Display for MarketDataError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
-            Self::BarBuilder(error) => write!(formatter, "{error}"),
+            Self::BarCalculator(error) => write!(formatter, "{error}"),
             Self::Client(error) => write!(formatter, "{error}"),
             Self::ContractNotSubscribed(contract_id) => {
                 write!(formatter, "contract {contract_id} not subscribed")
@@ -42,9 +44,9 @@ impl Display for MarketDataError {
     }
 }
 
-impl From<BarBuilderError> for MarketDataError {
-    fn from(error: BarBuilderError) -> Self {
-        Self::BarBuilder(error)
+impl From<BarCalculatorError> for MarketDataError {
+    fn from(error: BarCalculatorError) -> Self {
+        Self::BarCalculator(error)
     }
 }
 
@@ -75,18 +77,15 @@ impl From<StoreError> for MarketDataError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar_builder::BarBuilderError;
-    use chrono::TimeZone;
 
     #[test]
-    fn display_bar_builder() {
-        let time = chrono::Utc
-            .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
-            .unwrap();
-
+    fn display_bar_calculator() {
         assert_eq!(
-            MarketDataError::BarBuilder(BarBuilderError::OutOfOrder(time)).to_string(),
-            "out-of-order trade at 2026-05-21 14:37:30 UTC",
+            MarketDataError::BarCalculator(BarCalculatorError::Store(StoreError::new(
+                "query failed"
+            )))
+            .to_string(),
+            "query failed",
         );
     }
 

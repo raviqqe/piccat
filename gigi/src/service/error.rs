@@ -37,7 +37,7 @@ impl From<MarketDataError> for Status {
         match error {
             MarketDataError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
             MarketDataError::Client(_) => Self::unavailable(error.to_string()),
-            MarketDataError::BarBuilder(_)
+            MarketDataError::BarCalculator(_)
             | MarketDataError::Job(_)
             | MarketDataError::Join(_)
             | MarketDataError::Store(_) => Self::internal(error.to_string()),
@@ -60,7 +60,10 @@ impl From<MarketDepthError> for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
+    use crate::{
+        bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
+        external_broker_client::ExternalBrokerClientError,
+    };
     use chrono::TimeZone;
     use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
@@ -219,11 +222,9 @@ mod tests {
     }
 
     #[test]
-    fn map_market_data_bar_builder_error_to_internal() {
-        let status = Status::from(MarketDataError::BarBuilder(BarBuilderError::OutOfOrder(
-            chrono::Utc
-                .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
-                .unwrap(),
+    fn map_market_data_bar_calculator_error_to_internal() {
+        let status = Status::from(MarketDataError::BarCalculator(BarCalculatorError::Store(
+            StoreError::new("boom"),
         )));
 
         assert_eq!(status.code(), tonic::Code::Internal);
