@@ -90,12 +90,14 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::ChatMessageSendCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractNewsArticleQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractNewsSubscriptionCommand(value) => serde_json::to_string(value),
+        ToolOutput::ContractNewsUnsubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractSearchQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDataSubscriptionListQuery(value) => serde_json::to_string(value),
+        ToolOutput::MarketDataUnsubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthSubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::MarketDepthSubscriptionListQuery(value) => serde_json::to_string(value),
@@ -130,6 +132,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "contract_news_subscription_command" => Ok(ToolInput::ContractNewsSubscriptionCommand(
             serde_json::from_str(arguments)?,
         )),
+        "contract_news_unsubscription_command" => Ok(ToolInput::ContractNewsUnsubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "contract_search_query" => Ok(ToolInput::ContractSearchQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -144,6 +149,9 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
             serde_json::from_str(arguments)?,
         )),
         "market_data_subscription_list_query" => Ok(ToolInput::MarketDataSubscriptionListQuery),
+        "market_data_unsubscription_command" => Ok(ToolInput::MarketDataUnsubscriptionCommand(
+            serde_json::from_str(arguments)?,
+        )),
         "market_depth_query" => Ok(ToolInput::MarketDepthQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -196,9 +204,9 @@ mod tests {
         JsonToolInput,
         tool::{
             ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
-            MarketDataSubscriptionInput, MarketDepthSubscriptionInput,
-            MarketDepthUnsubscriptionInput, OrderResultListInput, SleepInput, ToolCall, ToolError,
-            ToolInput, ToolOutput,
+            MarketDataSubscriptionInput, MarketDataUnsubscriptionInput,
+            MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, OrderResultListInput,
+            SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
@@ -583,6 +591,20 @@ mod tests {
     }
 
     #[test]
+    fn deserialize_market_data_unsubscription_command_input() {
+        assert_eq!(
+            deserialize_input(
+                "market_data_unsubscription_command",
+                r#"{"contract_id": 7}"#
+            )
+            .unwrap(),
+            ToolInput::MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput {
+                contract_id: ContractId::new(7),
+            }),
+        );
+    }
+
+    #[test]
     fn deserialize_contract_news_subscription_command_input() {
         use crate::tool::ContractNewsSubscriptionInput;
 
@@ -593,6 +615,22 @@ mod tests {
             )
             .unwrap(),
             ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
+                contract_id: ContractId::new(9),
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_contract_news_unsubscription_command_input() {
+        use crate::tool::ContractNewsUnsubscriptionInput;
+
+        assert_eq!(
+            deserialize_input(
+                "contract_news_unsubscription_command",
+                r#"{"contract_id": 9}"#,
+            )
+            .unwrap(),
+            ToolInput::ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput {
                 contract_id: ContractId::new(9),
             }),
         );

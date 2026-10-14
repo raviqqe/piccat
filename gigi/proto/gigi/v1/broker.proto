@@ -17,6 +17,7 @@ service BrokerService {
   rpc IsMarketDataSubscribed(IsMarketDataSubscribedRequest) returns (IsMarketDataSubscribedResponse);
   rpc ListMarketDataSubscriptions(ListMarketDataSubscriptionsRequest) returns (ListMarketDataSubscriptionsResponse);
   rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (SubscribeMarketDataResponse);
+  rpc UnsubscribeMarketData(UnsubscribeMarketDataRequest) returns (UnsubscribeMarketDataResponse);
   rpc GetMarketData(GetMarketDataRequest) returns (GetMarketDataResponse);
   rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
 
@@ -32,6 +33,7 @@ service BrokerService {
 
   rpc ListNewsArticles(ListNewsArticlesRequest) returns (ListNewsArticlesResponse);
   rpc SubscribeContractNews(SubscribeContractNewsRequest) returns (SubscribeContractNewsResponse);
+  rpc UnsubscribeContractNews(UnsubscribeContractNewsRequest) returns (UnsubscribeContractNewsResponse);
   rpc ListContractNewsArticles(ListContractNewsArticlesRequest) returns (ListContractNewsArticlesResponse);
 
   // Orders

@@ -33,6 +33,7 @@ const MARKET_DATA_TOOLS: &[&str] = &[
     "market_data_query",
     "market_data_subscription_command",
     "market_data_subscription_list_query",
+    "market_data_unsubscription_command",
     "market_depth_query",
     "market_depth_subscription_command",
     "market_depth_subscription_list_query",
@@ -42,6 +43,7 @@ const MARKET_DATA_TOOLS: &[&str] = &[
 const NEWS_TOOLS: &[&str] = &[
     "contract_news_article_query",
     "contract_news_subscription_command",
+    "contract_news_unsubscription_command",
     "news_article_query",
 ];
 

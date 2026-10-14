@@ -222,6 +222,20 @@ impl MarketDataProvider {
         Ok(true)
     }
 
+    /// Unsubscribes from updates for a contract.
+    pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDataError> {
+        self.subscriptions
+            .remove_async(&contract_id)
+            .await
+            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?;
+
+        self.subscription_store
+            .delete(contract_id, SubscriptionKind::MarketData)
+            .await?;
+
+        Ok(())
+    }
+
     /// Returns a snapshot for a contract.
     pub async fn data(&self, contract_id: ContractId) -> Result<MarketData, MarketDataError> {
         let since = self
@@ -1163,6 +1177,107 @@ mod tests {
         assert_eq!(client.subscription_count(), 1);
     }
 
+    mod unsubscribe {
+        use super::*;
+
+        #[tokio::test]
+        async fn fail_for_unknown_contract() {
+            let (provider, ..) = create_provider_with_stores().await;
+
+            assert_eq!(
+                provider.unsubscribe(sample_contract().id()).await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_market_data_query_after_unsubscription() {
+            let (provider, ..) = create_provider_with_stores().await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider.data(sample_contract().id()).await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_second_unsubscription() {
+            let (provider, ..) = create_provider_with_stores().await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider.unsubscribe(sample_contract().id()).await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn resubscribe_after_unsubscription() {
+            let (provider, client, ..) = create_provider_with_stores().await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(client.subscription_count(), 2);
+            provider.data(sample_contract().id()).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn unsubscribe_after_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let provider = create_provider(
+                &database,
+                Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
+                ),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider.data(sample_contract().id()).await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+    }
+
     mod is_subscribed {
         use super::*;
 
@@ -1195,6 +1310,19 @@ mod tests {
                 .unwrap();
 
             assert!(!provider.is_subscribed(ContractId::new(999)).await);
+        }
+
+        #[tokio::test]
+        async fn return_false_after_unsubscription() {
+            let (provider, ..) = create_provider_with_stores().await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert!(!provider.is_subscribed(sample_contract().id()).await);
         }
     }
 
@@ -1371,6 +1499,92 @@ mod tests {
 
             assert_eq!(subscriptions.len(), 1);
             assert_eq!(subscriptions[0].contract_id(), sample_contract().id());
+        }
+
+        #[tokio::test]
+        async fn delete_market_data_subscription_on_unsubscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let provider = create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert!(
+                store
+                    .list(SubscriptionKind::MarketData)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_other_subscription_kinds_on_unsubscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            store
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketDepth,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            let provider = create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_unsubscribed_contract_on_restore() {
+            let database = create_database_with_sample_contract().await;
+            let provider = create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            let client = stub_client();
+            let provider = create_provider(
+                &database,
+                client.clone(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+            provider.restore_subscriptions(None).await.unwrap();
+
+            assert_eq!(client.subscription_count(), 0);
+            assert!(!provider.is_subscribed(sample_contract().id()).await);
         }
 
         #[tokio::test]

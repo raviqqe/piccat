@@ -10,11 +10,12 @@ pub use self::{
     error::ToolError,
     input::{
         ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
-        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
-        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
-        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
-        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
+        ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
+        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
+        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
+        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
+        OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -55,7 +56,7 @@ pub fn tool_names() -> alloc::collections::BTreeSet<String> {
     tools().iter().map(|tool| tool.name().to_owned()).collect()
 }
 
-pub(crate) fn tools() -> [Tool; 27] {
+pub(crate) fn tools() -> [Tool; 29] {
     [
         Tool {
             name: "chat_message_list_query",
@@ -88,6 +89,14 @@ pub(crate) fn tools() -> [Tool; 27] {
                           that is already subscribed is a no-op. Contract news is independent from \
                           the broad tape and may require a separate broker entitlement.",
             parameters: Some(json_schema::<ContractNewsSubscriptionInput>()),
+        },
+        Tool {
+            name: "contract_news_unsubscription_command",
+            description: "Unsubscribe from news headlines for a contract by its ID. Subsequent \
+                          contract_news_article_query calls fail until the contract is subscribed \
+                          again. The contract's market data and market depth subscriptions are \
+                          left untouched.",
+            parameters: Some(json_schema::<ContractNewsUnsubscriptionInput>()),
         },
         Tool {
             name: "contract_search_query",
@@ -128,6 +137,14 @@ pub(crate) fn tools() -> [Tool; 27] {
                           review which contracts have live market data before querying \
                           market_data_query or market_data_history_query.",
             parameters: None,
+        },
+        Tool {
+            name: "market_data_unsubscription_command",
+            description: "Unsubscribe from market data for a contract by its ID. Subsequent market \
+                          data queries fail, and orders for the contract are rejected, until the \
+                          contract is subscribed again. The contract's market depth and contract \
+                          news subscriptions are left untouched.",
+            parameters: Some(json_schema::<MarketDataUnsubscriptionInput>()),
         },
         Tool {
             name: "market_depth_query",
@@ -296,7 +313,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 27);
+        assert_eq!(tools().len(), 29);
     }
 
     #[test]

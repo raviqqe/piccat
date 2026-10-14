@@ -22,6 +22,8 @@ pub enum ToolOutput {
     ContractNewsArticleQuery(Result<Vec<NewsArticle>, ToolError>),
     /// A contract news subscription.
     ContractNewsSubscriptionCommand(Result<(), ToolError>),
+    /// A contract news unsubscription.
+    ContractNewsUnsubscriptionCommand(Result<(), ToolError>),
     /// Contracts.
     ContractSearchQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
@@ -34,6 +36,8 @@ pub enum ToolOutput {
     MarketDataSubscriptionCommand(Result<(), ToolError>),
     /// Contracts subscribed to market data.
     MarketDataSubscriptionListQuery(Result<Vec<Contract>, ToolError>),
+    /// A market data unsubscription.
+    MarketDataUnsubscriptionCommand(Result<(), ToolError>),
     /// A market depth snapshot.
     MarketDepthQuery(Result<Box<MarketDepth>, ToolError>),
     /// A market depth subscription.
@@ -78,12 +82,14 @@ impl ToolOutput {
             Self::ChatMessageSendCommand(_) => "chat_message_send_command",
             Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
             Self::ContractNewsSubscriptionCommand(_) => "contract_news_subscription_command",
+            Self::ContractNewsUnsubscriptionCommand(_) => "contract_news_unsubscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
             Self::MarketDataSubscriptionListQuery(_) => "market_data_subscription_list_query",
+            Self::MarketDataUnsubscriptionCommand(_) => "market_data_unsubscription_command",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
             Self::MarketDepthSubscriptionListQuery(_) => "market_depth_subscription_list_query",
@@ -113,6 +119,9 @@ impl ToolOutput {
             ToolInput::ContractNewsSubscriptionCommand(_) => {
                 Self::ContractNewsSubscriptionCommand(Err(error))
             }
+            ToolInput::ContractNewsUnsubscriptionCommand(_) => {
+                Self::ContractNewsUnsubscriptionCommand(Err(error))
+            }
             ToolInput::ContractSearchQuery(_) => Self::ContractSearchQuery(Err(error)),
             ToolInput::ContractResolutionQuery(_) => Self::ContractResolutionQuery(Err(error)),
             ToolInput::MarketDataHistoryQuery(_) => Self::MarketDataHistoryQuery(Err(error)),
@@ -122,6 +131,9 @@ impl ToolOutput {
             }
             ToolInput::MarketDataSubscriptionListQuery => {
                 Self::MarketDataSubscriptionListQuery(Err(error))
+            }
+            ToolInput::MarketDataUnsubscriptionCommand(_) => {
+                Self::MarketDataUnsubscriptionCommand(Err(error))
             }
             ToolInput::MarketDepthQuery(_) => Self::MarketDepthQuery(Err(error)),
             ToolInput::MarketDepthSubscriptionCommand(_) => {
@@ -156,12 +168,14 @@ impl ToolOutput {
             | Self::ChatMessageSendCommand(Err(error))
             | Self::ContractNewsArticleQuery(Err(error))
             | Self::ContractNewsSubscriptionCommand(Err(error))
+            | Self::ContractNewsUnsubscriptionCommand(Err(error))
             | Self::ContractSearchQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
             | Self::MarketDataSubscriptionCommand(Err(error))
             | Self::MarketDataSubscriptionListQuery(Err(error))
+            | Self::MarketDataUnsubscriptionCommand(Err(error))
             | Self::MarketDepthQuery(Err(error))
             | Self::MarketDepthSubscriptionCommand(Err(error))
             | Self::MarketDepthSubscriptionListQuery(Err(error))
@@ -183,12 +197,14 @@ impl ToolOutput {
             | Self::ChatMessageSendCommand(Ok(_))
             | Self::ContractNewsArticleQuery(Ok(_))
             | Self::ContractNewsSubscriptionCommand(Ok(_))
+            | Self::ContractNewsUnsubscriptionCommand(Ok(_))
             | Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
             | Self::MarketDataSubscriptionCommand(Ok(_))
             | Self::MarketDataSubscriptionListQuery(Ok(_))
+            | Self::MarketDataUnsubscriptionCommand(Ok(_))
             | Self::MarketDepthQuery(Ok(_))
             | Self::MarketDepthSubscriptionCommand(Ok(_))
             | Self::MarketDepthSubscriptionListQuery(Ok(_))
@@ -226,11 +242,12 @@ mod tests {
     use super::*;
     use crate::tool::{
         ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
-        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
-        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
-        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
-        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
+        ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
+        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
+        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
+        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
+        OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
     };
     use alloc::collections::BTreeSet;
     use core::time::Duration;
@@ -264,6 +281,9 @@ mod tests {
             ToolInput::ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput {
                 contract_id: ContractId::new(1),
             }),
+            ToolInput::ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
             ToolInput::ContractSearchQuery(ContractSearchInput {
                 symbol: "x".into(),
                 currency: Currency::Usd,
@@ -284,6 +304,9 @@ mod tests {
                 contract_id: ContractId::new(1),
             }),
             ToolInput::MarketDataSubscriptionListQuery,
+            ToolInput::MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            }),
             ToolInput::MarketDepthQuery(MarketDepthInput {
                 contract_id: ContractId::new(1),
             }),

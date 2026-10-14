@@ -45,6 +45,9 @@ pub trait BrokerClient {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), ClientError>;
 
+    /// Unsubscribes from market data for a contract.
+    async fn unsubscribe_market_data(&self, contract_id: ContractId) -> Result<(), ClientError>;
+
     /// Returns whether market depth is subscribed for a contract.
     async fn is_market_depth_subscribed(
         &self,
@@ -65,6 +68,9 @@ pub trait BrokerClient {
 
     /// Subscribes to contract news.
     async fn subscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError>;
+
+    /// Unsubscribes from contract news.
+    async fn unsubscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError>;
 
     /// Lists contract news articles.
     async fn contract_news_articles(

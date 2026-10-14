@@ -158,6 +158,20 @@ impl ContractNewsProvider {
         Ok(true)
     }
 
+    /// Unsubscribes from news for a contract.
+    pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), ContractNewsError> {
+        self.subscriptions
+            .remove_async(&contract_id)
+            .await
+            .ok_or(ContractNewsError::ContractNotSubscribed(contract_id))?;
+
+        self.subscription_store
+            .delete(contract_id, SubscriptionKind::ContractNews)
+            .await?;
+
+        Ok(())
+    }
+
     /// Returns news articles for a contract.
     pub async fn articles(
         &self,
@@ -485,6 +499,99 @@ mod tests {
         );
     }
 
+    mod unsubscribe {
+        use super::*;
+
+        #[tokio::test]
+        async fn fail_for_unknown_contract() {
+            let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
+
+            assert_eq!(
+                provider.unsubscribe(sample_contract().id()).await,
+                Err(ContractNewsError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_article_query_after_unsubscription() {
+            let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider
+                    .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
+                Err(ContractNewsError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_second_unsubscription() {
+            let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider.unsubscribe(sample_contract().id()).await,
+                Err(ContractNewsError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn resubscribe_after_unsubscription() {
+            let (provider, client, _) = create_provider_with_contract_news(vec![]).await;
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(client.contract_news_subscription_count(), 2);
+            provider
+                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn unsubscribe_after_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let client = Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_contract_news_stream_error(ExternalBrokerClientError::new(
+                        "stream broken",
+                    )),
+            );
+            let provider =
+                create_provider(&database, client, Arc::new(TransientJobProcessor::new()));
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider
+                    .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .await,
+                Err(ContractNewsError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+    }
+
     mod persistence {
         use super::*;
 
@@ -507,6 +614,59 @@ mod tests {
                     .unwrap()
                     .len(),
                 1
+            );
+        }
+
+        #[tokio::test]
+        async fn delete_contract_news_subscription_on_unsubscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            let provider = create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert!(
+                store
+                    .list(SubscriptionKind::ContractNews)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_other_subscription_kinds_on_unsubscription() {
+            let database = create_database_with_sample_contract().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+            store
+                .create(&Subscription::new(
+                    sample_contract().id(),
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            let provider = create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::MarketData)
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
             );
         }
 
