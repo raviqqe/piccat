@@ -134,6 +134,7 @@ const fn sqlite_modifier(interval: BarInterval) -> &'static str {
         BarInterval::FifteenMinute => "15 minutes",
         BarInterval::ThirtyMinute => "30 minutes",
         BarInterval::Hour => "1 hour",
+        BarInterval::FourHour => "4 hours",
         BarInterval::Day => "1 day",
     }
 }
@@ -158,6 +159,7 @@ mod tests {
         assert_eq!(sqlite_modifier(BarInterval::FifteenMinute), "15 minutes");
         assert_eq!(sqlite_modifier(BarInterval::ThirtyMinute), "30 minutes");
         assert_eq!(sqlite_modifier(BarInterval::Hour), "1 hour");
+        assert_eq!(sqlite_modifier(BarInterval::FourHour), "4 hours");
         assert_eq!(sqlite_modifier(BarInterval::Day), "1 day");
     }
 }

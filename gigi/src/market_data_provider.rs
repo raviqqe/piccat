@@ -1278,7 +1278,7 @@ mod tests {
                         Arc::new(TursoContractStore::new(database.clone())),
                         Arc::new(TursoPriceTickStore::new(database.clone())),
                         Arc::new(TursoSizeTickStore::new(database.clone())),
-                        Arc::new(TursoBarStore::new(database)),
+                        Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(database)))),
                         store.clone(),
                         Arc::new(TransientJobProcessor::new()),
                         Arc::new(ClockTimer::new()),
@@ -1565,10 +1565,10 @@ mod tests {
         #[tokio::test]
         async fn persist_bars_for_every_interval() {
             let database = create_database_with_sample_contract().await;
-            let open = DateTime::parse_from_rfc3339("2026-05-21T14:59:00Z")
+            let open = DateTime::parse_from_rfc3339("2026-05-21T15:59:00Z")
                 .unwrap()
                 .into();
-            let rollover = DateTime::parse_from_rfc3339("2026-05-21T15:01:00Z")
+            let rollover = DateTime::parse_from_rfc3339("2026-05-21T16:01:00Z")
                 .unwrap()
                 .into();
             let (provider, bar_store) = create_provider_with_tick_sets(
@@ -1594,6 +1594,7 @@ mod tests {
                 (BarInterval::FifteenMinute, 1),
                 (BarInterval::ThirtyMinute, 1),
                 (BarInterval::Hour, 1),
+                (BarInterval::FourHour, 1),
                 (BarInterval::Day, 0),
             ] {
                 assert_eq!(

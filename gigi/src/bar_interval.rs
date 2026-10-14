@@ -22,18 +22,21 @@ pub enum BarInterval {
     ThirtyMinute,
     /// A one-hour bar.
     Hour,
+    /// A four-hour bar.
+    FourHour,
     /// A one-day bar.
     Day,
 }
 
 impl BarInterval {
     /// Every interval.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Minute,
         Self::FiveMinute,
         Self::FifteenMinute,
         Self::ThirtyMinute,
         Self::Hour,
+        Self::FourHour,
         Self::Day,
     ];
 
@@ -58,6 +61,7 @@ impl BarInterval {
             Self::FifteenMinute => 15 * 60,
             Self::ThirtyMinute => 30 * 60,
             Self::Hour => 60 * 60,
+            Self::FourHour => 4 * 60 * 60,
             Self::Day => 24 * 60 * 60,
         }
     }
@@ -71,6 +75,7 @@ impl Display for BarInterval {
             Self::FifteenMinute => "fifteen_minute",
             Self::ThirtyMinute => "thirty_minute",
             Self::Hour => "hour",
+            Self::FourHour => "four_hour",
             Self::Day => "day",
         })
     }
@@ -86,6 +91,7 @@ impl FromStr for BarInterval {
             "fifteen_minute" => Self::FifteenMinute,
             "thirty_minute" => Self::ThirtyMinute,
             "hour" => Self::Hour,
+            "four_hour" => Self::FourHour,
             "day" => Self::Day,
             _ => return Err(BarIntervalError::Parse(value.into())),
         })
@@ -187,6 +193,16 @@ mod tests {
                 .floor(time(2026, 5, 21, 14, 37, 42))
                 .unwrap(),
             time(2026, 5, 21, 14, 0, 0),
+        );
+    }
+
+    #[test]
+    fn floor_to_four_hour_boundary() {
+        assert_eq!(
+            BarInterval::FourHour
+                .floor(time(2026, 5, 21, 14, 37, 42))
+                .unwrap(),
+            time(2026, 5, 21, 12, 0, 0),
         );
     }
 

@@ -176,10 +176,10 @@ mod tests {
     async fn record_bars_for_every_interval() {
         let bars = record(&TickSet::new(
             vec![
-                last_price(100, time(14, 59, 0)),
-                last_price(110, time(15, 1, 0)),
+                last_price(100, time(15, 59, 0)),
+                last_price(110, time(16, 1, 0)),
             ],
-            vec![last_size(5, time(14, 59, 0)), last_size(3, time(15, 1, 0))],
+            vec![last_size(5, time(15, 59, 0)), last_size(3, time(16, 1, 0))],
         ))
         .await;
 
@@ -190,6 +190,7 @@ mod tests {
         assert_eq!(count(BarInterval::FifteenMinute), 1);
         assert_eq!(count(BarInterval::ThirtyMinute), 1);
         assert_eq!(count(BarInterval::Hour), 1);
+        assert_eq!(count(BarInterval::FourHour), 1);
         assert_eq!(count(BarInterval::Day), 0);
     }
 

@@ -275,6 +275,31 @@ macro_rules! bar_store_tests {
                 .unwrap();
             assert_eq!(restored, original);
         }
+
+        #[tokio::test]
+        async fn round_trip_every_interval() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store, "AAPL").await;
+
+            for interval in BarInterval::ALL {
+                let original = Bar::new(
+                    interval,
+                    time(1),
+                    Decimal::new(100, 0),
+                    Decimal::new(110, 0),
+                    Decimal::new(90, 0),
+                    Decimal::new(105, 0),
+                    1_000,
+                    10,
+                );
+                store.create(contract_id, &original).await.unwrap();
+
+                assert_eq!(
+                    store.latest(contract_id, interval, None).await.unwrap(),
+                    Some(original),
+                );
+            }
+        }
     };
 }
 
