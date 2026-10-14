@@ -27,6 +27,16 @@ pub enum BarInterval {
 }
 
 impl BarInterval {
+    /// Every interval.
+    pub const ALL: [Self; 6] = [
+        Self::Minute,
+        Self::FiveMinute,
+        Self::FifteenMinute,
+        Self::ThirtyMinute,
+        Self::Hour,
+        Self::Day,
+    ];
+
     /// Aligns a timestamp to an open time.
     pub fn floor(self, time: DateTime<Utc>) -> Result<DateTime<Utc>, BarIntervalError> {
         let timestamp = time.timestamp();
@@ -125,14 +135,7 @@ mod tests {
 
     #[test]
     fn round_trip_display_parse() {
-        for interval in [
-            BarInterval::Minute,
-            BarInterval::FiveMinute,
-            BarInterval::FifteenMinute,
-            BarInterval::ThirtyMinute,
-            BarInterval::Hour,
-            BarInterval::Day,
-        ] {
+        for interval in BarInterval::ALL {
             assert_eq!(interval.to_string().parse(), Ok(interval));
         }
     }

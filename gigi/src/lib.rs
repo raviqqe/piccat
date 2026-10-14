@@ -5,6 +5,7 @@ extern crate alloc;
 mod account_store;
 mod bar;
 mod bar_builder;
+mod bar_calculator;
 mod bar_interval;
 mod bar_store;
 mod broad_news_subscriber;
@@ -51,6 +52,7 @@ pub use self::{
 };
 pub use self::{
     account_store::TursoAccountStore,
+    bar_calculator::BarCalculator,
     bar_store::TursoBarStore,
     broad_news_subscriber::{BroadNewsSubscriber, BroadNewsSubscriptionError},
     broker::{Broker, BrokerError},

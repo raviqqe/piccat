@@ -6,9 +6,7 @@ mod subscription;
 pub use self::error::MarketDataError;
 use self::subscription::MarketDataSubscription;
 use crate::{
-    bar_builder::BarBuilder,
-    bar_interval::BarInterval,
-    bar_store::BarStore,
+    bar_calculator::BarCalculator,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     price_tick_store::PriceTickStore,
@@ -16,10 +14,7 @@ use crate::{
     subscription::{Subscription, SubscriptionKind},
     subscription_store::SubscriptionStore,
 };
-use alloc::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use mafty::{
@@ -33,16 +28,13 @@ use tracing::warn;
 
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 
-// TODO Record bars for every interval.
-const BAR_INTERVAL: BarInterval = BarInterval::Day;
-
 /// A market data provider.
 pub struct MarketDataProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
-    bar_store: Arc<dyn BarStore + Send + Sync>,
+    bar_calculator: Arc<BarCalculator>,
     subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
@@ -57,7 +49,7 @@ impl MarketDataProvider {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
-        bar_store: Arc<dyn BarStore + Send + Sync>,
+        bar_calculator: Arc<BarCalculator>,
         subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
@@ -67,7 +59,7 @@ impl MarketDataProvider {
             contract_store,
             price_tick_store,
             size_tick_store,
-            bar_store,
+            bar_calculator,
             subscription_store,
             transient_job_processor,
             timer,
@@ -170,26 +162,16 @@ impl MarketDataProvider {
         let subscriptions = self.subscriptions.clone();
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
-        let bar_store = self.bar_store.clone();
-        let mut bar_builder = BarBuilder::new(BAR_INTERVAL);
+        let bar_calculator = self.bar_calculator.clone();
         let consumer = spawn(async move {
+            bar_calculator.reset(contract_id).await;
+
             let error = loop {
                 match stream.next().await {
                     Some(Ok(ticks)) => {
                         price_tick_store.create(contract_id, ticks.prices()).await?;
                         size_tick_store.create(contract_id, ticks.sizes()).await?;
-
-                        let last_sizes = last_sizes_by_time(ticks.sizes());
-
-                        for tick in ticks.prices() {
-                            if tick.r#type() == TickType::Last
-                                && let Some(&size) = last_sizes.get(&tick.time())
-                            {
-                                for bar in bar_builder.update(tick.value(), size, tick.time())? {
-                                    bar_store.create(contract_id, &bar).await?;
-                                }
-                            }
-                        }
+                        bar_calculator.update(contract_id, &ticks).await?;
                     }
                     Some(Err(error)) => break error,
                     None => {
@@ -315,14 +297,6 @@ impl MarketDataProvider {
     }
 }
 
-fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<DateTime<Utc>, u64> {
-    sizes
-        .iter()
-        .filter(|tick| tick.r#type() == TickType::Last)
-        .map(|tick| (tick.time(), tick.value()))
-        .collect()
-}
-
 fn apply_price_tick(data: MarketData, tick: &Tick<Decimal>) -> MarketData {
     let value = Some(tick.value());
 
@@ -374,8 +348,8 @@ mod tests {
     use super::*;
     use crate::{
         TursoBarStore, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
-        TursoSubscriptionStore, external_broker_client::StubExternalBrokerClient,
-        store::turso::create_test_database,
+        TursoSubscriptionStore, bar_interval::BarInterval, bar_store::BarStore,
+        external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
     };
     use chrono::SubsecRound;
     use core::time::Duration;
@@ -448,7 +422,9 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
-            Arc::new(TursoBarStore::new(database.clone())),
+            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
+                database.clone(),
+            )))),
             Arc::new(TursoSubscriptionStore::new(database.clone())),
             transient_job_processor,
             Arc::new(ClockTimer::new()),
@@ -475,7 +451,9 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             size_tick_store.clone(),
-            Arc::new(TursoBarStore::new(database.clone())),
+            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
+                database.clone(),
+            )))),
             Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
@@ -752,7 +730,9 @@ mod tests {
                 Arc::new(TursoContractStore::new(database.clone())),
                 price_tick_store.clone(),
                 size_tick_store.clone(),
-                Arc::new(TursoBarStore::new(database.clone())),
+                Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
+                    database.clone(),
+                )))),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
@@ -1123,7 +1103,9 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_store.clone(),
             size_store.clone(),
-            Arc::new(TursoBarStore::new(database.clone())),
+            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
+                database.clone(),
+            )))),
             Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
@@ -1481,7 +1463,7 @@ mod tests {
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
-                bar_store.clone(),
+                Arc::new(BarCalculator::new(bar_store.clone())),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
@@ -1518,7 +1500,7 @@ mod tests {
             let bars = bar_store
                 .history(
                     sample_contract().id(),
-                    BAR_INTERVAL,
+                    BarInterval::Day,
                     DateTime::<Utc>::MIN_UTC,
                 )
                 .await
@@ -1565,7 +1547,7 @@ mod tests {
             let bars = bar_store
                 .history(
                     sample_contract().id(),
-                    BAR_INTERVAL,
+                    BarInterval::Day,
                     DateTime::<Utc>::MIN_UTC,
                 )
                 .await
@@ -1578,6 +1560,124 @@ mod tests {
             assert_eq!(bars[1].close(), Decimal::new(100, 0));
             assert_eq!(bars[2].volume(), 0);
             assert_eq!(bars[2].close(), Decimal::new(100, 0));
+        }
+
+        #[tokio::test]
+        async fn persist_bars_for_every_interval() {
+            let database = create_database_with_sample_contract().await;
+            let open = DateTime::parse_from_rfc3339("2026-05-21T14:59:00Z")
+                .unwrap()
+                .into();
+            let rollover = DateTime::parse_from_rfc3339("2026-05-21T15:01:00Z")
+                .unwrap()
+                .into();
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                database,
+                vec![TickSet::new(
+                    vec![last_tick(100, open), last_tick(110, rollover)],
+                    vec![last_size(5, open), last_size(3, rollover)],
+                )],
+            )
+            .await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            for (interval, count) in [
+                (BarInterval::Minute, 2),
+                (BarInterval::FiveMinute, 1),
+                (BarInterval::FifteenMinute, 1),
+                (BarInterval::ThirtyMinute, 1),
+                (BarInterval::Hour, 1),
+                (BarInterval::Day, 0),
+            ] {
+                assert_eq!(
+                    bar_store
+                        .history(sample_contract().id(), interval, DateTime::<Utc>::MIN_UTC)
+                        .await
+                        .unwrap()
+                        .len(),
+                    count,
+                    "{interval}",
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reset_bar_states_on_resubscription() {
+            let database = create_database_with_sample_contract().await;
+            let late = DateTime::parse_from_rfc3339("2026-05-21T15:05:00Z")
+                .unwrap()
+                .into();
+            let open = DateTime::parse_from_rfc3339("2026-05-21T14:59:00Z")
+                .unwrap()
+                .into();
+            let rollover = DateTime::parse_from_rfc3339("2026-05-21T15:01:00Z")
+                .unwrap()
+                .into();
+            let client = Arc::new(
+                StubExternalBrokerClient::new(
+                    Default::default(),
+                    Default::default(),
+                    vec![TickSet::new(
+                        vec![last_tick(100, late)],
+                        vec![last_size(5, late)],
+                    )],
+                )
+                .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
+            );
+            let bar_store = Arc::new(TursoBarStore::new(database.clone()));
+            let provider = MarketDataProvider::new(
+                client.clone(),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(BarCalculator::new(bar_store.clone())),
+                Arc::new(TursoSubscriptionStore::new(database)),
+                Arc::new(TransientJobProcessor::new()),
+                Arc::new(ClockTimer::new()),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            client
+                .enqueue_ticks(vec![TickSet::new(
+                    vec![last_tick(100, open), last_tick(110, rollover)],
+                    vec![last_size(5, open), last_size(3, rollover)],
+                )])
+                .await;
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert_eq!(
+                bar_store
+                    .history(
+                        sample_contract().id(),
+                        BarInterval::Minute,
+                        DateTime::<Utc>::MIN_UTC,
+                    )
+                    .await
+                    .unwrap()
+                    .first()
+                    .map(|bar| bar.opened_at()),
+                Some(open),
+            );
         }
     }
 

@@ -1,0 +1,328 @@
+//! A bar calculator.
+
+mod error;
+
+pub use self::error::BarCalculatorError;
+use crate::{bar_builder::BarBuilder, bar_interval::BarInterval, bar_store::BarStore};
+use alloc::{collections::BTreeMap, sync::Arc};
+use chrono::{DateTime, Utc};
+use mafty::{ContractId, Tick, TickSet, TickType};
+use scc::HashMap;
+
+/// A bar calculator.
+pub struct BarCalculator {
+    bar_store: Arc<dyn BarStore + Send + Sync>,
+    builders: HashMap<ContractId, Vec<BarBuilder>>,
+}
+
+impl BarCalculator {
+    /// Creates a calculator.
+    pub fn new(bar_store: Arc<dyn BarStore + Send + Sync>) -> Self {
+        Self {
+            bar_store,
+            builders: Default::default(),
+        }
+    }
+
+    /// Resets bar states of a contract.
+    pub async fn reset(&self, contract_id: ContractId) {
+        self.builders.remove_async(&contract_id).await;
+    }
+
+    /// Updates bars for a contract.
+    pub async fn update(
+        &self,
+        contract_id: ContractId,
+        ticks: &TickSet,
+    ) -> Result<(), BarCalculatorError> {
+        let last_sizes = last_sizes_by_time(ticks.sizes());
+
+        for tick in ticks.prices() {
+            if tick.r#type() == TickType::Last
+                && let Some(&size) = last_sizes.get(&tick.time())
+            {
+                let bars = self
+                    .builders
+                    .entry_async(contract_id)
+                    .await
+                    .or_insert_with(|| BarInterval::ALL.into_iter().map(BarBuilder::new).collect())
+                    .get_mut()
+                    .iter_mut()
+                    .map(|builder| builder.update(tick.value(), size, tick.time()))
+                    .collect::<Result<Vec<_>, _>>()?;
+
+                for bar in bars.into_iter().flatten() {
+                    self.bar_store.create(contract_id, &bar).await?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<DateTime<Utc>, u64> {
+    sizes
+        .iter()
+        .filter(|tick| tick.r#type() == TickType::Last)
+        .map(|tick| (tick.time(), tick.value()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{bar::Bar, bar_builder::BarBuilderError};
+    use async_trait::async_trait;
+    use chrono::TimeZone;
+    use mafty::store::StoreError;
+    use rust_decimal::Decimal;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct RecordingBarStore {
+        bars: Mutex<Vec<(ContractId, Bar)>>,
+    }
+
+    impl RecordingBarStore {
+        fn bars(&self) -> Vec<Bar> {
+            self.bars
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, bar)| *bar)
+                .collect()
+        }
+
+        fn contract_bars(&self, contract_id: ContractId) -> Vec<Bar> {
+            self.bars
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(id, _)| *id == contract_id)
+                .map(|(_, bar)| *bar)
+                .collect()
+        }
+    }
+
+    #[async_trait]
+    impl BarStore for RecordingBarStore {
+        async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError> {
+            self.bars.lock().unwrap().push((contract_id, *bar));
+
+            Ok(())
+        }
+
+        async fn latest(
+            &self,
+            _contract_id: ContractId,
+            _interval: BarInterval,
+            _since: Option<DateTime<Utc>>,
+        ) -> Result<Option<Bar>, StoreError> {
+            Ok(None)
+        }
+
+        async fn history(
+            &self,
+            _contract_id: ContractId,
+            _interval: BarInterval,
+            _since: DateTime<Utc>,
+        ) -> Result<Vec<Bar>, StoreError> {
+            Ok(vec![])
+        }
+    }
+
+    fn time(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 5, 21, hour, minute, second)
+            .unwrap()
+    }
+
+    fn last_price(value: i64, time: DateTime<Utc>) -> Tick<Decimal> {
+        Tick::new(TickType::Last, Decimal::new(value, 0), time)
+    }
+
+    fn last_size(value: u64, time: DateTime<Utc>) -> Tick<u64> {
+        Tick::new(TickType::Last, value, time)
+    }
+
+    async fn record(ticks: &TickSet) -> Vec<Bar> {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone());
+
+        calculator.update(ContractId::new(1), ticks).await.unwrap();
+
+        store.bars()
+    }
+
+    #[tokio::test]
+    async fn record_no_bars_within_single_bucket() {
+        assert!(
+            record(&TickSet::new(
+                vec![
+                    last_price(100, time(14, 37, 0)),
+                    last_price(110, time(14, 37, 30)),
+                ],
+                vec![
+                    last_size(5, time(14, 37, 0)),
+                    last_size(3, time(14, 37, 30))
+                ],
+            ))
+            .await
+            .is_empty(),
+        );
+    }
+
+    #[tokio::test]
+    async fn record_bars_for_every_interval() {
+        let bars = record(&TickSet::new(
+            vec![
+                last_price(100, time(14, 59, 0)),
+                last_price(110, time(15, 1, 0)),
+            ],
+            vec![last_size(5, time(14, 59, 0)), last_size(3, time(15, 1, 0))],
+        ))
+        .await;
+
+        let count = |interval| bars.iter().filter(|bar| bar.interval() == interval).count();
+
+        assert_eq!(count(BarInterval::Minute), 2);
+        assert_eq!(count(BarInterval::FiveMinute), 1);
+        assert_eq!(count(BarInterval::FifteenMinute), 1);
+        assert_eq!(count(BarInterval::ThirtyMinute), 1);
+        assert_eq!(count(BarInterval::Hour), 1);
+        assert_eq!(count(BarInterval::Day), 0);
+    }
+
+    #[tokio::test]
+    async fn record_bars_across_updates() {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone());
+
+        calculator
+            .update(
+                ContractId::new(1),
+                &TickSet::new(
+                    vec![last_price(100, time(14, 59, 0))],
+                    vec![last_size(5, time(14, 59, 0))],
+                ),
+            )
+            .await
+            .unwrap();
+        calculator
+            .update(
+                ContractId::new(1),
+                &TickSet::new(
+                    vec![last_price(110, time(15, 1, 0))],
+                    vec![last_size(3, time(15, 1, 0))],
+                ),
+            )
+            .await
+            .unwrap();
+
+        assert!(!store.bars().is_empty());
+    }
+
+    #[tokio::test]
+    async fn record_bars_independently_per_contract() {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone());
+        let ticks = TickSet::new(
+            vec![
+                last_price(100, time(14, 59, 0)),
+                last_price(110, time(15, 1, 0)),
+            ],
+            vec![last_size(5, time(14, 59, 0)), last_size(3, time(15, 1, 0))],
+        );
+
+        calculator.update(ContractId::new(1), &ticks).await.unwrap();
+        calculator.update(ContractId::new(2), &ticks).await.unwrap();
+
+        assert!(!store.contract_bars(ContractId::new(1)).is_empty());
+        assert_eq!(
+            store.contract_bars(ContractId::new(1)),
+            store.contract_bars(ContractId::new(2)),
+        );
+    }
+
+    #[tokio::test]
+    async fn reset_bar_states_of_contract() {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone());
+
+        calculator
+            .update(
+                ContractId::new(1),
+                &TickSet::new(
+                    vec![last_price(100, time(15, 1, 0))],
+                    vec![last_size(5, time(15, 1, 0))],
+                ),
+            )
+            .await
+            .unwrap();
+
+        calculator.reset(ContractId::new(1)).await;
+
+        calculator
+            .update(
+                ContractId::new(1),
+                &TickSet::new(
+                    vec![last_price(100, time(14, 59, 0))],
+                    vec![last_size(5, time(14, 59, 0))],
+                ),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn skip_price_tick_without_matching_size() {
+        assert!(
+            record(&TickSet::new(
+                vec![
+                    last_price(100, time(14, 59, 0)),
+                    last_price(110, time(15, 1, 0)),
+                ],
+                vec![last_size(5, time(14, 59, 0))],
+            ))
+            .await
+            .is_empty(),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_non_last_price_tick() {
+        assert!(
+            record(&TickSet::new(
+                vec![
+                    last_price(100, time(14, 59, 0)),
+                    Tick::new(TickType::Bid, Decimal::new(110, 0), time(15, 1, 0)),
+                ],
+                vec![last_size(5, time(14, 59, 0)), last_size(3, time(15, 1, 0))],
+            ))
+            .await
+            .is_empty(),
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_out_of_order_trade() {
+        let calculator = BarCalculator::new(Arc::new(RecordingBarStore::default()));
+
+        assert_eq!(
+            calculator
+                .update(
+                    ContractId::new(1),
+                    &TickSet::new(
+                        vec![
+                            last_price(100, time(14, 38, 0)),
+                            last_price(110, time(14, 37, 0)),
+                        ],
+                        vec![last_size(5, time(14, 38, 0)), last_size(3, time(14, 37, 0))],
+                    )
+                )
+                .await
+                .unwrap_err(),
+            BarCalculatorError::Builder(BarBuilderError::OutOfOrder(time(14, 37, 0))),
+        );
+    }
+}

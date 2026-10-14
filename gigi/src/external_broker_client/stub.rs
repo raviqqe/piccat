@@ -139,6 +139,11 @@ impl StubExternalBrokerClient {
         self
     }
 
+    /// Queues tick sets to be drained by the next market data subscription.
+    pub async fn enqueue_ticks(&self, ticks: Vec<TickSet>) {
+        self.ticks.lock().await.extend(ticks.into_iter().map(Ok));
+    }
+
     /// Queues an error to surface from the next market data subscription
     /// stream.
     pub fn enqueue_tick_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
