@@ -20,6 +20,8 @@ pub enum ToolInput {
     /// Subscribes to news for a single contract from every provider the
     /// account is entitled to.
     ContractNewsSubscriptionCommand(ContractNewsSubscriptionInput),
+    /// Unsubscribes from news for a contract.
+    ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput),
     /// Searches contracts by a symbol and a currency.
     ContractSearchQuery(ContractSearchInput),
     /// Queries a contract by an ID.
@@ -32,6 +34,8 @@ pub enum ToolInput {
     MarketDataSubscriptionCommand(MarketDataSubscriptionInput),
     /// Lists contracts subscribed to market data.
     MarketDataSubscriptionListQuery,
+    /// Unsubscribes from market data for a contract.
+    MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput),
     /// Queries the latest market depth snapshot for a contract.
     MarketDepthQuery(MarketDepthInput),
     /// Subscribes to market depth updates for a contract.
@@ -77,12 +81,14 @@ impl ToolInput {
             Self::ChatMessageSendCommand(_) => "chat_message_send_command",
             Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
             Self::ContractNewsSubscriptionCommand(_) => "contract_news_subscription_command",
+            Self::ContractNewsUnsubscriptionCommand(_) => "contract_news_unsubscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
             Self::MarketDataSubscriptionListQuery => "market_data_subscription_list_query",
+            Self::MarketDataUnsubscriptionCommand(_) => "market_data_unsubscription_command",
             Self::MarketDepthQuery(_) => "market_depth_query",
             Self::MarketDepthSubscriptionCommand(_) => "market_depth_subscription_command",
             Self::MarketDepthSubscriptionListQuery => "market_depth_subscription_list_query",
@@ -145,6 +151,13 @@ pub struct ContractNewsSubscriptionInput {
     pub contract_id: ContractId,
 }
 
+/// A contract news unsubscription input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct ContractNewsUnsubscriptionInput {
+    /// A contract ID to unsubscribe from news for.
+    pub contract_id: ContractId,
+}
+
 /// A contract search input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct ContractSearchInput {
@@ -185,6 +198,13 @@ pub struct MarketDataInput {
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 pub struct MarketDataSubscriptionInput {
     /// A contract ID to subscribe to market data for.
+    pub contract_id: ContractId,
+}
+
+/// A market data unsubscription input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct MarketDataUnsubscriptionInput {
+    /// A contract ID to unsubscribe from market data for.
     pub contract_id: ContractId,
 }
 
@@ -337,6 +357,13 @@ mod tests {
             .name(),
             "contract_news_subscription_command",
         );
+        assert_eq!(
+            ToolInput::ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "contract_news_unsubscription_command",
+        );
         assert_eq!(ToolInput::PortfolioQuery.name(), "portfolio_query");
         assert_eq!(ToolInput::TotalValueQuery.name(), "total_value_query");
         assert_eq!(
@@ -377,6 +404,13 @@ mod tests {
         assert_eq!(
             ToolInput::MarketDataSubscriptionListQuery.name(),
             "market_data_subscription_list_query",
+        );
+        assert_eq!(
+            ToolInput::MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput {
+                contract_id: ContractId::new(1),
+            })
+            .name(),
+            "market_data_unsubscription_command",
         );
         assert_eq!(
             ToolInput::MarketDepthQuery(MarketDepthInput {

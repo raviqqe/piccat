@@ -173,6 +173,23 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::SubscribeMarketDataResponse {}))
     }
 
+    async fn unsubscribe_market_data(
+        &self,
+        request: Request<proto::UnsubscribeMarketDataRequest>,
+    ) -> Result<Response<proto::UnsubscribeMarketDataResponse>, Status> {
+        self.market_data_provider
+            .unsubscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::UnsubscribeMarketDataResponse {}))
+    }
+
     async fn is_market_depth_subscribed(
         &self,
         request: Request<proto::IsMarketDepthSubscribedRequest>,
@@ -276,6 +293,23 @@ impl proto::broker_service_server::BrokerService for BrokerService {
             .await?;
 
         Ok(Response::new(proto::SubscribeContractNewsResponse {}))
+    }
+
+    async fn unsubscribe_contract_news(
+        &self,
+        request: Request<proto::UnsubscribeContractNewsRequest>,
+    ) -> Result<Response<proto::UnsubscribeContractNewsResponse>, Status> {
+        self.contract_news_provider
+            .unsubscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::UnsubscribeContractNewsResponse {}))
     }
 
     async fn list_contract_news_articles(
@@ -784,6 +818,67 @@ mod tests {
                 1,
             );
         }
+
+        #[tokio::test]
+        async fn report_unsubscribed_after_unsubscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+            service
+                .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                !service
+                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_unsubscribe_without_subscribe() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unsubscription_with_missing_contract_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                        contract_id: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
     }
 
     mod market_depth {
@@ -1044,6 +1139,72 @@ mod tests {
                     .into_inner()
                     .articles
                     .is_empty(),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_contract_news_after_unsubscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_contract_news(Request::new(proto::SubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+            service
+                .unsubscribe_contract_news(Request::new(proto::UnsubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_contract_news_articles(Request::new(
+                        proto::ListContractNewsArticlesRequest {
+                            contract_id: Some(sample_contract_id()),
+                            since: Some(sample_time().try_into().unwrap()),
+                        }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_contract_news_unsubscription_without_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_contract_news(Request::new(
+                        proto::UnsubscribeContractNewsRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_contract_news_unsubscription_with_missing_contract_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_contract_news(Request::new(
+                        proto::UnsubscribeContractNewsRequest { contract_id: None }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
             );
         }
     }

@@ -9,12 +9,13 @@ use crate::{
     memory_store::MemoryStore,
     tool::{
         ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
-        ContractNewsSubscriptionInput, ContractResolutionInput, ContractSearchInput,
-        MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput, MarketDepthInput,
-        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
-        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
-        SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+        ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
+        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
+        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
+        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
+        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
+        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall,
+        ToolError, ToolInput, ToolOutput,
     },
 };
 use alloc::{collections::BTreeMap, sync::Arc};
@@ -152,6 +153,11 @@ impl ToolExecutor {
                     self.subscribe_contract_news(value).await,
                 )
             }
+            ToolInput::ContractNewsUnsubscriptionCommand(value) => {
+                ToolOutput::ContractNewsUnsubscriptionCommand(
+                    self.unsubscribe_contract_news(value).await,
+                )
+            }
             ToolInput::ContractSearchQuery(value) => {
                 ToolOutput::ContractSearchQuery(self.contracts(value).await)
             }
@@ -169,6 +175,11 @@ impl ToolExecutor {
             }
             ToolInput::MarketDataSubscriptionListQuery => {
                 ToolOutput::MarketDataSubscriptionListQuery(self.market_data_subscriptions().await)
+            }
+            ToolInput::MarketDataUnsubscriptionCommand(value) => {
+                ToolOutput::MarketDataUnsubscriptionCommand(
+                    self.unsubscribe_market_data(value).await,
+                )
             }
             ToolInput::MarketDepthQuery(value) => {
                 ToolOutput::MarketDepthQuery(self.market_depth(value).await)
@@ -245,6 +256,19 @@ impl ToolExecutor {
 
         self.broker
             .subscribe_market_data(&[input.contract_id].into())
+            .await?;
+
+        Ok(())
+    }
+
+    async fn unsubscribe_market_data(
+        &self,
+        input: &MarketDataUnsubscriptionInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "unsubscribing from market data");
+
+        self.broker
+            .unsubscribe_market_data(input.contract_id)
             .await?;
 
         Ok(())
@@ -416,6 +440,18 @@ impl ToolExecutor {
         Ok(self
             .broker
             .subscribe_contract_news(input.contract_id)
+            .await?)
+    }
+
+    async fn unsubscribe_contract_news(
+        &self,
+        input: &ContractNewsUnsubscriptionInput,
+    ) -> Result<(), ToolError> {
+        info!(contract_id = %input.contract_id, "unsubscribing from contract news");
+
+        Ok(self
+            .broker
+            .unsubscribe_contract_news(input.contract_id)
             .await?)
     }
 
@@ -744,10 +780,10 @@ mod tests {
         store::turso::create_test_database,
         tool::{
             ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
-            ContractNewsSubscriptionInput, ContractSearchInput, MarketDataHistoryInput,
-            MarketDataSubscriptionInput, MarketDepthSubscriptionInput,
-            MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
-            MemoryRecallInput, NewsArticleInput, OrderResultListInput, tools,
+            ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractSearchInput,
+            MarketDataHistoryInput, MarketDataSubscriptionInput, MarketDataUnsubscriptionInput,
+            MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+            MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderResultListInput, tools,
         },
     };
     use alloc::collections::{BTreeMap, BTreeSet};
@@ -2007,6 +2043,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unsubscribe_from_market_data() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-data-unsubscribe".into(),
+                ToolInput::MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
+            ))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::MarketDataUnsubscriptionCommand(Ok(())),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_market_data_unsubscription_for_unknown_contract() {
+        let executor = create_executor(
+            default_stub().with_subscribed_contracts(Default::default()),
+            default_executor_config(),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-data-unsubscribe".into(),
+                ToolInput::MarketDataUnsubscriptionCommand(MarketDataUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::MarketDataUnsubscriptionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+
+        assert!(error.to_string().contains("not subscribed"));
+    }
+
+    #[tokio::test]
     async fn query_news_articles() {
         let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
         let stub = default_stub().with_news_articles(vec![article]);
@@ -2067,6 +2146,49 @@ mod tests {
             *output.value(),
             ToolOutput::ContractNewsSubscriptionCommand(Ok(())),
         );
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_from_contract_news() {
+        let executor = create_executor(
+            default_stub().with_subscribed_news_contracts([AAPL_ID].into()),
+            default_executor_config(),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-contract-news-unsubscribe".into(),
+                ToolInput::ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
+            ))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::ContractNewsUnsubscriptionCommand(Ok(())),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_contract_news_unsubscription_for_unknown_contract() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-contract-news-unsubscribe".into(),
+                ToolInput::ContractNewsUnsubscriptionCommand(ContractNewsUnsubscriptionInput {
+                    contract_id: AAPL_ID,
+                }),
+            ))
+            .await;
+
+        let ToolOutput::ContractNewsUnsubscriptionCommand(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+
+        assert!(error.to_string().contains("not subscribed"));
     }
 
     #[tokio::test]

@@ -229,6 +229,16 @@ impl BrokerClient for StubBrokerClient {
         Ok(())
     }
 
+    async fn unsubscribe_market_data(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        if self.subscribed_contract_ids.contains(&contract_id) {
+            Ok(())
+        } else {
+            Err(ClientError::Status(Status::not_found(format!(
+                "contract {contract_id} not subscribed"
+            ))))
+        }
+    }
+
     async fn is_market_depth_subscribed(
         &self,
         contract_id: ContractId,
@@ -270,6 +280,16 @@ impl BrokerClient for StubBrokerClient {
 
     async fn subscribe_contract_news(&self, _contract_id: ContractId) -> Result<(), ClientError> {
         Ok(())
+    }
+
+    async fn unsubscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        if self.subscribed_news_contract_ids.contains(&contract_id) {
+            Ok(())
+        } else {
+            Err(ClientError::Status(Status::not_found(format!(
+                "contract {contract_id} news not subscribed"
+            ))))
+        }
     }
 
     async fn contract_news_articles(

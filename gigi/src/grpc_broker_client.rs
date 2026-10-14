@@ -168,6 +168,17 @@ impl BrokerClient for GrpcBrokerClient {
         Ok(())
     }
 
+    async fn unsubscribe_market_data(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .unsubscribe_market_data(proto::UnsubscribeMarketDataRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
     async fn is_market_depth_subscribed(
         &self,
         contract_id: ContractId,
@@ -237,6 +248,17 @@ impl BrokerClient for GrpcBrokerClient {
         self.client
             .clone()
             .subscribe_contract_news(proto::SubscribeContractNewsRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?;
+
+        Ok(())
+    }
+
+    async fn unsubscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .unsubscribe_contract_news(proto::UnsubscribeContractNewsRequest {
                 contract_id: Some(contract_id.into()),
             })
             .await?;
@@ -602,6 +624,41 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_unsubscribe() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+            client
+                .unsubscribe_market_data(ContractId::new(1))
+                .await
+                .unwrap();
+
+            assert!(
+                !client
+                    .is_market_data_subscribed(ContractId::new(1))
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_unsubscription_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .unsubscribe_market_data(ContractId::new(1))
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn report_unsubscribed_before_subscription() {
             assert!(
                 !connect_default()
@@ -738,6 +795,44 @@ mod tests {
                     .unwrap()
                     .is_empty(),
             );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn subscribe_then_unsubscribe_contract_news() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_contract_news(ContractId::new(1))
+                .await
+                .unwrap();
+            client
+                .unsubscribe_contract_news(ContractId::new(1))
+                .await
+                .unwrap();
+
+            let ClientError::Status(status) = client
+                .contract_news_articles(ContractId::new(1), sample_time())
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_contract_news_unsubscription_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .unsubscribe_contract_news(ContractId::new(1))
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
         }
     }
 

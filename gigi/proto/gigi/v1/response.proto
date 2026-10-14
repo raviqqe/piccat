@@ -34,6 +34,8 @@ message ListMarketDataSubscriptionsResponse {
 
 message SubscribeMarketDataResponse {}
 
+message UnsubscribeMarketDataResponse {}
+
 message IsMarketDepthSubscribedResponse {
   bool subscribed = 1;
 }
@@ -51,6 +53,8 @@ message ListNewsArticlesResponse {
 }
 
 message SubscribeContractNewsResponse {}
+
+message UnsubscribeContractNewsResponse {}
 
 message ListContractNewsArticlesResponse {
   repeated NewsArticle articles = 1;
