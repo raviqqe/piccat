@@ -2,7 +2,7 @@ create table if not exists bars (
     contract_id integer not null references contracts (id),
     interval text not null check (interval in (
         '1 minute', '5 minutes', '15 minutes', '30 minutes',
-        '1 hour', '1 day'
+        '1 hour', '4 hours', '1 day'
     )),
     opened_at text not null,
     open text not null,
