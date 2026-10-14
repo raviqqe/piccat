@@ -92,7 +92,7 @@ impl MarketDataProvider {
         }
 
         for subscription in subscriptions.iter().take(limit) {
-            self.start_subscription(subscription.contract_id()).await?;
+            self.start_subscription(subscription).await?;
         }
 
         for subscription in subscriptions.iter().skip(limit) {
@@ -138,33 +138,32 @@ impl MarketDataProvider {
         contract_ids: &BTreeSet<ContractId>,
     ) -> Result<(), MarketDataError> {
         for &contract_id in contract_ids {
-            let time = self.timer.now().await;
-
-            if self.start_subscription(contract_id).await? {
-                self.subscription_store
-                    .create(&Subscription::new(
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        time,
-                    ))
-                    .await?;
-            }
+            self.start_subscription(&Subscription::new(
+                contract_id,
+                SubscriptionKind::MarketData,
+                self.timer.now().await,
+            ))
+            .await?;
         }
 
         Ok(())
     }
 
-    async fn start_subscription(&self, contract_id: ContractId) -> Result<bool, MarketDataError> {
+    async fn start_subscription(&self, subscription: &Subscription) -> Result<(), MarketDataError> {
+        let contract_id = subscription.contract_id();
+
         self.subscriptions
             .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
             .await;
 
         let Entry::Vacant(entry) = self.subscriptions.entry_async(contract_id).await else {
-            return Ok(false);
+            return Ok(());
         };
 
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self.client.subscribe_market_data(&contract).await?;
+
+        self.subscription_store.create(subscription).await?;
 
         let mut occupied = entry.insert_entry(MarketDataSubscription::new());
 
@@ -219,19 +218,19 @@ impl MarketDataProvider {
             }
         })?;
 
-        Ok(true)
+        Ok(())
     }
 
     /// Unsubscribes from updates for a contract.
     pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDataError> {
-        self.subscriptions
-            .remove_async(&contract_id)
-            .await
-            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?;
+        let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
+            return Err(MarketDataError::ContractNotSubscribed(contract_id));
+        };
 
         self.subscription_store
             .delete(contract_id, SubscriptionKind::MarketData)
             .await?;
+        drop(entry.remove());
 
         Ok(())
     }
@@ -1275,6 +1274,111 @@ mod tests {
                     sample_contract().id()
                 )),
             );
+        }
+
+        mod concurrency {
+            use super::*;
+            use crate::subscription_store::{PausedSubscriptionStore, SubscriptionStoreOperation};
+            use tokio::time::timeout;
+
+            async fn create_provider_with_paused_store(
+                operation: SubscriptionStoreOperation,
+            ) -> (Arc<MarketDataProvider>, Arc<PausedSubscriptionStore>) {
+                let database = create_database_with_sample_contract().await;
+                let store = Arc::new(PausedSubscriptionStore::new(
+                    TursoSubscriptionStore::new(database.clone()),
+                    operation,
+                ));
+
+                (
+                    Arc::new(MarketDataProvider::new(
+                        stub_client(),
+                        Arc::new(TursoContractStore::new(database.clone())),
+                        Arc::new(TursoPriceTickStore::new(database.clone())),
+                        Arc::new(TursoSizeTickStore::new(database.clone())),
+                        Arc::new(TursoBarStore::new(database)),
+                        store.clone(),
+                        Arc::new(TransientJobProcessor::new()),
+                        Arc::new(ClockTimer::new()),
+                    )),
+                    store,
+                )
+            }
+
+            #[tokio::test]
+            async fn subscribe_during_unsubscription() {
+                let (provider, store) =
+                    create_provider_with_paused_store(SubscriptionStoreOperation::Delete).await;
+
+                provider
+                    .subscribe(&[sample_contract().id()].into())
+                    .await
+                    .unwrap();
+
+                let unsubscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.unsubscribe(sample_contract().id()).await }
+                });
+                store.wait_pause().await;
+                let mut subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(&[sample_contract().id()].into()).await }
+                });
+
+                assert!(
+                    timeout(Duration::from_millis(50), &mut subscription)
+                        .await
+                        .is_err()
+                );
+
+                store.resume();
+                unsubscription.await.unwrap().unwrap();
+                subscription.await.unwrap().unwrap();
+
+                provider.data(sample_contract().id()).await.unwrap();
+                assert!(
+                    store
+                        .get(sample_contract().id(), SubscriptionKind::MarketData)
+                        .await
+                        .unwrap()
+                        .is_some()
+                );
+            }
+
+            #[tokio::test]
+            async fn unsubscribe_during_subscription() {
+                let (provider, store) =
+                    create_provider_with_paused_store(SubscriptionStoreOperation::Create).await;
+
+                let subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(&[sample_contract().id()].into()).await }
+                });
+                store.wait_pause().await;
+                let mut unsubscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.unsubscribe(sample_contract().id()).await }
+                });
+
+                assert!(
+                    timeout(Duration::from_millis(50), &mut unsubscription)
+                        .await
+                        .is_err()
+                );
+
+                store.resume();
+                subscription.await.unwrap().unwrap();
+                unsubscription.await.unwrap().unwrap();
+
+                assert!(!provider.is_subscribed(sample_contract().id()).await);
+                assert!(
+                    store
+                        .get(sample_contract().id(), SubscriptionKind::MarketData)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+            }
         }
     }
 

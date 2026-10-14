@@ -1,11 +1,15 @@
 //! A subscription store.
 
+#[cfg(test)]
+mod paused;
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(test)]
 mod test;
 mod turso;
 
+#[cfg(test)]
+pub use self::paused::{PausedSubscriptionStore, SubscriptionStoreOperation};
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresSubscriptionStore;
 pub use self::turso::TursoSubscriptionStore;

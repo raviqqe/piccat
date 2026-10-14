@@ -71,7 +71,7 @@ impl MarketDepthProvider {
         }
 
         for subscription in subscriptions.iter().take(limit) {
-            self.start_subscription(subscription.contract_id(), self.timer.now().await)
+            self.start_subscription(subscription, self.timer.now().await)
                 .await?;
         }
 
@@ -116,30 +116,26 @@ impl MarketDepthProvider {
     pub async fn subscribe(&self, contract_id: ContractId) -> Result<(), MarketDepthError> {
         let subscribed_at = self.timer.now().await;
 
-        if self.start_subscription(contract_id, subscribed_at).await? {
-            self.subscription_store
-                .create(&Subscription::new(
-                    contract_id,
-                    SubscriptionKind::MarketDepth,
-                    subscribed_at,
-                ))
-                .await?;
-        }
-
-        Ok(())
+        self.start_subscription(
+            &Subscription::new(contract_id, SubscriptionKind::MarketDepth, subscribed_at),
+            subscribed_at,
+        )
+        .await
     }
 
     async fn start_subscription(
         &self,
-        contract_id: ContractId,
+        subscription: &Subscription,
         time: DateTime<Utc>,
-    ) -> Result<bool, MarketDepthError> {
+    ) -> Result<(), MarketDepthError> {
+        let contract_id = subscription.contract_id();
+
         self.subscriptions
             .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
             .await;
 
         let Entry::Vacant(entry) = self.subscriptions.entry_async(contract_id).await else {
-            return Ok(false);
+            return Ok(());
         };
 
         let contract = self.contract_store.get(contract_id).await?;
@@ -147,6 +143,8 @@ impl MarketDepthProvider {
             .client
             .subscribe_market_depth(&contract, MARKET_DEPTH_LEVELS)
             .await?;
+
+        self.subscription_store.create(subscription).await?;
 
         let mut occupied = entry.insert_entry(MarketDepthSubscription::new(MarketDepth::new(
             vec![],
@@ -197,19 +195,19 @@ impl MarketDepthProvider {
             }
         })?;
 
-        Ok(true)
+        Ok(())
     }
 
     /// Unsubscribes from updates for a contract.
     pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDepthError> {
-        self.subscriptions
-            .remove_async(&contract_id)
-            .await
-            .ok_or(MarketDepthError::ContractNotSubscribed(contract_id))?;
+        let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
+            return Err(MarketDepthError::ContractNotSubscribed(contract_id));
+        };
 
         self.subscription_store
             .delete(contract_id, SubscriptionKind::MarketDepth)
             .await?;
+        drop(entry.remove());
 
         Ok(())
     }
@@ -412,6 +410,104 @@ mod tests {
 
             assert_eq!(client.depth_subscription_count(), 2);
             provider.depth(sample_contract().id()).await.unwrap();
+        }
+
+        mod concurrency {
+            use super::*;
+            use crate::subscription_store::{PausedSubscriptionStore, SubscriptionStoreOperation};
+
+            async fn create_provider_with_paused_store(
+                operation: SubscriptionStoreOperation,
+            ) -> (Arc<MarketDepthProvider>, Arc<PausedSubscriptionStore>) {
+                let database = create_database_with_sample_contract().await;
+                let store = Arc::new(PausedSubscriptionStore::new(
+                    TursoSubscriptionStore::new(database.clone()),
+                    operation,
+                ));
+
+                (
+                    Arc::new(MarketDepthProvider::new(
+                        stub_client(),
+                        Arc::new(TursoContractStore::new(database)),
+                        store.clone(),
+                        Arc::new(TransientJobProcessor::new()),
+                        Arc::new(ClockTimer::new()),
+                    )),
+                    store,
+                )
+            }
+
+            #[tokio::test]
+            async fn subscribe_during_unsubscription() {
+                let (provider, store) =
+                    create_provider_with_paused_store(SubscriptionStoreOperation::Delete).await;
+
+                provider.subscribe(sample_contract().id()).await.unwrap();
+
+                let unsubscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.unsubscribe(sample_contract().id()).await }
+                });
+                store.wait_pause().await;
+                let mut subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(sample_contract().id()).await }
+                });
+
+                assert!(
+                    timeout(Duration::from_millis(50), &mut subscription)
+                        .await
+                        .is_err()
+                );
+
+                store.resume();
+                unsubscription.await.unwrap().unwrap();
+                subscription.await.unwrap().unwrap();
+
+                provider.depth(sample_contract().id()).await.unwrap();
+                assert!(
+                    store
+                        .get(sample_contract().id(), SubscriptionKind::MarketDepth)
+                        .await
+                        .unwrap()
+                        .is_some()
+                );
+            }
+
+            #[tokio::test]
+            async fn unsubscribe_during_subscription() {
+                let (provider, store) =
+                    create_provider_with_paused_store(SubscriptionStoreOperation::Create).await;
+
+                let subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(sample_contract().id()).await }
+                });
+                store.wait_pause().await;
+                let mut unsubscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.unsubscribe(sample_contract().id()).await }
+                });
+
+                assert!(
+                    timeout(Duration::from_millis(50), &mut unsubscription)
+                        .await
+                        .is_err()
+                );
+
+                store.resume();
+                subscription.await.unwrap().unwrap();
+                unsubscription.await.unwrap().unwrap();
+
+                assert!(!provider.is_subscribed(sample_contract().id()).await);
+                assert!(
+                    store
+                        .get(sample_contract().id(), SubscriptionKind::MarketDepth)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+            }
         }
     }
 
