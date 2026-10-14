@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "gigi"
-version = "0.1.121"
+version = "0.1.122"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "hathaway"
-version = "0.1.121"
+version = "0.1.122"
 dependencies = [
  "async-openai",
  "async-trait",
@@ -3087,7 +3087,7 @@ dependencies = [
 
 [[package]]
 name = "mafty"
-version = "0.1.121"
+version = "0.1.122"
 dependencies = [
  "async-trait",
  "aws-config",
