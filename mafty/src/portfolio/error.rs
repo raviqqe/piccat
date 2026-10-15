@@ -1,29 +1,15 @@
 //! A portfolio error.
 
 use crate::ContractId;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use thiserror::Error;
 
 /// A portfolio error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum PortfolioError {
     /// A position currency missing.
+    #[error("currency missing for position: {0}")]
     PositionCurrencyMissing(ContractId),
 }
-
-impl Display for PortfolioError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::PositionCurrencyMissing(contract_id) => {
-                write!(formatter, "currency missing for position: {contract_id}")
-            }
-        }
-    }
-}
-
-impl Error for PortfolioError {}
 
 #[cfg(test)]
 mod tests {

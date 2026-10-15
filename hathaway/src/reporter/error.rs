@@ -1,58 +1,28 @@
 //! A report error.
 
 use crate::{ReportClientError, TotalValueError};
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use gigi::ClientError;
 use mafty::{ContractId, PortfolioError, StoreError};
+use thiserror::Error;
 
 /// A report error.
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum ReportError {
     /// A broker client error.
-    Broker(ClientError),
+    #[error("broker: {0}")]
+    Broker(#[from] ClientError),
     /// A report client error.
-    Client(ReportClientError),
+    #[error("client: {0}")]
+    Client(#[from] ReportClientError),
     /// A contract not found.
+    #[error("contract not found: {0}")]
     ContractNotFound(ContractId),
     /// A portfolio error.
-    Portfolio(PortfolioError),
+    #[error("portfolio: {0}")]
+    Portfolio(#[source] PortfolioError),
     /// A store error.
-    Store(StoreError),
-}
-
-impl Display for ReportError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Broker(error) => write!(formatter, "broker: {error}"),
-            Self::Client(error) => write!(formatter, "client: {error}"),
-            Self::ContractNotFound(id) => write!(formatter, "contract not found: {id}"),
-            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
-            Self::Store(error) => write!(formatter, "store: {error}"),
-        }
-    }
-}
-
-impl Error for ReportError {}
-
-impl From<ClientError> for ReportError {
-    fn from(error: ClientError) -> Self {
-        Self::Broker(error)
-    }
-}
-
-impl From<ReportClientError> for ReportError {
-    fn from(error: ReportClientError) -> Self {
-        Self::Client(error)
-    }
-}
-
-impl From<StoreError> for ReportError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
-    }
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
 }
 
 impl From<TotalValueError> for ReportError {

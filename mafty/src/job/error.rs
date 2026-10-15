@@ -1,39 +1,27 @@
 //! A job error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use thiserror::Error;
 use tokio::{
     sync::mpsc::error::SendError,
     task::{JoinError, JoinHandle},
 };
 
 /// A job error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum JobError {
     /// A job completed unexpectedly.
+    #[error("job completed unexpectedly")]
     Completed,
     /// A job error.
+    #[error("{0}")]
     Job(String),
     /// A join error.
+    #[error("{0}")]
     Join(String),
     /// A channel send failure.
+    #[error("{0}")]
     Send(String),
 }
-
-impl Display for JobError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Completed => write!(formatter, "job completed unexpectedly"),
-            Self::Job(message) | Self::Join(message) | Self::Send(message) => {
-                write!(formatter, "{message}")
-            }
-        }
-    }
-}
-
-impl Error for JobError {}
 
 impl From<JoinError> for JobError {
     fn from(error: JoinError) -> Self {

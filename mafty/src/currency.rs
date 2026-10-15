@@ -1,12 +1,12 @@
 //! A currency.
 
 use core::{
-    error::Error,
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 /// A currency.
 #[derive(
@@ -53,21 +53,12 @@ impl Display for Currency {
 }
 
 /// A currency error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum CurrencyError {
     /// A parse error.
+    #[error("unknown currency: {0}")]
     Parse(String),
 }
-
-impl Display for CurrencyError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Parse(code) => write!(formatter, "unknown currency: {code}"),
-        }
-    }
-}
-
-impl Error for CurrencyError {}
 
 impl FromStr for Currency {
     type Err = CurrencyError;

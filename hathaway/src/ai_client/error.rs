@@ -1,13 +1,12 @@
 //! An AI client error.
 
 use crate::tool::ToolError;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use core::fmt::Display;
+use thiserror::Error;
 
 /// An AI client error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct AiClientError(String);
 
 impl AiClientError {
@@ -16,14 +15,6 @@ impl AiClientError {
         Self(error.to_string())
     }
 }
-
-impl Display for AiClientError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for AiClientError {}
 
 impl From<ToolError> for AiClientError {
     fn from(error: ToolError) -> Self {

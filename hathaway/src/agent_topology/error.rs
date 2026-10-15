@@ -1,22 +1,24 @@
 //! An agent topology error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use thiserror::Error;
 
 /// An agent topology error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum AgentTopologyError {
     /// An invalid agent name.
+    #[error("invalid agent name: {0}")]
     InvalidAgentName(String),
     /// An invalid chat group name.
+    #[error("invalid chat group name: {0}")]
     InvalidChatGroupName(String),
     /// An invalid role name.
+    #[error("invalid role name: {0}")]
     InvalidRoleName(String),
     /// A TOML parse failure.
+    #[error("{0}")]
     Parse(String),
     /// An unknown chat group.
+    #[error("unknown chat group {chat_group} for role {role}")]
     UnknownChatGroup {
         /// A role name.
         role: String,
@@ -24,6 +26,7 @@ pub enum AgentTopologyError {
         chat_group: String,
     },
     /// An unknown role.
+    #[error("unknown role {role} for agent {agent}")]
     UnknownRole {
         /// An agent name.
         agent: String,
@@ -31,6 +34,7 @@ pub enum AgentTopologyError {
         role: String,
     },
     /// An unknown tool.
+    #[error("unknown tool {tool} for role {role}")]
     UnknownTool {
         /// A role name.
         role: String,
@@ -38,30 +42,6 @@ pub enum AgentTopologyError {
         tool: String,
     },
 }
-
-impl Display for AgentTopologyError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::InvalidAgentName(name) => write!(formatter, "invalid agent name: {name}"),
-            Self::InvalidChatGroupName(name) => {
-                write!(formatter, "invalid chat group name: {name}")
-            }
-            Self::InvalidRoleName(name) => write!(formatter, "invalid role name: {name}"),
-            Self::Parse(message) => write!(formatter, "{message}"),
-            Self::UnknownChatGroup { role, chat_group } => {
-                write!(formatter, "unknown chat group {chat_group} for role {role}")
-            }
-            Self::UnknownRole { agent, role } => {
-                write!(formatter, "unknown role {role} for agent {agent}")
-            }
-            Self::UnknownTool { role, tool } => {
-                write!(formatter, "unknown tool {tool} for role {role}")
-            }
-        }
-    }
-}
-
-impl Error for AgentTopologyError {}
 
 impl From<toml::de::Error> for AgentTopologyError {
     fn from(error: toml::de::Error) -> Self {

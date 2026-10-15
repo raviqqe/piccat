@@ -1,40 +1,16 @@
 //! A total value calculator error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use gigi::ClientError;
 use mafty::PortfolioError;
+use thiserror::Error;
 
 /// A total value calculator error.
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum TotalValueError {
     /// A broker client error.
-    Broker(ClientError),
+    #[error("broker: {0}")]
+    Broker(#[from] ClientError),
     /// A portfolio error.
-    Portfolio(PortfolioError),
-}
-
-impl Display for TotalValueError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Broker(error) => write!(formatter, "broker: {error}"),
-            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
-        }
-    }
-}
-
-impl Error for TotalValueError {}
-
-impl From<ClientError> for TotalValueError {
-    fn from(error: ClientError) -> Self {
-        Self::Broker(error)
-    }
-}
-
-impl From<PortfolioError> for TotalValueError {
-    fn from(error: PortfolioError) -> Self {
-        Self::Portfolio(error)
-    }
+    #[error("portfolio: {0}")]
+    Portfolio(#[from] PortfolioError),
 }

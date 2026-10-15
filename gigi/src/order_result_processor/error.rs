@@ -1,60 +1,36 @@
 //! An order result processor error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use mafty::StoreError;
+use thiserror::Error;
 use uuid::Uuid;
 
 /// An order result processor error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum OrderResultProcessorError {
     /// A broker client error.
-    Client(ExternalBrokerClientError),
+    #[error(transparent)]
+    Client(#[from] ExternalBrokerClientError),
     /// A decimal conversion error.
+    #[error("{0}")]
     Decimal(String),
     /// An external order not found.
+    #[error("external order {0} not found")]
     ExternalOrderNotFound(String),
     /// An order not found.
+    #[error("order {0} not found")]
     OrderNotFound(Uuid),
     /// A store error.
-    Store(StoreError),
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
     /// The order result stream from the broker client ended unexpectedly.
+    #[error("order result stream ended")]
     StreamEnded,
-}
-
-impl Error for OrderResultProcessorError {}
-
-impl Display for OrderResultProcessorError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Client(error) => write!(formatter, "{error}"),
-            Self::Decimal(message) => write!(formatter, "{message}"),
-            Self::ExternalOrderNotFound(id) => write!(formatter, "external order {id} not found"),
-            Self::OrderNotFound(id) => write!(formatter, "order {id} not found"),
-            Self::Store(error) => write!(formatter, "store: {error}"),
-            Self::StreamEnded => write!(formatter, "order result stream ended"),
-        }
-    }
-}
-
-impl From<ExternalBrokerClientError> for OrderResultProcessorError {
-    fn from(error: ExternalBrokerClientError) -> Self {
-        Self::Client(error)
-    }
 }
 
 impl From<rust_decimal::Error> for OrderResultProcessorError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::Decimal(error.to_string())
-    }
-}
-
-impl From<StoreError> for OrderResultProcessorError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
     }
 }
 

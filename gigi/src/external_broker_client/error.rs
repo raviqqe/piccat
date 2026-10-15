@@ -2,17 +2,18 @@
 
 use base64::DecodeError;
 use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
+    fmt::Display,
     num::{ParseIntError, TryFromIntError},
 };
 use mafty::{CacheError, CurrencyError, JobError, store::StoreError};
 use pdf_extract::OutputError;
 use rust_decimal::Error as DecimalError;
+use thiserror::Error;
 use tokio::{task::JoinError, time::error::Elapsed};
 
 /// A broker client error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct ExternalBrokerClientError(String);
 
 impl ExternalBrokerClientError {
@@ -21,14 +22,6 @@ impl ExternalBrokerClientError {
         Self(error.to_string())
     }
 }
-
-impl Display for ExternalBrokerClientError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for ExternalBrokerClientError {}
 
 impl From<DecimalError> for ExternalBrokerClientError {
     fn from(error: DecimalError) -> Self {

@@ -1,12 +1,11 @@
 //! A report client error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use core::fmt::Display;
+use thiserror::Error;
 
 /// A report client error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct ReportClientError(String);
 
 impl ReportClientError {
@@ -15,14 +14,6 @@ impl ReportClientError {
         Self(error.to_string())
     }
 }
-
-impl Display for ReportClientError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for ReportClientError {}
 
 #[cfg(test)]
 mod tests {
