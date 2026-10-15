@@ -146,6 +146,7 @@ fn status_name(code: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::meter_provider;
     use core::convert::Infallible;
     use futures::{
         executor::block_on,
@@ -154,7 +155,7 @@ mod tests {
     use http::HeaderValue;
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
-        InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
+        InMemoryMetricExporter,
         data::{AggregatedMetrics, HistogramDataPoint, MetricData, SumDataPoint},
     };
 
@@ -193,15 +194,6 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(&GRPC_STATUS_HEADER, code.to_string().parse().unwrap());
         headers
-    }
-
-    fn meter_provider() -> (SdkMeterProvider, InMemoryMetricExporter) {
-        let exporter = InMemoryMetricExporter::default();
-        let provider = SdkMeterProvider::builder()
-            .with_reader(PeriodicReader::builder(exporter.clone()).build())
-            .build();
-
-        (provider, exporter)
     }
 
     fn served(path: &str, status_code: Option<i64>) -> InMemoryMetricExporter {

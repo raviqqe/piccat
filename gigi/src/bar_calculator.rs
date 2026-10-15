@@ -8,7 +8,12 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use mafty::{ContractId, Tick, TickSet, TickType};
+use opentelemetry::{
+    KeyValue,
+    metrics::{Counter, Histogram, Meter},
+};
 use scc::HashMap;
+use std::time::Instant;
 
 const INTERVALS: [Duration; 7] = [
     Duration::from_mins(1),
@@ -20,17 +25,40 @@ const INTERVALS: [Duration; 7] = [
     Duration::from_hours(24),
 ];
 
+struct Metrics {
+    bars: Counter<u64>,
+    duration: Histogram<f64>,
+}
+
+impl Metrics {
+    fn new(meter: &Meter) -> Self {
+        Self {
+            bars: meter
+                .u64_counter("bars")
+                .with_description("Number of created bars.")
+                .build(),
+            duration: meter
+                .f64_histogram("bar.processing.duration")
+                .with_unit("s")
+                .with_description("Duration of bar processing.")
+                .build(),
+        }
+    }
+}
+
 /// A bar calculator.
 pub struct BarCalculator {
     bar_store: Arc<dyn BarStore + Send + Sync>,
+    metrics: Metrics,
     builders: HashMap<ContractId, Vec<BarBuilder>>,
 }
 
 impl BarCalculator {
     /// Creates a calculator.
-    pub fn new(bar_store: Arc<dyn BarStore + Send + Sync>) -> Self {
+    pub fn new(bar_store: Arc<dyn BarStore + Send + Sync>, meter: &Meter) -> Self {
         Self {
             bar_store,
+            metrics: Metrics::new(meter),
             builders: Default::default(),
         }
     }
@@ -46,6 +74,7 @@ impl BarCalculator {
         contract_id: ContractId,
         ticks: &TickSet,
     ) -> Result<(), BarCalculatorError> {
+        let start = Instant::now();
         let last_sizes = last_sizes_by_time(ticks.sizes());
 
         for tick in ticks.prices() {
@@ -64,9 +93,17 @@ impl BarCalculator {
 
                 for bar in bars.into_iter().flatten() {
                     self.bar_store.create(contract_id, &bar).await?;
+                    self.metrics.bars.add(
+                        1,
+                        &[KeyValue::new("interval", bar.interval().as_secs_f64())],
+                    );
                 }
             }
         }
+
+        self.metrics
+            .duration
+            .record(start.elapsed().as_secs_f64(), &[]);
 
         Ok(())
     }
@@ -83,10 +120,14 @@ fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<DateTime<Utc>, u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bar_builder::BarBuilderError;
+    use crate::{
+        bar_builder::BarBuilderError,
+        test::{counter_value, histogram_count, meter_provider},
+    };
     use async_trait::async_trait;
     use chrono::TimeZone;
     use mafty::{Bar, store::StoreError};
+    use opentelemetry::metrics::MeterProvider;
     use rust_decimal::Decimal;
     use std::sync::Mutex;
 
@@ -158,7 +199,7 @@ mod tests {
 
     async fn record(ticks: &TickSet) -> Vec<Bar> {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
 
         calculator.update(ContractId::new(1), ticks).await.unwrap();
 
@@ -208,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn record_bars_across_updates() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
 
         calculator
             .update(
@@ -237,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn record_bars_independently_per_contract() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
         let ticks = TickSet::new(
             vec![
                 last_price(100, time(14, 59, 0)),
@@ -259,7 +300,7 @@ mod tests {
     #[tokio::test]
     async fn reset_bar_states_of_contract() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
 
         calculator
             .update(
@@ -318,7 +359,10 @@ mod tests {
 
     #[tokio::test]
     async fn reject_out_of_order_trade() {
-        let calculator = BarCalculator::new(Arc::new(RecordingBarStore::default()));
+        let calculator = BarCalculator::new(
+            Arc::new(RecordingBarStore::default()),
+            &opentelemetry::global::meter("gigi"),
+        );
 
         assert_eq!(
             calculator
@@ -336,5 +380,82 @@ mod tests {
                 .unwrap_err(),
             BarCalculatorError::Builder(BarBuilderError::OutOfOrder(time(14, 37, 0))),
         );
+    }
+
+    mod metrics {
+        use super::*;
+
+        #[tokio::test]
+        async fn count_bars_per_interval() {
+            let (provider, exporter) = meter_provider();
+
+            BarCalculator::new(
+                Arc::new(RecordingBarStore::default()),
+                &provider.meter("gigi"),
+            )
+            .update(
+                ContractId::new(1),
+                &TickSet::new(
+                    vec![
+                        last_price(100, time(15, 59, 0)),
+                        last_price(110, time(16, 1, 0)),
+                    ],
+                    vec![last_size(5, time(15, 59, 0)), last_size(3, time(16, 1, 0))],
+                ),
+            )
+            .await
+            .unwrap();
+            provider.force_flush().unwrap();
+
+            for (interval, count) in [
+                (Duration::from_mins(1), Some(2)),
+                (Duration::from_mins(5), Some(1)),
+                (Duration::from_mins(15), Some(1)),
+                (Duration::from_mins(30), Some(1)),
+                (Duration::from_hours(1), Some(1)),
+                (Duration::from_hours(4), Some(1)),
+                (Duration::from_hours(24), None),
+            ] {
+                assert_eq!(
+                    counter_value(
+                        &exporter,
+                        "bars",
+                        &[KeyValue::new("interval", interval.as_secs_f64())],
+                    ),
+                    count,
+                    "{interval:?}",
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn record_processing_duration_per_update() {
+            let (provider, exporter) = meter_provider();
+            let calculator = BarCalculator::new(
+                Arc::new(RecordingBarStore::default()),
+                &provider.meter("gigi"),
+            );
+
+            calculator
+                .update(ContractId::new(1), &TickSet::new(vec![], vec![]))
+                .await
+                .unwrap();
+            calculator
+                .update(
+                    ContractId::new(1),
+                    &TickSet::new(
+                        vec![last_price(100, time(14, 59, 0))],
+                        vec![last_size(5, time(14, 59, 0))],
+                    ),
+                )
+                .await
+                .unwrap();
+            provider.force_flush().unwrap();
+
+            assert_eq!(
+                histogram_count(&exporter, "bar.processing.duration"),
+                Some(2)
+            );
+        }
     }
 }

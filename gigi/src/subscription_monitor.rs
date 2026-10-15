@@ -64,13 +64,13 @@ mod tests {
     use super::*;
     use crate::{
         TursoContractStore, TursoSubscriptionStore, contract_store::ContractStore,
-        store::turso::create_test_database, subscription::Subscription,
+        store::turso::create_test_database, subscription::Subscription, test::meter_provider,
     };
     use chrono::{DateTime, Utc};
     use mafty::{ContractId, ContractValue, Currency, StubTimer};
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
-        InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
+        InMemoryMetricExporter,
         data::{AggregatedMetrics, MetricData},
     };
     use turso::Database;
@@ -79,15 +79,6 @@ mod tests {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
             .unwrap()
             .into()
-    }
-
-    fn meter_provider() -> (SdkMeterProvider, InMemoryMetricExporter) {
-        let exporter = InMemoryMetricExporter::default();
-        let provider = SdkMeterProvider::builder()
-            .with_reader(PeriodicReader::builder(exporter.clone()).build())
-            .build();
-
-        (provider, exporter)
     }
 
     async fn create_contract(contract_store: &TursoContractStore, symbol: &str) -> ContractId {
