@@ -2,7 +2,8 @@ macro_rules! bar_store_tests {
     ($create_stores:expr) => {
         use crate::{bar_store::BarStore, contract_store::ContractStore};
         use chrono::{DateTime, Utc};
-        use mafty::{Bar, BarInterval, ContractId, ContractValue, Currency};
+        use core::time::Duration;
+        use mafty::{Bar, ContractId, ContractValue, Currency};
         use rust_decimal::Decimal;
 
         const fn time(seconds: i64) -> DateTime<Utc> {
@@ -11,7 +12,7 @@ macro_rules! bar_store_tests {
 
         fn bar(opened_at: DateTime<Utc>, close: i64) -> Bar {
             Bar::new(
-                BarInterval::Day,
+                Duration::from_hours(24),
                 opened_at,
                 Decimal::new(100, 0),
                 Decimal::new(110, 0),
@@ -42,7 +43,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &bar(time(1), 150)).await.unwrap();
 
             let latest = store
-                .latest(contract_id, BarInterval::Day, None)
+                .latest(contract_id, Duration::from_hours(24), None)
                 .await
                 .unwrap()
                 .unwrap();
@@ -57,7 +58,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(contract_id, BarInterval::Day, None)
+                    .latest(contract_id, Duration::from_hours(24), None)
                     .await
                     .unwrap()
                     .is_none(),
@@ -75,7 +76,7 @@ macro_rules! bar_store_tests {
 
             assert_eq!(
                 store
-                    .latest(contract_id, BarInterval::Day, None)
+                    .latest(contract_id, Duration::from_hours(24), None)
                     .await
                     .unwrap()
                     .unwrap()
@@ -94,7 +95,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(second, BarInterval::Day, None)
+                    .latest(second, Duration::from_hours(24), None)
                     .await
                     .unwrap()
                     .is_none(),
@@ -110,7 +111,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(contract_id, BarInterval::Hour, None)
+                    .latest(contract_id, Duration::from_hours(1), None)
                     .await
                     .unwrap()
                     .is_none(),
@@ -126,7 +127,7 @@ macro_rules! bar_store_tests {
 
             assert!(
                 store
-                    .latest(contract_id, BarInterval::Day, Some(time(2)))
+                    .latest(contract_id, Duration::from_hours(24), Some(time(2)))
                     .await
                     .unwrap()
                     .is_none(),
@@ -143,7 +144,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &bar(time(3), 300)).await.unwrap();
 
             let history = store
-                .history(contract_id, BarInterval::Day, time(0))
+                .history(contract_id, Duration::from_hours(24), time(0))
                 .await
                 .unwrap();
 
@@ -162,7 +163,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &bar(time(3), 300)).await.unwrap();
 
             let history = store
-                .history(contract_id, BarInterval::Day, time(2))
+                .history(contract_id, Duration::from_hours(24), time(2))
                 .await
                 .unwrap();
 
@@ -180,7 +181,7 @@ macro_rules! bar_store_tests {
             store.create(second, &bar(time(1), 200)).await.unwrap();
 
             let history = store
-                .history(first, BarInterval::Day, time(0))
+                .history(first, Duration::from_hours(24), time(0))
                 .await
                 .unwrap();
 
@@ -198,7 +199,7 @@ macro_rules! bar_store_tests {
                 .create(
                     contract_id,
                     &Bar::new(
-                        BarInterval::Hour,
+                        Duration::from_hours(1),
                         time(1),
                         Decimal::new(100, 0),
                         Decimal::new(110, 0),
@@ -212,18 +213,18 @@ macro_rules! bar_store_tests {
                 .unwrap();
 
             let day = store
-                .history(contract_id, BarInterval::Day, time(0))
+                .history(contract_id, Duration::from_hours(24), time(0))
                 .await
                 .unwrap();
             assert_eq!(day.len(), 1);
-            assert_eq!(day[0].interval(), BarInterval::Day);
+            assert_eq!(day[0].interval(), Duration::from_hours(24));
 
             let hour = store
-                .history(contract_id, BarInterval::Hour, time(0))
+                .history(contract_id, Duration::from_hours(1), time(0))
                 .await
                 .unwrap();
             assert_eq!(hour.len(), 1);
-            assert_eq!(hour[0].interval(), BarInterval::Hour);
+            assert_eq!(hour[0].interval(), Duration::from_hours(1));
         }
 
         #[tokio::test]
@@ -232,7 +233,7 @@ macro_rules! bar_store_tests {
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
             let history = store
-                .history(contract_id, BarInterval::Day, time(0))
+                .history(contract_id, Duration::from_hours(24), time(0))
                 .await
                 .unwrap();
 
@@ -255,7 +256,7 @@ macro_rules! bar_store_tests {
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
             let original = Bar::new(
-                BarInterval::FiveMinute,
+                Duration::from_mins(5),
                 time(1),
                 Decimal::new(12345, 2),
                 Decimal::new(12500, 2),
@@ -267,7 +268,7 @@ macro_rules! bar_store_tests {
             store.create(contract_id, &original).await.unwrap();
 
             let restored = store
-                .latest(contract_id, BarInterval::FiveMinute, None)
+                .latest(contract_id, Duration::from_mins(5), None)
                 .await
                 .unwrap()
                 .unwrap();
@@ -275,11 +276,16 @@ macro_rules! bar_store_tests {
         }
 
         #[tokio::test]
-        async fn round_trip_every_interval() {
+        async fn round_trip_intervals() {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            for interval in BarInterval::ALL {
+            for interval in [
+                Duration::from_secs(1),
+                Duration::from_mins(1),
+                Duration::from_hours(4),
+                Duration::from_hours(24 * 7),
+            ] {
                 let original = Bar::new(
                     interval,
                     time(1),

@@ -2,18 +2,17 @@
 
 use crate::{
     BrokerClient, ClientError,
-    conversion::{
-        DecodeError, decode_completed_order_result, decode_order_result, encode_bar_interval,
-    },
+    conversion::{DecodeError, EncodeError, decode_completed_order_result, decode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
 };
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use core::time::Duration;
 use mafty::{
-    Bar, BarInterval, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
 use tonic::{
     Request, Status,
@@ -354,14 +353,14 @@ impl BrokerClient for GrpcBrokerClient {
     async fn latest_bar(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
     ) -> Result<Option<Bar>, ClientError> {
         Ok(self
             .client
             .clone()
             .get_latest_bar(proto::GetLatestBarRequest {
                 contract_id: Some(contract_id.into()),
-                interval: Some(encode_bar_interval(interval)),
+                interval: Some(interval.try_into().map_err(EncodeError::from)?),
             })
             .await?
             .into_inner()
@@ -373,7 +372,7 @@ impl BrokerClient for GrpcBrokerClient {
     async fn bars(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, ClientError> {
         Ok(self
@@ -381,7 +380,7 @@ impl BrokerClient for GrpcBrokerClient {
             .clone()
             .list_bars(proto::ListBarsRequest {
                 contract_id: Some(contract_id.into()),
-                interval: Some(encode_bar_interval(interval)),
+                interval: Some(interval.try_into().map_err(EncodeError::from)?),
                 since: Some(since.try_into()?),
             })
             .await?
@@ -756,14 +755,14 @@ mod tests {
 
             assert_eq!(
                 client
-                    .latest_bar(ContractId::new(1), BarInterval::Minute)
+                    .latest_bar(ContractId::new(1), Duration::from_mins(1))
                     .await
                     .unwrap(),
                 None,
             );
             assert_eq!(
                 client
-                    .bars(ContractId::new(1), BarInterval::Minute, sample_time())
+                    .bars(ContractId::new(1), Duration::from_mins(1), sample_time())
                     .await
                     .unwrap(),
                 [],
@@ -774,7 +773,7 @@ mod tests {
         async fn fail_latest_bar_query_before_subscription() {
             let ClientError::Status(status) = connect_default()
                 .await
-                .latest_bar(ContractId::new(1), BarInterval::Minute)
+                .latest_bar(ContractId::new(1), Duration::from_mins(1))
                 .await
                 .unwrap_err()
             else {
@@ -788,7 +787,7 @@ mod tests {
         async fn fail_bar_list_query_before_subscription() {
             let ClientError::Status(status) = connect_default()
                 .await
-                .bars(ContractId::new(1), BarInterval::Minute, sample_time())
+                .bars(ContractId::new(1), Duration::from_mins(1), sample_time())
                 .await
                 .unwrap_err()
             else {

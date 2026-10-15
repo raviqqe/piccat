@@ -1,14 +1,14 @@
 //! A bar.
 
-use crate::BarInterval;
 use chrono::{DateTime, Utc};
+use core::time::Duration;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A bar.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Bar {
-    interval: BarInterval,
+    interval: Duration,
     opened_at: DateTime<Utc>,
     open: Decimal,
     high: Decimal,
@@ -22,7 +22,7 @@ impl Bar {
     /// Creates a bar.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
-        interval: BarInterval,
+        interval: Duration,
         opened_at: DateTime<Utc>,
         open: Decimal,
         high: Decimal,
@@ -44,7 +44,7 @@ impl Bar {
     }
 
     /// Returns an interval.
-    pub const fn interval(&self) -> BarInterval {
+    pub const fn interval(&self) -> Duration {
         self.interval
     }
 
@@ -95,7 +95,7 @@ mod tests {
 
     fn sample_bar() -> Bar {
         Bar::new(
-            BarInterval::Day,
+            Duration::from_hours(24),
             sample_time(),
             Decimal::new(15000, 2),
             Decimal::new(15200, 2),
@@ -110,7 +110,7 @@ mod tests {
     fn read_fields() {
         let bar = sample_bar();
 
-        assert_eq!(bar.interval(), BarInterval::Day);
+        assert_eq!(bar.interval(), Duration::from_hours(24));
         assert_eq!(bar.opened_at(), sample_time());
         assert_eq!(bar.open(), Decimal::new(15000, 2));
         assert_eq!(bar.high(), Decimal::new(15200, 2));

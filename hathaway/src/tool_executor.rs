@@ -315,7 +315,7 @@ impl ToolExecutor {
 
         Ok(self
             .broker
-            .latest_bar(input.contract_id, input.interval)
+            .latest_bar(input.contract_id, input.interval.into())
             .await?
             .map(Box::new))
     }
@@ -332,7 +332,7 @@ impl ToolExecutor {
             .broker
             .bars(
                 input.contract_id,
-                input.interval,
+                input.interval.into(),
                 self.since(input.duration).await?,
             )
             .await?)
@@ -1458,7 +1458,7 @@ mod tests {
         use super::*;
         use mafty::BarInterval;
 
-        fn aapl_bar(interval: BarInterval, opened_at: DateTime<Utc>) -> Bar {
+        fn aapl_bar(interval: Duration, opened_at: DateTime<Utc>) -> Bar {
             Bar::new(
                 interval,
                 opened_at,
@@ -1478,9 +1478,9 @@ mod tests {
                 default_stub().with_bars(
                     AAPL_ID,
                     vec![
-                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(2)),
-                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(1)),
-                        aapl_bar(BarInterval::Hour, time),
+                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(2)),
+                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(1)),
+                        aapl_bar(Duration::from_hours(1), time),
                     ],
                 ),
                 default_executor_config(),
@@ -1501,7 +1501,7 @@ mod tests {
             assert_eq!(
                 output.value(),
                 &ToolOutput::LatestBarQuery(Ok(Some(Box::new(aapl_bar(
-                    BarInterval::Minute,
+                    Duration::from_mins(1),
                     time - chrono::Duration::minutes(1),
                 ))))),
             );
@@ -1531,9 +1531,12 @@ mod tests {
                 default_stub().with_bars(
                     AAPL_ID,
                     vec![
-                        aapl_bar(BarInterval::Minute, time - chrono::Duration::hours(2)),
-                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(30)),
-                        aapl_bar(BarInterval::Hour, time - chrono::Duration::minutes(30)),
+                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::hours(2)),
+                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(30)),
+                        aapl_bar(
+                            Duration::from_hours(1),
+                            time - chrono::Duration::minutes(30),
+                        ),
                     ],
                 ),
                 default_executor_config(),
@@ -1556,7 +1559,7 @@ mod tests {
             assert_eq!(
                 output.value(),
                 &ToolOutput::BarListQuery(Ok(vec![aapl_bar(
-                    BarInterval::Minute,
+                    Duration::from_mins(1),
                     time - chrono::Duration::minutes(30),
                 )])),
             );

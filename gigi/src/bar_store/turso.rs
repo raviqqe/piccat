@@ -3,8 +3,9 @@
 use super::BarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use core::time::Duration;
 use mafty::{
-    Bar, BarInterval, ContractId,
+    Bar, ContractId,
     store::{
         StoreError,
         turso::{format_timestamp, integer_column, parse_timestamp, text_column},
@@ -35,7 +36,7 @@ impl BarStore for TursoBarStore {
                  values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 (
                     i64::from(contract_id.value()),
-                    sqlite_modifier(bar.interval()),
+                    format_interval(bar.interval())?,
                     format_timestamp(bar.opened_at()),
                     bar.open().to_string(),
                     bar.high().to_string(),
@@ -53,7 +54,7 @@ impl BarStore for TursoBarStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError> {
         let mut rows = self
@@ -67,7 +68,7 @@ impl BarStore for TursoBarStore {
                  order by opened_at desc limit 1",
                 (
                     i64::from(contract_id.value()),
-                    sqlite_modifier(interval),
+                    format_interval(interval)?,
                     since
                         .map(|time| Value::Text(format_timestamp(time)))
                         .unwrap_or(Value::Null),
@@ -84,7 +85,7 @@ impl BarStore for TursoBarStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, StoreError> {
         let mut rows = self
@@ -97,7 +98,7 @@ impl BarStore for TursoBarStore {
                  order by opened_at",
                 (
                     i64::from(contract_id.value()),
-                    sqlite_modifier(interval),
+                    format_interval(interval)?,
                     format_timestamp(since),
                 ),
             )
@@ -113,7 +114,7 @@ impl BarStore for TursoBarStore {
     }
 }
 
-fn bar_from_row(row: &Row, interval: BarInterval) -> Result<Bar, StoreError> {
+fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
     Ok(Bar::new(
         interval,
         parse_timestamp(&text_column(row, 0)?)?,
@@ -126,16 +127,14 @@ fn bar_from_row(row: &Row, interval: BarInterval) -> Result<Bar, StoreError> {
     ))
 }
 
-const fn sqlite_modifier(interval: BarInterval) -> &'static str {
-    match interval {
-        BarInterval::Minute => "1 minute",
-        BarInterval::FiveMinute => "5 minutes",
-        BarInterval::FifteenMinute => "15 minutes",
-        BarInterval::ThirtyMinute => "30 minutes",
-        BarInterval::Hour => "1 hour",
-        BarInterval::FourHour => "4 hours",
-        BarInterval::Day => "1 day",
+fn format_interval(interval: Duration) -> Result<i64, StoreError> {
+    if interval.subsec_nanos() != 0 {
+        return Err(StoreError::new(format!(
+            "fractional interval: {interval:?}"
+        )));
     }
+
+    Ok(interval.as_secs().try_into()?)
 }
 
 #[cfg(test)]
@@ -152,13 +151,17 @@ mod tests {
     });
 
     #[test]
-    fn map_intervals_to_sqlite_modifiers() {
-        assert_eq!(sqlite_modifier(BarInterval::Minute), "1 minute");
-        assert_eq!(sqlite_modifier(BarInterval::FiveMinute), "5 minutes");
-        assert_eq!(sqlite_modifier(BarInterval::FifteenMinute), "15 minutes");
-        assert_eq!(sqlite_modifier(BarInterval::ThirtyMinute), "30 minutes");
-        assert_eq!(sqlite_modifier(BarInterval::Hour), "1 hour");
-        assert_eq!(sqlite_modifier(BarInterval::FourHour), "4 hours");
-        assert_eq!(sqlite_modifier(BarInterval::Day), "1 day");
+    fn format_interval_in_seconds() {
+        assert_eq!(format_interval(Duration::from_mins(1)).unwrap(), 60);
+    }
+
+    #[test]
+    fn reject_fractional_interval() {
+        assert!(format_interval(Duration::from_millis(1_500)).is_err());
+    }
+
+    #[test]
+    fn reject_out_of_range_interval() {
+        assert!(format_interval(Duration::from_secs(u64::MAX)).is_err());
     }
 }

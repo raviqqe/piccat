@@ -6,8 +6,19 @@ pub use self::error::BarCalculatorError;
 use crate::{bar_builder::BarBuilder, bar_store::BarStore};
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
-use mafty::{BarInterval, ContractId, Tick, TickSet, TickType};
+use core::time::Duration;
+use mafty::{ContractId, Tick, TickSet, TickType};
 use scc::HashMap;
+
+const INTERVALS: [Duration; 7] = [
+    Duration::from_mins(1),
+    Duration::from_mins(5),
+    Duration::from_mins(15),
+    Duration::from_mins(30),
+    Duration::from_hours(1),
+    Duration::from_hours(4),
+    Duration::from_hours(24),
+];
 
 /// A bar calculator.
 pub struct BarCalculator {
@@ -45,7 +56,7 @@ impl BarCalculator {
                     .builders
                     .entry_async(contract_id)
                     .await
-                    .or_insert_with(|| BarInterval::ALL.into_iter().map(BarBuilder::new).collect())
+                    .or_insert_with(|| INTERVALS.into_iter().map(BarBuilder::new).collect())
                     .get_mut()
                     .iter_mut()
                     .map(|builder| builder.update(tick.value(), size, tick.time()))
@@ -116,7 +127,7 @@ mod tests {
         async fn latest(
             &self,
             _contract_id: ContractId,
-            _interval: BarInterval,
+            _interval: Duration,
             _since: Option<DateTime<Utc>>,
         ) -> Result<Option<Bar>, StoreError> {
             Ok(None)
@@ -125,7 +136,7 @@ mod tests {
         async fn history(
             &self,
             _contract_id: ContractId,
-            _interval: BarInterval,
+            _interval: Duration,
             _since: DateTime<Utc>,
         ) -> Result<Vec<Bar>, StoreError> {
             Ok(vec![])
@@ -185,13 +196,13 @@ mod tests {
 
         let count = |interval| bars.iter().filter(|bar| bar.interval() == interval).count();
 
-        assert_eq!(count(BarInterval::Minute), 2);
-        assert_eq!(count(BarInterval::FiveMinute), 1);
-        assert_eq!(count(BarInterval::FifteenMinute), 1);
-        assert_eq!(count(BarInterval::ThirtyMinute), 1);
-        assert_eq!(count(BarInterval::Hour), 1);
-        assert_eq!(count(BarInterval::FourHour), 1);
-        assert_eq!(count(BarInterval::Day), 0);
+        assert_eq!(count(Duration::from_mins(1)), 2);
+        assert_eq!(count(Duration::from_mins(5)), 1);
+        assert_eq!(count(Duration::from_mins(15)), 1);
+        assert_eq!(count(Duration::from_mins(30)), 1);
+        assert_eq!(count(Duration::from_hours(1)), 1);
+        assert_eq!(count(Duration::from_hours(4)), 1);
+        assert_eq!(count(Duration::from_hours(24)), 0);
     }
 
     #[tokio::test]
