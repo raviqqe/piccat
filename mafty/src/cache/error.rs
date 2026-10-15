@@ -1,12 +1,11 @@
 //! A cache error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use core::fmt::Display;
+use thiserror::Error;
 
 /// A cache error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct CacheError(String);
 
 impl CacheError {
@@ -15,14 +14,6 @@ impl CacheError {
         Self(error.to_string())
     }
 }
-
-impl Display for CacheError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for CacheError {}
 
 #[cfg(test)]
 mod tests {

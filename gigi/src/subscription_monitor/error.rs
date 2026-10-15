@@ -1,32 +1,14 @@
 //! A subscription monitor error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use mafty::StoreError;
+use thiserror::Error;
 
 /// A subscription monitor error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum SubscriptionMonitorError {
     /// A store error.
-    Store(StoreError),
-}
-
-impl Error for SubscriptionMonitorError {}
-
-impl Display for SubscriptionMonitorError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Store(error) => write!(formatter, "store: {error}"),
-        }
-    }
-}
-
-impl From<StoreError> for SubscriptionMonitorError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
-    }
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
 }
 
 #[cfg(test)]

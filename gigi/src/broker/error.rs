@@ -1,81 +1,52 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use mafty::{ContractValue, JobError, PortfolioError, StoreError};
+use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
 
 /// A broker error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum BrokerError {
     /// An account not found.
+    #[error("account {0} not found")]
     AccountNotFound(Uuid),
     /// A bar builder error.
-    BarBuilder(BarBuilderError),
+    #[error(transparent)]
+    BarBuilder(#[from] BarBuilderError),
     /// A broker client error.
-    Client(ExternalBrokerClientError),
+    #[error(transparent)]
+    Client(#[from] ExternalBrokerClientError),
     /// A contract not available at the broker.
+    #[error(
+        "contract {} ({}/{}) not available",
+        .0.symbol(),
+        .0.currency(),
+        .0.exchange(),
+    )]
     ContractNotAvailable(ContractValue),
     /// A decimal conversion error.
+    #[error("{0}")]
     Decimal(String),
     /// A job error.
-    Job(JobError),
+    #[error("job: {0}")]
+    Job(#[from] JobError),
     /// A task join error.
+    #[error("join: {0}")]
     Join(String),
     /// An order has already completed.
+    #[error("order {0} already completed")]
     OrderAlreadyCompleted(Uuid),
     /// An order not found.
+    #[error("order {0} not found")]
     OrderNotFound(Uuid),
     /// A portfolio error.
-    Portfolio(PortfolioError),
+    #[error("portfolio: {0}")]
+    Portfolio(#[from] PortfolioError),
     /// A store error.
+    #[error("store: {0}")]
     Store(String),
-}
-
-impl Error for BrokerError {}
-
-impl Display for BrokerError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::AccountNotFound(account) => write!(formatter, "account {account} not found"),
-            Self::BarBuilder(error) => write!(formatter, "{error}"),
-            Self::Client(error) => write!(formatter, "{error}"),
-            Self::ContractNotAvailable(value) => write!(
-                formatter,
-                "contract {} ({}/{}) not available",
-                value.symbol(),
-                value.currency(),
-                value.exchange(),
-            ),
-            Self::Decimal(message) => write!(formatter, "{message}"),
-            Self::Job(error) => write!(formatter, "job: {error}"),
-            Self::Join(message) => write!(formatter, "join: {message}"),
-            Self::OrderAlreadyCompleted(id) => {
-                write!(formatter, "order {id} already completed")
-            }
-            Self::OrderNotFound(id) => {
-                write!(formatter, "order {id} not found")
-            }
-            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
-            Self::Store(message) => write!(formatter, "store: {message}"),
-        }
-    }
-}
-
-impl From<BarBuilderError> for BrokerError {
-    fn from(error: BarBuilderError) -> Self {
-        Self::BarBuilder(error)
-    }
-}
-
-impl From<ExternalBrokerClientError> for BrokerError {
-    fn from(error: ExternalBrokerClientError) -> Self {
-        Self::Client(error)
-    }
 }
 
 impl From<rust_decimal::Error> for BrokerError {
@@ -84,21 +55,9 @@ impl From<rust_decimal::Error> for BrokerError {
     }
 }
 
-impl From<JobError> for BrokerError {
-    fn from(error: JobError) -> Self {
-        Self::Job(error)
-    }
-}
-
 impl From<JoinError> for BrokerError {
     fn from(error: JoinError) -> Self {
         Self::Join(error.to_string())
-    }
-}
-
-impl From<PortfolioError> for BrokerError {
-    fn from(error: PortfolioError) -> Self {
-        Self::Portfolio(error)
     }
 }
 

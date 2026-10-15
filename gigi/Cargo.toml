@@ -37,6 +37,7 @@ sqlx = {
   ],
   optional = true
 }
+thiserror = "2.0.21"
 tokio = {
   version = "1.52.3",
   features = [

@@ -70,22 +70,13 @@ impl Default for PermanentJobProcessor {
 mod tests {
     use super::*;
     use alloc::sync::Arc;
-    use core::{
-        convert::Infallible,
-        fmt::{self, Display, Formatter},
-    };
+    use core::convert::Infallible;
+    use thiserror::Error;
     use tokio::task::yield_now;
 
-    #[derive(Debug)]
+    #[derive(Debug, Error)]
+    #[error("{0}")]
     struct TestError(&'static str);
-
-    impl Display for TestError {
-        fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-            formatter.write_str(self.0)
-        }
-    }
-
-    impl Error for TestError {}
 
     async fn ok_job() -> Result<(), Infallible> {
         Ok(())

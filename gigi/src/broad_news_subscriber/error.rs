@@ -1,43 +1,19 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use mafty::StoreError;
+use thiserror::Error;
 
 /// A broad news subscription error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum BroadNewsSubscriptionError {
     /// An external broker client error.
-    Client(ExternalBrokerClientError),
+    #[error(transparent)]
+    Client(#[from] ExternalBrokerClientError),
     /// A store error.
-    Store(StoreError),
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
     /// A broad tape news stream ended.
+    #[error("news stream ended")]
     StreamEnded,
-}
-
-impl Error for BroadNewsSubscriptionError {}
-
-impl Display for BroadNewsSubscriptionError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Client(error) => write!(formatter, "{error}"),
-            Self::Store(error) => write!(formatter, "store: {error}"),
-            Self::StreamEnded => write!(formatter, "news stream ended"),
-        }
-    }
-}
-
-impl From<ExternalBrokerClientError> for BroadNewsSubscriptionError {
-    fn from(error: ExternalBrokerClientError) -> Self {
-        Self::Client(error)
-    }
-}
-
-impl From<StoreError> for BroadNewsSubscriptionError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
-    }
 }
 
 #[cfg(test)]

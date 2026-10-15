@@ -1,26 +1,27 @@
 //! Error types.
 
 use crate::{AiClientError, TotalValueError, reporter::ReportError};
-use core::{
-    error::Error as StdError,
-    fmt::{self, Display, Formatter},
-};
 use gigi::ClientError;
 use mafty::{CacheError, JobError, PortfolioError, SecretError, StoreError};
 use rust_decimal::Decimal;
 
 /// An error.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// An AI client error.
-    Ai(AiClientError),
+    #[error("AI: {0}")]
+    Ai(#[from] AiClientError),
     /// A broker client error.
-    Broker(ClientError),
+    #[error("broker: {0}")]
+    Broker(#[from] ClientError),
     /// A cache error.
-    Cache(CacheError),
+    #[error("cache: {0}")]
+    Cache(#[from] CacheError),
     /// A decimal error.
-    Decimal(rust_decimal::Error),
+    #[error(transparent)]
+    Decimal(#[from] rust_decimal::Error),
     /// An insufficient cash reserve.
+    #[error("insufficient cash reserve: ratio {ratio}, minimum {min_ratio}")]
     InsufficientCashReserve {
         /// A predicted ratio.
         ratio: Decimal,
@@ -28,12 +29,16 @@ pub enum Error {
         min_ratio: Decimal,
     },
     /// A job failure.
-    Job(JobError),
+    #[error("job: {0}")]
+    Job(#[from] JobError),
     /// Missing market data for a symbol.
+    #[error("missing market data for {0}")]
     MissingMarketData(String),
     /// A portfolio error.
-    Portfolio(PortfolioError),
+    #[error("portfolio: {0}")]
+    Portfolio(#[from] PortfolioError),
     /// A position size exceeding the maximum.
+    #[error("position size exceeded: estimated {ratio}, maximum {max_ratio}")]
     PositionSizeExceeded {
         /// A predicted ratio.
         ratio: Decimal,
@@ -41,6 +46,7 @@ pub enum Error {
         max_ratio: Decimal,
     },
     /// A rationale that is too short.
+    #[error("rationale too short: {length} characters, minimum {min_length}")]
     RationaleTooShort {
         /// An actual length.
         length: usize,
@@ -48,8 +54,10 @@ pub enum Error {
         min_length: usize,
     },
     /// A report error.
-    Report(ReportError),
+    #[error("report: {0}")]
+    Report(#[from] ReportError),
     /// A risk assessment that is too short.
+    #[error("risk assessment too short: {length} characters, minimum {min_length}")]
     RiskAssessmentTooShort {
         /// An actual length.
         length: usize,
@@ -57,117 +65,14 @@ pub enum Error {
         min_length: usize,
     },
     /// A secret store error.
-    Secret(SecretError),
+    #[error("secret: {0}")]
+    Secret(#[from] SecretError),
     /// A trade store error.
-    Store(StoreError),
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
     /// A total value calculation error.
-    TotalValue(TotalValueError),
-}
-
-impl StdError for Error {}
-
-impl Display for Error {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Ai(error) => write!(formatter, "AI: {error}"),
-            Self::Broker(error) => write!(formatter, "broker: {error}"),
-            Self::Cache(error) => write!(formatter, "cache: {error}"),
-            Self::Decimal(error) => write!(formatter, "{error}"),
-            Self::InsufficientCashReserve { ratio, min_ratio } => {
-                write!(
-                    formatter,
-                    "insufficient cash reserve: ratio {ratio}, minimum {min_ratio}"
-                )
-            }
-            Self::Job(error) => write!(formatter, "job: {error}"),
-            Self::MissingMarketData(contract_id) => {
-                write!(formatter, "missing market data for {contract_id}")
-            }
-            Self::Portfolio(error) => write!(formatter, "portfolio: {error}"),
-            Self::PositionSizeExceeded { ratio, max_ratio } => {
-                write!(
-                    formatter,
-                    "position size exceeded: estimated {ratio}, maximum {max_ratio}"
-                )
-            }
-            Self::RationaleTooShort { length, min_length } => {
-                write!(
-                    formatter,
-                    "rationale too short: {length} characters, minimum {min_length}"
-                )
-            }
-            Self::Report(error) => write!(formatter, "report: {error}"),
-            Self::RiskAssessmentTooShort { length, min_length } => {
-                write!(
-                    formatter,
-                    "risk assessment too short: {length} characters, minimum {min_length}"
-                )
-            }
-            Self::Secret(error) => write!(formatter, "secret: {error}"),
-            Self::Store(error) => write!(formatter, "store: {error}"),
-            Self::TotalValue(error) => write!(formatter, "total value: {error}"),
-        }
-    }
-}
-
-impl From<AiClientError> for Error {
-    fn from(error: AiClientError) -> Self {
-        Self::Ai(error)
-    }
-}
-
-impl From<ClientError> for Error {
-    fn from(error: ClientError) -> Self {
-        Self::Broker(error)
-    }
-}
-
-impl From<CacheError> for Error {
-    fn from(error: CacheError) -> Self {
-        Self::Cache(error)
-    }
-}
-
-impl From<rust_decimal::Error> for Error {
-    fn from(error: rust_decimal::Error) -> Self {
-        Self::Decimal(error)
-    }
-}
-
-impl From<JobError> for Error {
-    fn from(error: JobError) -> Self {
-        Self::Job(error)
-    }
-}
-
-impl From<PortfolioError> for Error {
-    fn from(error: PortfolioError) -> Self {
-        Self::Portfolio(error)
-    }
-}
-
-impl From<ReportError> for Error {
-    fn from(error: ReportError) -> Self {
-        Self::Report(error)
-    }
-}
-
-impl From<SecretError> for Error {
-    fn from(error: SecretError) -> Self {
-        Self::Secret(error)
-    }
-}
-
-impl From<StoreError> for Error {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
-    }
-}
-
-impl From<TotalValueError> for Error {
-    fn from(error: TotalValueError) -> Self {
-        Self::TotalValue(error)
-    }
+    #[error("total value: {0}")]
+    TotalValue(#[from] TotalValueError),
 }
 
 #[cfg(test)]

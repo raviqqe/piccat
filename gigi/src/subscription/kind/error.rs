@@ -1,23 +1,11 @@
 //! A market subscription kind error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use thiserror::Error;
 
 /// A market subscription kind error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum SubscriptionKindError {
     /// A parse error.
+    #[error("unknown subscription kind: {0}")]
     Parse(String),
 }
-
-impl Display for SubscriptionKindError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Parse(value) => write!(formatter, "unknown subscription kind: {value}"),
-        }
-    }
-}
-
-impl Error for SubscriptionKindError {}

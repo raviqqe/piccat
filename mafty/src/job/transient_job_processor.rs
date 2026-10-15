@@ -69,23 +69,13 @@ impl Default for TransientJobProcessor {
 mod tests {
     use super::*;
     use alloc::sync::Arc;
-    use core::{
-        convert::Infallible,
-        fmt::{self, Display, Formatter},
-        time::Duration,
-    };
+    use core::{convert::Infallible, time::Duration};
+    use thiserror::Error;
     use tokio::{task::yield_now, time::timeout};
 
-    #[derive(Debug)]
+    #[derive(Debug, Error)]
+    #[error("{0}")]
     struct TestError(&'static str);
-
-    impl Display for TestError {
-        fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-            formatter.write_str(self.0)
-        }
-    }
-
-    impl Error for TestError {}
 
     async fn ok_job() -> Result<(), Infallible> {
         Ok(())

@@ -4,14 +4,12 @@ use crate::{
     broker_kind::BrokerKindError, currency::CurrencyError, tick_type::TickTypeError,
     time_in_force::TimeInForceError,
 };
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-    num::TryFromIntError,
-};
+use core::{fmt::Display, num::TryFromIntError};
+use thiserror::Error;
 
 /// A store error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct StoreError(String);
 
 impl StoreError {
@@ -20,14 +18,6 @@ impl StoreError {
         Self(error.to_string())
     }
 }
-
-impl Display for StoreError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for StoreError {}
 
 #[cfg(feature = "postgres")]
 impl From<sqlx::Error> for StoreError {

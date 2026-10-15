@@ -1,65 +1,33 @@
 //! A contract news provider error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use mafty::{ContractId, JobError, StoreError};
+use thiserror::Error;
 use tokio::task::JoinError;
 
 /// A contract news provider error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum ContractNewsError {
     /// A broker client error.
-    Client(ExternalBrokerClientError),
+    #[error(transparent)]
+    Client(#[from] ExternalBrokerClientError),
     /// A contract not subscribed.
+    #[error("contract {0} news not subscribed")]
     ContractNotSubscribed(ContractId),
     /// A job error.
-    Job(JobError),
+    #[error("job: {0}")]
+    Job(#[from] JobError),
     /// A task join error.
+    #[error("join: {0}")]
     Join(String),
     /// A store error.
-    Store(StoreError),
-}
-
-impl Error for ContractNewsError {}
-
-impl Display for ContractNewsError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Client(error) => write!(formatter, "{error}"),
-            Self::ContractNotSubscribed(contract_id) => {
-                write!(formatter, "contract {contract_id} news not subscribed")
-            }
-            Self::Job(error) => write!(formatter, "job: {error}"),
-            Self::Join(message) => write!(formatter, "join: {message}"),
-            Self::Store(error) => write!(formatter, "store: {error}"),
-        }
-    }
-}
-
-impl From<ExternalBrokerClientError> for ContractNewsError {
-    fn from(error: ExternalBrokerClientError) -> Self {
-        Self::Client(error)
-    }
-}
-
-impl From<JobError> for ContractNewsError {
-    fn from(error: JobError) -> Self {
-        Self::Job(error)
-    }
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
 }
 
 impl From<JoinError> for ContractNewsError {
     fn from(error: JoinError) -> Self {
         Self::Join(error.to_string())
-    }
-}
-
-impl From<StoreError> for ContractNewsError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
     }
 }
 

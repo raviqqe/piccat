@@ -24,13 +24,7 @@ use alloc::{
 };
 use async_trait::async_trait;
 use chrono::Utc;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-    iter::once,
-    pin::Pin,
-    time::Duration,
-};
+use core::{iter::once, pin::Pin, time::Duration};
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client,
@@ -49,6 +43,7 @@ use mafty::{
 };
 use rust_decimal::Decimal;
 use serde_json::json;
+use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -297,22 +292,11 @@ fn parse_realtime_volume_vwap(value: &str) -> Result<Option<Decimal>, ExternalBr
     })
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Error, PartialEq)]
 pub enum TickTypeError {
+    #[error("unsupported tick type: {0:?}")]
     Unsupported(TickType),
 }
-
-impl Display for TickTypeError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Unsupported(tick_type) => {
-                write!(formatter, "unsupported tick type: {tick_type:?}")
-            }
-        }
-    }
-}
-
-impl Error for TickTypeError {}
 
 fn decode_currency(currency: &ibapi::contracts::Currency) -> Result<Currency, CurrencyError> {
     currency.to_string().parse()

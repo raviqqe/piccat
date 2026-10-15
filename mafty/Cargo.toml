@@ -68,6 +68,7 @@ sqlx = {
   ],
   optional = true
 }
+thiserror = "2.0.21"
 tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = { version = "0.1.44", features = ["valuable"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }

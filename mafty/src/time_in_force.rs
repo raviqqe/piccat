@@ -1,12 +1,12 @@
 //! A time in force.
 
 use core::{
-    error::Error,
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 /// A time in force.
 ///
@@ -36,21 +36,12 @@ impl Display for TimeInForce {
 }
 
 /// A time in force error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum TimeInForceError {
     /// A parse error.
+    #[error("unknown time in force: {0}")]
     Parse(String),
 }
-
-impl Display for TimeInForceError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Parse(value) => write!(formatter, "unknown time in force: {value}"),
-        }
-    }
-}
-
-impl Error for TimeInForceError {}
 
 impl FromStr for TimeInForce {
     type Err = TimeInForceError;

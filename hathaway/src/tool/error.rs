@@ -1,68 +1,56 @@
 //! A tool error.
 
 use crate::TotalValueError;
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
 use gigi::ClientError;
 use mafty::{JobError, store::StoreError};
 use serde::Serialize;
+use thiserror::Error;
 use uuid::Uuid;
 
 /// A tool error.
 #[cfg_attr(test, derive(Clone))]
-#[derive(Debug, Eq, PartialEq, Serialize)]
+#[derive(Debug, Eq, Error, PartialEq, Serialize)]
 pub enum ToolError {
     /// A broker error.
+    #[error("{0}")]
     Broker(String),
     /// A decimal error.
+    #[error("{0}")]
     Decimal(String),
     /// A disallowed chat group.
+    #[error("disallowed chat group: {0}")]
     DisallowedChatGroup(Uuid),
     /// A disallowed tool.
+    #[error("disallowed tool: {0}")]
     DisallowedTool(String),
     /// A tool execution error.
+    #[error("{0}")]
     Execution(String),
     /// A job error.
+    #[error("{0}")]
     Job(String),
     /// A JSON deserialization error.
+    #[error("{0}")]
     Json(String),
     /// A look-back duration overflowed when subtracted from the current time.
+    #[error("look-back duration overflow")]
     LookBackOverflow,
     /// An out-of-range value error.
+    #[error("{0}")]
     OutOfRange(String),
     /// A store error.
+    #[error("{0}")]
     Store(String),
     /// A total value calculation error.
+    #[error("{0}")]
     TotalValue(String),
     /// An unknown order.
+    #[error("unknown order: {0}")]
     UnknownOrder(Uuid),
     /// An unknown tool.
+    #[error("unknown tool: {0}")]
     UnknownTool(String),
 }
-
-impl Display for ToolError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Broker(message)
-            | Self::Decimal(message)
-            | Self::Execution(message)
-            | Self::Job(message)
-            | Self::Json(message)
-            | Self::OutOfRange(message)
-            | Self::Store(message)
-            | Self::TotalValue(message) => write!(formatter, "{message}"),
-            Self::DisallowedChatGroup(id) => write!(formatter, "disallowed chat group: {id}"),
-            Self::DisallowedTool(name) => write!(formatter, "disallowed tool: {name}"),
-            Self::LookBackOverflow => write!(formatter, "look-back duration overflow"),
-            Self::UnknownOrder(id) => write!(formatter, "unknown order: {id}"),
-            Self::UnknownTool(name) => write!(formatter, "unknown tool: {name}"),
-        }
-    }
-}
-
-impl Error for ToolError {}
 
 impl From<ClientError> for ToolError {
     fn from(error: ClientError) -> Self {

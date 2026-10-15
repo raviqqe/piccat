@@ -1,12 +1,11 @@
 //! A secret store error.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-};
+use core::fmt::Display;
+use thiserror::Error;
 
 /// A secret store error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
+#[error("{0}")]
 pub struct SecretError(String);
 
 impl SecretError {
@@ -15,14 +14,6 @@ impl SecretError {
         Self(error.to_string())
     }
 }
-
-impl Display for SecretError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl Error for SecretError {}
 
 #[cfg(test)]
 mod tests {

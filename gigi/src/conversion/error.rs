@@ -1,47 +1,35 @@
 //! Conversion errors.
 
-use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
-    num::TryFromIntError,
-};
+use core::num::TryFromIntError;
 use prost::UnknownEnumValue;
 use prost_types::DurationError;
+use thiserror::Error;
 
 /// A decode error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum DecodeError {
     /// A missing field.
+    #[error("missing field: {0}")]
     MissingField(&'static str),
     /// An invalid decimal.
+    #[error("invalid decimal: {0}")]
     InvalidDecimal(String),
     /// An invalid duration.
+    #[error("invalid duration: {0}")]
     InvalidDuration(String),
     /// An invalid timestamp.
+    #[error("invalid timestamp: {0}")]
     InvalidTimestamp(String),
     /// An invalid UUID.
+    #[error("invalid uuid: {0}")]
     InvalidUuid(String),
     /// An integer overflow.
-    Overflow(TryFromIntError),
+    #[error("integer overflow: {0}")]
+    Overflow(#[from] TryFromIntError),
     /// An unknown enum tag.
+    #[error("unknown enum tag: {0}")]
     UnknownEnum(i32),
 }
-
-impl Display for DecodeError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::MissingField(name) => write!(formatter, "missing field: {name}"),
-            Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
-            Self::InvalidDuration(value) => write!(formatter, "invalid duration: {value}"),
-            Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
-            Self::InvalidUuid(value) => write!(formatter, "invalid uuid: {value}"),
-            Self::Overflow(error) => write!(formatter, "integer overflow: {error}"),
-            Self::UnknownEnum(tag) => write!(formatter, "unknown enum tag: {tag}"),
-        }
-    }
-}
-
-impl Error for DecodeError {}
 
 impl From<rust_decimal::Error> for DecodeError {
     fn from(error: rust_decimal::Error) -> Self {
@@ -52,12 +40,6 @@ impl From<rust_decimal::Error> for DecodeError {
 impl From<DurationError> for DecodeError {
     fn from(error: DurationError) -> Self {
         Self::InvalidDuration(error.to_string())
-    }
-}
-
-impl From<TryFromIntError> for DecodeError {
-    fn from(error: TryFromIntError) -> Self {
-        Self::Overflow(error)
     }
 }
 
@@ -80,30 +62,21 @@ impl From<DecodeError> for tonic::Status {
 }
 
 /// An encode error.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum EncodeError {
     /// An invalid decimal.
+    #[error("invalid decimal: {0}")]
     InvalidDecimal(String),
     /// An invalid duration.
+    #[error("invalid duration: {0}")]
     InvalidDuration(String),
     /// An invalid timestamp.
+    #[error("invalid timestamp: {0}")]
     InvalidTimestamp(String),
     /// An integer overflow.
-    Overflow(TryFromIntError),
+    #[error("integer overflow: {0}")]
+    Overflow(#[from] TryFromIntError),
 }
-
-impl Display for EncodeError {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
-            Self::InvalidDuration(value) => write!(formatter, "invalid duration: {value}"),
-            Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
-            Self::Overflow(error) => write!(formatter, "integer overflow: {error}"),
-        }
-    }
-}
-
-impl Error for EncodeError {}
 
 impl From<rust_decimal::Error> for EncodeError {
     fn from(error: rust_decimal::Error) -> Self {
@@ -114,12 +87,6 @@ impl From<rust_decimal::Error> for EncodeError {
 impl From<DurationError> for EncodeError {
     fn from(error: DurationError) -> Self {
         Self::InvalidDuration(error.to_string())
-    }
-}
-
-impl From<TryFromIntError> for EncodeError {
-    fn from(error: TryFromIntError) -> Self {
-        Self::Overflow(error)
     }
 }
 
