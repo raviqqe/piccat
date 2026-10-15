@@ -7,6 +7,7 @@ pub use self::error::MarketDataError;
 use self::subscription::MarketDataSubscription;
 use crate::{
     bar_calculator::BarCalculator,
+    bar_store::BarStore,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     price_tick_store::PriceTickStore,
@@ -18,7 +19,7 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use mafty::{
-    Contract, ContractId, MarketData, MarketDataHistory, Tick, TickType, Timer,
+    Bar, BarInterval, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickType, Timer,
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
@@ -34,6 +35,7 @@ pub struct MarketDataProvider {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+    bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
     subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
@@ -49,6 +51,7 @@ impl MarketDataProvider {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
         size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+        bar_store: Arc<dyn BarStore + Send + Sync>,
         bar_calculator: Arc<BarCalculator>,
         subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
@@ -59,6 +62,7 @@ impl MarketDataProvider {
             contract_store,
             price_tick_store,
             size_tick_store,
+            bar_store,
             bar_calculator,
             subscription_store,
             transient_job_processor,
@@ -275,6 +279,46 @@ impl MarketDataProvider {
         ))
     }
 
+    /// Returns the latest bar for a contract.
+    pub async fn latest_bar(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+    ) -> Result<Option<Bar>, MarketDataError> {
+        Ok(self
+            .bar_store
+            .latest(
+                contract_id,
+                interval,
+                Some(
+                    self.subscription(contract_id)
+                        .await?
+                        .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?,
+                ),
+            )
+            .await?)
+    }
+
+    /// Returns bars for a contract.
+    pub async fn bars(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Bar>, MarketDataError> {
+        Ok(self
+            .bar_store
+            .history(
+                contract_id,
+                interval,
+                self.subscription(contract_id)
+                    .await?
+                    .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?
+                    .max(since),
+            )
+            .await?)
+    }
+
     async fn subscription(
         &self,
         contract_id: ContractId,
@@ -348,8 +392,8 @@ mod tests {
     use super::*;
     use crate::{
         TursoBarStore, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
-        TursoSubscriptionStore, bar_interval::BarInterval, bar_store::BarStore,
-        external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
+        TursoSubscriptionStore, external_broker_client::StubExternalBrokerClient,
+        store::turso::create_test_database,
     };
     use chrono::SubsecRound;
     use core::time::Duration;
@@ -389,6 +433,19 @@ mod tests {
         ]
     }
 
+    fn sample_bar(interval: BarInterval, opened_at: DateTime<Utc>) -> Bar {
+        Bar::new(
+            interval,
+            opened_at,
+            Decimal::new(14900, 2),
+            Decimal::new(15200, 2),
+            Decimal::new(14850, 2),
+            Decimal::new(15100, 2),
+            1_000,
+            10,
+        )
+    }
+
     fn stub_client() -> Arc<StubExternalBrokerClient> {
         Arc::new(StubExternalBrokerClient::new(
             Default::default(),
@@ -422,6 +479,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
                 database.clone(),
             )))),
@@ -451,6 +509,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_tick_store.clone(),
             size_tick_store.clone(),
+            Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
                 database.clone(),
             )))),
@@ -460,6 +519,29 @@ mod tests {
         );
 
         (provider, client, price_tick_store, size_tick_store)
+    }
+
+    async fn create_provider_with_tick_sets(
+        database: Database,
+        tick_sets: Vec<TickSet>,
+    ) -> (MarketDataProvider, Arc<TursoBarStore>) {
+        let bar_store = Arc::new(TursoBarStore::new(database.clone()));
+        let provider = MarketDataProvider::new(
+            Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                tick_sets,
+            )),
+            Arc::new(TursoContractStore::new(database.clone())),
+            Arc::new(TursoPriceTickStore::new(database.clone())),
+            Arc::new(TursoSizeTickStore::new(database.clone())),
+            bar_store.clone(),
+            Arc::new(BarCalculator::new(bar_store.clone())),
+            Arc::new(TursoSubscriptionStore::new(database)),
+            Arc::new(TransientJobProcessor::new()),
+            Arc::new(ClockTimer::new()),
+        );
+        (provider, bar_store)
     }
 
     async fn populate_ticks(
@@ -730,6 +812,7 @@ mod tests {
                 Arc::new(TursoContractStore::new(database.clone())),
                 price_tick_store.clone(),
                 size_tick_store.clone(),
+                Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
                     database.clone(),
                 )))),
@@ -1079,6 +1162,253 @@ mod tests {
         }
     }
 
+    mod latest_bar {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_latest_bar_recorded_after_subscription() {
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+            let time = Utc::now().trunc_subsecs(0);
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for bar in [
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+                sample_bar(BarInterval::Hour, time + chrono::Duration::minutes(3)),
+            ] {
+                bar_store
+                    .create(sample_contract().id(), &bar)
+                    .await
+                    .unwrap();
+            }
+
+            assert_eq!(
+                provider
+                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .await
+                    .unwrap(),
+                Some(sample_bar(
+                    BarInterval::Minute,
+                    time + chrono::Duration::minutes(2),
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_nothing_without_bars() {
+            let (provider, _) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                provider
+                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .await
+                    .unwrap(),
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_bar_opened_before_subscription() {
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+
+            bar_store
+                .create(
+                    sample_contract().id(),
+                    &sample_bar(BarInterval::Minute, sample_time()),
+                )
+                .await
+                .unwrap();
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                provider
+                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .await
+                    .unwrap(),
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_for_unsubscribed_contract() {
+            let (provider, _) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+
+            assert_eq!(
+                provider
+                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+    }
+
+    mod bars {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_bars_recorded_after_subscription() {
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+            let time = Utc::now().trunc_subsecs(0);
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for bar in [
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
+                sample_bar(BarInterval::Hour, time + chrono::Duration::minutes(1)),
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+            ] {
+                bar_store
+                    .create(sample_contract().id(), &bar)
+                    .await
+                    .unwrap();
+            }
+
+            assert_eq!(
+                provider
+                    .bars(
+                        sample_contract().id(),
+                        BarInterval::Minute,
+                        DateTime::<Utc>::MIN_UTC,
+                    )
+                    .await
+                    .unwrap(),
+                [
+                    sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
+                    sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_bars_opened_before_subscription() {
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+
+            bar_store
+                .create(
+                    sample_contract().id(),
+                    &sample_bar(BarInterval::Minute, sample_time()),
+                )
+                .await
+                .unwrap();
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                provider
+                    .bars(
+                        sample_contract().id(),
+                        BarInterval::Minute,
+                        DateTime::<Utc>::MIN_UTC,
+                    )
+                    .await
+                    .unwrap(),
+                [],
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_bars_before_caller_provided_since() {
+            let (provider, bar_store) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+            let time = Utc::now().trunc_subsecs(0);
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for bar in [
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
+                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+            ] {
+                bar_store
+                    .create(sample_contract().id(), &bar)
+                    .await
+                    .unwrap();
+            }
+
+            assert_eq!(
+                provider
+                    .bars(
+                        sample_contract().id(),
+                        BarInterval::Minute,
+                        time + chrono::Duration::minutes(2),
+                    )
+                    .await
+                    .unwrap(),
+                [sample_bar(
+                    BarInterval::Minute,
+                    time + chrono::Duration::minutes(2),
+                )],
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_for_unsubscribed_contract() {
+            let (provider, _) = create_provider_with_tick_sets(
+                create_database_with_sample_contract().await,
+                vec![],
+            )
+            .await;
+
+            assert_eq!(
+                provider
+                    .bars(
+                        sample_contract().id(),
+                        BarInterval::Minute,
+                        DateTime::<Utc>::MIN_UTC,
+                    )
+                    .await,
+                Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+    }
+
     #[tokio::test]
     async fn subscribe_persists_ticks() {
         let database = create_database_with_sample_contract().await;
@@ -1103,6 +1433,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             price_store.clone(),
             size_store.clone(),
+            Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
                 database.clone(),
             )))),
@@ -1278,6 +1609,7 @@ mod tests {
                         Arc::new(TursoContractStore::new(database.clone())),
                         Arc::new(TursoPriceTickStore::new(database.clone())),
                         Arc::new(TursoSizeTickStore::new(database.clone())),
+                        Arc::new(TursoBarStore::new(database.clone())),
                         Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(database)))),
                         store.clone(),
                         Arc::new(TransientJobProcessor::new()),
@@ -1449,28 +1781,6 @@ mod tests {
             Tick::new(TickType::Last, size, time)
         }
 
-        async fn create_provider_with_tick_sets(
-            database: Database,
-            tick_sets: Vec<TickSet>,
-        ) -> (MarketDataProvider, Arc<TursoBarStore>) {
-            let bar_store = Arc::new(TursoBarStore::new(database.clone()));
-            let provider = MarketDataProvider::new(
-                Arc::new(StubExternalBrokerClient::new(
-                    Default::default(),
-                    Default::default(),
-                    tick_sets,
-                )),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(BarCalculator::new(bar_store.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-                Arc::new(TransientJobProcessor::new()),
-                Arc::new(ClockTimer::new()),
-            );
-            (provider, bar_store)
-        }
-
         #[tokio::test]
         async fn persist_bar_on_bucket_rollover() {
             let database = create_database_with_sample_contract().await;
@@ -1638,6 +1948,7 @@ mod tests {
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
+                bar_store.clone(),
                 Arc::new(BarCalculator::new(bar_store.clone())),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),

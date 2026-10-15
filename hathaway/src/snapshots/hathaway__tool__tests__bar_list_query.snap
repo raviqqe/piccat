@@ -1,0 +1,98 @@
+---
+source: hathaway/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$defs": {
+    "BarInterval": {
+      "description": "A bar interval.",
+      "oneOf": [
+        {
+          "const": "minute",
+          "description": "A one-minute bar.",
+          "type": "string"
+        },
+        {
+          "const": "five_minute",
+          "description": "A five-minute bar.",
+          "type": "string"
+        },
+        {
+          "const": "fifteen_minute",
+          "description": "A fifteen-minute bar.",
+          "type": "string"
+        },
+        {
+          "const": "thirty_minute",
+          "description": "A thirty-minute bar.",
+          "type": "string"
+        },
+        {
+          "const": "hour",
+          "description": "A one-hour bar.",
+          "type": "string"
+        },
+        {
+          "const": "four_hour",
+          "description": "A four-hour bar.",
+          "type": "string"
+        },
+        {
+          "const": "day",
+          "description": "A one-day bar.",
+          "type": "string"
+        }
+      ]
+    },
+    "ContractId": {
+      "description": "A contract ID.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Duration": {
+      "additionalProperties": false,
+      "properties": {
+        "nanos": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "secs",
+        "nanos"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A bar list input.",
+  "properties": {
+    "contract_id": {
+      "$ref": "#/$defs/ContractId",
+      "description": "A contract ID to fetch bars for."
+    },
+    "duration": {
+      "$ref": "#/$defs/Duration",
+      "description": "A look-back window measured from the current time."
+    },
+    "interval": {
+      "$ref": "#/$defs/BarInterval",
+      "description": "A bar interval."
+    }
+  },
+  "required": [
+    "contract_id",
+    "interval",
+    "duration"
+  ],
+  "title": "BarListInput",
+  "type": "object"
+}

@@ -29,6 +29,8 @@ const COMMON_TOOLS: &[&str] = &[
 ];
 
 const MARKET_DATA_TOOLS: &[&str] = &[
+    "bar_list_query",
+    "latest_bar_query",
     "market_data_history_query",
     "market_data_query",
     "market_data_subscription_command",

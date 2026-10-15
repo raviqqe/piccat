@@ -1,10 +1,8 @@
 macro_rules! bar_store_tests {
     ($create_stores:expr) => {
-        use crate::{
-            bar::Bar, bar_interval::BarInterval, bar_store::BarStore, contract_store::ContractStore,
-        };
+        use crate::{bar_store::BarStore, contract_store::ContractStore};
         use chrono::{DateTime, Utc};
-        use mafty::{ContractId, ContractValue, Currency};
+        use mafty::{Bar, BarInterval, ContractId, ContractValue, Currency};
         use rust_decimal::Decimal;
 
         const fn time(seconds: i64) -> DateTime<Utc> {

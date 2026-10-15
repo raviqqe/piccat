@@ -1,6 +1,9 @@
-use super::{DecodeError, EncodeError, common::decode_tick_type};
+use super::{
+    DecodeError, EncodeError,
+    common::{decode_bar_interval, decode_tick_type, encode_bar_interval},
+};
 use crate::proto;
-use mafty::{MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
+use mafty::{Bar, MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
 
 impl TryFrom<Tick<Decimal>> for proto::PriceTick {
@@ -190,6 +193,59 @@ impl TryFrom<proto::MarketDataHistory> for MarketDataHistory {
                 .into_iter()
                 .map(Tick::<u64>::try_from)
                 .collect::<Result<_, _>>()?,
+        ))
+    }
+}
+
+impl TryFrom<Bar> for proto::Bar {
+    type Error = EncodeError;
+
+    fn try_from(bar: Bar) -> Result<Self, Self::Error> {
+        Ok(Self {
+            interval: Some(encode_bar_interval(bar.interval())),
+            opened_at: Some(bar.opened_at().try_into()?),
+            open: Some(bar.open().try_into()?),
+            high: Some(bar.high().try_into()?),
+            low: Some(bar.low().try_into()?),
+            close: Some(bar.close().try_into()?),
+            volume: bar.volume(),
+            trade_count: bar.trade_count(),
+        })
+    }
+}
+
+impl TryFrom<proto::Bar> for Bar {
+    type Error = DecodeError;
+
+    fn try_from(message: proto::Bar) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            decode_bar_interval(
+                message
+                    .interval
+                    .ok_or(DecodeError::MissingField("interval"))?,
+            )?,
+            message
+                .opened_at
+                .ok_or(DecodeError::MissingField("opened_at"))?
+                .try_into()?,
+            message
+                .open
+                .ok_or(DecodeError::MissingField("open"))?
+                .try_into()?,
+            message
+                .high
+                .ok_or(DecodeError::MissingField("high"))?
+                .try_into()?,
+            message
+                .low
+                .ok_or(DecodeError::MissingField("low"))?
+                .try_into()?,
+            message
+                .close
+                .ok_or(DecodeError::MissingField("close"))?
+                .try_into()?,
+            message.volume,
+            message.trade_count,
         ))
     }
 }
@@ -465,6 +521,84 @@ mod tests {
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("contract_id"),
+            );
+        }
+    }
+
+    mod bar {
+        use super::*;
+        use mafty::BarInterval;
+        use prost_types::Duration;
+
+        fn sample() -> Bar {
+            Bar::new(
+                BarInterval::FiveMinute,
+                sample_time(),
+                Decimal::new(14900, 2),
+                Decimal::new(15200, 2),
+                Decimal::new(14850, 2),
+                Decimal::new(15100, 2),
+                1_000_000,
+                5_000,
+            )
+        }
+
+        #[test]
+        fn round_trip() {
+            assert_eq!(
+                Bar::try_from(proto::Bar::try_from(sample()).unwrap()).unwrap(),
+                sample(),
+            );
+        }
+
+        #[test]
+        fn reject_invalid_interval() {
+            assert_eq!(
+                Bar::try_from(proto::Bar {
+                    interval: Some(Duration {
+                        seconds: 61,
+                        nanos: 0,
+                    }),
+                    ..proto::Bar::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::InvalidBarInterval("61s".into()),
+            );
+        }
+
+        #[test]
+        fn reject_missing_interval() {
+            assert_eq!(
+                Bar::try_from(proto::Bar {
+                    interval: None,
+                    ..proto::Bar::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("interval"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_opened_at() {
+            assert_eq!(
+                Bar::try_from(proto::Bar {
+                    opened_at: None,
+                    ..proto::Bar::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("opened_at"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_close() {
+            assert_eq!(
+                Bar::try_from(proto::Bar {
+                    close: None,
+                    ..proto::Bar::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("close"),
             );
         }
     }

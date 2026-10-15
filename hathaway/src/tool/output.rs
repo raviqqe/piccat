@@ -4,7 +4,7 @@ use super::{ToolError, ToolInput};
 use crate::{ChatMessage, Memory, MemoryKey};
 use alloc::collections::BTreeMap;
 use mafty::{
-    Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
+    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderFulfillment, Portfolio,
 };
 use rust_decimal::Decimal;
@@ -14,6 +14,8 @@ use serde::Serialize;
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolOutput {
+    /// A list of bars.
+    BarListQuery(Result<Vec<Bar>, ToolError>),
     /// A list of chat messages.
     ChatMessageListQuery(Result<Vec<ChatMessage>, ToolError>),
     /// A sent chat message.
@@ -28,6 +30,8 @@ pub enum ToolOutput {
     ContractSearchQuery(Result<Vec<Contract>, ToolError>),
     /// A contract resolved by ID.
     ContractResolutionQuery(Result<Box<Contract>, ToolError>),
+    /// The latest bar.
+    LatestBarQuery(Result<Option<Box<Bar>>, ToolError>),
     /// A market data history.
     MarketDataHistoryQuery(Result<Box<MarketDataHistory>, ToolError>),
     /// Market data.
@@ -78,6 +82,7 @@ impl ToolOutput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::BarListQuery(_) => "bar_list_query",
             Self::ChatMessageListQuery(_) => "chat_message_list_query",
             Self::ChatMessageSendCommand(_) => "chat_message_send_command",
             Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
@@ -85,6 +90,7 @@ impl ToolOutput {
             Self::ContractNewsUnsubscriptionCommand(_) => "contract_news_unsubscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
+            Self::LatestBarQuery(_) => "latest_bar_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
@@ -113,6 +119,7 @@ impl ToolOutput {
     /// Creates an error.
     pub const fn with_error(input: &ToolInput, error: ToolError) -> Self {
         match input {
+            ToolInput::BarListQuery(_) => Self::BarListQuery(Err(error)),
             ToolInput::ChatMessageListQuery(_) => Self::ChatMessageListQuery(Err(error)),
             ToolInput::ChatMessageSendCommand(_) => Self::ChatMessageSendCommand(Err(error)),
             ToolInput::ContractNewsArticleQuery(_) => Self::ContractNewsArticleQuery(Err(error)),
@@ -124,6 +131,7 @@ impl ToolOutput {
             }
             ToolInput::ContractSearchQuery(_) => Self::ContractSearchQuery(Err(error)),
             ToolInput::ContractResolutionQuery(_) => Self::ContractResolutionQuery(Err(error)),
+            ToolInput::LatestBarQuery(_) => Self::LatestBarQuery(Err(error)),
             ToolInput::MarketDataHistoryQuery(_) => Self::MarketDataHistoryQuery(Err(error)),
             ToolInput::MarketDataQuery(_) => Self::MarketDataQuery(Err(error)),
             ToolInput::MarketDataSubscriptionCommand(_) => {
@@ -164,13 +172,15 @@ impl ToolOutput {
     /// Returns an error if the output is an error.
     pub const fn error(&self) -> Option<&ToolError> {
         match self {
-            Self::ChatMessageListQuery(Err(error))
+            Self::BarListQuery(Err(error))
+            | Self::ChatMessageListQuery(Err(error))
             | Self::ChatMessageSendCommand(Err(error))
             | Self::ContractNewsArticleQuery(Err(error))
             | Self::ContractNewsSubscriptionCommand(Err(error))
             | Self::ContractNewsUnsubscriptionCommand(Err(error))
             | Self::ContractSearchQuery(Err(error))
             | Self::ContractResolutionQuery(Err(error))
+            | Self::LatestBarQuery(Err(error))
             | Self::MarketDataHistoryQuery(Err(error))
             | Self::MarketDataQuery(Err(error))
             | Self::MarketDataSubscriptionCommand(Err(error))
@@ -193,13 +203,15 @@ impl ToolOutput {
             | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
             | Self::TotalValueQuery(Err(error)) => Some(error),
-            Self::ChatMessageListQuery(Ok(_))
+            Self::BarListQuery(Ok(_))
+            | Self::ChatMessageListQuery(Ok(_))
             | Self::ChatMessageSendCommand(Ok(_))
             | Self::ContractNewsArticleQuery(Ok(_))
             | Self::ContractNewsSubscriptionCommand(Ok(_))
             | Self::ContractNewsUnsubscriptionCommand(Ok(_))
             | Self::ContractSearchQuery(Ok(_))
             | Self::ContractResolutionQuery(Ok(_))
+            | Self::LatestBarQuery(Ok(_))
             | Self::MarketDataHistoryQuery(Ok(_))
             | Self::MarketDataQuery(Ok(_))
             | Self::MarketDataSubscriptionCommand(Ok(_))
@@ -241,17 +253,17 @@ pub struct OrderResultOutput {
 mod tests {
     use super::*;
     use crate::tool::{
-        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        BarListInput, ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
         ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
-        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
-        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
-        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
-        OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
+        ContractSearchInput, LatestBarInput, MarketDataHistoryInput, MarketDataInput,
+        MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
     };
     use alloc::collections::BTreeSet;
     use core::time::Duration;
-    use mafty::{ContractId, OrderSide, OrderType, OrderValue, TimeInForce};
+    use mafty::{BarInterval, ContractId, OrderSide, OrderType, OrderValue, TimeInForce};
     use uuid::Uuid;
 
     fn sample_order() -> OrderValue {
@@ -266,6 +278,11 @@ mod tests {
 
     fn sample_inputs() -> Vec<ToolInput> {
         vec![
+            ToolInput::BarListQuery(BarListInput {
+                contract_id: ContractId::new(1),
+                interval: BarInterval::Minute,
+                duration: Duration::ZERO,
+            }),
             ToolInput::ChatMessageListQuery(ChatMessageListInput {
                 group_id: Uuid::nil(),
                 limit: 1,
@@ -290,6 +307,10 @@ mod tests {
             }),
             ToolInput::ContractResolutionQuery(ContractResolutionInput {
                 contract_id: ContractId::new(1),
+            }),
+            ToolInput::LatestBarQuery(LatestBarInput {
+                contract_id: ContractId::new(1),
+                interval: BarInterval::Minute,
             }),
             ToolInput::MarketDataHistoryQuery(MarketDataHistoryInput {
                 contract_id: ContractId::new(1),

@@ -2,7 +2,9 @@
 
 use crate::{
     BrokerClient, ClientError,
-    conversion::{DecodeError, decode_completed_order_result, decode_order_result},
+    conversion::{
+        DecodeError, decode_completed_order_result, decode_order_result, encode_bar_interval,
+    },
     metadata::ACCOUNT_KEY,
     proto,
 };
@@ -10,8 +12,8 @@ use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Bar, BarInterval, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
 use tonic::{
     Request, Status,
@@ -347,6 +349,47 @@ impl BrokerClient for GrpcBrokerClient {
                 "get_market_data_history_response.history",
             ))?
             .try_into()?)
+    }
+
+    async fn latest_bar(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+    ) -> Result<Option<Bar>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_latest_bar(proto::GetLatestBarRequest {
+                contract_id: Some(contract_id.into()),
+                interval: Some(encode_bar_interval(interval)),
+            })
+            .await?
+            .into_inner()
+            .bar
+            .map(TryInto::try_into)
+            .transpose()?)
+    }
+
+    async fn bars(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Bar>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_bars(proto::ListBarsRequest {
+                contract_id: Some(contract_id.into()),
+                interval: Some(encode_bar_interval(interval)),
+                since: Some(since.try_into()?),
+            })
+            .await?
+            .into_inner()
+            .bars
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect::<Result<_, _>>()?)
     }
 
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
@@ -693,6 +736,59 @@ mod tests {
                     &[TickType::Last],
                     &[TickType::Volume],
                 )
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_no_bars_after_subscription() {
+            let client = connect_default().await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                client
+                    .latest_bar(ContractId::new(1), BarInterval::Minute)
+                    .await
+                    .unwrap(),
+                None,
+            );
+            assert_eq!(
+                client
+                    .bars(ContractId::new(1), BarInterval::Minute, sample_time())
+                    .await
+                    .unwrap(),
+                [],
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_latest_bar_query_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .latest_bar(ContractId::new(1), BarInterval::Minute)
+                .await
+                .unwrap_err()
+            else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_bar_list_query_before_subscription() {
+            let ClientError::Status(status) = connect_default()
+                .await
+                .bars(ContractId::new(1), BarInterval::Minute, sample_time())
                 .await
                 .unwrap_err()
             else {

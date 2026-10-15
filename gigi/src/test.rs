@@ -104,6 +104,7 @@ pub async fn create_broker(
             contract_store.clone(),
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
+            Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
                 database.clone(),
             )))),

@@ -19,6 +19,7 @@ mafty = { path = "../mafty" }
 opentelemetry = "0.33.0"
 pdf-extract = "0.12.0"
 prost = "0.14.4"
+prost-types = "0.14.4"
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
 scc = "3.7.2"

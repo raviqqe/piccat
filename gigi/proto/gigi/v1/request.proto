@@ -4,6 +4,7 @@ package gigi.v1;
 
 import "gigi/v1/common.proto";
 import "gigi/v1/order.proto";
+import "google/protobuf/duration.proto";
 
 message IsPaperRequest {}
 
@@ -77,6 +78,17 @@ message GetMarketDataHistoryRequest {
   Timestamp since = 2;
   repeated TickType price_tick_types = 3;
   repeated TickType size_tick_types = 4;
+}
+
+message GetLatestBarRequest {
+  ContractId contract_id = 1;
+  google.protobuf.Duration interval = 2;
+}
+
+message ListBarsRequest {
+  ContractId contract_id = 1;
+  google.protobuf.Duration interval = 2;
+  Timestamp since = 3;
 }
 
 message GetMarketDepthRequest {

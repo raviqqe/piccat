@@ -3,10 +3,8 @@
 extern crate alloc;
 
 mod account_store;
-mod bar;
 mod bar_builder;
 mod bar_calculator;
-mod bar_interval;
 mod bar_store;
 mod broad_news_subscriber;
 mod broker;

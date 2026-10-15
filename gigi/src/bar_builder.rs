@@ -3,8 +3,8 @@
 mod error;
 
 pub use self::error::BarBuilderError;
-use crate::{bar::Bar, bar_interval::BarInterval};
 use chrono::{DateTime, Utc};
+use mafty::{Bar, BarInterval};
 use rust_decimal::Decimal;
 
 /// A bar builder.

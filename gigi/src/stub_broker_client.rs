@@ -8,8 +8,8 @@ use alloc::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Bar, BarInterval, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
 use tokio::sync::Mutex;
 use tonic::Status;
@@ -32,6 +32,7 @@ pub struct StubBrokerClient {
     contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
     market_data: BTreeMap<ContractId, MarketData>,
     market_data_history: BTreeMap<ContractId, MarketDataHistory>,
+    bars: BTreeMap<ContractId, Vec<Bar>>,
     market_depth: BTreeMap<ContractId, MarketDepth>,
     submitted_order: Option<Order>,
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
@@ -135,6 +136,12 @@ impl StubBrokerClient {
         history: MarketDataHistory,
     ) -> Self {
         self.market_data_history.insert(contract_id, history);
+        self
+    }
+
+    /// Sets bars for a contract.
+    pub fn with_bars(mut self, contract_id: ContractId, bars: Vec<Bar>) -> Self {
+        self.bars.insert(contract_id, bars);
         self
     }
 
@@ -337,6 +344,37 @@ impl BrokerClient for StubBrokerClient {
             .get(&contract_id)
             .cloned()
             .ok_or_else(|| not_configured("market data history"))
+    }
+
+    async fn latest_bar(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+    ) -> Result<Option<Bar>, ClientError> {
+        Ok(self
+            .bars
+            .get(&contract_id)
+            .into_iter()
+            .flatten()
+            .filter(|bar| bar.interval() == interval)
+            .max_by_key(|bar| bar.opened_at())
+            .copied())
+    }
+
+    async fn bars(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Bar>, ClientError> {
+        Ok(self
+            .bars
+            .get(&contract_id)
+            .into_iter()
+            .flatten()
+            .filter(|bar| bar.interval() == interval && bar.opened_at() >= since)
+            .copied()
+            .collect())
     }
 
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {

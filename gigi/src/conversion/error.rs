@@ -12,6 +12,8 @@ use prost::UnknownEnumValue;
 pub enum DecodeError {
     /// A missing field.
     MissingField(&'static str),
+    /// An invalid bar interval.
+    InvalidBarInterval(String),
     /// An invalid decimal.
     InvalidDecimal(String),
     /// An invalid timestamp.
@@ -28,6 +30,7 @@ impl Display for DecodeError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::MissingField(name) => write!(formatter, "missing field: {name}"),
+            Self::InvalidBarInterval(value) => write!(formatter, "invalid bar interval: {value}"),
             Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
             Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
             Self::InvalidUuid(value) => write!(formatter, "invalid uuid: {value}"),
@@ -122,6 +125,14 @@ mod tests {
             assert_eq!(
                 DecodeError::MissingField("symbol").to_string(),
                 "missing field: symbol",
+            );
+        }
+
+        #[test]
+        fn display_invalid_bar_interval() {
+            assert_eq!(
+                DecodeError::InvalidBarInterval("61s".into()).to_string(),
+                "invalid bar interval: 61s",
             );
         }
 

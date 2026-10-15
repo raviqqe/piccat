@@ -7,8 +7,8 @@ use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mafty::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Bar, BarInterval, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
 use uuid::Uuid;
 
@@ -93,6 +93,21 @@ pub trait BrokerClient {
         price_tick_types: &[TickType],
         size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, ClientError>;
+
+    /// Returns the latest bar.
+    async fn latest_bar(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+    ) -> Result<Option<Bar>, ClientError>;
+
+    /// Lists bars.
+    async fn bars(
+        &self,
+        contract_id: ContractId,
+        interval: BarInterval,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Bar>, ClientError>;
 
     /// Returns a market depth.
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError>;

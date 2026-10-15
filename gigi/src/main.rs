@@ -246,6 +246,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store.clone(),
         price_tick_store,
         size_tick_store,
+        bar_store.clone(),
         Arc::new(BarCalculator::new(bar_store)),
         subscription_store.clone(),
         transient_job_processor.clone(),
