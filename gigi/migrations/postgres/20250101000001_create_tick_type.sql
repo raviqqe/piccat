@@ -18,5 +18,6 @@ create type tick_type as enum (
     'three_minute_volume',
     'twenty_six_week_high',
     'twenty_six_week_low',
-    'volume'
+    'volume',
+    'vwap'
 );

@@ -6,5 +6,5 @@ create table price_ticks (
     primary key (contract_id, type, created_at)
 );
 
-create index price_ticks_contract_id_type_created_at_index
-on price_ticks (contract_id, type, created_at desc);
+create index price_ticks_contract_id_created_at_index
+on price_ticks (contract_id, created_at);
