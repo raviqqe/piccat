@@ -247,10 +247,14 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         price_tick_store,
         size_tick_store,
         bar_store.clone(),
-        Arc::new(BarCalculator::new(bar_store)),
+        Arc::new(BarCalculator::new(
+            bar_store,
+            &opentelemetry::global::meter(SCOPE_NAME),
+        )),
         subscription_store.clone(),
         transient_job_processor.clone(),
         timer.clone(),
+        &opentelemetry::global::meter(SCOPE_NAME),
     );
 
     let market_depth_provider = MarketDepthProvider::new(

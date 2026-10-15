@@ -11,6 +11,11 @@ use mafty::{
     ClockTimer, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce,
     TransientJobProcessor,
 };
+use opentelemetry::KeyValue;
+use opentelemetry_sdk::metrics::{
+    InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
+    data::{AggregatedMetrics, MetricData},
+};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -37,6 +42,57 @@ pub fn sample_order_value() -> OrderValue {
         Decimal::new(10, 0),
         TimeInForce::Day,
     )
+}
+
+pub fn meter_provider() -> (SdkMeterProvider, InMemoryMetricExporter) {
+    let exporter = InMemoryMetricExporter::default();
+    let provider = SdkMeterProvider::builder()
+        .with_reader(PeriodicReader::builder(exporter.clone()).build())
+        .build();
+
+    (provider, exporter)
+}
+
+fn find_metric<T>(
+    exporter: &InMemoryMetricExporter,
+    name: &str,
+    extract: impl Fn(&AggregatedMetrics) -> Option<T>,
+) -> Option<T> {
+    exporter
+        .get_finished_metrics()
+        .unwrap()
+        .iter()
+        .flat_map(|resource| resource.scope_metrics())
+        .flat_map(|scope| scope.metrics())
+        .find(|metric| metric.name() == name)
+        .and_then(|metric| extract(metric.data()))
+}
+
+pub fn counter_value(
+    exporter: &InMemoryMetricExporter,
+    name: &str,
+    attributes: &[KeyValue],
+) -> Option<u64> {
+    find_metric(exporter, name, |data| match data {
+        AggregatedMetrics::U64(MetricData::Sum(sum)) => sum
+            .data_points()
+            .find(|point| {
+                attributes
+                    .iter()
+                    .all(|attribute| point.attributes().any(|other| other == attribute))
+            })
+            .map(|point| point.value()),
+        _ => None,
+    })
+}
+
+pub fn histogram_count(exporter: &InMemoryMetricExporter, name: &str) -> Option<u64> {
+    find_metric(exporter, name, |data| match data {
+        AggregatedMetrics::F64(MetricData::Histogram(histogram)) => {
+            Some(histogram.data_points().map(|point| point.count()).sum())
+        }
+        _ => None,
+    })
 }
 
 async fn create_database() -> turso::Database {
@@ -105,12 +161,14 @@ pub async fn create_broker(
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
-                database.clone(),
-            )))),
+            Arc::new(BarCalculator::new(
+                Arc::new(TursoBarStore::new(database.clone())),
+                &opentelemetry::global::meter("gigi"),
+            )),
             subscription_store.clone(),
             transient_job_processor.clone(),
             timer.clone(),
+            &opentelemetry::global::meter("gigi"),
         ),
         MarketDepthProvider::new(
             client,

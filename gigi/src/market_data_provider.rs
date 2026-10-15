@@ -20,15 +20,61 @@ use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::StreamExt;
 use mafty::{
-    Bar, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickType, Timer,
+    Bar, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickSet, TickType, Timer,
     TransientJobProcessor,
+};
+use opentelemetry::{
+    KeyValue,
+    metrics::{Counter, Histogram, Meter},
 };
 use rust_decimal::Decimal;
 use scc::{HashMap, hash_map::Entry};
+use std::time::Instant;
 use tokio::{spawn, try_join};
 use tracing::warn;
 
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
+
+#[derive(Clone)]
+struct Metrics {
+    ticks: Counter<u64>,
+    duration: Histogram<f64>,
+}
+
+impl Metrics {
+    fn new(meter: &Meter) -> Self {
+        Self {
+            ticks: meter
+                .u64_counter("ticks")
+                .with_description("Number of processed ticks.")
+                .build(),
+            duration: meter
+                .f64_histogram("tick.processing.duration")
+                .with_unit("s")
+                .with_description("Duration of tick processing.")
+                .build(),
+        }
+    }
+
+    fn record(&self, ticks: &TickSet, elapsed: Duration) {
+        for (kind, r#type) in ticks
+            .prices()
+            .iter()
+            .map(|tick| ("price", tick.r#type()))
+            .chain(ticks.sizes().iter().map(|tick| ("size", tick.r#type())))
+        {
+            self.ticks.add(
+                1,
+                &[
+                    KeyValue::new("kind", kind),
+                    KeyValue::new("type", r#type.to_string()),
+                ],
+            );
+        }
+
+        self.duration.record(elapsed.as_secs_f64(), &[]);
+    }
+}
 
 /// A market data provider.
 pub struct MarketDataProvider {
@@ -41,6 +87,7 @@ pub struct MarketDataProvider {
     subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
+    metrics: Metrics,
     subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
 }
 
@@ -57,6 +104,7 @@ impl MarketDataProvider {
         subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
+        meter: &Meter,
     ) -> Self {
         Self {
             client,
@@ -68,6 +116,7 @@ impl MarketDataProvider {
             subscription_store,
             transient_job_processor,
             timer,
+            metrics: Metrics::new(meter),
             subscriptions: Default::default(),
         }
     }
@@ -168,14 +217,17 @@ impl MarketDataProvider {
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
         let bar_calculator = self.bar_calculator.clone();
+        let metrics = self.metrics.clone();
         let consumer = spawn(async move {
             bar_calculator.reset(contract_id).await;
 
             let error = loop {
                 match stream.next().await {
                     Some(Ok(ticks)) => {
+                        let start = Instant::now();
                         price_tick_store.create(contract_id, ticks.prices()).await?;
                         size_tick_store.create(contract_id, ticks.sizes()).await?;
+                        metrics.record(&ticks, start.elapsed());
                         bar_calculator.update(contract_id, &ticks).await?;
                     }
                     Some(Err(error)) => break error,
@@ -397,7 +449,7 @@ mod tests {
         store::turso::create_test_database,
     };
     use chrono::SubsecRound;
-    use mafty::{ClockTimer, ContractValue, Currency, TickSet};
+    use mafty::{ClockTimer, ContractValue, Currency};
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
     use turso::Database;
@@ -480,12 +532,14 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
-                database.clone(),
-            )))),
+            Arc::new(BarCalculator::new(
+                Arc::new(TursoBarStore::new(database.clone())),
+                &opentelemetry::global::meter("gigi"),
+            )),
             Arc::new(TursoSubscriptionStore::new(database.clone())),
             transient_job_processor,
             Arc::new(ClockTimer::new()),
+            &opentelemetry::global::meter("gigi"),
         )
     }
 
@@ -510,12 +564,14 @@ mod tests {
             price_tick_store.clone(),
             size_tick_store.clone(),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
-                database.clone(),
-            )))),
+            Arc::new(BarCalculator::new(
+                Arc::new(TursoBarStore::new(database.clone())),
+                &opentelemetry::global::meter("gigi"),
+            )),
             Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
+            &opentelemetry::global::meter("gigi"),
         );
 
         (provider, client, price_tick_store, size_tick_store)
@@ -536,10 +592,14 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             bar_store.clone(),
-            Arc::new(BarCalculator::new(bar_store.clone())),
+            Arc::new(BarCalculator::new(
+                bar_store.clone(),
+                &opentelemetry::global::meter("gigi"),
+            )),
             Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
+            &opentelemetry::global::meter("gigi"),
         );
         (provider, bar_store)
     }
@@ -813,12 +873,14 @@ mod tests {
                 price_tick_store.clone(),
                 size_tick_store.clone(),
                 Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
-                    database.clone(),
-                )))),
+                Arc::new(BarCalculator::new(
+                    Arc::new(TursoBarStore::new(database.clone())),
+                    &opentelemetry::global::meter("gigi"),
+                )),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
+                &opentelemetry::global::meter("gigi"),
             );
 
             provider
@@ -1434,12 +1496,14 @@ mod tests {
             price_store.clone(),
             size_store.clone(),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(
-                database.clone(),
-            )))),
+            Arc::new(BarCalculator::new(
+                Arc::new(TursoBarStore::new(database.clone())),
+                &opentelemetry::global::meter("gigi"),
+            )),
             Arc::new(TursoSubscriptionStore::new(database)),
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
+            &opentelemetry::global::meter("gigi"),
         );
 
         provider
@@ -1610,10 +1674,14 @@ mod tests {
                         Arc::new(TursoPriceTickStore::new(database.clone())),
                         Arc::new(TursoSizeTickStore::new(database.clone())),
                         Arc::new(TursoBarStore::new(database.clone())),
-                        Arc::new(BarCalculator::new(Arc::new(TursoBarStore::new(database)))),
+                        Arc::new(BarCalculator::new(
+                            Arc::new(TursoBarStore::new(database)),
+                            &opentelemetry::global::meter("gigi"),
+                        )),
                         store.clone(),
                         Arc::new(TransientJobProcessor::new()),
                         Arc::new(ClockTimer::new()),
+                        &opentelemetry::global::meter("gigi"),
                     )),
                     store,
                 )
@@ -1949,10 +2017,14 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 bar_store.clone(),
-                Arc::new(BarCalculator::new(bar_store.clone())),
+                Arc::new(BarCalculator::new(
+                    bar_store.clone(),
+                    &opentelemetry::global::meter("gigi"),
+                )),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
+                &opentelemetry::global::meter("gigi"),
             );
 
             provider
@@ -2277,6 +2349,105 @@ mod tests {
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
+            );
+        }
+    }
+
+    mod metrics {
+        use super::*;
+        use crate::test::{counter_value, histogram_count, meter_provider};
+        use opentelemetry::metrics::MeterProvider;
+        use opentelemetry_sdk::metrics::InMemoryMetricExporter;
+
+        async fn process(tick_sets: Vec<TickSet>) -> InMemoryMetricExporter {
+            let database = create_database_with_sample_contract().await;
+            let (meter_provider, exporter) = meter_provider();
+            let provider = MarketDataProvider::new(
+                Arc::new(StubExternalBrokerClient::new(
+                    Default::default(),
+                    Default::default(),
+                    tick_sets,
+                )),
+                Arc::new(TursoContractStore::new(database.clone())),
+                Arc::new(TursoPriceTickStore::new(database.clone())),
+                Arc::new(TursoSizeTickStore::new(database.clone())),
+                Arc::new(TursoBarStore::new(database.clone())),
+                Arc::new(BarCalculator::new(
+                    Arc::new(TursoBarStore::new(database.clone())),
+                    &meter_provider.meter("gigi"),
+                )),
+                Arc::new(TursoSubscriptionStore::new(database)),
+                Arc::new(TransientJobProcessor::new()),
+                Arc::new(ClockTimer::new()),
+                &meter_provider.meter("gigi"),
+            );
+
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+            for _ in 0..4 {
+                yield_now().await;
+            }
+            meter_provider.force_flush().unwrap();
+
+            exporter
+        }
+
+        fn tick_count(
+            exporter: &InMemoryMetricExporter,
+            kind: &'static str,
+            r#type: TickType,
+        ) -> Option<u64> {
+            counter_value(
+                exporter,
+                "ticks",
+                &[
+                    KeyValue::new("kind", kind),
+                    KeyValue::new("type", r#type.to_string()),
+                ],
+            )
+        }
+
+        #[tokio::test]
+        async fn count_ticks_per_kind_and_type() {
+            let exporter = process(vec![
+                TickSet::new(
+                    vec![
+                        Tick::new(TickType::Bid, Decimal::new(15000, 2), sample_time()),
+                        Tick::new(TickType::Ask, Decimal::new(15100, 2), sample_time()),
+                    ],
+                    vec![Tick::new(TickType::Bid, 100u64, sample_time())],
+                ),
+                TickSet::new(
+                    vec![Tick::new(
+                        TickType::Bid,
+                        Decimal::new(15050, 2),
+                        sample_time(),
+                    )],
+                    vec![],
+                ),
+            ])
+            .await;
+
+            assert_eq!(tick_count(&exporter, "price", TickType::Bid), Some(2));
+            assert_eq!(tick_count(&exporter, "price", TickType::Ask), Some(1));
+            assert_eq!(tick_count(&exporter, "size", TickType::Bid), Some(1));
+            assert_eq!(tick_count(&exporter, "size", TickType::Ask), None);
+        }
+
+        #[tokio::test]
+        async fn record_processing_duration_per_tick_set() {
+            let exporter = process(vec![
+                TickSet::new(sample_price_ticks(sample_time()), vec![]),
+                TickSet::new(vec![], sample_size_ticks(sample_time())),
+                TickSet::new(vec![], vec![]),
+            ])
+            .await;
+
+            assert_eq!(
+                histogram_count(&exporter, "tick.processing.duration"),
+                Some(3)
             );
         }
     }
