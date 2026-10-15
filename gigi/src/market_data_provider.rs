@@ -17,9 +17,10 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
+use core::time::Duration;
 use futures::StreamExt;
 use mafty::{
-    Bar, BarInterval, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickType, Timer,
+    Bar, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickType, Timer,
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
@@ -283,7 +284,7 @@ impl MarketDataProvider {
     pub async fn latest_bar(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
     ) -> Result<Option<Bar>, MarketDataError> {
         Ok(self
             .bar_store
@@ -303,7 +304,7 @@ impl MarketDataProvider {
     pub async fn bars(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, MarketDataError> {
         Ok(self
@@ -396,7 +397,6 @@ mod tests {
         store::turso::create_test_database,
     };
     use chrono::SubsecRound;
-    use core::time::Duration;
     use mafty::{ClockTimer, ContractValue, Currency, TickSet};
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
@@ -433,7 +433,7 @@ mod tests {
         ]
     }
 
-    fn sample_bar(interval: BarInterval, opened_at: DateTime<Utc>) -> Bar {
+    fn sample_bar(interval: Duration, opened_at: DateTime<Utc>) -> Bar {
         Bar::new(
             interval,
             opened_at,
@@ -1179,9 +1179,9 @@ mod tests {
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
-                sample_bar(BarInterval::Hour, time + chrono::Duration::minutes(3)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
+                sample_bar(Duration::from_hours(1), time + chrono::Duration::minutes(3)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1191,11 +1191,11 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
                     .await
                     .unwrap(),
                 Some(sample_bar(
-                    BarInterval::Minute,
+                    Duration::from_mins(1),
                     time + chrono::Duration::minutes(2),
                 )),
             );
@@ -1216,7 +1216,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
                     .await
                     .unwrap(),
                 None,
@@ -1234,7 +1234,7 @@ mod tests {
             bar_store
                 .create(
                     sample_contract().id(),
-                    &sample_bar(BarInterval::Minute, sample_time()),
+                    &sample_bar(Duration::from_mins(1), sample_time()),
                 )
                 .await
                 .unwrap();
@@ -1245,7 +1245,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
                     .await
                     .unwrap(),
                 None,
@@ -1262,7 +1262,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), BarInterval::Minute)
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
@@ -1288,9 +1288,9 @@ mod tests {
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
-                sample_bar(BarInterval::Hour, time + chrono::Duration::minutes(1)),
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
+                sample_bar(Duration::from_hours(1), time + chrono::Duration::minutes(1)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1302,14 +1302,14 @@ mod tests {
                 provider
                     .bars(
                         sample_contract().id(),
-                        BarInterval::Minute,
+                        Duration::from_mins(1),
                         DateTime::<Utc>::MIN_UTC,
                     )
                     .await
                     .unwrap(),
                 [
-                    sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
-                    sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+                    sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
+                    sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
                 ],
             );
         }
@@ -1325,7 +1325,7 @@ mod tests {
             bar_store
                 .create(
                     sample_contract().id(),
-                    &sample_bar(BarInterval::Minute, sample_time()),
+                    &sample_bar(Duration::from_mins(1), sample_time()),
                 )
                 .await
                 .unwrap();
@@ -1338,7 +1338,7 @@ mod tests {
                 provider
                     .bars(
                         sample_contract().id(),
-                        BarInterval::Minute,
+                        Duration::from_mins(1),
                         DateTime::<Utc>::MIN_UTC,
                     )
                     .await
@@ -1361,8 +1361,8 @@ mod tests {
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(1)),
-                sample_bar(BarInterval::Minute, time + chrono::Duration::minutes(2)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
+                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1374,13 +1374,13 @@ mod tests {
                 provider
                     .bars(
                         sample_contract().id(),
-                        BarInterval::Minute,
+                        Duration::from_mins(1),
                         time + chrono::Duration::minutes(2),
                     )
                     .await
                     .unwrap(),
                 [sample_bar(
-                    BarInterval::Minute,
+                    Duration::from_mins(1),
                     time + chrono::Duration::minutes(2),
                 )],
             );
@@ -1398,7 +1398,7 @@ mod tests {
                 provider
                     .bars(
                         sample_contract().id(),
-                        BarInterval::Minute,
+                        Duration::from_mins(1),
                         DateTime::<Utc>::MIN_UTC,
                     )
                     .await,
@@ -1810,7 +1810,7 @@ mod tests {
             let bars = bar_store
                 .history(
                     sample_contract().id(),
-                    BarInterval::Day,
+                    Duration::from_hours(24),
                     DateTime::<Utc>::MIN_UTC,
                 )
                 .await
@@ -1857,7 +1857,7 @@ mod tests {
             let bars = bar_store
                 .history(
                     sample_contract().id(),
-                    BarInterval::Day,
+                    Duration::from_hours(24),
                     DateTime::<Utc>::MIN_UTC,
                 )
                 .await
@@ -1899,13 +1899,13 @@ mod tests {
             }
 
             for (interval, count) in [
-                (BarInterval::Minute, 2),
-                (BarInterval::FiveMinute, 1),
-                (BarInterval::FifteenMinute, 1),
-                (BarInterval::ThirtyMinute, 1),
-                (BarInterval::Hour, 1),
-                (BarInterval::FourHour, 1),
-                (BarInterval::Day, 0),
+                (Duration::from_mins(1), 2),
+                (Duration::from_mins(5), 1),
+                (Duration::from_mins(15), 1),
+                (Duration::from_mins(30), 1),
+                (Duration::from_hours(1), 1),
+                (Duration::from_hours(4), 1),
+                (Duration::from_hours(24), 0),
             ] {
                 assert_eq!(
                     bar_store
@@ -1914,7 +1914,7 @@ mod tests {
                         .unwrap()
                         .len(),
                     count,
-                    "{interval}",
+                    "{interval:?}",
                 );
             }
         }
@@ -1981,7 +1981,7 @@ mod tests {
                 bar_store
                     .history(
                         sample_contract().id(),
-                        BarInterval::Minute,
+                        Duration::from_mins(1),
                         DateTime::<Utc>::MIN_UTC,
                     )
                     .await

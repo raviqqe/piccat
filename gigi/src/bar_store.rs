@@ -11,7 +11,8 @@ pub use self::postgres::PostgresBarStore;
 pub use self::turso::TursoBarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{Bar, BarInterval, ContractId, store::StoreError};
+use core::time::Duration;
+use mafty::{Bar, ContractId, store::StoreError};
 
 /// A bar store.
 #[async_trait]
@@ -23,7 +24,7 @@ pub trait BarStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError>;
 
@@ -31,7 +32,7 @@ pub trait BarStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, StoreError>;
 }

@@ -4,7 +4,7 @@ mod error;
 
 use crate::{
     Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    conversion::{decode_bar_interval, decode_currency, decode_tick_type, encode_order_result},
+    conversion::{DecodeError, decode_currency, decode_tick_type, encode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
 };
@@ -423,11 +423,11 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                         .into(),
-                    decode_bar_interval(
-                        request
-                            .interval
-                            .ok_or_else(|| Status::invalid_argument("missing field: interval"))?,
-                    )?,
+                    request
+                        .interval
+                        .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
+                        .try_into()
+                        .map_err(DecodeError::from)?,
                 )
                 .await?
                 .map(TryInto::try_into)
@@ -449,11 +449,11 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                         .into(),
-                    decode_bar_interval(
-                        request
-                            .interval
-                            .ok_or_else(|| Status::invalid_argument("missing field: interval"))?,
-                    )?,
+                    request
+                        .interval
+                        .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
+                        .try_into()
+                        .map_err(DecodeError::from)?,
                     request
                         .since
                         .ok_or_else(|| Status::invalid_argument("missing field: since"))?
@@ -1119,9 +1119,7 @@ mod tests {
 
     mod bars {
         use super::*;
-        use crate::conversion::encode_bar_interval;
-        use mafty::BarInterval;
-        use prost_types::Duration;
+        use core::time::Duration;
 
         async fn create_subscribed_service() -> BrokerService {
             let service = create_default_service().await;
@@ -1143,7 +1141,7 @@ mod tests {
                     .await
                     .get_latest_bar(Request::new(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
                     .await
                     .unwrap()
@@ -1160,7 +1158,7 @@ mod tests {
                     .await
                     .get_latest_bar(Request::new(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
                     .await
                     .unwrap_err()
@@ -1176,7 +1174,7 @@ mod tests {
                     .await
                     .get_latest_bar(Request::new(proto::GetLatestBarRequest {
                         contract_id: None,
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
                     .await
                     .unwrap_err()
@@ -1202,14 +1200,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_latest_bar_request_with_invalid_interval() {
+        async fn reject_latest_bar_request_with_negative_interval() {
             assert_eq!(
                 create_subscribed_service()
                     .await
                     .get_latest_bar(Request::new(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(Duration {
-                            seconds: 61,
+                        interval: Some(prost_types::Duration {
+                            seconds: -60,
                             nanos: 0,
                         }),
                     }))
@@ -1227,7 +1225,7 @@ mod tests {
                     .await
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: Some(sample_time().try_into().unwrap()),
                     }))
                     .await
@@ -1245,7 +1243,7 @@ mod tests {
                     .await
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: Some(sample_time().try_into().unwrap()),
                     }))
                     .await
@@ -1262,7 +1260,7 @@ mod tests {
                     .await
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: None,
                     }))
                     .await
@@ -1290,14 +1288,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_bar_list_request_with_invalid_interval() {
+        async fn reject_bar_list_request_with_negative_interval() {
             assert_eq!(
                 create_subscribed_service()
                     .await
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
-                        interval: Some(Duration {
-                            seconds: 61,
+                        interval: Some(prost_types::Duration {
+                            seconds: -60,
                             nanos: 0,
                         }),
                         since: Some(sample_time().try_into().unwrap()),

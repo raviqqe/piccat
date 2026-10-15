@@ -6,16 +6,17 @@ use core::{
     num::TryFromIntError,
 };
 use prost::UnknownEnumValue;
+use prost_types::DurationError;
 
 /// A decode error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum DecodeError {
     /// A missing field.
     MissingField(&'static str),
-    /// An invalid bar interval.
-    InvalidBarInterval(String),
     /// An invalid decimal.
     InvalidDecimal(String),
+    /// An invalid duration.
+    InvalidDuration(String),
     /// An invalid timestamp.
     InvalidTimestamp(String),
     /// An invalid UUID.
@@ -30,8 +31,8 @@ impl Display for DecodeError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::MissingField(name) => write!(formatter, "missing field: {name}"),
-            Self::InvalidBarInterval(value) => write!(formatter, "invalid bar interval: {value}"),
             Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
+            Self::InvalidDuration(value) => write!(formatter, "invalid duration: {value}"),
             Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
             Self::InvalidUuid(value) => write!(formatter, "invalid uuid: {value}"),
             Self::Overflow(error) => write!(formatter, "integer overflow: {error}"),
@@ -45,6 +46,12 @@ impl Error for DecodeError {}
 impl From<rust_decimal::Error> for DecodeError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::InvalidDecimal(error.to_string())
+    }
+}
+
+impl From<DurationError> for DecodeError {
+    fn from(error: DurationError) -> Self {
+        Self::InvalidDuration(error.to_string())
     }
 }
 
@@ -77,6 +84,8 @@ impl From<DecodeError> for tonic::Status {
 pub enum EncodeError {
     /// An invalid decimal.
     InvalidDecimal(String),
+    /// An invalid duration.
+    InvalidDuration(String),
     /// An invalid timestamp.
     InvalidTimestamp(String),
     /// An integer overflow.
@@ -87,6 +96,7 @@ impl Display for EncodeError {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         match self {
             Self::InvalidDecimal(value) => write!(formatter, "invalid decimal: {value}"),
+            Self::InvalidDuration(value) => write!(formatter, "invalid duration: {value}"),
             Self::InvalidTimestamp(value) => write!(formatter, "invalid timestamp: {value}"),
             Self::Overflow(error) => write!(formatter, "integer overflow: {error}"),
         }
@@ -98,6 +108,12 @@ impl Error for EncodeError {}
 impl From<rust_decimal::Error> for EncodeError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::InvalidDecimal(error.to_string())
+    }
+}
+
+impl From<DurationError> for EncodeError {
+    fn from(error: DurationError) -> Self {
+        Self::InvalidDuration(error.to_string())
     }
 }
 
@@ -129,18 +145,18 @@ mod tests {
         }
 
         #[test]
-        fn display_invalid_bar_interval() {
-            assert_eq!(
-                DecodeError::InvalidBarInterval("61s".into()).to_string(),
-                "invalid bar interval: 61s",
-            );
-        }
-
-        #[test]
         fn display_invalid_decimal() {
             assert_eq!(
                 DecodeError::InvalidDecimal("abc".into()).to_string(),
                 "invalid decimal: abc",
+            );
+        }
+
+        #[test]
+        fn display_invalid_duration() {
+            assert_eq!(
+                DecodeError::InvalidDuration("bad".into()).to_string(),
+                "invalid duration: bad",
             );
         }
 
@@ -181,6 +197,14 @@ mod tests {
 
             assert_eq!(status.message(), "missing field: symbol");
         }
+
+        #[test]
+        fn convert_duration_error() {
+            assert!(matches!(
+                DecodeError::from(DurationError::OutOfRange),
+                DecodeError::InvalidDuration(_),
+            ));
+        }
     }
 
     mod encode {
@@ -191,6 +215,14 @@ mod tests {
             assert_eq!(
                 EncodeError::InvalidDecimal("abc".into()).to_string(),
                 "invalid decimal: abc",
+            );
+        }
+
+        #[test]
+        fn display_invalid_duration() {
+            assert_eq!(
+                EncodeError::InvalidDuration("bad".into()).to_string(),
+                "invalid duration: bad",
             );
         }
 
@@ -214,6 +246,14 @@ mod tests {
             let status: tonic::Status = EncodeError::InvalidDecimal("overflow".into()).into();
 
             assert_eq!(status.message(), "invalid decimal: overflow");
+        }
+
+        #[test]
+        fn convert_duration_error() {
+            assert!(matches!(
+                EncodeError::from(DurationError::OutOfRange),
+                EncodeError::InvalidDuration(_),
+            ));
         }
     }
 }

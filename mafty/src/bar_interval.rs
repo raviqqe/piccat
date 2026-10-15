@@ -3,10 +3,10 @@
 mod error;
 
 pub use self::error::BarIntervalError;
-use chrono::{DateTime, Duration, Utc};
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
+    time::Duration,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,30 +44,18 @@ impl BarInterval {
         Self::FourHour,
         Self::Day,
     ];
+}
 
-    /// Aligns a timestamp to an open time.
-    pub fn floor(self, time: DateTime<Utc>) -> Result<DateTime<Utc>, BarIntervalError> {
-        let timestamp = time.timestamp();
-
-        DateTime::from_timestamp(timestamp - timestamp.rem_euclid(self.seconds()), 0)
-            .ok_or(BarIntervalError::OutOfRange(timestamp))
-    }
-
-    /// Returns a next open time.
-    pub fn next(self, opened_at: DateTime<Utc>) -> DateTime<Utc> {
-        opened_at + Duration::seconds(self.seconds())
-    }
-
-    /// Returns a length in seconds.
-    pub const fn seconds(self) -> i64 {
-        match self {
-            Self::Minute => 60,
-            Self::FiveMinute => 5 * 60,
-            Self::FifteenMinute => 15 * 60,
-            Self::ThirtyMinute => 30 * 60,
-            Self::Hour => 60 * 60,
-            Self::FourHour => 4 * 60 * 60,
-            Self::Day => 24 * 60 * 60,
+impl From<BarInterval> for Duration {
+    fn from(interval: BarInterval) -> Self {
+        match interval {
+            BarInterval::Minute => Self::from_mins(1),
+            BarInterval::FiveMinute => Self::from_mins(5),
+            BarInterval::FifteenMinute => Self::from_mins(15),
+            BarInterval::ThirtyMinute => Self::from_mins(30),
+            BarInterval::Hour => Self::from_hours(1),
+            BarInterval::FourHour => Self::from_hours(4),
+            BarInterval::Day => Self::from_hours(24),
         }
     }
 }
@@ -106,12 +94,6 @@ impl FromStr for BarInterval {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
-
-    fn time(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, minute, second)
-            .unwrap()
-    }
 
     #[test]
     fn display_minute() {
@@ -162,90 +144,32 @@ mod tests {
     }
 
     #[test]
-    fn floor_to_minute_boundary() {
+    fn convert_minute_to_duration() {
+        assert_eq!(Duration::from(BarInterval::Minute), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn convert_four_hour_to_duration() {
         assert_eq!(
-            BarInterval::Minute
-                .floor(time(2026, 5, 21, 14, 37, 42))
-                .unwrap(),
-            time(2026, 5, 21, 14, 37, 0),
+            Duration::from(BarInterval::FourHour),
+            Duration::from_secs(4 * 60 * 60),
         );
     }
 
     #[test]
-    fn floor_to_five_minute_boundary() {
+    fn convert_day_to_duration() {
         assert_eq!(
-            BarInterval::FiveMinute
-                .floor(time(2026, 5, 21, 14, 37, 42))
-                .unwrap(),
-            time(2026, 5, 21, 14, 35, 0),
+            Duration::from(BarInterval::Day),
+            Duration::from_secs(24 * 60 * 60),
         );
     }
 
     #[test]
-    fn floor_to_fifteen_minute_boundary() {
-        assert_eq!(
-            BarInterval::FifteenMinute
-                .floor(time(2026, 5, 21, 14, 47, 42))
-                .unwrap(),
-            time(2026, 5, 21, 14, 45, 0),
-        );
-    }
-
-    #[test]
-    fn floor_to_thirty_minute_boundary() {
-        assert_eq!(
-            BarInterval::ThirtyMinute
-                .floor(time(2026, 5, 21, 14, 47, 42))
-                .unwrap(),
-            time(2026, 5, 21, 14, 30, 0),
-        );
-    }
-
-    #[test]
-    fn floor_to_hour_boundary() {
-        assert_eq!(
-            BarInterval::Hour
-                .floor(time(2026, 5, 21, 14, 37, 42))
-                .unwrap(),
-            time(2026, 5, 21, 14, 0, 0),
-        );
-    }
-
-    #[test]
-    fn floor_to_four_hour_boundary() {
-        assert_eq!(
-            BarInterval::FourHour
-                .floor(time(2026, 5, 21, 14, 37, 42))
-                .unwrap(),
-            time(2026, 5, 21, 12, 0, 0),
-        );
-    }
-
-    #[test]
-    fn floor_to_day_boundary() {
-        assert_eq!(
-            BarInterval::Day
-                .floor(time(2026, 5, 21, 14, 37, 42))
-                .unwrap(),
-            time(2026, 5, 21, 0, 0, 0),
-        );
-    }
-
-    #[test]
-    fn floor_idempotently() {
-        let aligned = time(2026, 5, 21, 14, 0, 0);
-        assert_eq!(BarInterval::Hour.floor(aligned).unwrap(), aligned);
-    }
-
-    #[test]
-    fn advance_to_next_bucket() {
-        assert_eq!(
-            BarInterval::Hour.next(time(2026, 5, 21, 14, 0, 0)),
-            time(2026, 5, 21, 15, 0, 0),
-        );
-        assert_eq!(
-            BarInterval::Day.next(time(2026, 5, 21, 0, 0, 0)),
-            time(2026, 5, 22, 0, 0, 0),
+    fn convert_intervals_to_increasing_durations() {
+        assert!(
+            BarInterval::ALL
+                .windows(2)
+                .all(|pair| Duration::from(pair[0]) < Duration::from(pair[1])),
         );
     }
 }

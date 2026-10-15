@@ -1,7 +1,4 @@
-use super::{
-    DecodeError, EncodeError,
-    common::{decode_bar_interval, decode_tick_type, encode_bar_interval},
-};
+use super::{DecodeError, EncodeError, common::decode_tick_type};
 use crate::proto;
 use mafty::{Bar, MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
@@ -202,7 +199,7 @@ impl TryFrom<Bar> for proto::Bar {
 
     fn try_from(bar: Bar) -> Result<Self, Self::Error> {
         Ok(Self {
-            interval: Some(encode_bar_interval(bar.interval())),
+            interval: Some(bar.interval().try_into()?),
             opened_at: Some(bar.opened_at().try_into()?),
             open: Some(bar.open().try_into()?),
             high: Some(bar.high().try_into()?),
@@ -219,11 +216,10 @@ impl TryFrom<proto::Bar> for Bar {
 
     fn try_from(message: proto::Bar) -> Result<Self, Self::Error> {
         Ok(Self::new(
-            decode_bar_interval(
-                message
-                    .interval
-                    .ok_or(DecodeError::MissingField("interval"))?,
-            )?,
+            message
+                .interval
+                .ok_or(DecodeError::MissingField("interval"))?
+                .try_into()?,
             message
                 .opened_at
                 .ok_or(DecodeError::MissingField("opened_at"))?
@@ -527,12 +523,11 @@ mod tests {
 
     mod bar {
         use super::*;
-        use mafty::BarInterval;
-        use prost_types::Duration;
+        use core::time::Duration;
 
         fn sample() -> Bar {
             Bar::new(
-                BarInterval::FiveMinute,
+                Duration::from_mins(5),
                 sample_time(),
                 Decimal::new(14900, 2),
                 Decimal::new(15200, 2),
@@ -552,18 +547,18 @@ mod tests {
         }
 
         #[test]
-        fn reject_invalid_interval() {
-            assert_eq!(
+        fn reject_negative_interval() {
+            assert!(matches!(
                 Bar::try_from(proto::Bar {
-                    interval: Some(Duration {
-                        seconds: 61,
+                    interval: Some(prost_types::Duration {
+                        seconds: -60,
                         nanos: 0,
                     }),
                     ..proto::Bar::try_from(sample()).unwrap()
                 })
                 .unwrap_err(),
-                DecodeError::InvalidBarInterval("61s".into()),
-            );
+                DecodeError::InvalidDuration(_),
+            ));
         }
 
         #[test]

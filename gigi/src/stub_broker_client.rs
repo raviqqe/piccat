@@ -7,9 +7,10 @@ use alloc::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use core::time::Duration;
 use mafty::{
-    Bar, BarInterval, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
 };
 use tokio::sync::Mutex;
 use tonic::Status;
@@ -349,7 +350,7 @@ impl BrokerClient for StubBrokerClient {
     async fn latest_bar(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
     ) -> Result<Option<Bar>, ClientError> {
         Ok(self
             .bars
@@ -364,7 +365,7 @@ impl BrokerClient for StubBrokerClient {
     async fn bars(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, ClientError> {
         Ok(self

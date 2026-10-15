@@ -1,8 +1,7 @@
 use super::{DecodeError, EncodeError};
 use crate::proto;
 use chrono::{DateTime, Utc};
-use mafty::{BarInterval, ContractId, Currency, TickType};
-use prost_types::Duration;
+use mafty::{ContractId, Currency, TickType};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -74,23 +73,6 @@ impl TryFrom<proto::Uuid> for Uuid {
     fn try_from(message: proto::Uuid) -> Result<Self, Self::Error> {
         Ok(Self::from_slice(&message.value)?)
     }
-}
-
-// TODO Remove the `BarInterval` type and use `core::time::Duration`.
-/// Encodes a bar interval into a duration.
-pub const fn encode_bar_interval(interval: BarInterval) -> Duration {
-    Duration {
-        seconds: interval.seconds(),
-        nanos: 0,
-    }
-}
-
-/// Decodes a bar interval from a duration.
-pub fn decode_bar_interval(duration: Duration) -> Result<BarInterval, DecodeError> {
-    BarInterval::ALL
-        .into_iter()
-        .find(|interval| encode_bar_interval(*interval) == duration)
-        .ok_or_else(|| DecodeError::InvalidBarInterval(duration.to_string()))
 }
 
 impl From<Currency> for proto::Currency {
@@ -312,86 +294,6 @@ mod tests {
                 .unwrap_err(),
                 DecodeError::InvalidUuid(_),
             ));
-        }
-    }
-
-    mod bar_interval {
-        use super::*;
-
-        #[test]
-        fn round_trip_each_variant() {
-            for interval in BarInterval::ALL {
-                assert_eq!(
-                    decode_bar_interval(encode_bar_interval(interval)).unwrap(),
-                    interval,
-                );
-            }
-        }
-
-        #[test]
-        fn encode_minute() {
-            assert_eq!(
-                encode_bar_interval(BarInterval::Minute),
-                Duration {
-                    seconds: 60,
-                    nanos: 0,
-                },
-            );
-        }
-
-        #[test]
-        fn encode_day() {
-            assert_eq!(
-                encode_bar_interval(BarInterval::Day),
-                Duration {
-                    seconds: 86_400,
-                    nanos: 0,
-                },
-            );
-        }
-
-        #[test]
-        fn decode_hour() {
-            assert_eq!(
-                decode_bar_interval(Duration {
-                    seconds: 3_600,
-                    nanos: 0,
-                })
-                .unwrap(),
-                BarInterval::Hour,
-            );
-        }
-
-        #[test]
-        fn reject_zero_duration() {
-            assert_eq!(
-                decode_bar_interval(Duration::default()).unwrap_err(),
-                DecodeError::InvalidBarInterval("0s".into()),
-            );
-        }
-
-        #[test]
-        fn reject_unsupported_duration() {
-            assert_eq!(
-                decode_bar_interval(Duration {
-                    seconds: 61,
-                    nanos: 0,
-                })
-                .unwrap_err(),
-                DecodeError::InvalidBarInterval("61s".into()),
-            );
-        }
-
-        #[test]
-        fn reject_fractional_duration() {
-            assert_eq!(
-                decode_bar_interval(Duration {
-                    seconds: 60,
-                    nanos: 500_000_000,
-                })
-                .unwrap_err(),
-                DecodeError::InvalidBarInterval("60.500s".into()),
-            );
         }
     }
 

@@ -3,14 +3,10 @@
 use super::BarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{Bar, BarInterval, ContractId, store::StoreError};
+use core::time::Duration;
+use mafty::{Bar, ContractId, store::StoreError};
 use rust_decimal::Decimal;
-use sqlx::{
-    PgPool, Row,
-    postgres::{PgRow, types::PgInterval},
-};
-
-const MICROSECONDS_PER_SECOND: i64 = 1_000_000;
+use sqlx::{PgPool, Row, postgres::PgRow};
 
 /// A bar store by PostgreSQL.
 pub struct PostgresBarStore {
@@ -33,7 +29,7 @@ impl BarStore for PostgresBarStore {
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(contract_id.value() as i32)
-        .bind(to_pg_interval(bar.interval()))
+        .bind(bar.interval())
         .bind(bar.opened_at())
         .bind(bar.open())
         .bind(bar.high())
@@ -50,7 +46,7 @@ impl BarStore for PostgresBarStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError> {
         sqlx::query(
@@ -61,7 +57,7 @@ impl BarStore for PostgresBarStore {
              order by opened_at desc limit 1",
         )
         .bind(contract_id.value() as i32)
-        .bind(to_pg_interval(interval))
+        .bind(interval)
         .bind(since)
         .fetch_optional(&self.pool)
         .await?
@@ -72,7 +68,7 @@ impl BarStore for PostgresBarStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        interval: BarInterval,
+        interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, StoreError> {
         sqlx::query(
@@ -82,7 +78,7 @@ impl BarStore for PostgresBarStore {
              order by opened_at",
         )
         .bind(contract_id.value() as i32)
-        .bind(to_pg_interval(interval))
+        .bind(interval)
         .bind(since)
         .fetch_all(&self.pool)
         .await?
@@ -92,7 +88,7 @@ impl BarStore for PostgresBarStore {
     }
 }
 
-fn bar_from_row(row: &PgRow, interval: BarInterval) -> Result<Bar, StoreError> {
+fn bar_from_row(row: &PgRow, interval: Duration) -> Result<Bar, StoreError> {
     Ok(Bar::new(
         interval,
         row.get::<DateTime<Utc>, _>("opened_at"),
@@ -103,14 +99,6 @@ fn bar_from_row(row: &PgRow, interval: BarInterval) -> Result<Bar, StoreError> {
         u64::try_from(row.get::<i64, _>("volume"))?,
         u32::try_from(row.get::<i32, _>("trade_count"))?,
     ))
-}
-
-const fn to_pg_interval(interval: BarInterval) -> PgInterval {
-    PgInterval {
-        months: 0,
-        days: 0,
-        microseconds: interval.seconds() * MICROSECONDS_PER_SECOND,
-    }
 }
 
 #[cfg(all(test, feature = "postgres-test"))]
@@ -125,28 +113,4 @@ mod tests {
             PostgresBarStore::new(pool),
         )
     });
-
-    #[test]
-    fn encode_minute_as_microseconds() {
-        assert_eq!(
-            to_pg_interval(BarInterval::Minute),
-            PgInterval {
-                months: 0,
-                days: 0,
-                microseconds: 60 * MICROSECONDS_PER_SECOND,
-            },
-        );
-    }
-
-    #[test]
-    fn encode_day_as_microseconds() {
-        assert_eq!(
-            to_pg_interval(BarInterval::Day),
-            PgInterval {
-                months: 0,
-                days: 0,
-                microseconds: 24 * 60 * 60 * MICROSECONDS_PER_SECOND,
-            },
-        );
-    }
 }
