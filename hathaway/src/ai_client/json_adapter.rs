@@ -86,6 +86,7 @@ impl AiClient for JsonAiClientAdapter {
 
 fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
     match value {
+        ToolOutput::BarListQuery(value) => serde_json::to_string(value),
         ToolOutput::ChatMessageListQuery(value) => serde_json::to_string(value),
         ToolOutput::ChatMessageSendCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractNewsArticleQuery(value) => serde_json::to_string(value),
@@ -93,6 +94,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::ContractNewsUnsubscriptionCommand(value) => serde_json::to_string(value),
         ToolOutput::ContractSearchQuery(value) => serde_json::to_string(value),
         ToolOutput::ContractResolutionQuery(value) => serde_json::to_string(value),
+        ToolOutput::LatestBarQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataHistoryQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataQuery(value) => serde_json::to_string(value),
         ToolOutput::MarketDataSubscriptionCommand(value) => serde_json::to_string(value),
@@ -120,6 +122,7 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
 
 fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError> {
     match name {
+        "bar_list_query" => Ok(ToolInput::BarListQuery(serde_json::from_str(arguments)?)),
         "chat_message_list_query" => Ok(ToolInput::ChatMessageListQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -141,6 +144,7 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "contract_resolution_query" => Ok(ToolInput::ContractResolutionQuery(
             serde_json::from_str(arguments)?,
         )),
+        "latest_bar_query" => Ok(ToolInput::LatestBarQuery(serde_json::from_str(arguments)?)),
         "market_data_history_query" => Ok(ToolInput::MarketDataHistoryQuery(serde_json::from_str(
             arguments,
         )?)),
@@ -203,15 +207,17 @@ mod tests {
     use crate::{
         JsonToolInput,
         tool::{
-            ContractResolutionInput, ContractSearchInput, MarketDataHistoryInput, MarketDataInput,
-            MarketDataSubscriptionInput, MarketDataUnsubscriptionInput,
-            MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, OrderResultListInput,
-            SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
+            BarListInput, ContractResolutionInput, ContractSearchInput, LatestBarInput,
+            MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
+            MarketDataUnsubscriptionInput, MarketDepthSubscriptionInput,
+            MarketDepthUnsubscriptionInput, OrderResultListInput, SleepInput, ToolCall, ToolError,
+            ToolInput, ToolOutput,
         },
     };
     use alloc::sync::Arc;
+    use chrono::DateTime;
     use core::time::Duration;
-    use mafty::{ContractId, Currency, TickType};
+    use mafty::{Bar, BarInterval, ContractId, Currency, TickType};
     use rust_decimal::Decimal;
 
     struct FakeJsonAiClient {
@@ -552,6 +558,69 @@ mod tests {
                 price_tick_types: [TickType::Last].into(),
                 size_tick_types: [TickType::Volume].into(),
             }),
+        );
+    }
+
+    #[test]
+    fn deserialize_latest_bar_query_input() {
+        assert_eq!(
+            deserialize_input(
+                "latest_bar_query",
+                r#"{"contract_id": 42, "interval": "five_minute"}"#,
+            )
+            .unwrap(),
+            ToolInput::LatestBarQuery(LatestBarInput {
+                contract_id: ContractId::new(42),
+                interval: BarInterval::FiveMinute,
+            }),
+        );
+    }
+
+    #[test]
+    fn deserialize_bar_list_query_input() {
+        assert_eq!(
+            deserialize_input(
+                "bar_list_query",
+                r#"{
+                    "contract_id": 42,
+                    "interval": "day",
+                    "duration": {"secs": 3600, "nanos": 0}
+                }"#,
+            )
+            .unwrap(),
+            ToolInput::BarListQuery(BarListInput {
+                contract_id: ContractId::new(42),
+                interval: BarInterval::Day,
+                duration: Duration::from_secs(3_600),
+            }),
+        );
+    }
+
+    #[test]
+    fn serialize_latest_bar_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::LatestBarQuery(Ok(Some(Box::new(Bar::new(
+                BarInterval::Minute,
+                DateTime::parse_from_rfc3339("2026-05-21T14:37:00Z")
+                    .unwrap()
+                    .to_utc(),
+                Decimal::new(15000, 2),
+                Decimal::new(15200, 2),
+                Decimal::new(14900, 2),
+                Decimal::new(15100, 2),
+                1_000,
+                10,
+            ))))))
+            .unwrap(),
+            r#"{"Ok":{"interval":"minute","opened_at":"2026-05-21T14:37:00Z","open":"150.00","high":"152.00","low":"149.00","close":"151.00","volume":1000,"trade_count":10}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_latest_bar_query_without_bar() {
+        assert_eq!(
+            serialize_output(&ToolOutput::LatestBarQuery(Ok(None))).unwrap(),
+            r#"{"Ok":null}"#,
         );
     }
 

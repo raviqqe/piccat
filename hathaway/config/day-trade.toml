@@ -68,6 +68,7 @@ chat_groups = [
   "desk_reports",
 ]
 tools = [
+  "bar_list_query",
   "chat_message_list_query",
   "chat_message_send_command",
   "contract_news_article_query",
@@ -75,6 +76,7 @@ tools = [
   "contract_news_unsubscription_command",
   "contract_resolution_query",
   "contract_search_query",
+  "latest_bar_query",
   "market_data_history_query",
   "market_data_query",
   "market_data_subscription_command",
@@ -142,6 +144,7 @@ chat_groups = [
   "desk_reports",
 ]
 tools = [
+  "bar_list_query",
   "chat_message_list_query",
   "chat_message_send_command",
   "contract_news_article_query",
@@ -149,6 +152,7 @@ tools = [
   "contract_news_unsubscription_command",
   "contract_resolution_query",
   "contract_search_query",
+  "latest_bar_query",
   "market_data_history_query",
   "market_data_query",
   "market_data_subscription_command",

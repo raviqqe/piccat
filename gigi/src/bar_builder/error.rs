@@ -1,11 +1,11 @@
 //! A bar builder error.
 
-use crate::bar_interval::BarIntervalError;
 use chrono::{DateTime, Utc};
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
 };
+use mafty::BarIntervalError;
 
 /// A bar builder error.
 #[derive(Debug, Eq, PartialEq)]

@@ -4,7 +4,7 @@ mod error;
 
 use crate::{
     Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    conversion::{decode_currency, decode_tick_type, encode_order_result},
+    conversion::{decode_bar_interval, decode_currency, decode_tick_type, encode_order_result},
     metadata::ACCOUNT_KEY,
     proto,
 };
@@ -406,6 +406,63 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .await?
                     .try_into()?,
             ),
+        }))
+    }
+
+    async fn get_latest_bar(
+        &self,
+        request: Request<proto::GetLatestBarRequest>,
+    ) -> Result<Response<proto::GetLatestBarResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::GetLatestBarResponse {
+            bar: self
+                .market_data_provider
+                .latest_bar(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    decode_bar_interval(
+                        request
+                            .interval
+                            .ok_or_else(|| Status::invalid_argument("missing field: interval"))?,
+                    )?,
+                )
+                .await?
+                .map(TryInto::try_into)
+                .transpose()?,
+        }))
+    }
+
+    async fn list_bars(
+        &self,
+        request: Request<proto::ListBarsRequest>,
+    ) -> Result<Response<proto::ListBarsResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::ListBarsResponse {
+            bars: self
+                .market_data_provider
+                .bars(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    decode_bar_interval(
+                        request
+                            .interval
+                            .ok_or_else(|| Status::invalid_argument("missing field: interval"))?,
+                    )?,
+                    request
+                        .since
+                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?
+                        .try_into()?,
+                )
+                .await?
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -1056,6 +1113,199 @@ mod tests {
                     .unwrap_err()
                     .code(),
                 tonic::Code::NotFound,
+            );
+        }
+    }
+
+    mod bars {
+        use super::*;
+        use crate::conversion::encode_bar_interval;
+        use mafty::BarInterval;
+        use prost_types::Duration;
+
+        async fn create_subscribed_service() -> BrokerService {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            service
+        }
+
+        #[tokio::test]
+        async fn return_no_latest_bar_after_subscription() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .bar,
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_latest_bar_query_before_subscription() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_missing_contract_id() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: None,
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_missing_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_invalid_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration {
+                            seconds: 61,
+                            nanos: 0,
+                        }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_no_bars_after_subscription() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        since: Some(sample_time().try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .bars,
+                [],
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_bar_list_query_before_subscription() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        since: Some(sample_time().try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_missing_since() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(encode_bar_interval(BarInterval::Minute)),
+                        since: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_missing_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: None,
+                        since: Some(sample_time().try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_invalid_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration {
+                            seconds: 61,
+                            nanos: 0,
+                        }),
+                        since: Some(sample_time().try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
             );
         }
     }

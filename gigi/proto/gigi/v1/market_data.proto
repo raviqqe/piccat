@@ -3,6 +3,7 @@ syntax = "proto3";
 package gigi.v1;
 
 import "gigi/v1/common.proto";
+import "google/protobuf/duration.proto";
 
 message PriceTick {
   TickType type = 1;
@@ -50,6 +51,17 @@ message MarketDataHistory {
   Timestamp since = 2;
   repeated PriceTick price_ticks = 3;
   repeated SizeTick size_ticks = 4;
+}
+
+message Bar {
+  google.protobuf.Duration interval = 1;
+  Timestamp opened_at = 2;
+  Decimal open = 3;
+  Decimal high = 4;
+  Decimal low = 5;
+  Decimal close = 6;
+  uint64 volume = 7;
+  uint32 trade_count = 8;
 }
 
 message MarketDepthLevel {

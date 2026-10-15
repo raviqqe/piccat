@@ -9,10 +9,9 @@ mod turso;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresBarStore;
 pub use self::turso::TursoBarStore;
-use crate::{bar::Bar, bar_interval::BarInterval};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{ContractId, store::StoreError};
+use mafty::{Bar, BarInterval, ContractId, store::StoreError};
 
 /// A bar store.
 #[async_trait]

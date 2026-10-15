@@ -20,6 +20,8 @@ service BrokerService {
   rpc UnsubscribeMarketData(UnsubscribeMarketDataRequest) returns (UnsubscribeMarketDataResponse);
   rpc GetMarketData(GetMarketDataRequest) returns (GetMarketDataResponse);
   rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
+  rpc GetLatestBar(GetLatestBarRequest) returns (GetLatestBarResponse);
+  rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
 
   // Market depths
 

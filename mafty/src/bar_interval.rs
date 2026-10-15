@@ -8,9 +8,14 @@ use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// A bar interval.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum BarInterval {
     /// A one-minute bar.
     Minute,
@@ -143,6 +148,16 @@ mod tests {
     fn round_trip_display_parse() {
         for interval in BarInterval::ALL {
             assert_eq!(interval.to_string().parse(), Ok(interval));
+        }
+    }
+
+    #[test]
+    fn serialize_as_displayed_name() {
+        for interval in BarInterval::ALL {
+            assert_eq!(
+                serde_json::to_value(interval).unwrap(),
+                serde_json::Value::String(interval.to_string()),
+            );
         }
     }
 

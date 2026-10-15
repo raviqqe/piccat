@@ -8,14 +8,14 @@ use crate::{
     chat_store::ChatStore,
     memory_store::MemoryStore,
     tool::{
-        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        BarListInput, ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
         ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
-        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
-        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
-        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
-        OrderResultListInput, OrderResultOutput, OrderSubmissionInput, SleepInput, ToolCall,
-        ToolError, ToolInput, ToolOutput,
+        ContractSearchInput, LatestBarInput, MarketDataHistoryInput, MarketDataInput,
+        MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
+        SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
 };
 use alloc::{collections::BTreeMap, sync::Arc};
@@ -24,7 +24,7 @@ use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, stream};
 use gigi::BrokerClient;
 use mafty::{
-    Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, Timer,
 };
 use opentelemetry::{
@@ -139,6 +139,7 @@ impl ToolExecutor {
         }
 
         match input {
+            ToolInput::BarListQuery(value) => ToolOutput::BarListQuery(self.bars(value).await),
             ToolInput::ChatMessageListQuery(value) => {
                 ToolOutput::ChatMessageListQuery(self.list_chat_messages(value).await)
             }
@@ -163,6 +164,9 @@ impl ToolExecutor {
             }
             ToolInput::ContractResolutionQuery(value) => {
                 ToolOutput::ContractResolutionQuery(self.contract(value).await)
+            }
+            ToolInput::LatestBarQuery(value) => {
+                ToolOutput::LatestBarQuery(self.latest_bar(value).await)
             }
             ToolInput::MarketDataHistoryQuery(value) => {
                 ToolOutput::MarketDataHistoryQuery(self.market_data_history(value).await)
@@ -300,6 +304,38 @@ impl ToolExecutor {
             )
             .await?
             .into())
+    }
+
+    async fn latest_bar(&self, input: &LatestBarInput) -> Result<Option<Box<Bar>>, ToolError> {
+        info!(
+            contract_id = %input.contract_id,
+            interval = %input.interval,
+            "querying latest bar",
+        );
+
+        Ok(self
+            .broker
+            .latest_bar(input.contract_id, input.interval)
+            .await?
+            .map(Box::new))
+    }
+
+    async fn bars(&self, input: &BarListInput) -> Result<Vec<Bar>, ToolError> {
+        info!(
+            contract_id = %input.contract_id,
+            interval = %input.interval,
+            duration = input.duration.as_secs(),
+            "querying bars",
+        );
+
+        Ok(self
+            .broker
+            .bars(
+                input.contract_id,
+                input.interval,
+                self.since(input.duration).await?,
+            )
+            .await?)
     }
 
     async fn market_data(&self, input: &MarketDataInput) -> Result<Box<MarketData>, ToolError> {
@@ -1416,6 +1452,141 @@ mod tests {
             panic!("expected error");
         };
         assert!(matches!(error, ToolError::OutOfRange(_)));
+    }
+
+    mod bar {
+        use super::*;
+        use mafty::BarInterval;
+
+        fn aapl_bar(interval: BarInterval, opened_at: DateTime<Utc>) -> Bar {
+            Bar::new(
+                interval,
+                opened_at,
+                Decimal::new(14900, 2),
+                Decimal::new(15200, 2),
+                Decimal::new(14850, 2),
+                Decimal::new(15100, 2),
+                1_000,
+                10,
+            )
+        }
+
+        #[tokio::test]
+        async fn query_latest_bar() {
+            let time = Utc::now();
+            let executor = create_executor(
+                default_stub().with_bars(
+                    AAPL_ID,
+                    vec![
+                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(2)),
+                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(1)),
+                        aapl_bar(BarInterval::Hour, time),
+                    ],
+                ),
+                default_executor_config(),
+            )
+            .await;
+
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-latest-bar".into(),
+                    ToolInput::LatestBarQuery(LatestBarInput {
+                        contract_id: AAPL_ID,
+                        interval: BarInterval::Minute,
+                    }),
+                ))
+                .await;
+
+            assert_eq!(output.id(), "call-latest-bar");
+            assert_eq!(
+                output.value(),
+                &ToolOutput::LatestBarQuery(Ok(Some(Box::new(aapl_bar(
+                    BarInterval::Minute,
+                    time - chrono::Duration::minutes(1),
+                ))))),
+            );
+        }
+
+        #[tokio::test]
+        async fn query_no_latest_bar() {
+            let executor = create_executor(default_stub(), default_executor_config()).await;
+
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-latest-bar".into(),
+                    ToolInput::LatestBarQuery(LatestBarInput {
+                        contract_id: AAPL_ID,
+                        interval: BarInterval::Minute,
+                    }),
+                ))
+                .await;
+
+            assert_eq!(output.value(), &ToolOutput::LatestBarQuery(Ok(None)));
+        }
+
+        #[tokio::test]
+        async fn query_bars_within_look_back_window() {
+            let time = Utc::now();
+            let executor = create_executor_with_timer(
+                default_stub().with_bars(
+                    AAPL_ID,
+                    vec![
+                        aapl_bar(BarInterval::Minute, time - chrono::Duration::hours(2)),
+                        aapl_bar(BarInterval::Minute, time - chrono::Duration::minutes(30)),
+                        aapl_bar(BarInterval::Hour, time - chrono::Duration::minutes(30)),
+                    ],
+                ),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![time])),
+            )
+            .await;
+
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-bars".into(),
+                    ToolInput::BarListQuery(BarListInput {
+                        contract_id: AAPL_ID,
+                        interval: BarInterval::Minute,
+                        duration: Duration::from_secs(3_600),
+                    }),
+                ))
+                .await;
+
+            assert_eq!(output.id(), "call-bars");
+            assert_eq!(
+                output.value(),
+                &ToolOutput::BarListQuery(Ok(vec![aapl_bar(
+                    BarInterval::Minute,
+                    time - chrono::Duration::minutes(30),
+                )])),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_query_duration_overflow() {
+            let executor = create_executor_with_timer(
+                default_stub(),
+                default_executor_config(),
+                Arc::new(StubTimer::new(vec![Utc::now()])),
+            )
+            .await;
+
+            let output = executor
+                .execute(&ToolCall::new(
+                    "call-bars-overflow".into(),
+                    ToolInput::BarListQuery(BarListInput {
+                        contract_id: AAPL_ID,
+                        interval: BarInterval::Minute,
+                        duration: Duration::MAX,
+                    }),
+                ))
+                .await;
+
+            let ToolOutput::BarListQuery(Err(error)) = output.value() else {
+                panic!("expected error");
+            };
+            assert!(matches!(error, ToolError::OutOfRange(_)));
+        }
     }
 
     #[tokio::test]

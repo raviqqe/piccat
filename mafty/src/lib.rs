@@ -2,6 +2,8 @@
 
 extern crate alloc;
 
+mod bar;
+mod bar_interval;
 mod broker_kind;
 mod cache;
 mod contract;
@@ -30,6 +32,8 @@ mod timer;
 mod utility;
 
 pub use self::{
+    bar::Bar,
+    bar_interval::{BarInterval, BarIntervalError},
     broker_kind::{BrokerKind, BrokerKindError},
     cache::{Cache, CacheError, MemoryCache},
     contract::{Contract, ContractValue},

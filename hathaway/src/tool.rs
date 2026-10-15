@@ -9,13 +9,13 @@ pub use self::{
     call::ToolCall,
     error::ToolError,
     input::{
-        ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
+        BarListInput, ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
         ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractResolutionInput,
-        ContractSearchInput, MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
-        MarketDataUnsubscriptionInput, MarketDepthInput, MarketDepthSubscriptionInput,
-        MarketDepthUnsubscriptionInput, MemoryCreationInput, MemoryDeletionInput,
-        MemoryRecallInput, NewsArticleInput, OrderCancellationInput, OrderResultInput,
-        OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
+        ContractSearchInput, LatestBarInput, MarketDataHistoryInput, MarketDataInput,
+        MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
+        MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
+        MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
+        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
     },
     output::{OrderResultOutput, ToolOutput},
 };
@@ -56,8 +56,19 @@ pub fn tool_names() -> alloc::collections::BTreeSet<String> {
     tools().iter().map(|tool| tool.name().to_owned()).collect()
 }
 
-pub(crate) fn tools() -> [Tool; 29] {
+pub(crate) fn tools() -> [Tool; 31] {
     [
+        Tool {
+            name: "bar_list_query",
+            description: "Query the OHLCV bars of a single contract at an interval within a recent \
+                          look-back window. Each bar includes its open time, open, high, low, and \
+                          close prices, volume, and trade count, ordered from oldest to newest. \
+                          Intervals are aligned to UTC. A bar is recorded only once a trade in a \
+                          later interval closes it, and intervals without trades are recorded as \
+                          flat bars with zero volume at the previous close. Only bars opened since \
+                          the contract was last subscribed to market data are returned.",
+            parameters: Some(json_schema::<BarListInput>()),
+        },
         Tool {
             name: "chat_message_list_query",
             description: "List the most recent messages in a chat group by its UUID, oldest first \
@@ -110,6 +121,14 @@ pub(crate) fn tools() -> [Tool; 29] {
                           currency, and exchange. Use this to recover contract details for IDs \
                           obtained from previous tool outputs such as portfolios or orders.",
             parameters: Some(json_schema::<ContractResolutionInput>()),
+        },
+        Tool {
+            name: "latest_bar_query",
+            description: "Query the latest closed OHLCV bar of a single contract at an interval. \
+                          Returns null if no bar has been closed since the contract was last \
+                          subscribed to market data. The bar in progress is not included, so use \
+                          market_data_query for the latest price.",
+            parameters: Some(json_schema::<LatestBarInput>()),
         },
         Tool {
             name: "market_data_history_query",
@@ -313,7 +332,7 @@ mod tests {
 
     #[test]
     fn build_definitions() {
-        assert_eq!(tools().len(), 29);
+        assert_eq!(tools().len(), 31);
     }
 
     #[test]

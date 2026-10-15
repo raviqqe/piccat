@@ -1,7 +1,7 @@
 FROM rust:1.99.0-alpine@sha256:0cce0a5e0e8ba67b455257a3a02a1d99005f382748789d6464460028810f1627 AS build
 COPY . /src
 WORKDIR /src
-RUN apk add build-base ca-certificates protoc
+RUN apk add build-base ca-certificates protobuf-dev protoc
 ARG PROFILE=release
 ARG FEATURES
 RUN cargo build --profile $PROFILE --locked --package gigi --target $(uname -m)-unknown-linux-musl --features $FEATURES,

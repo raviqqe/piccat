@@ -2,7 +2,7 @@
 
 use alloc::collections::BTreeSet;
 use core::time::Duration;
-use mafty::{ContractId, Currency, OrderValue, TickType};
+use mafty::{BarInterval, ContractId, Currency, OrderValue, TickType};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -10,6 +10,8 @@ use uuid::Uuid;
 /// A tool input value.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ToolInput {
+    /// Lists bars for a contract within a recent time window.
+    BarListQuery(BarListInput),
     /// Lists chat messages in a chat group.
     ChatMessageListQuery(ChatMessageListInput),
     /// Sends a chat message into a chat group.
@@ -26,6 +28,8 @@ pub enum ToolInput {
     ContractSearchQuery(ContractSearchInput),
     /// Queries a contract by an ID.
     ContractResolutionQuery(ContractResolutionInput),
+    /// Queries the latest bar for a contract.
+    LatestBarQuery(LatestBarInput),
     /// Queries market data history for a contract within a recent time window.
     MarketDataHistoryQuery(MarketDataHistoryInput),
     /// Queries market data for a contract.
@@ -77,6 +81,7 @@ impl ToolInput {
     /// Returns a name.
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::BarListQuery(_) => "bar_list_query",
             Self::ChatMessageListQuery(_) => "chat_message_list_query",
             Self::ChatMessageSendCommand(_) => "chat_message_send_command",
             Self::ContractNewsArticleQuery(_) => "contract_news_article_query",
@@ -84,6 +89,7 @@ impl ToolInput {
             Self::ContractNewsUnsubscriptionCommand(_) => "contract_news_unsubscription_command",
             Self::ContractSearchQuery(_) => "contract_search_query",
             Self::ContractResolutionQuery(_) => "contract_resolution_query",
+            Self::LatestBarQuery(_) => "latest_bar_query",
             Self::MarketDataHistoryQuery(_) => "market_data_history_query",
             Self::MarketDataQuery(_) => "market_data_query",
             Self::MarketDataSubscriptionCommand(_) => "market_data_subscription_command",
@@ -108,6 +114,17 @@ impl ToolInput {
             Self::TotalValueQuery => "total_value_query",
         }
     }
+}
+
+/// A bar list input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct BarListInput {
+    /// A contract ID to fetch bars for.
+    pub contract_id: ContractId,
+    /// A bar interval.
+    pub interval: BarInterval,
+    /// A look-back window measured from the current time.
+    pub duration: Duration,
 }
 
 /// A chat message list input.
@@ -172,6 +189,15 @@ pub struct ContractSearchInput {
 pub struct ContractResolutionInput {
     /// A contract ID to resolve.
     pub contract_id: ContractId,
+}
+
+/// A latest bar input.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+pub struct LatestBarInput {
+    /// A contract ID to fetch the latest bar for.
+    pub contract_id: ContractId,
+    /// A bar interval.
+    pub interval: BarInterval,
 }
 
 /// A market data history input.
@@ -319,6 +345,23 @@ mod tests {
 
     #[test]
     fn query_tool_name() {
+        assert_eq!(
+            ToolInput::BarListQuery(BarListInput {
+                contract_id: ContractId::new(1),
+                interval: BarInterval::Minute,
+                duration: Duration::ZERO,
+            })
+            .name(),
+            "bar_list_query",
+        );
+        assert_eq!(
+            ToolInput::LatestBarQuery(LatestBarInput {
+                contract_id: ContractId::new(1),
+                interval: BarInterval::Minute,
+            })
+            .name(),
+            "latest_bar_query",
+        );
         assert_eq!(
             ToolInput::ChatMessageListQuery(ChatMessageListInput {
                 group_id: Uuid::nil(),

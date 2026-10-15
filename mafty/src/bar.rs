@@ -1,11 +1,12 @@
 //! A bar.
 
-use crate::bar_interval::BarInterval;
+use crate::BarInterval;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
 /// A bar.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Bar {
     interval: BarInterval,
     opened_at: DateTime<Utc>,
@@ -117,5 +118,15 @@ mod tests {
         assert_eq!(bar.close(), Decimal::new(15100, 2));
         assert_eq!(bar.volume(), 1_000_000);
         assert_eq!(bar.trade_count(), 5_000);
+    }
+
+    #[test]
+    fn round_trip_json() {
+        let bar = sample_bar();
+
+        assert_eq!(
+            serde_json::from_str::<Bar>(&serde_json::to_string(&bar).unwrap()).unwrap(),
+            bar,
+        );
     }
 }

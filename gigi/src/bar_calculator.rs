@@ -3,10 +3,10 @@
 mod error;
 
 pub use self::error::BarCalculatorError;
-use crate::{bar_builder::BarBuilder, bar_interval::BarInterval, bar_store::BarStore};
+use crate::{bar_builder::BarBuilder, bar_store::BarStore};
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
-use mafty::{ContractId, Tick, TickSet, TickType};
+use mafty::{BarInterval, ContractId, Tick, TickSet, TickType};
 use scc::HashMap;
 
 /// A bar calculator.
@@ -72,10 +72,10 @@ fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<DateTime<Utc>, u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bar::Bar, bar_builder::BarBuilderError};
+    use crate::bar_builder::BarBuilderError;
     use async_trait::async_trait;
     use chrono::TimeZone;
-    use mafty::store::StoreError;
+    use mafty::{Bar, store::StoreError};
     use rust_decimal::Decimal;
     use std::sync::Mutex;
 
