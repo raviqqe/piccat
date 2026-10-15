@@ -28,6 +28,9 @@ pub enum MarketDataError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
+    /// A subscription limit reached.
+    #[error("market data subscription limit of {0} reached")]
+    SubscriptionLimitReached(usize),
 }
 
 impl From<JoinError> for MarketDataError {
@@ -88,6 +91,14 @@ mod tests {
         assert_eq!(
             MarketDataError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
+        );
+    }
+
+    #[test]
+    fn display_subscription_limit_reached() {
+        assert_eq!(
+            MarketDataError::SubscriptionLimitReached(40).to_string(),
+            "market data subscription limit of 40 reached",
         );
     }
 }

@@ -1,17 +1,19 @@
 use crate::external_broker_client::ExternalBrokerClientError;
 use mafty::MarketDepth;
-use tokio::task::AbortHandle;
+use tokio::{sync::OwnedSemaphorePermit, task::AbortHandle};
 
 pub struct MarketDepthSubscription {
     depth: MarketDepth,
+    permit: Option<OwnedSemaphorePermit>,
     handle: Option<AbortHandle>,
     error: Option<ExternalBrokerClientError>,
 }
 
 impl MarketDepthSubscription {
-    pub const fn new(depth: MarketDepth) -> Self {
+    pub const fn new(depth: MarketDepth, permit: OwnedSemaphorePermit) -> Self {
         Self {
             depth,
+            permit: Some(permit),
             handle: None,
             error: None,
         }
@@ -34,6 +36,7 @@ impl MarketDepthSubscription {
     }
 
     pub fn set_error(&mut self, error: ExternalBrokerClientError) {
+        self.permit = None;
         self.error = Some(error);
     }
 }

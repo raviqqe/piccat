@@ -23,6 +23,9 @@ pub enum MarketDepthError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
+    /// A subscription limit reached.
+    #[error("market depth subscription limit of {0} reached")]
+    SubscriptionLimitReached(usize),
 }
 
 impl From<JoinError> for MarketDepthError {
@@ -72,6 +75,14 @@ mod tests {
         assert_eq!(
             MarketDepthError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
+        );
+    }
+
+    #[test]
+    fn display_subscription_limit_reached() {
+        assert_eq!(
+            MarketDepthError::SubscriptionLimitReached(3).to_string(),
+            "market depth subscription limit of 3 reached",
         );
     }
 }

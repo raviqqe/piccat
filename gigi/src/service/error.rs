@@ -24,6 +24,9 @@ impl From<ContractNewsError> for Status {
     fn from(error: ContractNewsError) -> Self {
         match error {
             ContractNewsError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            ContractNewsError::SubscriptionLimitReached(_) => {
+                Self::resource_exhausted(error.to_string())
+            }
             ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
             ContractNewsError::Job(_)
             | ContractNewsError::Join(_)
@@ -36,6 +39,9 @@ impl From<MarketDataError> for Status {
     fn from(error: MarketDataError) -> Self {
         match error {
             MarketDataError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            MarketDataError::SubscriptionLimitReached(_) => {
+                Self::resource_exhausted(error.to_string())
+            }
             MarketDataError::Client(_) => Self::unavailable(error.to_string()),
             MarketDataError::BarCalculator(_)
             | MarketDataError::Job(_)
@@ -49,6 +55,9 @@ impl From<MarketDepthError> for Status {
     fn from(error: MarketDepthError) -> Self {
         match error {
             MarketDepthError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
+            MarketDepthError::SubscriptionLimitReached(_) => {
+                Self::resource_exhausted(error.to_string())
+            }
             MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
             MarketDepthError::Job(_) | MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
                 Self::internal(error.to_string())
@@ -176,6 +185,13 @@ mod tests {
     }
 
     #[test]
+    fn map_market_depth_subscription_limit_reached_to_resource_exhausted() {
+        let status = Status::from(MarketDepthError::SubscriptionLimitReached(3));
+
+        assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+    }
+
+    #[test]
     fn map_market_depth_client_error_to_unavailable() {
         let status = Status::from(MarketDepthError::Client(ExternalBrokerClientError::new(
             "refused",
@@ -210,6 +226,13 @@ mod tests {
         let status = Status::from(MarketDataError::ContractNotSubscribed(ContractId::new(1)));
 
         assert_eq!(status.code(), tonic::Code::NotFound);
+    }
+
+    #[test]
+    fn map_market_data_subscription_limit_reached_to_resource_exhausted() {
+        let status = Status::from(MarketDataError::SubscriptionLimitReached(40));
+
+        assert_eq!(status.code(), tonic::Code::ResourceExhausted);
     }
 
     #[test]
@@ -249,5 +272,12 @@ mod tests {
         let status = Status::from(MarketDataError::Store(StoreError::new("connection lost")));
 
         assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_contract_news_subscription_limit_reached_to_resource_exhausted() {
+        let status = Status::from(ContractNewsError::SubscriptionLimitReached(20));
+
+        assert_eq!(status.code(), tonic::Code::ResourceExhausted);
     }
 }

@@ -1,14 +1,16 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use tokio::task::AbortHandle;
+use tokio::{sync::OwnedSemaphorePermit, task::AbortHandle};
 
 pub struct NewsSubscription {
+    permit: Option<OwnedSemaphorePermit>,
     handle: Option<AbortHandle>,
     error: Option<ExternalBrokerClientError>,
 }
 
 impl NewsSubscription {
-    pub const fn new() -> Self {
+    pub const fn new(permit: OwnedSemaphorePermit) -> Self {
         Self {
+            permit: Some(permit),
             handle: None,
             error: None,
         }
@@ -23,6 +25,7 @@ impl NewsSubscription {
     }
 
     pub fn set_error(&mut self, error: ExternalBrokerClientError) {
+        self.permit = None;
         self.error = Some(error);
     }
 }

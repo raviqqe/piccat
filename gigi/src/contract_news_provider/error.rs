@@ -23,6 +23,9 @@ pub enum ContractNewsError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
+    /// A subscription limit reached.
+    #[error("contract news subscription limit of {0} reached")]
+    SubscriptionLimitReached(usize),
 }
 
 impl From<JoinError> for ContractNewsError {
@@ -72,6 +75,14 @@ mod tests {
         assert_eq!(
             ContractNewsError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
+        );
+    }
+
+    #[test]
+    fn display_subscription_limit_reached() {
+        assert_eq!(
+            ContractNewsError::SubscriptionLimitReached(20).to_string(),
+            "contract news subscription limit of 20 reached",
         );
     }
 }
