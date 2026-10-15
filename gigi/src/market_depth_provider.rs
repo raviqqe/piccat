@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use mafty::{Contract, ContractId, MarketDepth, MarketDepthEvent, Timer, TransientJobProcessor};
 use scc::{HashMap, hash_map::Entry};
-use tokio::spawn;
+use tokio::{spawn, sync::Semaphore};
 use tracing::warn;
 
 const MARKET_DEPTH_LEVELS: usize = 20;
@@ -27,6 +27,8 @@ pub struct MarketDepthProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
+    subscription_limit: usize,
+    subscription_permits: Arc<Semaphore>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
     subscriptions: Arc<HashMap<ContractId, MarketDepthSubscription>>,
@@ -38,13 +40,20 @@ impl MarketDepthProvider {
         client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
+        subscription_limit: Option<usize>,
         transient_job_processor: Arc<TransientJobProcessor>,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Self {
+        let subscription_limit = subscription_limit
+            .unwrap_or(usize::MAX)
+            .min(Semaphore::MAX_PERMITS);
+
         Self {
             client,
             contract_store,
             subscription_store,
+            subscription_limit,
+            subscription_permits: Arc::new(Semaphore::new(subscription_limit)),
             transient_job_processor,
             timer,
             subscriptions: Default::default(),
@@ -52,30 +61,26 @@ impl MarketDepthProvider {
     }
 
     /// Restores subscriptions.
-    pub async fn restore_subscriptions(
-        &self,
-        limit: Option<usize>,
-    ) -> Result<(), MarketDepthError> {
+    pub async fn restore_subscriptions(&self) -> Result<(), MarketDepthError> {
         let subscriptions = self
             .subscription_store
             .list(SubscriptionKind::MarketDepth)
             .await?;
-        let limit = limit.unwrap_or(usize::MAX);
 
-        if subscriptions.len() > limit {
+        if subscriptions.len() > self.subscription_limit {
             warn!(
-                limit,
+                limit = self.subscription_limit,
                 total = subscriptions.len(),
                 "deleting market depth subscriptions beyond the limit",
             );
         }
 
-        for subscription in subscriptions.iter().take(limit) {
+        for subscription in subscriptions.iter().take(self.subscription_limit) {
             self.start_subscription(subscription, self.timer.now().await)
                 .await?;
         }
 
-        for subscription in subscriptions.iter().skip(limit) {
+        for subscription in subscriptions.iter().skip(self.subscription_limit) {
             self.subscription_store
                 .delete(subscription.contract_id(), SubscriptionKind::MarketDepth)
                 .await?;
@@ -112,7 +117,6 @@ impl MarketDepthProvider {
     }
 
     /// Subscribes to updates for a contract.
-    // TODO Enforce the subscription limit.
     pub async fn subscribe(&self, contract_id: ContractId) -> Result<(), MarketDepthError> {
         let subscribed_at = self.timer.now().await;
 
@@ -138,6 +142,11 @@ impl MarketDepthProvider {
             return Ok(());
         };
 
+        let permit = self
+            .subscription_permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| MarketDepthError::SubscriptionLimitReached(self.subscription_limit))?;
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self
             .client
@@ -146,11 +155,10 @@ impl MarketDepthProvider {
 
         self.subscription_store.create(subscription).await?;
 
-        let mut occupied = entry.insert_entry(MarketDepthSubscription::new(MarketDepth::new(
-            vec![],
-            vec![],
-            time,
-        )));
+        let mut occupied = entry.insert_entry(MarketDepthSubscription::new(
+            MarketDepth::new(vec![], vec![], time),
+            permit,
+        ));
 
         let subscriptions = self.subscriptions.clone();
         let consumer = spawn(async move {
@@ -285,10 +293,20 @@ mod tests {
         client: Arc<StubExternalBrokerClient>,
         transient_job_processor: Arc<TransientJobProcessor>,
     ) -> MarketDepthProvider {
+        create_provider_with_limit(database, client, transient_job_processor, None)
+    }
+
+    fn create_provider_with_limit(
+        database: &Database,
+        client: Arc<StubExternalBrokerClient>,
+        transient_job_processor: Arc<TransientJobProcessor>,
+        subscription_limit: Option<usize>,
+    ) -> MarketDepthProvider {
         MarketDepthProvider::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             Arc::new(TursoSubscriptionStore::new(database.clone())),
+            subscription_limit,
             transient_job_processor,
             Arc::new(ClockTimer::new()),
         )
@@ -430,6 +448,7 @@ mod tests {
                         stub_client(),
                         Arc::new(TursoContractStore::new(database)),
                         store.clone(),
+                        None,
                         Arc::new(TransientJobProcessor::new()),
                         Arc::new(ClockTimer::new()),
                     )),
@@ -508,6 +527,182 @@ mod tests {
                         .is_none()
                 );
             }
+        }
+    }
+
+    mod limit {
+        use super::*;
+
+        async fn create_contract(database: &Database, symbol: &str) -> Contract {
+            TursoContractStore::new(database.clone())
+                .create(&ContractValue::new(
+                    symbol.into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn reject_subscription_beyond_limit() {
+            let database = create_database_with_sample_contract().await;
+            let other = create_contract(&database, "MSFT").await;
+            let client = stub_client();
+            let provider = create_provider_with_limit(
+                &database,
+                client.clone(),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                provider.subscribe(other.id()).await,
+                Err(MarketDepthError::SubscriptionLimitReached(1)),
+            );
+            assert_eq!(client.depth_subscription_count(), 1);
+            assert!(!provider.is_subscribed(other.id()).await);
+            assert!(
+                TursoSubscriptionStore::new(database)
+                    .get(other.id(), SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_every_subscription_with_zero_limit() {
+            let database = create_database_with_sample_contract().await;
+            let client = stub_client();
+            let provider = create_provider_with_limit(
+                &database,
+                client.clone(),
+                Arc::new(TransientJobProcessor::new()),
+                Some(0),
+            );
+
+            assert_eq!(
+                provider.subscribe(sample_contract().id()).await,
+                Err(MarketDepthError::SubscriptionLimitReached(0)),
+            );
+            assert_eq!(client.depth_subscription_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn allow_duplicate_subscription_at_limit() {
+            let database = create_database_with_sample_contract().await;
+            let provider = create_provider_with_limit(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            assert!(provider.is_subscribed(sample_contract().id()).await);
+        }
+
+        #[tokio::test]
+        async fn release_slot_on_unsubscription() {
+            let database = create_database_with_sample_contract().await;
+            let other = create_contract(&database, "MSFT").await;
+            let provider = create_provider_with_limit(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider.subscribe(other.id()).await.unwrap();
+
+            assert!(provider.is_subscribed(other.id()).await);
+        }
+
+        #[tokio::test]
+        async fn release_slot_on_stream_error() {
+            let database = create_database_with_sample_contract().await;
+            let other = create_contract(&database, "MSFT").await;
+            let provider = create_provider_with_limit(
+                &database,
+                Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_depth_stream_error(ExternalBrokerClientError::new(
+                            "stream broken",
+                        )),
+                ),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+
+            provider.subscribe(sample_contract().id()).await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            provider.subscribe(other.id()).await.unwrap();
+
+            assert!(provider.is_subscribed(other.id()).await);
+        }
+
+        #[tokio::test]
+        async fn release_slot_on_failed_client_subscription() {
+            let database = create_database_with_sample_contract().await;
+            let other = create_contract(&database, "MSFT").await;
+            let provider = create_provider_with_limit(
+                &database,
+                Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
+                            "no entitlement",
+                        ))),
+                ),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+
+            assert!(matches!(
+                provider.subscribe(sample_contract().id()).await,
+                Err(MarketDepthError::Client(_)),
+            ));
+
+            provider.subscribe(other.id()).await.unwrap();
+
+            assert!(provider.is_subscribed(other.id()).await);
+        }
+
+        #[tokio::test]
+        async fn count_restored_subscriptions_toward_limit() {
+            let database = create_database_with_sample_contract().await;
+            let other = create_contract(&database, "MSFT").await;
+            create_provider(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+            )
+            .subscribe(sample_contract().id())
+            .await
+            .unwrap();
+
+            let provider = create_provider_with_limit(
+                &database,
+                stub_client(),
+                Arc::new(TransientJobProcessor::new()),
+                Some(1),
+            );
+            provider.restore_subscriptions().await.unwrap();
+
+            assert_eq!(
+                provider.subscribe(other.id()).await,
+                Err(MarketDepthError::SubscriptionLimitReached(1)),
+            );
         }
     }
 
@@ -1053,7 +1248,7 @@ mod tests {
                 stub_client(),
                 Arc::new(TransientJobProcessor::new()),
             );
-            provider.restore_subscriptions(None).await.unwrap();
+            provider.restore_subscriptions().await.unwrap();
 
             assert!(provider.is_subscribed(sample_contract().id()).await);
         }
@@ -1088,12 +1283,13 @@ mod tests {
             }
 
             let client = stub_client();
-            let provider = create_provider(
+            let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
                 Arc::new(TransientJobProcessor::new()),
+                Some(2),
             );
-            provider.restore_subscriptions(Some(2)).await.unwrap();
+            provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(client.depth_subscription_count(), 2);
             assert!(provider.is_subscribed(ids[2]).await);
@@ -1133,7 +1329,7 @@ mod tests {
                 stub_client(),
                 Arc::new(TransientJobProcessor::new()),
             );
-            provider.restore_subscriptions(None).await.unwrap();
+            provider.restore_subscriptions().await.unwrap();
 
             assert!(!provider.is_subscribed(sample_contract().id()).await);
         }
