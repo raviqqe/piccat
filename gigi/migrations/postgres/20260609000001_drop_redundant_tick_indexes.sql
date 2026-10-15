@@ -1,2 +1,0 @@
-drop index price_ticks_contract_id_type_created_at_index;
-drop index size_ticks_contract_id_type_created_at_index;
