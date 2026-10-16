@@ -37,6 +37,7 @@ pub struct StubBrokerClient {
     market_depth: BTreeMap<ContractId, MarketDepth>,
     submitted_order: Option<Order>,
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
+    submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
 }
 
 impl StubBrokerClient {
@@ -161,6 +162,11 @@ impl StubBrokerClient {
     /// Returns market data subscription requests.
     pub fn subscribe_market_data_requests(&self) -> Arc<Mutex<Vec<BTreeSet<ContractId>>>> {
         self.subscribe_market_data_requests.clone()
+    }
+
+    /// Returns order submission requests with their rationales.
+    pub fn submit_order_requests(&self) -> Arc<Mutex<Vec<(OrderValue, String)>>> {
+        self.submit_order_requests.clone()
     }
 }
 
@@ -394,9 +400,14 @@ impl BrokerClient for StubBrokerClient {
 
     async fn submit_order(
         &self,
-        _order: &OrderValue,
-        _rationale: &str,
+        order: &OrderValue,
+        rationale: &str,
     ) -> Result<Order, ClientError> {
+        self.submit_order_requests
+            .lock()
+            .await
+            .push((order.clone(), rationale.into()));
+
         self.submitted_order
             .clone()
             .ok_or_else(|| not_configured("order submission"))

@@ -11,7 +11,10 @@
     "arca",
     "awsemf",
     "backtest",
+    "backtested",
     "backtesting",
+    "backtests",
+    "backtrader",
     "bigserial",
     "brfg",
     "buildx",
@@ -32,12 +35,15 @@
     "esma",
     "finra",
     "fomc",
+    "fract",
     "freeable",
+    "freqtrade",
     "gigi",
     "gnzsnz",
     "goreleaser",
     "hathaway",
     "healthcheck",
+    "hummingbot",
     "ibapi",
     "ibgateway",
     "idempotently",
@@ -70,6 +76,7 @@
     "splitn",
     "sqlx",
     "sqruff",
+    "stak",
     "subsec",
     "subsecs",
     "tauricresearch",
@@ -90,6 +97,7 @@
     "vwap",
     "watchlist",
     "webpki",
-    "xhigh"
+    "xhigh",
+    "zipline"
   ]
 }

@@ -1,0 +1,36 @@
+[package]
+name = "kenneth"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+any-fn = "0.6.3"
+chrono = "0.4.45"
+clap = { version = "4.5.60", features = ["derive", "env"] }
+duration-string = "0.5.3"
+gigi = { path = "../gigi" }
+mafty = { path = "../mafty" }
+opentelemetry = "0.33.0"
+rust_decimal = "1.42.0"
+stak = "0.12.33"
+thiserror = "2.0.21"
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "time"] }
+tonic = { version = "0.14.6", default-features = false, features = ["transport"] }
+tracing = { version = "0.1.44", features = ["valuable"] }
+uuid = "1.23.3"
+
+[dev-dependencies]
+gigi = { path = "../gigi", features = ["test"] }
+mafty = { path = "../mafty", features = ["test"] }
+pretty_assertions = "1.4.1"
+
+[build-dependencies]
+stak-build = "0.12.33"
+
+[features]
+default = []
+otel = ["mafty/otel"]
+
+[lints]
+workspace = true

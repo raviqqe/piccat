@@ -1,0 +1,115 @@
+# Kenneth
+
+## Overview
+
+Kenneth is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Gigi.
+
+## Constraints
+
+- One security per service instance
+- Static algorithms built into the binary, which never change after deployment
+- Cash account only: whole shares, no short selling, and market orders
+
+## Architecture
+
+```mermaid
+graph TD
+  main["main.rs<br/>(wiring & configuration)"]
+  trader["Trader<br/>(polling, execution & risk limits)"]
+  algorithm["SchemeAlgorithm<br/>(Stak Scheme engine)"]
+  program["Algorithm programs<br/>(src/static_algorithm/*.scm)"]
+  gigi[Gigi]
+
+  main --> trader
+  trader --> algorithm
+  algorithm --> program
+  trader --> gigi
+```
+
+The design follows the separation in [the algorithm framework of LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/algorithm-framework/overview): algorithms only decide target positions, and Kenneth executes orders to reach them under risk limits.
+
+## Execution model
+
+Trading frameworks run algorithms on different triggers.
+
+| Trigger                      | Examples                                                                                                                                                                                                                                                                            | Suitable for            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Completed bars               | [Backtrader](https://backtrader.readthedocs.io/en/latest/user-guide/brokers/brokers.html), [Freqtrade](https://www.freqtrade.io/en/stable/configuration/) (`process_only_new_candles`), and [NautilusTrader](https://nautilustrader.io/docs/latest/concepts/strategies/) (`on_bar`) | Signals from bars       |
+| Calendar and clock schedules | [LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/scheduled-events) (scheduled events) and Zipline (`schedule_function`)                                                                                                                                               | Periodic rebalancing    |
+| Clock ticks and order fills  | [Hummingbot](https://hummingbot.org/blog/strategy-guide-grid-strike/) (grid executors and market making)                                                                                                                                                                            | Grids and market making |
+
+Kenneth runs an algorithm once on every newly completed bar.
+
+- Gigi does not stream bars yet. So Kenneth polls the latest bar at a polling interval and runs an algorithm when it finds a new one.
+- Gigi aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
+- Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
+- Gigi completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
+- After a gap, Kenneth runs an algorithm only on the latest bar rather than replaying missed bars.
+
+Grids and market making need resting limit orders, fill events, and states per price level. They are out of scope for now.
+
+## Algorithms
+
+Algorithms are Scheme programs in [`src/static_algorithm`](src/static_algorithm) compiled into bytecode at build time. A program imports the `(stak rust)` library to access the following procedures.
+
+### Inputs
+
+| Procedure                 | Description                                             |
+| ------------------------- | ------------------------------------------------------- |
+| `(bar-count)`             | Number of completed bars up to the `--bar-count` option |
+| `(bar-opened-at index)`   | Opening time of a bar in seconds since the Unix epoch   |
+| `(bar-open index)`        | Opening price of a bar                                  |
+| `(bar-high index)`        | Highest price of a bar                                  |
+| `(bar-low index)`         | Lowest price of a bar                                   |
+| `(bar-close index)`       | Closing price of a bar                                  |
+| `(bar-volume index)`      | Traded volume of a bar                                  |
+| `(bar-trade-count index)` | Number of trades in a bar                               |
+| `(bar-interval)`          | Bar interval in seconds                                 |
+| `(position-quantity)`     | Quantity of a current position                          |
+| `(position-average-cost)` | Average cost per share of a current position            |
+| `(cash)`                  | Cash balance in the currency of a security              |
+
+Bars are indexed from `0` for the oldest one to `(- (bar-count) 1)` for the latest one. An index out of range fails a run.
+
+### Outputs
+
+| Procedure                                   | Description                                       |
+| ------------------------------------------- | ------------------------------------------------- |
+| `(set-target-position! quantity rationale)` | Sets a target position in shares with a rationale |
+| `(log! message)`                            | Logs a message                                    |
+
+The procedures only record outputs, and Kenneth applies them after a run succeeds. So a failed run has no effect, and the same program can run against historical bars.
+
+If a program does not set any target position, Kenneth keeps a current position. If it sets target positions more than once, the last one wins.
+
+### Execution
+
+After a run, Kenneth:
+
+1. Rejects negative or fractional target positions.
+2. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
+3. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Hathaway. Kenneth values a security at its latest closing price and the other positions at their cost bases.
+
+Kenneth does not run an algorithm while its last order is pending.
+
+## Configuration
+
+Run `kenneth --help` for the options. Every option can also be set by an environment variable, such as `GIGI_ENDPOINT` for `--gigi-endpoint`. The required ones are:
+
+- `--gigi-account`: Gigi account
+- `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
+- `--contract-id`: contract ID of a security
+
+## Limitations
+
+- Bars are available only since market data subscriptions. So algorithms need to warm up for as many bars as they need.
+- Kenneth keeps its pending order only in memory. A pending order at a restart can lead to a duplicate order.
+- Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
+
+Missing inputs from Gigi are listed as TODO comments in [`broker.proto`](../gigi/proto/gigi/v1/broker.proto).
+
+## Future work
+
+- Dynamic algorithms: AI agents write algorithms in Scheme, Kenneth compiles them at runtime, and they are backtested against historical bars before deployment.
+- Grid trading: outputs of limit orders and cancellations, and runs on order fills.
+- Deployment: release workflows and infrastructure.

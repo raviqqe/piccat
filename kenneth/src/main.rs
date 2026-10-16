@@ -1,0 +1,191 @@
+//! Kenneth.
+
+extern crate alloc;
+
+use alloc::sync::Arc;
+use clap::{Parser, builder::PossibleValuesParser};
+use core::{error::Error, num::NonZeroU32};
+use duration_string::DurationString;
+use gigi::{BrokerClient, GrpcBrokerClient};
+use kenneth::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
+use mafty::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
+use rust_decimal::Decimal;
+use tokio::select;
+use tonic::transport::Endpoint;
+use tracing::{error, info};
+use uuid::Uuid;
+
+const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
+const DEFAULT_BAR_INTERVAL: &str = "1m";
+const DEFAULT_BAR_COUNT: &str = "100";
+const DEFAULT_POLL_INTERVAL: &str = "10s";
+const DEFAULT_MIN_CASH_RESERVE: &str = "0";
+const DEFAULT_MAX_POSITION_SIZE: &str = "1";
+const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
+const SCOPE_NAME: &str = "kenneth";
+
+#[derive(clap::Parser)]
+#[command(about = "The algorithmic trading service", version)]
+struct Arguments {
+    /// The Gigi endpoint.
+    #[arg(long, env, default_value = DEFAULT_GIGI_ENDPOINT)]
+    gigi_endpoint: String,
+    /// The Gigi account.
+    #[arg(long, env)]
+    gigi_account: Uuid,
+    /// An algorithm.
+    #[arg(long, env, value_parser = PossibleValuesParser::new(static_algorithm_names()))]
+    algorithm: String,
+    /// A contract ID of a security to trade.
+    #[arg(long, env)]
+    contract_id: u32,
+    /// A bar interval.
+    #[arg(long, env, default_value = DEFAULT_BAR_INTERVAL)]
+    bar_interval: DurationString,
+    /// A maximum number of recent bars passed to the algorithm.
+    #[arg(long, env, default_value = DEFAULT_BAR_COUNT)]
+    bar_count: NonZeroU32,
+    /// A polling interval of bars.
+    #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
+    poll_interval: DurationString,
+    /// A minimum cash reserve as a ratio of cash balance in [0, 1].
+    #[arg(
+        long,
+        env,
+        default_value = DEFAULT_MIN_CASH_RESERVE,
+        value_parser = parse_ratio,
+    )]
+    min_cash_reserve: Decimal,
+    /// A maximum position size as a ratio of total portfolio value in [0, 1].
+    #[arg(
+        long,
+        env,
+        default_value = DEFAULT_MAX_POSITION_SIZE,
+        value_parser = parse_ratio,
+    )]
+    max_position_size: Decimal,
+    /// A health check port.
+    #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
+    health_check_port: u16,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Probes a health check server.
+    HealthCheck,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let arguments = Arguments::parse();
+
+    if matches!(arguments.command, Some(Command::HealthCheck)) {
+        return Ok(health_check::probe(arguments.health_check_port).await?);
+    }
+
+    mafty::initialize_tracing();
+
+    #[cfg(feature = "otel")]
+    let _meter_provider = mafty::initialize_opentelemetry()?;
+
+    let result = run(arguments).await;
+
+    if let Err(error) = &result {
+        error!(%error, "unexpected termination");
+    }
+
+    result
+}
+
+async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
+    info!(
+        endpoint = arguments.gigi_endpoint.as_str(),
+        algorithm = arguments.algorithm.as_str(),
+        "initializing trader",
+    );
+
+    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
+        Endpoint::from_shared(arguments.gigi_endpoint)?
+            .connect()
+            .await?,
+        arguments.gigi_account,
+    )?);
+
+    let mut trader = Trader::new(
+        broker.clone(),
+        Arc::new(
+            static_algorithm(&arguments.algorithm)
+                .ok_or_else(|| format!("unknown algorithm: {}", arguments.algorithm))?,
+        ),
+        Arc::new(ClockTimer::new()),
+        broker
+            .get_contract(ContractId::new(arguments.contract_id))
+            .await?,
+        TraderConfig::new(
+            arguments.bar_interval.into(),
+            arguments.bar_count,
+            arguments.poll_interval.into(),
+            RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),
+        ),
+        &opentelemetry::global::meter(SCOPE_NAME),
+    );
+
+    select! {
+        () = trader.run() => {}
+        result = health_check::serve(arguments.health_check_port) => result?,
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    const REQUIRED_ARGUMENTS: [&str; 3] = [
+        "--gigi-account=00000000-0000-0000-0000-000000000000",
+        "--algorithm=moving_average_crossover",
+        "--contract-id=42",
+    ];
+
+    fn parse(arguments: &[&str]) -> Result<Arguments, clap::Error> {
+        Arguments::try_parse_from(
+            ["kenneth"]
+                .into_iter()
+                .chain(REQUIRED_ARGUMENTS)
+                .chain(arguments.iter().copied()),
+        )
+    }
+
+    #[test]
+    fn verify_arguments() {
+        Arguments::command().debug_assert();
+    }
+
+    #[test]
+    fn parse_required_arguments() {
+        let arguments = parse(&[]).unwrap();
+
+        assert_eq!(arguments.algorithm, "moving_average_crossover");
+        assert_eq!(arguments.contract_id, 42);
+        assert_eq!(arguments.bar_count.get(), 100);
+    }
+
+    #[test]
+    fn reject_unknown_algorithm() {
+        assert!(parse(&["--algorithm=unknown"]).is_err());
+    }
+
+    #[test]
+    fn reject_zero_bar_count() {
+        assert!(parse(&["--bar-count=0"]).is_err());
+    }
+
+    #[test]
+    fn reject_ratio_out_of_range() {
+        assert!(parse(&["--max-position-size=1.5"]).is_err());
+    }
+}

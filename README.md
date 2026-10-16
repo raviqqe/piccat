@@ -3,6 +3,7 @@
 Project [Hathaway](https://gundam-official.com/hathaway/)
 
 - [Hathaway](hathaway/README.md)
+- [Kenneth](kenneth/README.md)
 
 ## References
 

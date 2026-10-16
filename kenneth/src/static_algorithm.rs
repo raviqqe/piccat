@@ -1,0 +1,150 @@
+//! Static algorithms.
+
+use crate::SchemeAlgorithm;
+use stak::{include_module, module::UniversalModule};
+
+static ALGORITHMS: [(&str, UniversalModule); 1] = [(
+    "moving_average_crossover",
+    include_module!("static_algorithm/moving_average_crossover.scm"),
+)];
+
+/// Returns a static algorithm built into a service.
+pub fn static_algorithm(name: &str) -> Option<SchemeAlgorithm> {
+    ALGORITHMS
+        .iter()
+        .find(|(algorithm_name, _)| *algorithm_name == name)
+        .map(|(name, module)| SchemeAlgorithm::new((*name).into(), module))
+}
+
+/// Returns names of static algorithms.
+pub fn static_algorithm_names() -> impl Iterator<Item = &'static str> {
+    ALGORITHMS.iter().map(|(name, _)| *name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, TargetPosition};
+    use chrono::{TimeZone, Utc};
+    use core::time::Duration;
+    use mafty::{Bar, Position};
+    use rust_decimal::Decimal;
+
+    fn input(closes: impl IntoIterator<Item = i64>) -> AlgorithmInput {
+        AlgorithmInput::new(
+            Duration::from_mins(1),
+            closes
+                .into_iter()
+                .zip(0..)
+                .map(|(close, minute)| {
+                    Bar::new(
+                        Duration::from_mins(1),
+                        Utc.with_ymd_and_hms(2026, 10, 15, 14, 0, 0).unwrap()
+                            + Duration::from_mins(minute),
+                        Decimal::new(close, 0),
+                        Decimal::new(close, 0),
+                        Decimal::new(close, 0),
+                        Decimal::new(close, 0),
+                        100,
+                        10,
+                    )
+                })
+                .collect(),
+            Position::new(Decimal::ZERO, Decimal::ZERO),
+            Decimal::new(10_000, 0),
+        )
+    }
+
+    #[test]
+    fn find_algorithm() {
+        assert_eq!(
+            static_algorithm("moving_average_crossover").unwrap().name(),
+            "moving_average_crossover"
+        );
+    }
+
+    #[test]
+    fn find_no_unknown_algorithm() {
+        assert!(static_algorithm("unknown").is_none());
+    }
+
+    #[test]
+    fn list_algorithm_names() {
+        assert_eq!(
+            static_algorithm_names().collect::<Vec<_>>(),
+            ["moving_average_crossover"]
+        );
+    }
+
+    #[test]
+    fn run_algorithms_without_bars() {
+        for name in static_algorithm_names() {
+            static_algorithm(name).unwrap().run(&input([])).unwrap();
+        }
+    }
+
+    mod moving_average_crossover {
+        use super::*;
+
+        fn run(closes: impl IntoIterator<Item = i64>) -> AlgorithmOutput {
+            static_algorithm("moving_average_crossover")
+                .unwrap()
+                .run(&input(closes))
+                .unwrap()
+        }
+
+        #[test]
+        fn hold_with_insufficient_bars() {
+            assert_eq!(run(100..129), AlgorithmOutput::default());
+        }
+
+        #[test]
+        fn buy_in_uptrend() {
+            assert_eq!(
+                run(100..130).target_position(),
+                Some(&TargetPosition::new(
+                    Decimal::ONE,
+                    "fast moving average above slow one".into()
+                )),
+            );
+        }
+
+        #[test]
+        fn sell_in_downtrend() {
+            assert_eq!(
+                run((100..130).rev()).target_position(),
+                Some(&TargetPosition::new(
+                    Decimal::ZERO,
+                    "fast moving average not above slow one".into()
+                )),
+            );
+        }
+
+        #[test]
+        fn sell_in_flat_market() {
+            assert_eq!(
+                run([100; 30]).target_position().unwrap().quantity(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[test]
+        fn use_latest_bars() {
+            assert_eq!(
+                run((100..130).rev().chain(100..130))
+                    .target_position()
+                    .unwrap()
+                    .quantity(),
+                Decimal::ONE,
+            );
+        }
+
+        #[test]
+        fn log_moving_averages() {
+            assert_eq!(
+                run(100..130).logs(),
+                ["fast moving average: 124.5, slow moving average: 114.5"],
+            );
+        }
+    }
+}
