@@ -207,6 +207,7 @@ impl MarketDepthProvider {
     }
 
     /// Unsubscribes from updates for a contract.
+    // TODO Keep subscriptions that other subscribers still use.
     pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDepthError> {
         let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
             return Err(MarketDepthError::ContractNotSubscribed(contract_id));

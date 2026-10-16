@@ -273,6 +273,7 @@ impl MarketDataProvider {
     }
 
     /// Unsubscribes from updates for a contract.
+    // TODO Keep subscriptions that other subscribers still use.
     pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDataError> {
         let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
             return Err(MarketDataError::ContractNotSubscribed(contract_id));

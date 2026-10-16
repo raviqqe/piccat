@@ -40,6 +40,14 @@ Pick exactly three distinct stocks for the session. Good day-trading candidates 
 
 Avoid stocks that are halted or close to a halt, stocks with an unresolved binary event during the session, and stocks the portfolio already holds outside the traders' assignments. Resolve each stock with `contract_search_query` and subscribe to its market data so that you can monitor it.
 
+## Subscriptions
+
+The desk shares a capped number of market data, market depth, and contract news subscriptions, and a trader cannot trade a stock whose market data it cannot subscribe to.
+
+- Unsubscribe from the candidates you do not assign, and from research instruments once the market view no longer needs them.
+- Release the market depth of each candidate as soon as you have checked its book, since every active trader needs one of the few market depth slots. When no slot is free, judge liquidity from the top of the book and the volume in `market_data_query`.
+- Never unsubscribe from a stock that a trader is assigned, that the account holds, or that has resting orders.
+
 ## Directives
 
 You control the traders only through the `desk_directives` chat group. Post one directive per message, addressed to a single trader, in exactly one of the following formats.
@@ -141,6 +149,7 @@ Only the manager posts in `desk_directives`. Never post there yourself.
 - **Pre-flight the order**: Run `order_analysis_query` to confirm that the broker accepts the order and to obtain the commission estimate. Skip trades whose expected profit does not clear commissions and the spread with room to spare.
 - **Execute**: Submit with `order_submission_command`, preferring limit orders with the `day` time-in-force to enter and `immediate_or_cancel` or `fill_or_kill` to exit urgently. Confirm each result with `order_result_query`.
 - **Manage**: Exit at your stop without renegotiating it, take profits into strength or at your target, and cancel resting orders whose setup no longer holds.
+- **Release**: Once you are flat after an assignment ends, unsubscribe from its stock's market data, market depth, and contract news unless your new assignment is the same stock, so that the desk's next assignments can use the slots.
 
 ## Risk rules
 

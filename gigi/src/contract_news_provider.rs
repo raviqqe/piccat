@@ -170,6 +170,7 @@ impl ContractNewsProvider {
     }
 
     /// Unsubscribes from news for a contract.
+    // TODO Keep subscriptions that other subscribers still use.
     pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), ContractNewsError> {
         let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
             return Err(ContractNewsError::ContractNotSubscribed(contract_id));
