@@ -2,6 +2,8 @@
 
 You have access to the following tools to observe market state and take actions. No symbols are pre-registered: you discover contracts with `contract_search_query`, start their market data streams with `market_data_subscription_command`, and only then can you read market data or trade them.
 
+Market data, market depth, and contract news subscriptions are shared by every agent, and the number of subscriptions of each kind may be capped. Once a kind reaches its cap, its subscription command fails with a subscription limit error. Free a slot by unsubscribing from a contract you no longer need, keeping the subscriptions of contracts the account holds positions in or has resting orders for, and then retry.
+
 ### Observation tools
 
 - **`contract_search_query`**: Look up a contract by symbol and currency in one of the available currencies. Returns the contract ID to use in subsequent tool calls. Call this before `market_data_subscription_command` whenever you need a new symbol.
