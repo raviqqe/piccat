@@ -9,7 +9,7 @@ use alloc::{
 #[cfg(not(feature = "claude"))]
 use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
-use core::{cfg_select, error::Error, str::FromStr};
+use core::{cfg_select, error::Error};
 use duration_string::DurationString;
 use gigi::{BrokerClient, GrpcBrokerClient};
 use hathaway::{
@@ -21,7 +21,7 @@ use hathaway::{
 use hathaway::{PostgresChatStore, PostgresMemoryStore};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
-use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_check};
+use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_check, parse_ratio};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(not(feature = "claude"))]
@@ -191,16 +191,6 @@ fn gigi_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
     }
 
     Ok(endpoint.tls_config(tls_config)?)
-}
-
-fn parse_ratio(value: &str) -> Result<Decimal, String> {
-    let number = Decimal::from_str(value).map_err(|error| error.to_string())?;
-
-    if number < Decimal::ZERO || number > Decimal::ONE {
-        return Err(format!("{number} is not in the range [0, 1]"));
-    }
-
-    Ok(number)
 }
 
 // TODO Define the `openai` feature.
@@ -457,40 +447,6 @@ fn build_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    mod ratio {
-        use super::*;
-
-        #[test]
-        fn parse_zero() {
-            assert_eq!(parse_ratio("0").unwrap(), Decimal::ZERO);
-        }
-
-        #[test]
-        fn parse_one() {
-            assert_eq!(parse_ratio("1").unwrap(), Decimal::ONE);
-        }
-
-        #[test]
-        fn parse_fractional() {
-            assert_eq!(parse_ratio("0.055").unwrap(), Decimal::new(55, 3));
-        }
-
-        #[test]
-        fn reject_negative() {
-            assert!(parse_ratio("-0.1").is_err());
-        }
-
-        #[test]
-        fn reject_over_one() {
-            assert!(parse_ratio("1.1").is_err());
-        }
-
-        #[test]
-        fn reject_non_numeric() {
-            assert!(parse_ratio("abc").is_err());
-        }
-    }
 
     #[cfg(not(feature = "claude"))]
     mod effort {
