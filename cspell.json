@@ -14,7 +14,6 @@
     "backtested",
     "backtesting",
     "backtests",
-    "backtrader",
     "bigserial",
     "brfg",
     "buildx",
@@ -37,13 +36,11 @@
     "fomc",
     "fract",
     "freeable",
-    "freqtrade",
     "gigi",
     "gnzsnz",
     "goreleaser",
     "hathaway",
     "healthcheck",
-    "hummingbot",
     "ibapi",
     "ibgateway",
     "idempotently",
@@ -97,7 +94,6 @@
     "vwap",
     "watchlist",
     "webpki",
-    "xhigh",
-    "zipline"
+    "xhigh"
   ]
 }

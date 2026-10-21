@@ -1,5 +1,7 @@
 # Kenneth
 
+<!-- cspell: ignore backtrader freqtrade hummingbot zipline -->
+
 ## Overview
 
 Kenneth is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Gigi.
