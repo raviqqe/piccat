@@ -5,5 +5,7 @@ runs:
   using: composite
   steps:
     - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-    - run: sudo apt install protobuf-compiler
+    - run: |
+        sudo apt update
+        sudo apt install protobuf-compiler
       shell: bash
