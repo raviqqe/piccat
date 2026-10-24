@@ -46,6 +46,10 @@ const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
+const DEFAULT_GIGI_CONNECT_TIMEOUT: &str = "10s";
+const DEFAULT_GIGI_REQUEST_TIMEOUT: &str = "30s";
+const DEFAULT_GIGI_KEEP_ALIVE_INTERVAL: &str = "30s";
+const DEFAULT_GIGI_KEEP_ALIVE_TIMEOUT: &str = "10s";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(feature = "postgres")]
@@ -97,6 +101,18 @@ struct Arguments {
     /// A TLS domain of Gigi.
     #[arg(long, env)]
     gigi_tls_domain: Option<String>,
+    /// A timeout for connecting to Gigi.
+    #[arg(long, env, default_value = DEFAULT_GIGI_CONNECT_TIMEOUT)]
+    gigi_connect_timeout: DurationString,
+    /// A timeout for each request to Gigi.
+    #[arg(long, env, default_value = DEFAULT_GIGI_REQUEST_TIMEOUT)]
+    gigi_request_timeout: DurationString,
+    /// An HTTP/2 keep-alive interval for Gigi.
+    #[arg(long, env, default_value = DEFAULT_GIGI_KEEP_ALIVE_INTERVAL)]
+    gigi_keep_alive_interval: DurationString,
+    /// An HTTP/2 keep-alive timeout for Gigi.
+    #[arg(long, env, default_value = DEFAULT_GIGI_KEEP_ALIVE_TIMEOUT)]
+    gigi_keep_alive_timeout: DurationString,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -180,7 +196,12 @@ fn gigi_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
 }
 
 fn gigi_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
-    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?;
+    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?
+        .connect_timeout(arguments.gigi_connect_timeout.into())
+        .timeout(arguments.gigi_request_timeout.into())
+        .http2_keep_alive_interval(arguments.gigi_keep_alive_interval.into())
+        .keep_alive_timeout(arguments.gigi_keep_alive_timeout.into())
+        .keep_alive_while_idle(true);
 
     let Some(tls_config) = gigi_tls_config(arguments) else {
         return Ok(endpoint);
@@ -457,6 +478,25 @@ fn build_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::iter::once;
+
+    fn parse_arguments(options: impl IntoIterator<Item = String>) -> Arguments {
+        let mut arguments = vec![
+            "hathaway".to_owned(),
+            "--gigi-account=00000000-0000-0000-0000-000000000000".to_owned(),
+        ];
+
+        arguments.extend(options);
+
+        #[cfg(feature = "aws")]
+        arguments.extend([
+            "--report-subject=subject".to_owned(),
+            "--report-sender=sender".to_owned(),
+            "--report-recipient=recipient".to_owned(),
+        ]);
+
+        Arguments::parse_from(arguments)
+    }
 
     mod ratio {
         use super::*;
@@ -535,28 +575,11 @@ mod tests {
             gigi_tls_ca: Option<&str>,
             gigi_tls_domain: Option<&str>,
         ) -> Arguments {
-            let mut arguments = vec![
-                "hathaway".to_owned(),
-                format!("--gigi-endpoint={gigi_endpoint}"),
-                "--gigi-account=00000000-0000-0000-0000-000000000000".to_owned(),
-            ];
-
-            if let Some(certificate) = gigi_tls_ca {
-                arguments.push(format!("--gigi-tls-ca={certificate}"));
-            }
-
-            if let Some(domain) = gigi_tls_domain {
-                arguments.push(format!("--gigi-tls-domain={domain}"));
-            }
-
-            #[cfg(feature = "aws")]
-            arguments.extend([
-                "--report-subject=subject".to_owned(),
-                "--report-sender=sender".to_owned(),
-                "--report-recipient=recipient".to_owned(),
-            ]);
-
-            Arguments::parse_from(arguments)
+            parse_arguments(
+                once(format!("--gigi-endpoint={gigi_endpoint}"))
+                    .chain(gigi_tls_ca.map(|certificate| format!("--gigi-tls-ca={certificate}")))
+                    .chain(gigi_tls_domain.map(|domain| format!("--gigi-tls-domain={domain}"))),
+            )
         }
 
         #[test]
@@ -603,6 +626,78 @@ mod tests {
             assert!(
                 gigi_endpoint(&arguments("http://gigi:50051", Some("certificate"), None)).is_err()
             );
+        }
+    }
+
+    mod connection {
+        use super::*;
+        use core::time::Duration;
+        use gigi::ClientError;
+        use tokio::{net::TcpListener, time::timeout};
+        use tonic::Code;
+
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        // The listener never accepts connections, so the client gets no responses.
+        async fn create_client(
+            options: impl IntoIterator<Item = String>,
+        ) -> (GrpcBrokerClient, TcpListener) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let arguments = parse_arguments(
+                once(format!(
+                    "--gigi-endpoint=http://{}",
+                    listener.local_addr().unwrap()
+                ))
+                .chain(options),
+            );
+
+            (
+                GrpcBrokerClient::new(
+                    gigi_endpoint(&arguments).unwrap().connect().await.unwrap(),
+                    arguments.gigi_account,
+                )
+                .unwrap(),
+                listener,
+            )
+        }
+
+        #[test]
+        fn set_connect_timeout() {
+            assert_eq!(
+                gigi_endpoint(&parse_arguments([
+                    "--gigi-endpoint=http://gigi:50051".to_owned(),
+                    "--gigi-connect-timeout=42s".to_owned(),
+                ]))
+                .unwrap()
+                .get_connect_timeout(),
+                Some(Duration::from_secs(42)),
+            );
+        }
+
+        #[tokio::test]
+        async fn time_out_unanswered_request() {
+            let (client, _listener) =
+                create_client(["--gigi-request-timeout=10ms".to_owned()]).await;
+
+            assert!(matches!(
+                timeout(TEST_TIMEOUT, client.portfolio()).await.unwrap(),
+                Err(ClientError::Status(status)) if status.code() == Code::Cancelled,
+            ));
+        }
+
+        #[tokio::test]
+        async fn fail_request_on_unanswered_keep_alive() {
+            let (client, _listener) = create_client([
+                "--gigi-request-timeout=1h".to_owned(),
+                "--gigi-keep-alive-interval=10ms".to_owned(),
+                "--gigi-keep-alive-timeout=10ms".to_owned(),
+            ])
+            .await;
+
+            assert!(matches!(
+                timeout(TEST_TIMEOUT, client.portfolio()).await.unwrap(),
+                Err(ClientError::Status(status)) if status.code() == Code::Unavailable,
+            ));
         }
     }
 }
