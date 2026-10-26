@@ -6,12 +6,13 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
+    Notice,
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use uuid::Uuid;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
@@ -190,14 +191,49 @@ impl OrderUpdateHandler {
         })
     }
 
+    async fn handle_notice(
+        &self,
+        notice: &Notice,
+    ) -> Result<Option<OrderResultEntry>, ExternalBrokerClientError> {
+        let Err(error) = process_notice(notice, "order update") else {
+            return Ok(None);
+        };
+        let Some(order_id) = notice.request_id else {
+            return Err(error);
+        };
+
+        // Orders rejected on submission are never acknowledged by the broker, and their
+        // submitters record the rejections instead.
+        Ok(
+            if let Some(account) = self.find_order_account(order_id).await? {
+                Some(OrderResultEntry {
+                    account,
+                    external_id: order_id.to_string(),
+                    result: Err(error.to_string()),
+                })
+            } else {
+                warn!(order_id, %error, "order update error for unknown order");
+
+                None
+            },
+        )
+    }
+
     async fn order_account(&self, order_id: i32) -> Result<Uuid, ExternalBrokerClientError> {
-        self.cache
+        self.find_order_account(order_id).await?.ok_or_else(|| {
+            ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
+        })
+    }
+
+    async fn find_order_account(
+        &self,
+        order_id: i32,
+    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+        Ok(self
+            .cache
             .get(&account_key(&self.namespace, order_id))
             .await?
-            .and_then(|ib_account| self.accounts.get(&ib_account).copied())
-            .ok_or_else(|| {
-                ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
-            })
+            .and_then(|ib_account| self.accounts.get(&ib_account).copied()))
     }
 
     async fn set_order_account(
@@ -361,8 +397,8 @@ pub fn convert_order_updates(
                             }
                         }
                         Ok(SubscriptionItem::Notice(notice)) => {
-                            if let Err(error) = process_notice(&notice, "order update") {
-                                break Err(error);
+                            if let Some(result) = handler.handle_notice(&notice).await.transpose() {
+                                break result;
                             }
                         }
                         Err(error) => break Err(error.into()),
@@ -549,6 +585,16 @@ mod tests {
             },
             ..Default::default()
         })
+    }
+
+    fn notice(request_id: Option<i32>, code: i32, message: &str) -> Notice {
+        Notice {
+            request_id,
+            code,
+            message: message.into(),
+            error_time: None,
+            advanced_order_reject_json: Default::default(),
+        }
     }
 
     #[tokio::test]
@@ -1030,5 +1076,77 @@ mod tests {
             .unwrap_err();
 
         assert!(error.to_string().contains("average fill price"));
+    }
+
+    #[tokio::test]
+    async fn skip_informational_notice() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(Some(1), 202, "Order Canceled - reason:"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_failure_for_order_error() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(50, OrderStatusKind::Submitted, ""))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle_notice(&notice(Some(50), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap(),
+            Some(OrderResultEntry {
+                account: TEST_ACCOUNT,
+                external_id: "50".into(),
+                result: Err("order update error 201: Order rejected - reason:foo".into()),
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_unknown_order() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(Some(51), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_unmanaged_account() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_for_account(52, "exec-52", "DU999999"))
+            .await
+            .unwrap();
+
+        assert!(
+            handler
+                .handle_notice(&notice(Some(52), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_on_error_without_order() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(None, 504, "Not connected"))
+                .await
+                .is_err()
+        );
     }
 }
