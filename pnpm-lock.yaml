@@ -170,8 +170,8 @@ importers:
         specifier: ^2.6.4
         version: 2.6.4
       '@raviqqe/biome-config':
-        specifier: ^2.0.27
-        version: 2.0.27(@biomejs/biome@2.6.4)
+        specifier: ^2.0.29
+        version: 2.0.29(@biomejs/biome@2.6.4)
       oxfmt:
         specifier: ^0.75.0
         version: 0.75.0
@@ -413,11 +413,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@raviqqe/biome-config@2.0.27':
-    resolution: {integrity: sha512-UZWiCOgQDkUZb9qkJ9Y5rvlqjWMK/EIquQw31gs6RZbi1NiD0aWNCIJXAZiClfpl1faIy0Y6Bp7trlJx/SxYAA==}
-    engines: {node: '>=25.2.1'}
+  '@raviqqe/biome-config@2.0.29':
+    resolution: {integrity: sha512-fVefGNdGy8rY5C5n6b02Mn3phQ1E//qdO7A9a4FH+jTEn50qs/bl5stDX0ubfH8j+DSWZwb+9Z1uSX2CuFUW6g==}
+    engines: {node: ^26.12.1}
     peerDependencies:
-      '@biomejs/biome': ^2.1.4
+      '@biomejs/biome': ^2.6.3
 
   '@raviqqe/tsconfig@3.0.2':
     resolution: {integrity: sha512-san+p1rO62JSKwb7F2hbjoY3EtPhC4qiQM9DNpE+pAIguQRlNurfVpm6KNlIuc+WY0e2cS3X7H2EMJ+PZaRtZw==}
@@ -783,7 +783,7 @@ snapshots:
   '@oxfmt/binding-win32-x64-msvc@0.75.0':
     optional: true
 
-  '@raviqqe/biome-config@2.0.27(@biomejs/biome@2.6.4)':
+  '@raviqqe/biome-config@2.0.29(@biomejs/biome@2.6.4)':
     dependencies:
       '@biomejs/biome': 2.6.4
 
