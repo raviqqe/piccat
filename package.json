@@ -7,7 +7,7 @@
     "@biomejs/biome": "^2.6.4",
     "@raviqqe/biome-config": "^2.0.29",
     "oxfmt": "^0.75.0",
-    "tombi": "^1.9.8"
+    "tombi": "^1.9.9"
   },
   "engines": {
     "node": "^26.13.0"
