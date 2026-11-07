@@ -96,7 +96,7 @@ mod tests {
     use gigi::{BrokerClient, StubBrokerClient};
     use mafty::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
-        Portfolio, Position, StubTimer, TimeInForce,
+        Portfolio, Position, RiskLimit, StubTimer, TimeInForce,
     };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
@@ -163,14 +163,12 @@ mod tests {
 
     fn test_executor_config(
         currencies: BTreeSet<Currency>,
-        max_position_ratio: Decimal,
-        min_cash_reserve_ratio: Decimal,
+        risk_limit: RiskLimit,
     ) -> ToolExecutorConfig {
         ToolExecutorConfig::new(
             currencies,
             50,
-            max_position_ratio,
-            min_cash_reserve_ratio,
+            risk_limit,
             "test_agent".into(),
             BTreeSet::new(),
             all_tool_names(),
@@ -180,8 +178,7 @@ mod tests {
     fn default_executor_config() -> ToolExecutorConfig {
         test_executor_config(
             [Currency::Usd].into(),
-            Decimal::new(5, 2),
-            Decimal::new(5, 2),
+            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
         )
     }
 
@@ -394,8 +391,7 @@ mod tests {
             ),
             test_executor_config(
                 [Currency::Usd].into(),
-                Decimal::new(10, 2),
-                Decimal::new(5, 2),
+                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)),
             ),
         )
         .await;
@@ -440,8 +436,7 @@ mod tests {
             )),
             test_executor_config(
                 [Currency::Usd].into(),
-                Decimal::new(10, 2),
-                Decimal::new(5, 2),
+                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)),
             ),
         )
         .await;
@@ -554,8 +549,7 @@ mod tests {
             ),
             test_executor_config(
                 [Currency::Usd].into(),
-                Decimal::new(50, 2),
-                Decimal::new(50, 2),
+                RiskLimit::new(Decimal::new(50, 2), Decimal::new(50, 2)),
             ),
         )
         .await;
