@@ -1,7 +1,7 @@
 //! A tool executor configuration.
 
 use alloc::collections::BTreeSet;
-use mafty::Currency;
+use mafty::{Currency, RiskLimit};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -10,8 +10,7 @@ use uuid::Uuid;
 pub struct ToolExecutorConfig {
     currencies: BTreeSet<Currency>,
     min_rationale_length: usize,
-    max_position_ratio: Decimal,
-    min_cash_reserve_ratio: Decimal,
+    risk_limit: RiskLimit,
     agent: String,
     chat_groups: BTreeSet<Uuid>,
     allowed_tools: BTreeSet<String>,
@@ -32,8 +31,7 @@ impl ToolExecutorConfig {
         Self {
             currencies,
             min_rationale_length,
-            max_position_ratio,
-            min_cash_reserve_ratio,
+            risk_limit: RiskLimit::new(max_position_ratio, min_cash_reserve_ratio),
             agent,
             chat_groups,
             allowed_tools,
@@ -50,14 +48,9 @@ impl ToolExecutorConfig {
         self.min_rationale_length
     }
 
-    /// Returns a maximum position ratio.
-    pub const fn max_position_ratio(&self) -> Decimal {
-        self.max_position_ratio
-    }
-
-    /// Returns a minimum cash reserve ratio.
-    pub const fn min_cash_reserve_ratio(&self) -> Decimal {
-        self.min_cash_reserve_ratio
+    /// Returns a risk limit.
+    pub const fn risk_limit(&self) -> &RiskLimit {
+        &self.risk_limit
     }
 
     /// Returns an agent name.

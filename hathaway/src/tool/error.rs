@@ -2,7 +2,7 @@
 
 use crate::TotalValueError;
 use gigi::ClientError;
-use mafty::{JobError, store::StoreError};
+use mafty::{JobError, RiskLimitError, store::StoreError};
 use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
@@ -85,6 +85,12 @@ impl From<serde_json::Error> for ToolError {
 impl From<JobError> for ToolError {
     fn from(error: JobError) -> Self {
         Self::Job(error.to_string())
+    }
+}
+
+impl From<RiskLimitError> for ToolError {
+    fn from(error: RiskLimitError) -> Self {
+        Self::Execution(error.to_string())
     }
 }
 

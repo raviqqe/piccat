@@ -24,8 +24,8 @@ use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, stream};
 use gigi::BrokerClient;
 use mafty::{
-    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    OrderAnalysis, OrderSide, OrderType, OrderValue, Portfolio, Position, Timer,
+    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    OrderAnalysis, OrderSide, OrderValue, Portfolio, Position, Timer,
 };
 use opentelemetry::{
     KeyValue,
@@ -701,31 +701,13 @@ impl ToolExecutor {
             .map(|contract| (contract.id(), contract.currency()))
             .collect::<HashMap<_, _>>();
 
-        let cash = portfolio
-            .cash()
-            .get(&currency)
-            .copied()
-            .unwrap_or(Decimal::ZERO);
-        let total_value = cash
-            + portfolio
-                .positions()
-                .iter()
-                .filter(|(contract_id, _)| position_currencies.get(contract_id) == Some(&currency))
-                .map(|(&contract_id, position)| {
-                    Self::position_value(contract_id, position, &market_data)
-                })
-                .sum::<Decimal>();
-
-        if total_value <= Decimal::ZERO {
-            return Err(ToolError::Execution("unhealthy portfolio state".into()));
-        }
-
-        let order_value = order.quantity() * Self::reference_price(order, &market_data)?;
-
-        self.validate_position_ratio(&portfolio, &market_data, order, order_value, total_value)?;
-        self.validate_cash_ratio(cash, order_value, total_value)?;
-
-        Ok(())
+        Ok(self.config.risk_limit().validate_buy(
+            order,
+            currency,
+            &portfolio,
+            &position_currencies,
+            &market_data,
+        )?)
     }
 
     fn validate_sell_quantity(portfolio: &Portfolio, order: &OrderValue) -> Result<(), ToolError> {
@@ -742,69 +724,6 @@ impl ToolExecutor {
         }
 
         Ok(())
-    }
-
-    fn validate_position_ratio(
-        &self,
-        portfolio: &Portfolio,
-        market_data: &HashMap<ContractId, Decimal>,
-        order: &OrderValue,
-        order_value: Decimal,
-        total_value: Decimal,
-    ) -> Result<(), ToolError> {
-        let ratio = (portfolio
-            .position(order.contract_id())
-            .map(|position| Self::position_value(order.contract_id(), position, market_data))
-            .unwrap_or_default()
-            + order_value)
-            / total_value;
-
-        if ratio > self.config.max_position_ratio() {
-            return Err(ToolError::Execution(format!(
-                "position size exceeded: {ratio} > {}",
-                self.config.max_position_ratio(),
-            )));
-        }
-
-        Ok(())
-    }
-
-    fn validate_cash_ratio(
-        &self,
-        cash: Decimal,
-        order_value: Decimal,
-        total_value: Decimal,
-    ) -> Result<(), ToolError> {
-        let ratio = (cash - order_value) / total_value;
-
-        if ratio < self.config.min_cash_reserve_ratio() {
-            return Err(ToolError::Execution(format!(
-                "insufficient cash reserve: {ratio} < {}",
-                self.config.min_cash_reserve_ratio(),
-            )));
-        }
-
-        Ok(())
-    }
-
-    fn position_value(
-        contract_id: ContractId,
-        position: &Position,
-        market_data: &HashMap<ContractId, Decimal>,
-    ) -> Decimal {
-        position.current_value(market_data.get(&contract_id).copied())
-    }
-
-    fn reference_price(
-        order: &OrderValue,
-        market_data: &HashMap<ContractId, Decimal>,
-    ) -> Result<Decimal, ToolError> {
-        Ok(match order.r#type() {
-            OrderType::Limit { price } => price,
-            OrderType::Market => *market_data.get(&order.contract_id()).ok_or_else(|| {
-                ToolError::Execution(format!("market data missing for {}", order.contract_id()))
-            })?,
-        })
     }
 }
 
@@ -827,7 +746,8 @@ mod tests {
     use core::time::Duration;
     use gigi::StubBrokerClient;
     use mafty::{
-        MarketDataHistory, Order, OrderFulfillment, StubTimer, Tick, TickType, TimeInForce,
+        ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, StubTimer, Tick,
+        TickType, TimeInForce,
     };
     use uuid::Uuid;
 
@@ -3103,38 +3023,6 @@ mod tests {
         }
     }
 
-    mod position_value {
-        use super::*;
-
-        #[test]
-        #[expect(clippy::inconsistent_digit_grouping)]
-        fn use_market_price_when_available() {
-            assert_eq!(
-                ToolExecutor::position_value(
-                    ContractId::new(0),
-                    &Position::new(Decimal::new(5, 0), Decimal::new(140_00, 2)),
-                    &[(ContractId::new(0), Decimal::new(150_00, 2))]
-                        .into_iter()
-                        .collect(),
-                ),
-                Decimal::new(750_00, 2),
-            );
-        }
-
-        #[test]
-        #[expect(clippy::inconsistent_digit_grouping)]
-        fn fall_back_to_cost_basis_without_market_data() {
-            assert_eq!(
-                ToolExecutor::position_value(
-                    ContractId::new(0),
-                    &Position::new(Decimal::new(5, 0), Decimal::new(140_00, 2)),
-                    &HashMap::new(),
-                ),
-                Decimal::new(700_00, 2),
-            );
-        }
-    }
-
     mod validate_sell_quantity {
         use super::*;
 
@@ -3195,69 +3083,6 @@ mod tests {
                 ToolExecutor::validate_sell_quantity(
                     &Portfolio::new(sample_cash(), Default::default()),
                     &sell_order(Decimal::new(1, 0)),
-                )
-                .is_err()
-            );
-        }
-    }
-
-    mod reference_price {
-        use super::*;
-
-        #[test]
-        #[expect(clippy::inconsistent_digit_grouping)]
-        fn use_limit_price_for_limit_order() {
-            assert_eq!(
-                ToolExecutor::reference_price(
-                    &OrderValue::new(
-                        ContractId::new(0),
-                        OrderSide::Buy,
-                        OrderType::Limit {
-                            price: Decimal::new(400_00, 2),
-                        },
-                        Decimal::new(5, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    &HashMap::new(),
-                )
-                .unwrap(),
-                Decimal::new(400_00, 2),
-            );
-        }
-
-        #[test]
-        #[expect(clippy::inconsistent_digit_grouping)]
-        fn use_market_data_for_market_order() {
-            assert_eq!(
-                ToolExecutor::reference_price(
-                    &OrderValue::new(
-                        ContractId::new(0),
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(3, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    &[(ContractId::new(0), Decimal::new(150_00, 2))]
-                        .into_iter()
-                        .collect(),
-                )
-                .unwrap(),
-                Decimal::new(150_00, 2),
-            );
-        }
-
-        #[test]
-        fn fail_for_market_order_without_market_data() {
-            assert!(
-                ToolExecutor::reference_price(
-                    &OrderValue::new(
-                        ContractId::new(0),
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(1, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    &HashMap::new(),
                 )
                 .is_err()
             );
