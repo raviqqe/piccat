@@ -23,12 +23,6 @@ impl From<EngineError> for AlgorithmError {
     }
 }
 
-impl From<stak::vm::Error> for AlgorithmError {
-    fn from(error: stak::vm::Error) -> Self {
-        Self::Engine(error.to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

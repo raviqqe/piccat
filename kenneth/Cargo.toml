@@ -13,7 +13,7 @@ gigi = { path = "../gigi" }
 mafty = { path = "../mafty" }
 opentelemetry = "0.33.0"
 rust_decimal = "1.42.0"
-stak = "0.12.33"
+stak = "0.12.34"
 thiserror = "2.0.21"
 tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "time"] }
 tonic = { version = "0.14.6", default-features = false, features = ["transport"] }
@@ -26,7 +26,7 @@ mafty = { path = "../mafty", features = ["test"] }
 pretty_assertions = "1.4.1"
 
 [build-dependencies]
-stak-build = "0.12.33"
+stak-build = "0.12.34"
 
 [features]
 default = []
