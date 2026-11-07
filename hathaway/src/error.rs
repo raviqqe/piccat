@@ -1,4 +1,4 @@
-//! Error types.
+//! Errors.
 
 use crate::{AiClientError, TotalValueError, reporter::ReportError};
 use gigi::ClientError;

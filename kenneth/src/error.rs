@@ -1,4 +1,4 @@
-//! Error types.
+//! Errors.
 
 use crate::AlgorithmError;
 use gigi::ClientError;
