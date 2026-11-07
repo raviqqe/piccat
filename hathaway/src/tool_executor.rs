@@ -746,8 +746,8 @@ mod tests {
     use core::time::Duration;
     use gigi::StubBrokerClient;
     use mafty::{
-        ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, StubTimer, Tick,
-        TickType, TimeInForce,
+        ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, RiskLimit, StubTimer,
+        Tick, TickType, TimeInForce,
     };
     use uuid::Uuid;
 
@@ -840,14 +840,12 @@ mod tests {
     fn test_executor_config(
         currencies: BTreeSet<Currency>,
         min_rationale_length: usize,
-        max_position_ratio: Decimal,
-        min_cash_reserve_ratio: Decimal,
+        risk_limit: RiskLimit,
     ) -> ToolExecutorConfig {
         ToolExecutorConfig::new(
             currencies,
             min_rationale_length,
-            max_position_ratio,
-            min_cash_reserve_ratio,
+            risk_limit,
             "test_agent".into(),
             BTreeSet::new(),
             all_tool_names(),
@@ -858,8 +856,7 @@ mod tests {
         test_executor_config(
             [Currency::Usd].into(),
             50,
-            Decimal::new(5, 2),
-            Decimal::new(5, 2),
+            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
         )
     }
 
@@ -1751,16 +1748,8 @@ mod tests {
             .with_submitted_order(canned_jpy_order())
     }
 
-    fn multi_currency_executor_config(
-        max_position_ratio: Decimal,
-        min_cash_reserve_ratio: Decimal,
-    ) -> ToolExecutorConfig {
-        test_executor_config(
-            [Currency::Jpy, Currency::Usd].into(),
-            50,
-            max_position_ratio,
-            min_cash_reserve_ratio,
-        )
+    fn multi_currency_executor_config(risk_limit: RiskLimit) -> ToolExecutorConfig {
+        test_executor_config([Currency::Jpy, Currency::Usd].into(), 50, risk_limit)
     }
 
     #[tokio::test]
@@ -1776,7 +1765,10 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(Decimal::new(50, 2), Decimal::new(50, 2)),
+            multi_currency_executor_config(RiskLimit::new(
+                Decimal::new(50, 2),
+                Decimal::new(50, 2),
+            )),
         )
         .await;
 
@@ -1807,7 +1799,10 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(Decimal::new(60, 2), Decimal::new(60, 2)),
+            multi_currency_executor_config(RiskLimit::new(
+                Decimal::new(60, 2),
+                Decimal::new(60, 2),
+            )),
         )
         .await;
 
@@ -1834,7 +1829,10 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(Decimal::new(60, 2), Decimal::new(60, 2)),
+            multi_currency_executor_config(RiskLimit::new(
+                Decimal::new(60, 2),
+                Decimal::new(60, 2),
+            )),
         )
         .await;
 
@@ -2653,8 +2651,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
                 "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
@@ -2751,8 +2748,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
                 "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
@@ -2834,8 +2830,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                Decimal::new(5, 2),
-                Decimal::new(5, 2),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
                 "test_agent".into(),
                 BTreeSet::new(),
                 BTreeSet::new(),
