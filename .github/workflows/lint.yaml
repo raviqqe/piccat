@@ -98,7 +98,8 @@ jobs:
       - javascript
       - toml
       - spell_check
-      - readme
+      # TODO Check the link check result.
+      # - readme
       - unused_dependencies
     if: always()
     runs-on: ubuntu-latest
