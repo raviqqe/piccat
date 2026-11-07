@@ -2,7 +2,6 @@
 
 use alloc::collections::BTreeSet;
 use mafty::{Currency, RiskLimit};
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 /// A tool executor configuration.
@@ -18,12 +17,10 @@ pub struct ToolExecutorConfig {
 
 impl ToolExecutorConfig {
     /// Creates a configuration.
-    #[allow(clippy::too_many_arguments)]
     pub const fn new(
         currencies: BTreeSet<Currency>,
         min_rationale_length: usize,
-        max_position_ratio: Decimal,
-        min_cash_reserve_ratio: Decimal,
+        risk_limit: RiskLimit,
         agent: String,
         chat_groups: BTreeSet<Uuid>,
         allowed_tools: BTreeSet<String>,
@@ -31,7 +28,7 @@ impl ToolExecutorConfig {
         Self {
             currencies,
             min_rationale_length,
-            risk_limit: RiskLimit::new(max_position_ratio, min_cash_reserve_ratio),
+            risk_limit,
             agent,
             chat_groups,
             allowed_tools,

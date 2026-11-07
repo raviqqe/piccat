@@ -21,7 +21,9 @@ use hathaway::{
 use hathaway::{PostgresChatStore, PostgresMemoryStore};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
-use mafty::{ClockTimer, Currency, PermanentJobProcessor, SecretStore, health_check, parse_ratio};
+use mafty::{
+    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check, parse_ratio,
+};
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(not(feature = "claude"))]
@@ -391,8 +393,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             ToolExecutorConfig::new(
                 currencies.clone(),
                 arguments.min_rationale_length,
-                arguments.max_position_size,
-                arguments.min_cash_reserve,
+                RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),
                 name.clone(),
                 role.chat_groups()
                     .iter()
