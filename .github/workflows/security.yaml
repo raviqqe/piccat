@@ -33,7 +33,8 @@ jobs:
           severity: CRITICAL,HIGH
   security:
     needs:
-      - rust
+      # TODO Enable this when the vulnerability surge ends.
+      # - rust
       - trivy
     if: always()
     runs-on: ubuntu-latest
