@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[package.metadata.cargo-machete]
-ignored = ["tonic-prost"]
-
 [dependencies]
 async-trait = "0.1.89"
 base64 = "0.23.0"
