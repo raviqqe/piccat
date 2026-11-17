@@ -7,6 +7,10 @@ version = "0.1.127"
 edition = "2024"
 publish = false
 
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+
 [workspace.lints.clippy]
 alloc_instead_of_core = "deny"
 cargo = { level = "deny", priority = -1 }
