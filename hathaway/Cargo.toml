@@ -21,7 +21,6 @@ aws-sdk-sesv2 = {
   features = [
     "default-https-client",
     "rt-tokio",
-    "rustls",
   ],
   optional = true
 }
