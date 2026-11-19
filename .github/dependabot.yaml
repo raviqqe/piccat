@@ -18,6 +18,7 @@ updates:
       - /gigi
       - /hathaway
       - /ib-gateway
+      - /kenneth
     schedule:
       interval: daily
   - package-ecosystem: github-actions
