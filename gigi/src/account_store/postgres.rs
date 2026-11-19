@@ -3,19 +3,19 @@
 use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use deadpool_postgres::Pool;
 use mafty::{BrokerKind, Timer, store::StoreError};
-use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// An account store by PostgreSQL.
 pub struct PostgresAccountStore {
-    pool: PgPool,
+    pool: Pool,
     timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl PostgresAccountStore {
     /// Creates a store.
-    pub fn new(pool: PgPool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+    pub fn new(pool: Pool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
         Self { pool, timer }
     }
 }
@@ -23,18 +23,26 @@ impl PostgresAccountStore {
 #[async_trait]
 impl AccountStore for PostgresAccountStore {
     async fn get(&self, broker: BrokerKind, external_account: &str) -> Result<Uuid, StoreError> {
-        Ok(sqlx::query(
-            "insert into accounts (broker, external_account, created_at) \
-             values ($1::broker, $2, $3) \
-             on conflict (broker, external_account) do update set external_account = excluded.external_account \
-             returning id",
-        )
-        .bind(broker.to_string())
-        .bind(external_account)
-        .bind(self.timer.now().await)
-        .fetch_one(&self.pool)
-        .await?
-        .try_get("id")?)
+        let client = self.pool.get().await?;
+
+        Ok(client
+            .query_one(
+                &client
+                    .prepare_cached(
+                        "insert into accounts (broker, external_account, created_at) \
+                         values ($1::text::broker, $2, $3) \
+                         on conflict (broker, external_account) do update set external_account = excluded.external_account \
+                         returning id",
+                    )
+                    .await?,
+                &[
+                    &broker.to_string(),
+                    &external_account,
+                    &self.timer.now().await,
+                ],
+            )
+            .await?
+            .try_get("id")?)
     }
 }
 

@@ -2,17 +2,17 @@
 
 use super::ContractStore;
 use async_trait::async_trait;
+use deadpool_postgres::Pool;
 use mafty::{Contract, ContractId, ContractValue, store::StoreError};
-use sqlx::{PgPool, Row};
 
 /// A contract store by PostgreSQL.
 pub struct PostgresContractStore {
-    pool: PgPool,
+    pool: Pool,
 }
 
 impl PostgresContractStore {
     /// Creates a store.
-    pub const fn new(pool: PgPool) -> Self {
+    pub const fn new(pool: Pool) -> Self {
         Self { pool }
     }
 }
@@ -20,19 +20,26 @@ impl PostgresContractStore {
 #[async_trait]
 impl ContractStore for PostgresContractStore {
     async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError> {
-        let row = sqlx::query(
-            "insert into contracts (symbol, currency, exchange) \
-             values ($1, $2::currency, $3) \
-             returning id",
-        )
-        .bind(value.symbol())
-        .bind(value.currency().to_string())
-        .bind(value.exchange())
-        .fetch_one(&self.pool)
-        .await?;
+        let client = self.pool.get().await?;
+        let row = client
+            .query_one(
+                &client
+                    .prepare_cached(
+                        "insert into contracts (symbol, currency, exchange) \
+                         values ($1, $2::text::currency, $3) \
+                         returning id",
+                    )
+                    .await?,
+                &[
+                    &value.symbol(),
+                    &value.currency().to_string(),
+                    &value.exchange(),
+                ],
+            )
+            .await?;
 
         Ok(Contract::restore(
-            ContractId::new(row.try_get::<i32, _>("id")? as u32),
+            ContractId::new(row.try_get::<_, i32>("id")? as u32),
             value.symbol().into(),
             value.currency(),
             value.exchange().into(),
@@ -40,60 +47,80 @@ impl ContractStore for PostgresContractStore {
     }
 
     async fn get(&self, id: ContractId) -> Result<Contract, StoreError> {
-        let row =
-            sqlx::query("select id, symbol, currency::text, exchange from contracts where id = $1")
-                .bind(id.value() as i32)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
+        let client = self.pool.get().await?;
+        let row = client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select id, symbol, currency::text, exchange from contracts where id = $1",
+                    )
+                    .await?,
+                &[&(id.value() as i32)],
+            )
+            .await?
+            .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
 
         Ok(Contract::restore(
-            ContractId::new(row.try_get::<i32, _>("id")? as u32),
-            row.try_get::<String, _>("symbol")?,
-            row.try_get::<String, _>("currency")?.parse()?,
-            row.try_get::<String, _>("exchange")?,
+            ContractId::new(row.try_get::<_, i32>("id")? as u32),
+            row.try_get::<_, String>("symbol")?,
+            row.try_get::<_, String>("currency")?.parse()?,
+            row.try_get::<_, String>("exchange")?,
         ))
     }
 
     async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError> {
-        Ok(sqlx::query(
-            "select id, symbol, currency::text, exchange from contracts \
-             where id = any($1)",
-        )
-        .bind(ids.iter().map(|id| id.value() as i32).collect::<Vec<_>>())
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(|row| {
-            Ok(Contract::restore(
-                ContractId::new(row.try_get::<i32, _>("id")? as u32),
-                row.try_get::<String, _>("symbol")?,
-                row.try_get::<String, _>("currency")?.parse()?,
-                row.try_get::<String, _>("exchange")?,
-            ))
-        })
-        .collect::<Result<_, StoreError>>()?)
+        let client = self.pool.get().await?;
+
+        Ok(client
+            .query(
+                &client
+                    .prepare_cached(
+                        "select id, symbol, currency::text, exchange from contracts \
+                         where id = any($1)",
+                    )
+                    .await?,
+                &[&ids.iter().map(|id| id.value() as i32).collect::<Vec<_>>()],
+            )
+            .await?
+            .iter()
+            .map(|row| {
+                Ok(Contract::restore(
+                    ContractId::new(row.try_get::<_, i32>("id")? as u32),
+                    row.try_get::<_, String>("symbol")?,
+                    row.try_get::<_, String>("currency")?.parse()?,
+                    row.try_get::<_, String>("exchange")?,
+                ))
+            })
+            .collect::<Result<_, StoreError>>()?)
     }
 
     async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError> {
-        sqlx::query(
-            "select id, symbol, currency::text, exchange from contracts \
-             where symbol = $1 and currency = $2::currency and exchange = $3",
-        )
-        .bind(value.symbol())
-        .bind(value.currency().to_string())
-        .bind(value.exchange())
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| {
-            Ok(Contract::restore(
-                ContractId::new(row.try_get::<i32, _>("id")? as u32),
-                row.try_get::<String, _>("symbol")?,
-                row.try_get::<String, _>("currency")?.parse()?,
-                row.try_get::<String, _>("exchange")?,
-            ))
-        })
-        .transpose()
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select id, symbol, currency::text, exchange from contracts \
+                         where symbol = $1 and currency = $2::text::currency and exchange = $3",
+                    )
+                    .await?,
+                &[
+                    &value.symbol(),
+                    &value.currency().to_string(),
+                    &value.exchange(),
+                ],
+            )
+            .await?
+            .map(|row| {
+                Ok(Contract::restore(
+                    ContractId::new(row.try_get::<_, i32>("id")? as u32),
+                    row.try_get::<_, String>("symbol")?,
+                    row.try_get::<_, String>("currency")?.parse()?,
+                    row.try_get::<_, String>("exchange")?,
+                ))
+            })
+            .transpose()
     }
 }
 
