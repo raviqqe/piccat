@@ -103,6 +103,7 @@ postgres = [
   "dep:tokio-postgres",
   "dep:tokio-postgres-rustls",
   "rust_decimal/db-tokio-postgres",
+  "tokio/fs",
 ]
 postgres-test = ["postgres"]
 test = []
