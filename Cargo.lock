@@ -4880,7 +4880,7 @@ dependencies = [
  "quote",
  "stak-compiler",
  "stak-macro-util",
- "syn 3.0.9",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4891,7 +4891,7 @@ checksum = "57de794707e4c4b7f7b7fb317d79bc5b6864ef670c312fa9e9e0ac23e0d6bbc3"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.9",
+ "syn 3.0.10",
 ]
 
 [[package]]
