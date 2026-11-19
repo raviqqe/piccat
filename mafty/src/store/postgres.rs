@@ -1,8 +1,5 @@
 //! PostgreSQL utilities.
 
-mod certificate_verifier;
-
-use self::certificate_verifier::PermissiveCertificateVerifier;
 use super::StoreError;
 use alloc::sync::Arc;
 use core::time::Duration;
@@ -10,9 +7,14 @@ use deadpool_postgres::{
     Manager, ManagerConfig, Metrics, Object, Pool, RecyclingMethod, Runtime, WeakPool,
 };
 use refinery::Runner;
-use rustls::{ClientConfig, crypto::aws_lc_rs};
-use tokio::{spawn, time::interval};
-use tokio_postgres::Config;
+use rustls::{
+    ClientConfig, RootCertStore,
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, pem::PemObject},
+};
+use std::path::Path;
+use tokio::{fs::read, spawn, time::interval};
+use tokio_postgres::{Config, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 #[cfg(any(test, feature = "test"))]
 use uuid::Uuid;
@@ -27,16 +29,24 @@ const TEST_MAX_CONNECTIONS: usize = 10;
 
 /// Creates a connection pool.
 ///
-/// Connections use TLS if servers support it but do not verify their certificates, as libpq does
-/// in its `prefer` and `require` SSL modes.
-pub fn create_pool(config: Config, max_size: usize) -> Result<Pool, StoreError> {
-    let pool = Pool::builder(Manager::from_config(
-        config,
-        MakeRustlsConnect::new(tls_config()?),
-        ManagerConfig {
-            recycling_method: RecyclingMethod::Verified,
-        },
-    ))
+/// Connections use TLS only if a path to CA certificates is given, and verify servers with them.
+pub async fn create_pool(
+    config: Config,
+    max_size: usize,
+    tls_ca_path: Option<&Path>,
+) -> Result<Pool, StoreError> {
+    let manager_config = ManagerConfig {
+        recycling_method: RecyclingMethod::Verified,
+    };
+    let pool = Pool::builder(if let Some(path) = tls_ca_path {
+        Manager::from_config(
+            config,
+            MakeRustlsConnect::new(tls_config(&read(path).await?)?),
+            manager_config,
+        )
+    } else {
+        Manager::from_config(config, NoTls, manager_config)
+    })
     .max_size(max_size)
     .runtime(Runtime::Tokio1)
     .wait_timeout(Some(CONNECTION_TIMEOUT))
@@ -49,14 +59,23 @@ pub fn create_pool(config: Config, max_size: usize) -> Result<Pool, StoreError> 
     Ok(pool)
 }
 
-fn tls_config() -> Result<ClientConfig, StoreError> {
-    let provider = Arc::new(aws_lc_rs::default_provider());
+fn tls_config(certificates: &[u8]) -> Result<ClientConfig, StoreError> {
+    let mut store = RootCertStore::empty();
 
-    Ok(ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PermissiveCertificateVerifier::new(provider)))
-        .with_no_client_auth())
+    for certificate in CertificateDer::pem_slice_iter(certificates) {
+        store.add(certificate?)?;
+    }
+
+    if store.is_empty() {
+        return Err(StoreError::new("no CA certificates"));
+    }
+
+    Ok(
+        ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(store)
+            .with_no_client_auth(),
+    )
 }
 
 // Close idle connections so that databases can scale down to zero.
@@ -109,7 +128,11 @@ pub async fn create_test_pool() -> Pool {
             .options(format!("-c search_path={schema}"))
             .clone(),
         TEST_MAX_CONNECTIONS,
+        std::env::var_os("POSTGRES_TLS_CA_PATH")
+            .as_deref()
+            .map(Path::new),
     )
+    .await
     .unwrap();
 
     pool.get()
@@ -129,10 +152,74 @@ mod tests {
 
     #[tokio::test]
     async fn create_pool_without_connection() {
-        let pool = create_pool(Config::new(), 1).unwrap();
+        let pool = create_pool(Config::new(), 1, None).await.unwrap();
 
         assert_eq!(pool.status().size, 0);
         assert_eq!(pool.status().max_size, 1);
+    }
+
+    mod tls {
+        use super::*;
+
+        const CERTIFICATE: &[u8] = include_bytes!("postgres/ca.pem");
+
+        #[tokio::test]
+        async fn create_pool_with_certificates() {
+            assert!(
+                create_pool(
+                    Config::new(),
+                    1,
+                    Some(Path::new(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/src/store/postgres/ca.pem"
+                    ))),
+                )
+                .await
+                .is_ok()
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_to_read_certificates() {
+            assert!(
+                create_pool(Config::new(), 1, Some(Path::new("missing.pem")))
+                    .await
+                    .is_err()
+            );
+        }
+
+        #[test]
+        fn parse_certificate() {
+            assert!(tls_config(CERTIFICATE).is_ok());
+        }
+
+        #[test]
+        fn parse_certificates() {
+            assert!(tls_config(&[CERTIFICATE, CERTIFICATE].concat()).is_ok());
+        }
+
+        #[test]
+        fn reject_no_certificate() {
+            assert_eq!(
+                tls_config(b"").err(),
+                Some(StoreError::new("no CA certificates"))
+            );
+        }
+
+        #[test]
+        fn reject_invalid_certificate() {
+            assert!(
+                tls_config(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+                    .is_err()
+            );
+        }
+
+        #[test]
+        fn reject_invalid_pem() {
+            assert!(
+                tls_config(b"-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n").is_err()
+            );
+        }
     }
 
     mod freshness {
