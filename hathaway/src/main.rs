@@ -18,9 +18,11 @@ use hathaway::{
     default_topology,
 };
 #[cfg(feature = "postgres")]
-use hathaway::{PostgresChatStore, PostgresMemoryStore};
+use hathaway::{PostgresChatStore, PostgresMemoryStore, run_postgres_migrations};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
+#[cfg(feature = "postgres")]
+use mafty::store::postgres::create_pool;
 use mafty::{
     ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check, parse_ratio,
 };
@@ -31,12 +33,9 @@ use serde::{
     Deserialize,
     de::{IntoDeserializer, value::Error as DeserializeError},
 };
-#[cfg(feature = "postgres")]
-use sqlx::{
-    migrate::MigrateError,
-    postgres::{PgConnectOptions, PgPoolOptions},
-};
 use tokio::select;
+#[cfg(feature = "postgres")]
+use tokio_postgres::Config;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use tracing::{error, info};
 use uuid::Uuid;
@@ -55,7 +54,7 @@ const DEFAULT_GIGI_KEEP_ALIVE_TIMEOUT: &str = "10s";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(feature = "postgres")]
-const DEFAULT_POSTGRES_MAX_CONNECTIONS: u32 = 50;
+const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
 #[cfg(not(feature = "postgres"))]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "hathaway.db";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
@@ -122,7 +121,7 @@ struct Arguments {
     /// A maximum number of PostgreSQL connections in the pool.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
-    postgres_max_connections: u32,
+    postgres_max_connections: usize,
     /// The Turso database path.
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -259,23 +258,20 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let (memory_store, chat_store) = cfg_select! {
         feature = "postgres" => {{
-            let pool = PgPoolOptions::new()
-                .max_connections(arguments.postgres_max_connections)
-                .connect_with({
-                    let options: PgConnectOptions = arguments.postgres_url.parse()?;
+            let pool = create_pool(
+                {
+                    let mut config = arguments.postgres_url.parse::<Config>()?;
 
                     if let Ok(password) = secret_store.get("postgres_password").await {
-                        options.password(&password)
-                    } else {
-                        options
+                        config.password(password);
                     }
-                })
-                .await?;
 
-            match sqlx::migrate!("migrations/postgres").run(&pool).await {
-                Ok(()) | Err(MigrateError::VersionMissing(_)) => {}
-                Err(error) => return Err(error.into()),
-            }
+                    config
+                },
+                arguments.postgres_max_connections,
+            )?;
+
+            run_postgres_migrations(&pool).await?;
 
             (
                 Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),

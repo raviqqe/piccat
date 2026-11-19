@@ -5,20 +5,20 @@ use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use deadpool_postgres::Pool;
 use mafty::{Timer, store::StoreError};
-use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
 
 /// A memory store by PostgreSQL.
 pub struct PostgresMemoryStore {
-    pool: PgPool,
+    pool: Pool,
     timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl PostgresMemoryStore {
     /// Creates a store.
-    pub fn new(pool: PgPool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+    pub fn new(pool: Pool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
         Self { pool, timer }
     }
 }
@@ -29,29 +29,32 @@ impl MemoryStore for PostgresMemoryStore {
         debug!(agent, key, "creating memory");
 
         let now = self.timer.now().await;
-        let mut transaction = self.pool.begin().await?;
+        let mut client = self.pool.get().await?;
+        let transaction = client.transaction().await?;
 
-        sqlx::query(
-            "update memories set deleted_at = $1 \
-             where agent = $2 and key = $3 and deleted_at is null",
-        )
-        .bind(now)
-        .bind(agent)
-        .bind(key)
-        .execute(&mut *transaction)
-        .await?;
+        transaction
+            .execute(
+                &transaction
+                    .prepare_cached(
+                        "update memories set deleted_at = $1 \
+                         where agent = $2 and key = $3 and deleted_at is null",
+                    )
+                    .await?,
+                &[&now, &agent, &key],
+            )
+            .await?;
 
-        sqlx::query(
-            "insert into memories (id, agent, key, value, created_at) \
-             values ($1, $2, $3, $4, $5)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(agent)
-        .bind(key)
-        .bind(value)
-        .bind(now)
-        .execute(&mut *transaction)
-        .await?;
+        transaction
+            .execute(
+                &transaction
+                    .prepare_cached(
+                        "insert into memories (id, agent, key, value, created_at) \
+                         values ($1, $2, $3, $4, $5)",
+                    )
+                    .await?,
+                &[&Uuid::now_v7(), &agent, &key, &value, &now],
+            )
+            .await?;
 
         transaction.commit().await?;
 
@@ -66,84 +69,103 @@ impl MemoryStore for PostgresMemoryStore {
     ) -> Result<Vec<Memory>, StoreError> {
         debug!(agent, limit, "listing memories");
 
-        sqlx::query(
-            "select key, value, created_at \
-             from memories \
-             where agent = $1 and deleted_at is null and created_at >= $2 \
-             order by created_at desc, id desc \
-             limit $3",
-        )
-        .bind(agent)
-        .bind(since)
-        .bind(i64::try_from(limit)?)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| {
-            Ok(Memory::restore(
-                row.try_get("key")?,
-                row.try_get("value")?,
-                row.try_get("created_at")?,
-            ))
-        })
-        .collect()
+        let client = self.pool.get().await?;
+
+        client
+            .query(
+                &client
+                    .prepare_cached(
+                        "select key, value, created_at \
+                         from memories \
+                         where agent = $1 and deleted_at is null and created_at >= $2 \
+                         order by created_at desc, id desc \
+                         limit $3",
+                    )
+                    .await?,
+                &[&agent, &since, &i64::try_from(limit)?],
+            )
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(Memory::restore(
+                    row.try_get("key")?,
+                    row.try_get("value")?,
+                    row.try_get("created_at")?,
+                ))
+            })
+            .collect()
     }
 
     async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError> {
         debug!(agent, "listing memory keys");
 
-        sqlx::query(
-            "select key, created_at from memories \
-             where agent = $1 and deleted_at is null \
-             order by created_at desc, id desc",
-        )
-        .bind(agent)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| {
-            Ok(MemoryKey::restore(
-                row.try_get("key")?,
-                row.try_get("created_at")?,
-            ))
-        })
-        .collect()
+        let client = self.pool.get().await?;
+
+        client
+            .query(
+                &client
+                    .prepare_cached(
+                        "select key, created_at from memories \
+                         where agent = $1 and deleted_at is null \
+                         order by created_at desc, id desc",
+                    )
+                    .await?,
+                &[&agent],
+            )
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(MemoryKey::restore(
+                    row.try_get("key")?,
+                    row.try_get("created_at")?,
+                ))
+            })
+            .collect()
     }
 
     async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError> {
         debug!(agent, key, "fetching memory");
 
-        sqlx::query(
-            "select key, value, created_at \
-             from memories \
-             where agent = $1 and key = $2 and deleted_at is null",
-        )
-        .bind(agent)
-        .bind(key)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| {
-            Ok(Memory::restore(
-                row.try_get("key")?,
-                row.try_get("value")?,
-                row.try_get("created_at")?,
-            ))
-        })
-        .transpose()
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select key, value, created_at \
+                         from memories \
+                         where agent = $1 and key = $2 and deleted_at is null",
+                    )
+                    .await?,
+                &[&agent, &key],
+            )
+            .await?
+            .map(|row| {
+                Ok(Memory::restore(
+                    row.try_get("key")?,
+                    row.try_get("value")?,
+                    row.try_get("created_at")?,
+                ))
+            })
+            .transpose()
     }
 
     async fn delete(&self, agent: &str, key: &str) -> Result<(), StoreError> {
         debug!(agent, key, "deleting memory");
 
-        sqlx::query(
-            "update memories set deleted_at = $1 \
-             where agent = $2 and key = $3 and deleted_at is null",
-        )
-        .bind(self.timer.now().await)
-        .bind(agent)
-        .bind(key)
-        .execute(&self.pool)
-        .await?;
+        let client = self.pool.get().await?;
+
+        client
+            .execute(
+                &client
+                    .prepare_cached(
+                        "update memories set deleted_at = $1 \
+                         where agent = $2 and key = $3 and deleted_at is null",
+                    )
+                    .await?,
+                &[&self.timer.now().await, &agent, &key],
+            )
+            .await?;
 
         Ok(())
     }

@@ -4,18 +4,19 @@ use super::BarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::time::Duration;
+use deadpool_postgres::Pool;
 use mafty::{Bar, ContractId, store::StoreError};
 use rust_decimal::Decimal;
-use sqlx::{PgPool, Row, postgres::PgRow};
+use tokio_postgres::Row;
 
 /// A bar store by PostgreSQL.
 pub struct PostgresBarStore {
-    pool: PgPool,
+    pool: Pool,
 }
 
 impl PostgresBarStore {
     /// Creates a store.
-    pub const fn new(pool: PgPool) -> Self {
+    pub const fn new(pool: Pool) -> Self {
         Self { pool }
     }
 }
@@ -23,22 +24,30 @@ impl PostgresBarStore {
 #[async_trait]
 impl BarStore for PostgresBarStore {
     async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError> {
-        sqlx::query(
-            "insert into bars \
-             (contract_id, interval, opened_at, open, high, low, close, volume, trade_count) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(contract_id.value() as i32)
-        .bind(bar.interval())
-        .bind(bar.opened_at())
-        .bind(bar.open())
-        .bind(bar.high())
-        .bind(bar.low())
-        .bind(bar.close())
-        .bind(i64::try_from(bar.volume())?)
-        .bind(bar.trade_count() as i32)
-        .execute(&self.pool)
-        .await?;
+        let client = self.pool.get().await?;
+
+        client
+            .execute(
+                &client
+                    .prepare_cached(
+                        "insert into bars \
+                         (contract_id, interval, opened_at, open, high, low, close, volume, trade_count) \
+                         values ($1, make_interval(secs => $2), $3, $4, $5, $6, $7, $8, $9)",
+                    )
+                    .await?,
+                &[
+                    &(contract_id.value() as i32),
+                    &bar.interval().as_secs_f64(),
+                    &bar.opened_at(),
+                    &bar.open(),
+                    &bar.high(),
+                    &bar.low(),
+                    &bar.close(),
+                    &i64::try_from(bar.volume())?,
+                    &(bar.trade_count() as i32),
+                ],
+            )
+            .await?;
 
         Ok(())
     }
@@ -49,20 +58,28 @@ impl BarStore for PostgresBarStore {
         interval: Duration,
         since: Option<DateTime<Utc>>,
     ) -> Result<Option<Bar>, StoreError> {
-        sqlx::query(
-            "select opened_at, open, high, low, close, volume, trade_count \
-             from bars \
-             where contract_id = $1 and interval = $2 \
-               and ($3::timestamptz is null or opened_at >= $3) \
-             order by opened_at desc limit 1",
-        )
-        .bind(contract_id.value() as i32)
-        .bind(interval)
-        .bind(since)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| bar_from_row(&row, interval))
-        .transpose()
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select opened_at, open, high, low, close, volume, trade_count \
+                         from bars \
+                         where contract_id = $1 and interval = make_interval(secs => $2) \
+                           and ($3::timestamptz is null or opened_at >= $3) \
+                         order by opened_at desc limit 1",
+                    )
+                    .await?,
+                &[
+                    &(contract_id.value() as i32),
+                    &interval.as_secs_f64(),
+                    &since,
+                ],
+            )
+            .await?
+            .map(|row| bar_from_row(&row, interval))
+            .transpose()
     }
 
     async fn history(
@@ -71,33 +88,42 @@ impl BarStore for PostgresBarStore {
         interval: Duration,
         since: DateTime<Utc>,
     ) -> Result<Vec<Bar>, StoreError> {
-        sqlx::query(
-            "select opened_at, open, high, low, close, volume, trade_count \
-             from bars \
-             where contract_id = $1 and interval = $2 and opened_at >= $3 \
-             order by opened_at",
-        )
-        .bind(contract_id.value() as i32)
-        .bind(interval)
-        .bind(since)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| bar_from_row(&row, interval))
-        .collect()
+        let client = self.pool.get().await?;
+
+        client
+            .query(
+                &client
+                    .prepare_cached(
+                        "select opened_at, open, high, low, close, volume, trade_count \
+                         from bars \
+                         where contract_id = $1 and interval = make_interval(secs => $2) \
+                           and opened_at >= $3 \
+                         order by opened_at",
+                    )
+                    .await?,
+                &[
+                    &(contract_id.value() as i32),
+                    &interval.as_secs_f64(),
+                    &since,
+                ],
+            )
+            .await?
+            .into_iter()
+            .map(|row| bar_from_row(&row, interval))
+            .collect()
     }
 }
 
-fn bar_from_row(row: &PgRow, interval: Duration) -> Result<Bar, StoreError> {
+fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
     Ok(Bar::new(
         interval,
-        row.get::<DateTime<Utc>, _>("opened_at"),
-        row.get::<Decimal, _>("open"),
-        row.get::<Decimal, _>("high"),
-        row.get::<Decimal, _>("low"),
-        row.get::<Decimal, _>("close"),
-        u64::try_from(row.get::<i64, _>("volume"))?,
-        u32::try_from(row.get::<i32, _>("trade_count"))?,
+        row.get::<_, DateTime<Utc>>("opened_at"),
+        row.get::<_, Decimal>("open"),
+        row.get::<_, Decimal>("high"),
+        row.get::<_, Decimal>("low"),
+        row.get::<_, Decimal>("close"),
+        u64::try_from(row.get::<_, i64>("volume"))?,
+        u32::try_from(row.get::<_, i32>("trade_count"))?,
     ))
 }
 
