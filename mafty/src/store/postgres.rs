@@ -1,0 +1,333 @@
+//! PostgreSQL utilities.
+
+mod certificate_verifier;
+
+use self::certificate_verifier::PermissiveCertificateVerifier;
+use super::StoreError;
+use alloc::sync::Arc;
+use core::time::Duration;
+use deadpool_postgres::{
+    Manager, ManagerConfig, Metrics, Object, Pool, RecyclingMethod, Runtime, WeakPool,
+};
+use refinery::Runner;
+use rustls::{ClientConfig, crypto::aws_lc_rs};
+use tokio::{spawn, time::interval};
+use tokio_postgres::Config;
+use tokio_postgres_rustls::MakeRustlsConnect;
+#[cfg(any(test, feature = "test"))]
+use uuid::Uuid;
+
+const CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_mins(10);
+const MAX_LIFETIME: Duration = Duration::from_mins(30);
+const CLEANUP_INTERVAL: Duration = Duration::from_mins(1);
+const MIGRATION_LOCK_ID: i64 = 0x7265_6669_6e65_7279;
+#[cfg(any(test, feature = "test"))]
+const TEST_MAX_CONNECTIONS: usize = 10;
+
+/// Creates a connection pool.
+///
+/// Connections use TLS if servers support it but do not verify their certificates, as libpq does
+/// in its `prefer` and `require` SSL modes.
+pub fn create_pool(config: Config, max_size: usize) -> Result<Pool, StoreError> {
+    let pool = Pool::builder(Manager::from_config(
+        config,
+        MakeRustlsConnect::new(tls_config()?),
+        ManagerConfig {
+            recycling_method: RecyclingMethod::Verified,
+        },
+    ))
+    .max_size(max_size)
+    .runtime(Runtime::Tokio1)
+    .wait_timeout(Some(CONNECTION_TIMEOUT))
+    .create_timeout(Some(CONNECTION_TIMEOUT))
+    .recycle_timeout(Some(CONNECTION_TIMEOUT))
+    .build()?;
+
+    spawn(close_stale_connections(pool.weak()));
+
+    Ok(pool)
+}
+
+fn tls_config() -> Result<ClientConfig, StoreError> {
+    let provider = Arc::new(aws_lc_rs::default_provider());
+
+    Ok(ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PermissiveCertificateVerifier::new(provider)))
+        .with_no_client_auth())
+}
+
+// Close idle connections so that databases can scale down to zero.
+async fn close_stale_connections(pool: WeakPool) {
+    let mut interval = interval(CLEANUP_INTERVAL);
+
+    loop {
+        interval.tick().await;
+
+        let Some(pool) = pool.upgrade() else {
+            return;
+        };
+
+        pool.retain(|_, metrics| is_fresh(metrics));
+    }
+}
+
+fn is_fresh(metrics: Metrics) -> bool {
+    metrics.last_used() < IDLE_TIMEOUT && metrics.age() < MAX_LIFETIME
+}
+
+/// Runs migrations.
+pub async fn run_migrations(pool: &Pool, runner: Runner) -> Result<(), StoreError> {
+    let mut client = Object::take(pool.get().await?);
+
+    client
+        .execute("select pg_advisory_lock($1)", &[&MIGRATION_LOCK_ID])
+        .await?;
+    runner
+        .set_abort_missing(false)
+        .run_async(&mut *client)
+        .await?;
+
+    Ok(())
+}
+
+/// Creates a connection pool on a new schema for testing.
+///
+/// # Panics
+///
+/// Panics if a database is unavailable.
+#[cfg(any(test, feature = "test"))]
+pub async fn create_test_pool() -> Pool {
+    let schema = format!("test_{}", Uuid::now_v7().simple());
+    let pool = create_pool(
+        std::env::var("POSTGRES_URL")
+            .unwrap()
+            .parse::<Config>()
+            .unwrap()
+            .options(format!("-c search_path={schema}"))
+            .clone(),
+        TEST_MAX_CONNECTIONS,
+    )
+    .unwrap();
+
+    pool.get()
+        .await
+        .unwrap()
+        .batch_execute(&format!(r#"create schema "{schema}""#))
+        .await
+        .unwrap();
+
+    pool
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[tokio::test]
+    async fn create_pool_without_connection() {
+        let pool = create_pool(Config::new(), 1).unwrap();
+
+        assert_eq!(pool.status().size, 0);
+        assert_eq!(pool.status().max_size, 1);
+    }
+
+    mod freshness {
+        use super::*;
+
+        fn metrics(age: Duration, idle_time: Option<Duration>) -> Metrics {
+            let now = Instant::now();
+
+            Metrics {
+                created: now - age,
+                recycled: idle_time.map(|time| now - time),
+                recycle_count: 0,
+            }
+        }
+
+        #[test]
+        fn keep_new_connection() {
+            assert!(is_fresh(metrics(Duration::ZERO, None)));
+        }
+
+        #[test]
+        fn keep_recently_used_connection() {
+            assert!(is_fresh(metrics(
+                Duration::from_mins(20),
+                Some(Duration::from_mins(1)),
+            )));
+        }
+
+        #[test]
+        fn close_unused_connection() {
+            assert!(!is_fresh(metrics(Duration::from_mins(11), None)));
+        }
+
+        #[test]
+        fn close_idle_connection() {
+            assert!(!is_fresh(metrics(
+                Duration::from_mins(20),
+                Some(Duration::from_mins(11)),
+            )));
+        }
+
+        #[test]
+        fn close_old_connection() {
+            assert!(!is_fresh(metrics(
+                Duration::from_mins(31),
+                Some(Duration::ZERO),
+            )));
+        }
+    }
+
+    #[cfg(feature = "postgres-test")]
+    mod migrations {
+        use super::*;
+        use refinery::Migration;
+        use tokio::time::timeout;
+        use tokio_postgres::Client;
+
+        const FOO: (&str, &str) = ("V1__create_foo", "create table foo (id integer)");
+        const BAR: (&str, &str) = ("V2__create_bar", "create table bar (id integer)");
+
+        fn runner(migrations: &[(&str, &str)]) -> Runner {
+            Runner::new(
+                &migrations
+                    .iter()
+                    .map(|(name, sql)| Migration::unapplied(name, sql).unwrap())
+                    .collect::<Vec<_>>(),
+            )
+        }
+
+        async fn table_exists(pool: &Pool, name: &str) -> bool {
+            pool.get()
+                .await
+                .unwrap()
+                .query_one("select to_regclass($1) is not null", &[&name])
+                .await
+                .unwrap()
+                .get(0)
+        }
+
+        async fn lock_migrations(client: &Client) {
+            timeout(
+                Duration::from_secs(10),
+                client.execute("select pg_advisory_lock($1)", &[&MIGRATION_LOCK_ID]),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+
+        async fn unlock_migrations(client: &Client) {
+            client
+                .execute("select pg_advisory_unlock($1)", &[&MIGRATION_LOCK_ID])
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn apply_migrations() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+
+            assert!(table_exists(&pool, "foo").await);
+            assert!(table_exists(&pool, "bar").await);
+        }
+
+        #[tokio::test]
+        async fn apply_migrations_twice() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+
+            assert!(table_exists(&pool, "foo").await);
+        }
+
+        #[tokio::test]
+        async fn apply_new_migrations() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+
+            assert!(table_exists(&pool, "bar").await);
+        }
+
+        #[tokio::test]
+        async fn ignore_missing_migrations() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn reject_divergent_migrations() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+
+            assert!(
+                run_migrations(&pool, runner(&[("V1__create_foo", "select 1")]))
+                    .await
+                    .is_err()
+            );
+        }
+
+        #[tokio::test]
+        async fn release_lock() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+
+            let client = create_test_pool().await.get().await.unwrap();
+            lock_migrations(&client).await;
+            unlock_migrations(&client).await;
+        }
+
+        #[tokio::test]
+        async fn release_lock_after_failure() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+            assert!(
+                run_migrations(&pool, runner(&[("V1__create_foo", "select 1")]))
+                    .await
+                    .is_err()
+            );
+
+            let client = create_test_pool().await.get().await.unwrap();
+            lock_migrations(&client).await;
+            unlock_migrations(&client).await;
+        }
+
+        #[tokio::test]
+        async fn wait_for_lock() {
+            let pool = create_test_pool().await;
+            let client = pool.get().await.unwrap();
+
+            lock_migrations(&client).await;
+
+            assert!(
+                timeout(
+                    Duration::from_millis(100),
+                    run_migrations(&pool, runner(&[FOO]))
+                )
+                .await
+                .is_err()
+            );
+            assert!(!table_exists(&pool, "foo").await);
+
+            unlock_migrations(&client).await;
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+
+            assert!(table_exists(&pool, "foo").await);
+        }
+    }
+}

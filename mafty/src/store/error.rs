@@ -20,8 +20,36 @@ impl StoreError {
 }
 
 #[cfg(feature = "postgres")]
-impl From<sqlx::Error> for StoreError {
-    fn from(error: sqlx::Error) -> Self {
+impl From<tokio_postgres::Error> for StoreError {
+    fn from(error: tokio_postgres::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<deadpool_postgres::PoolError> for StoreError {
+    fn from(error: deadpool_postgres::PoolError) -> Self {
+        Self::new(error)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<deadpool_postgres::BuildError> for StoreError {
+    fn from(error: deadpool_postgres::BuildError) -> Self {
+        Self::new(error)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<refinery::Error> for StoreError {
+    fn from(error: refinery::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<rustls::Error> for StoreError {
+    fn from(error: rustls::Error) -> Self {
         Self::new(error)
     }
 }

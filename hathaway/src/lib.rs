@@ -54,7 +54,10 @@ pub use self::{
 };
 
 #[cfg(feature = "postgres")]
-pub use self::{chat_store::PostgresChatStore, memory_store::PostgresMemoryStore};
+pub use self::{
+    chat_store::PostgresChatStore, memory_store::PostgresMemoryStore,
+    store::postgres::run_postgres_migrations,
+};
 
 #[cfg(feature = "aws")]
 pub use self::report_client::AwsReportClient;

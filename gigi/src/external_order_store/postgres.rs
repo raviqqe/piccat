@@ -4,21 +4,21 @@ use super::ExternalOrderStore;
 use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
+use deadpool_postgres::Pool;
 use mafty::{Timer, store::StoreError};
 use serde_json::Value;
-use sqlx::{PgPool, Row};
 use tracing::debug;
 use uuid::Uuid;
 
 /// An external order store by PostgreSQL.
 pub struct PostgresExternalOrderStore {
-    pool: PgPool,
+    pool: Pool,
     timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl PostgresExternalOrderStore {
     /// Creates a store.
-    pub fn new(pool: PgPool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+    pub fn new(pool: Pool, timer: Arc<dyn Timer + Send + Sync>) -> Self {
         Self { pool, timer }
     }
 }
@@ -38,17 +38,25 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
             "creating external order",
         );
 
-        sqlx::query(
-            "insert into external_orders (order_id, broker, external_id, metadata, created_at)
-             values ($1, $2::broker, $3, $4, $5)",
-        )
-        .bind(order_id)
-        .bind(external_order.broker().to_string())
-        .bind(external_order.id())
-        .bind(external_order.metadata())
-        .bind(self.timer.now().await)
-        .execute(&self.pool)
-        .await?;
+        let client = self.pool.get().await?;
+
+        client
+            .execute(
+                &client
+                    .prepare_cached(
+                        "insert into external_orders (order_id, broker, external_id, metadata, created_at)
+                         values ($1, $2::text::broker, $3, $4, $5)",
+                    )
+                    .await?,
+                &[
+                    &order_id,
+                    &external_order.broker().to_string(),
+                    &external_order.id(),
+                    external_order.metadata(),
+                    &self.timer.now().await,
+                ],
+            )
+            .await?;
 
         Ok(())
     }
@@ -56,21 +64,27 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
     async fn get(&self, order_id: Uuid) -> Result<Option<ExternalOrder>, StoreError> {
         debug!(%order_id, "fetching external order");
 
-        sqlx::query(
-            "select broker::text, external_id, metadata \
-             from external_orders where order_id = $1",
-        )
-        .bind(order_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| {
-            Ok(ExternalOrder::new(
-                row.try_get("external_id")?,
-                row.try_get::<String, _>("broker")?.parse()?,
-                row.try_get::<Value, _>("metadata")?,
-            ))
-        })
-        .transpose()
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select broker::text, external_id, metadata \
+                         from external_orders where order_id = $1",
+                    )
+                    .await?,
+                &[&order_id],
+            )
+            .await?
+            .map(|row| {
+                Ok(ExternalOrder::new(
+                    row.try_get("external_id")?,
+                    row.try_get::<_, String>("broker")?.parse()?,
+                    row.try_get::<_, Value>("metadata")?,
+                ))
+            })
+            .transpose()
     }
 
     async fn resolve_id(
@@ -80,18 +94,23 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
     ) -> Result<Option<Uuid>, StoreError> {
         debug!(external_id, %account, "looking up external order id");
 
-        sqlx::query(
-            "select external_orders.order_id from external_orders \
-             join orders on orders.id = external_orders.order_id \
-             where external_orders.external_id = $1 and orders.account = $2 \
-             order by external_orders.created_at desc limit 1",
-        )
-        .bind(external_id)
-        .bind(account)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| Ok(row.try_get("order_id")?))
-        .transpose()
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select external_orders.order_id from external_orders \
+                         join orders on orders.id = external_orders.order_id \
+                         where external_orders.external_id = $1 and orders.account = $2 \
+                         order by external_orders.created_at desc limit 1",
+                    )
+                    .await?,
+                &[&external_id, &account],
+            )
+            .await?
+            .map(|row| Ok(row.try_get("order_id")?))
+            .transpose()
     }
 }
 
