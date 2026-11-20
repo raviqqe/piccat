@@ -1,6 +1,6 @@
 //! A reporter.
 
-// cspell: ignore commonmark emph setext
+// cspell: ignore commonmark emph
 
 mod error;
 
@@ -17,8 +17,8 @@ use chrono::{DateTime, Utc};
 use comrak::{
     Arena, Options, format_commonmark,
     nodes::{
-        Ast, AstNode, LineColumn, ListDelimType, ListType, NodeCode, NodeHeading, NodeList,
-        NodeTable, NodeValue, TableAlignment,
+        Ast, AstNode, LineColumn, NodeCode, NodeEmph, NodeHeading, NodeList, NodeTable,
+        NodeTableRow, NodeValue, TableAlignment,
     },
     parse_document,
 };
@@ -395,13 +395,7 @@ fn text<'a>(arena: &'a Arena<'a>, content: impl Into<String>) -> &'a AstNode<'a>
 }
 
 fn code<'a>(arena: &'a Arena<'a>, content: impl Into<String>) -> &'a AstNode<'a> {
-    node(
-        arena,
-        NodeValue::Code(NodeCode {
-            num_backticks: 1,
-            literal: content.into(),
-        }),
-    )
+    node(arena, NodeValue::Code(NodeCode::new(content)))
 }
 
 fn paragraph<'a, I>(arena: &'a Arena<'a>, children: I) -> &'a AstNode<'a>
@@ -421,7 +415,7 @@ fn emphasis<'a, I>(arena: &'a Arena<'a>, children: I) -> &'a AstNode<'a>
 where
     I: IntoIterator<Item = &'a AstNode<'a>>,
 {
-    let node = node(arena, NodeValue::Emph);
+    let node = node(arena, NodeValue::Emph(NodeEmph::default()));
     node.extend(children);
     node
 }
@@ -430,14 +424,7 @@ fn heading<'a, I>(arena: &'a Arena<'a>, level: u8, children: I) -> &'a AstNode<'
 where
     I: IntoIterator<Item = &'a AstNode<'a>>,
 {
-    let node = node(
-        arena,
-        NodeValue::Heading(NodeHeading {
-            level,
-            setext: false,
-            closed: false,
-        }),
-    );
+    let node = node(arena, NodeValue::Heading(NodeHeading::new(level)));
     node.extend(children);
     node
 }
@@ -446,20 +433,11 @@ fn bullet_list<'a, I>(arena: &'a Arena<'a>, items: I) -> &'a AstNode<'a>
 where
     I: IntoIterator<Item = &'a AstNode<'a>>,
 {
-    let attributes = NodeList {
-        list_type: ListType::Bullet,
-        marker_offset: 0,
-        padding: 2,
-        start: 1,
-        delimiter: ListDelimType::Period,
-        bullet_char: b'-',
-        tight: true,
-        is_task_list: false,
-    };
-    let list = node(arena, NodeValue::List(attributes));
+    let attributes = NodeList::bullet(b'-', true);
+    let list = node(arena, NodeValue::List(attributes.clone()));
 
     for content in items {
-        let item = node(arena, NodeValue::Item(attributes));
+        let item = node(arena, NodeValue::Item(attributes.clone()));
         item.append(content);
         list.append(item);
     }
@@ -474,24 +452,16 @@ where
     C: IntoIterator<Item = &'a AstNode<'a>>,
 {
     let header = header.into_iter().collect::<Vec<_>>();
-    let columns = header.len();
-    let body = rows
-        .into_iter()
-        .map(|row| row.into_iter().collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-
     let table = node(
         arena,
-        NodeValue::Table(Box::new(NodeTable {
-            alignments: vec![TableAlignment::None; columns],
-            num_columns: columns,
-            num_rows: body.len() + 1,
-            num_nonempty_cells: columns + body.iter().map(Vec::len).sum::<usize>(),
-        })),
+        NodeValue::Table(Box::new(NodeTable::new(vec![
+            TableAlignment::None;
+            header.len()
+        ]))),
     );
 
     table.append(table_row(arena, true, header));
-    for cells in body {
+    for cells in rows {
         table.append(table_row(arena, false, cells));
     }
 
@@ -502,7 +472,7 @@ fn table_row<'a, C>(arena: &'a Arena<'a>, header: bool, cells: C) -> &'a AstNode
 where
     C: IntoIterator<Item = &'a AstNode<'a>>,
 {
-    let row = node(arena, NodeValue::TableRow(header));
+    let row = node(arena, NodeValue::TableRow(NodeTableRow::new(header)));
 
     for content in cells {
         let cell = node(arena, NodeValue::TableCell);
