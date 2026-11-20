@@ -10,16 +10,14 @@ concurrency:
 jobs:
   rust:
     permissions:
-      checks: write
       contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: $/.github/actions/setup
-      # spell-checker: ignore rustsec
-      - uses: rustsec/audit-check@v2.0.0
+      # spell-checker: ignore embarkstudios
+      - uses: embarkstudios/cargo-deny-action@v2.1.3
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          command: check advisories
   trivy:
     permissions:
       contents: read

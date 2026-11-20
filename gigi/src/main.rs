@@ -23,6 +23,7 @@ cfg_select! {
     feature = "postgres" => {
         use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore, run_postgres_migrations};
         use mafty::store::postgres::create_pool;
+        use std::path::PathBuf;
         use tokio_postgres::Config;
     }
     _ => {
@@ -87,6 +88,10 @@ struct Arguments {
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
     postgres_max_connections: usize,
+    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
+    #[cfg(feature = "postgres")]
+    #[arg(long, env)]
+    postgres_tls_ca_path: Option<PathBuf>,
     /// The Turso database path.
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -172,7 +177,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     config
                 },
                 arguments.postgres_max_connections,
-            )?;
+                arguments.postgres_tls_ca_path.as_deref(),
+            )
+            .await?;
 
             run_postgres_migrations(&pool).await?;
 

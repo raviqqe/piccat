@@ -33,6 +33,8 @@ use serde::{
     Deserialize,
     de::{IntoDeserializer, value::Error as DeserializeError},
 };
+#[cfg(feature = "postgres")]
+use std::path::PathBuf;
 use tokio::select;
 #[cfg(feature = "postgres")]
 use tokio_postgres::Config;
@@ -122,6 +124,10 @@ struct Arguments {
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
     postgres_max_connections: usize,
+    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
+    #[cfg(feature = "postgres")]
+    #[arg(long, env)]
+    postgres_tls_ca_path: Option<PathBuf>,
     /// The Turso database path.
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -269,7 +275,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                     config
                 },
                 arguments.postgres_max_connections,
-            )?;
+                arguments.postgres_tls_ca_path.as_deref(),
+            )
+            .await?;
 
             run_postgres_migrations(&pool).await?;
 

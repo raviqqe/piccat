@@ -54,6 +54,20 @@ impl From<rustls::Error> for StoreError {
     }
 }
 
+#[cfg(feature = "postgres")]
+impl From<rustls::pki_types::pem::Error> for StoreError {
+    fn from(error: rustls::pki_types::pem::Error) -> Self {
+        Self::new(error)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<std::io::Error> for StoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::new(error)
+    }
+}
+
 impl From<turso::Error> for StoreError {
     fn from(error: turso::Error) -> Self {
         Self::new(error)
