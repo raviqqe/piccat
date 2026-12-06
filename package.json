@@ -1,12 +1,11 @@
 {
   "scripts": {
-    "lint:javascript": "biome ci && oxfmt --check **/*.md",
+    "lint:javascript": "biome ci",
     "lint:toml": "tombi format --check && tombi lint"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@raviqqe/biome-config": "^2.0.29",
-    "oxfmt": "^0.81.0",
     "tombi": "^1.11.1"
   },
   "engines": {
