@@ -37,7 +37,7 @@ use ibapi::{
         realtime::{GenericTick, TickTypes},
     },
     orders::{
-        Action, Order, OrderStatusKind, PlaceOrder, TimeInForce as IbTimeInForce,
+        Action, Order, OrderState, OrderStatusKind, PlaceOrder, TimeInForce as IbTimeInForce,
         order_builder::{limit_order, market_order},
     },
     subscriptions::{Subscription, SubscriptionItem},
@@ -166,7 +166,6 @@ impl InteractiveBrokersExternalBrokerClient {
         r#type: OrderType,
         quantity: Decimal,
         time_in_force: TimeInForce,
-        what_if: bool,
     ) -> Result<Order, ExternalBrokerClientError> {
         let quantity = quantity.try_into().map_err(|error| {
             ExternalBrokerClientError::new(format!("invalid quantity: {error}"))
@@ -175,7 +174,6 @@ impl InteractiveBrokersExternalBrokerClient {
         Ok(Order {
             account: account.to_owned(),
             tif: encode_time_in_force(time_in_force),
-            what_if,
             ..match r#type {
                 OrderType::Limit { price } => limit_order(
                     encode_order_side(side),
@@ -589,7 +587,6 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                     order.r#type(),
                     order.quantity(),
                     order.time_in_force(),
-                    false,
                 )?,
             )
             .await?;
@@ -698,23 +695,24 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
         let connection = self.connection(account)?;
         let order_id = connection.client.next_order_id();
-        let subscription = connection
-            .client
-            .place_order(
-                order_id,
-                &build_contract(contract),
-                &Self::build_order(
-                    &connection.ib_account,
-                    order.side(),
-                    order.r#type(),
-                    order.quantity(),
-                    order.time_in_force(),
-                    true,
-                )?,
-            )
-            .await?;
 
-        wait_for_analysis(order_id, subscription).await
+        convert_order_state(
+            order_id,
+            connection
+                .client
+                .analyze_order(
+                    order_id,
+                    &build_contract(contract),
+                    &Self::build_order(
+                        &connection.ib_account,
+                        order.side(),
+                        order.r#type(),
+                        order.quantity(),
+                        order.time_in_force(),
+                    )?,
+                )
+                .await?,
+        )
     }
 }
 
@@ -734,64 +732,37 @@ fn build_contract(contract: &mafty::Contract) -> Contract {
         .build()
 }
 
-async fn wait_for_analysis(
+fn convert_order_state(
     order_id: i32,
-    mut subscription: Subscription<PlaceOrder>,
+    state: OrderState,
 ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
-    while let Some(item) = subscription.next().await.transpose()? {
-        match item {
-            SubscriptionItem::Data(PlaceOrder::OpenOrder(data)) => {
-                let commission = data
-                    .order_state
-                    .commission_and_fees
-                    .or(data.order_state.max_commission_and_fees)
-                    .or(data.order_state.min_commission_and_fees)
-                    .unwrap_or_default();
+    let commission = state
+        .commission_and_fees
+        .or(state.max_commission_and_fees)
+        .or(state.min_commission_and_fees)
+        .unwrap_or_default();
 
-                info!(
-                    commission,
-                    commission_currency = data.order_state.commission_and_fees_currency,
-                    order_id,
-                    reject_reason = data.order_state.reject_reason,
-                    "open what-if order"
-                );
+    info!(
+        commission,
+        commission_currency = state.commission_and_fees_currency,
+        order_id,
+        reject_reason = state.reject_reason,
+        warning_text = state.warning_text,
+        "open what-if order"
+    );
 
-                return if data.order_state.reject_reason.is_empty() {
-                    Ok(OrderAnalysis::new(
-                        Decimal::try_from(commission)?,
-                        if data.order_state.commission_and_fees_currency.is_empty() {
-                            Default::default()
-                        } else {
-                            data.order_state.commission_and_fees_currency.parse()?
-                        },
-                    ))
-                } else {
-                    Err(ExternalBrokerClientError::new(
-                        data.order_state.reject_reason,
-                    ))
-                };
-            }
-            SubscriptionItem::Notice(notice) => {
-                process_notice(&notice, &format!("what-if order {order_id}"))?
-            }
-            SubscriptionItem::Gap(gap) => {
-                return Err(convert_gap(gap, &format!("what-if order {order_id}")));
-            }
-            SubscriptionItem::Data(PlaceOrder::OrderStatus(_)) => {
-                warn!(order_id, "skipping order status for what-if order");
-            }
-            SubscriptionItem::Data(PlaceOrder::ExecutionData(_)) => {
-                warn!(order_id, "skipping execution data for what-if order");
-            }
-            SubscriptionItem::Data(PlaceOrder::CommissionAndFeesReport(_)) => {
-                warn!(order_id, "skipping commission report for what-if order");
-            }
-        }
+    if state.reject_reason.is_empty() {
+        Ok(OrderAnalysis::new(
+            Decimal::try_from(commission)?,
+            if state.commission_and_fees_currency.is_empty() {
+                Default::default()
+            } else {
+                state.commission_and_fees_currency.parse()?
+            },
+        ))
+    } else {
+        Err(ExternalBrokerClientError::new(state.reject_reason))
     }
-
-    Err(ExternalBrokerClientError::new(format!(
-        "what-if order {order_id} subscription closed",
-    )))
 }
 
 const fn encode_order_side(side: OrderSide) -> Action {
@@ -890,6 +861,150 @@ mod tests {
         #[test]
         fn continue_on_unknown_status() {
             assert!(!ends_submission(&OrderStatusKind::Unknown("Foo".into())));
+        }
+    }
+
+    mod analysis {
+        use super::*;
+
+        #[test]
+        fn convert_commission() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        commission_and_fees: Some(1.25),
+                        commission_and_fees_currency: "EUR".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                OrderAnalysis::new(Decimal::new(125, 2), Currency::Eur),
+            );
+        }
+
+        #[test]
+        fn convert_commission_without_currency() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        commission_and_fees: Some(1.25),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                OrderAnalysis::new(Decimal::new(125, 2), Currency::default()),
+            );
+        }
+
+        #[test]
+        fn convert_commission_with_bounds() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        commission_and_fees: Some(1.25),
+                        min_commission_and_fees: Some(0.5),
+                        max_commission_and_fees: Some(2.5),
+                        commission_and_fees_currency: "EUR".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                OrderAnalysis::new(Decimal::new(125, 2), Currency::Eur),
+            );
+        }
+
+        #[test]
+        fn convert_maximum_commission() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        min_commission_and_fees: Some(0.5),
+                        max_commission_and_fees: Some(2.5),
+                        commission_and_fees_currency: "EUR".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                OrderAnalysis::new(Decimal::new(25, 1), Currency::Eur),
+            );
+        }
+
+        #[test]
+        fn convert_minimum_commission() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        min_commission_and_fees: Some(0.5),
+                        commission_and_fees_currency: "EUR".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                OrderAnalysis::new(Decimal::new(5, 1), Currency::Eur),
+            );
+        }
+
+        #[test]
+        fn convert_missing_commission() {
+            assert_eq!(
+                convert_order_state(1, OrderState::default()).unwrap(),
+                OrderAnalysis::new(Decimal::ZERO, Currency::default()),
+            );
+        }
+
+        #[test]
+        fn reject_order_with_reject_reason() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        commission_and_fees: Some(1.25),
+                        reject_reason: "insufficient funds".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err()
+                .to_string(),
+                "insufficient funds",
+            );
+        }
+
+        #[test]
+        fn reject_unknown_currency() {
+            assert_eq!(
+                convert_order_state(
+                    1,
+                    OrderState {
+                        commission_and_fees: Some(1.25),
+                        commission_and_fees_currency: "XYZ".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err()
+                .to_string(),
+                "unknown currency: XYZ",
+            );
+        }
+
+        #[test]
+        fn reject_non_finite_commission() {
+            for commission in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert!(
+                    convert_order_state(
+                        1,
+                        OrderState {
+                            commission_and_fees: Some(commission),
+                            ..Default::default()
+                        },
+                    )
+                    .is_err()
+                );
+            }
         }
     }
 
@@ -1091,6 +1206,15 @@ mod tests {
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
+        fn sample_contract() -> mafty::Contract {
+            mafty::Contract::restore(
+                ContractId::new(0),
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+            )
+        }
+
         async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
             let account_store =
                 TursoAccountStore::new(create_test_database().await, Arc::new(ClockTimer::new()));
@@ -1148,12 +1272,7 @@ mod tests {
         async fn subscribe_market_data_stream() {
             let (client, _) = create_client(102).await;
             let mut stream = client
-                .subscribe_market_data(&mafty::Contract::restore(
-                    ContractId::new(0),
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
+                .subscribe_market_data(&sample_contract())
                 .await
                 .unwrap();
 
@@ -1178,6 +1297,66 @@ mod tests {
             assert!(contracts.iter().all(
                 |contract| contract.symbol() == "AAPL" && contract.currency() == Currency::Usd
             ));
+        }
+
+        async fn analyze_buy_order(
+            client_id: i32,
+            r#type: OrderType,
+            quantity: Decimal,
+        ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
+            let (client, account) = create_client(client_id).await;
+
+            client
+                .analyze_order(
+                    account,
+                    &OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        r#type,
+                        quantity,
+                        TimeInForce::Day,
+                    ),
+                    &sample_contract(),
+                )
+                .await
+        }
+
+        #[tokio::test]
+        async fn analyze_market_order() {
+            assert!(
+                analyze_buy_order(105, OrderType::Market, Decimal::new(5, 0))
+                    .await
+                    .unwrap()
+                    .commission()
+                    > Decimal::ZERO
+            );
+        }
+
+        #[tokio::test]
+        async fn analyze_limit_order() {
+            assert!(
+                analyze_buy_order(
+                    106,
+                    OrderType::Limit {
+                        price: Decimal::new(100, 0),
+                    },
+                    Decimal::new(10, 0),
+                )
+                .await
+                .unwrap()
+                .commission()
+                    > Decimal::ZERO
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_oversized_order() {
+            let error = analyze_buy_order(107, OrderType::Market, Decimal::new(10_000_000, 0))
+                .await
+                .unwrap_err()
+                .to_string();
+
+            assert!(error.starts_with("[201]"), "unexpected error: {error}");
         }
     }
 }
