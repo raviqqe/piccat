@@ -1,12 +1,12 @@
 use crate::external_broker_client::{
     ExternalBrokerClientError, OrderResultEntry,
-    interactive_brokers::{TERMINAL_ORDER_STATUSES, notice::process_notice},
+    interactive_brokers::{TERMINAL_ORDER_STATUSES, gap::convert_gap, notice::process_notice},
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
-    Notice,
+    notices::Notice,
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
@@ -89,13 +89,13 @@ impl OrderUpdateHandler {
             }
             OrderUpdate::ExecutionData(data) => {
                 info!(
-                    account = data.execution.account_number,
+                    account = data.execution.account,
                     execution_id = data.execution.execution_id,
                     order_id = data.execution.order_id,
                     "execution data received"
                 );
 
-                self.set_order_account(data.execution.order_id, &data.execution.account_number)
+                self.set_order_account(data.execution.order_id, &data.execution.account)
                     .await?;
                 self.cache
                     .set(
@@ -107,9 +107,9 @@ impl OrderUpdateHandler {
 
                 None
             }
-            OrderUpdate::CommissionReport(report) => {
+            OrderUpdate::CommissionAndFeesReport(report) => {
                 info!(
-                    amount = report.commission,
+                    amount = report.commission_and_fees,
                     currency = report.currency,
                     execution_id = report.execution_id,
                     "commission report received"
@@ -132,7 +132,10 @@ impl OrderUpdateHandler {
                                     .into_iter()
                                     .chain([(
                                         report.execution_id,
-                                        (report.commission.try_into()?, report.currency.parse()?),
+                                        (
+                                            report.commission_and_fees.try_into()?,
+                                            report.currency.parse()?,
+                                        ),
                                     )])
                                     .collect::<BTreeMap<_, _>>(),
                             )?,
@@ -158,7 +161,7 @@ impl OrderUpdateHandler {
             OrderUpdate::OpenOrder(data) => {
                 info!(
                     account = data.order.account,
-                    order_id = data.order_id,
+                    order_id = data.order.order_id,
                     perm_id = data.order.perm_id,
                     reject_reason = data.order_state.reject_reason,
                     status = data.order_state.status.as_str(),
@@ -166,11 +169,11 @@ impl OrderUpdateHandler {
                     "open order"
                 );
 
-                self.set_order_account(data.order_id, &data.order.account)
+                self.set_order_account(data.order.order_id, &data.order.account)
                     .await?;
                 self.cache
                     .set(
-                        &reject_reason_key(&self.namespace, data.order_id),
+                        &reject_reason_key(&self.namespace, data.order.order_id),
                         &data.order_state.reject_reason,
                         Some(self.ttl),
                     )
@@ -401,6 +404,9 @@ pub fn convert_order_updates(
                                 break result;
                             }
                         }
+                        Ok(SubscriptionItem::Gap(gap)) => {
+                            break Err(convert_gap(gap, "order update"));
+                        }
                         Err(error) => break Err(error.into()),
                     }
                 },
@@ -414,8 +420,8 @@ pub fn convert_order_updates(
 mod tests {
     use super::*;
     use ibapi::orders::{
-        CommissionReport, Execution, ExecutionData, Order, OrderBound, OrderData, OrderState,
-        OrderStatus,
+        CommissionAndFeesReport, Execution, ExecutionData, Order, OrderBound, OrderData,
+        OrderState, OrderStatus,
     };
     use mafty::MemoryCache;
 
@@ -446,7 +452,7 @@ mod tests {
             execution: Execution {
                 order_id,
                 execution_id: execution_id.into(),
-                account_number: account.into(),
+                account: account.into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -454,9 +460,9 @@ mod tests {
     }
 
     fn commission_update(execution_id: &str, commission: f64, currency: &str) -> OrderUpdate {
-        OrderUpdate::CommissionReport(CommissionReport {
+        OrderUpdate::CommissionAndFeesReport(CommissionAndFeesReport {
             execution_id: execution_id.into(),
-            commission,
+            commission_and_fees: commission,
             currency: currency.into(),
             ..Default::default()
         })
@@ -572,7 +578,6 @@ mod tests {
         reject_reason: &str,
     ) -> OrderUpdate {
         OrderUpdate::OpenOrder(OrderData {
-            order_id,
             order: Order {
                 order_id,
                 account: TEST_IB_ACCOUNT.to_owned(),

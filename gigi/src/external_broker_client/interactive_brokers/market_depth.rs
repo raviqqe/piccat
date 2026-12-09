@@ -1,9 +1,9 @@
-use super::notice::process_notice;
+use super::{gap::convert_gap, notice::process_notice};
 use crate::external_broker_client::{ExternalBrokerClientError, MarketDepthStream};
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, stream};
 use ibapi::{
-    market_data::realtime::{MarketDepth, MarketDepthL2, MarketDepths},
+    market_data::realtime::{DepthOperation, DepthSide, MarketDepth, MarketDepthL2, MarketDepths},
     subscriptions::{Subscription, SubscriptionItem},
 };
 use mafty::{MarketDepthEvent, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
@@ -23,6 +23,7 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
                                 Err(error) => Err(error),
                             }
                         }
+                        Ok(SubscriptionItem::Gap(gap)) => Err(convert_gap(gap, "market depth")),
                         Err(error) => Err(error.into()),
                     };
                 },
@@ -43,6 +44,12 @@ fn convert_depths(depths: MarketDepths) -> Result<MarketDepthEvent, ExternalBrok
             MarketDepthEvent::Update(convert_market_depth_l2(depth, now)?)
         }
         MarketDepths::Reset => MarketDepthEvent::Reset(now),
+        MarketDepths::Reroute(reroute) => {
+            return Err(ExternalBrokerClientError::new(format!(
+                "market depth rerouted to contract {} on {}",
+                reroute.contract_id, reroute.exchange,
+            )));
+        }
     })
 }
 
@@ -76,24 +83,24 @@ fn convert_market_depth_l2(
     ))
 }
 
-fn decode_market_depth_side(value: i32) -> Result<MarketDepthSide, ExternalBrokerClientError> {
-    match value {
-        0 => Ok(MarketDepthSide::Ask),
-        1 => Ok(MarketDepthSide::Bid),
-        _ => Err(ExternalBrokerClientError::new(format!(
+fn decode_market_depth_side(side: DepthSide) -> Result<MarketDepthSide, ExternalBrokerClientError> {
+    match side {
+        DepthSide::Ask => Ok(MarketDepthSide::Ask),
+        DepthSide::Bid => Ok(MarketDepthSide::Bid),
+        DepthSide::Unknown(value) => Err(ExternalBrokerClientError::new(format!(
             "invalid depth side: {value}"
         ))),
     }
 }
 
 fn decode_market_depth_operation(
-    value: i32,
+    operation: DepthOperation,
 ) -> Result<MarketDepthOperation, ExternalBrokerClientError> {
-    match value {
-        0 => Ok(MarketDepthOperation::Insert),
-        1 => Ok(MarketDepthOperation::Update),
-        2 => Ok(MarketDepthOperation::Delete),
-        _ => Err(ExternalBrokerClientError::new(format!(
+    match operation {
+        DepthOperation::Insert => Ok(MarketDepthOperation::Insert),
+        DepthOperation::Update => Ok(MarketDepthOperation::Update),
+        DepthOperation::Delete => Ok(MarketDepthOperation::Delete),
+        DepthOperation::Unknown(value) => Err(ExternalBrokerClientError::new(format!(
             "invalid depth operation: {value}"
         ))),
     }
@@ -102,6 +109,7 @@ fn decode_market_depth_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibapi::market_data::realtime::Reroute;
 
     fn sample_time() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
@@ -111,38 +119,44 @@ mod tests {
 
     #[test]
     fn convert_ask_side() {
-        assert_eq!(decode_market_depth_side(0).unwrap(), MarketDepthSide::Ask);
+        assert_eq!(
+            decode_market_depth_side(DepthSide::Ask).unwrap(),
+            MarketDepthSide::Ask,
+        );
     }
 
     #[test]
     fn convert_bid_side() {
-        assert_eq!(decode_market_depth_side(1).unwrap(), MarketDepthSide::Bid);
+        assert_eq!(
+            decode_market_depth_side(DepthSide::Bid).unwrap(),
+            MarketDepthSide::Bid,
+        );
     }
 
     #[test]
     fn reject_unknown_side() {
-        assert!(decode_market_depth_side(2).is_err());
+        assert!(decode_market_depth_side(DepthSide::Unknown(2)).is_err());
     }
 
     #[test]
     fn convert_operations() {
         assert_eq!(
-            decode_market_depth_operation(0).unwrap(),
+            decode_market_depth_operation(DepthOperation::Insert).unwrap(),
             MarketDepthOperation::Insert,
         );
         assert_eq!(
-            decode_market_depth_operation(1).unwrap(),
+            decode_market_depth_operation(DepthOperation::Update).unwrap(),
             MarketDepthOperation::Update,
         );
         assert_eq!(
-            decode_market_depth_operation(2).unwrap(),
+            decode_market_depth_operation(DepthOperation::Delete).unwrap(),
             MarketDepthOperation::Delete,
         );
     }
 
     #[test]
     fn reject_unknown_operation() {
-        assert!(decode_market_depth_operation(7).is_err());
+        assert!(decode_market_depth_operation(DepthOperation::Unknown(7)).is_err());
     }
 
     #[test]
@@ -150,8 +164,8 @@ mod tests {
         let update = convert_market_depth(
             MarketDepth {
                 position: 3,
-                operation: 0,
-                side: 1,
+                operation: DepthOperation::Insert,
+                side: DepthSide::Bid,
                 price: 150.5,
                 size: 200.0,
             },
@@ -173,11 +187,11 @@ mod tests {
             MarketDepthL2 {
                 position: 0,
                 market_maker: "ARCA".into(),
-                operation: 1,
-                side: 0,
+                operation: DepthOperation::Update,
+                side: DepthSide::Ask,
                 price: 150.25,
                 size: 100.0,
-                smart_depth: false,
+                is_smart_depth: false,
             },
             sample_time(),
         )
@@ -194,11 +208,11 @@ mod tests {
             MarketDepthL2 {
                 position: 0,
                 market_maker: String::new(),
-                operation: 0,
-                side: 0,
+                operation: DepthOperation::Insert,
+                side: DepthSide::Ask,
                 price: 150.0,
                 size: 50.0,
-                smart_depth: true,
+                is_smart_depth: true,
             },
             sample_time(),
         )
@@ -213,5 +227,18 @@ mod tests {
             convert_depths(MarketDepths::Reset).unwrap(),
             MarketDepthEvent::Reset(_),
         ));
+    }
+
+    #[test]
+    fn reject_reroute() {
+        assert_eq!(
+            convert_depths(MarketDepths::Reroute(Reroute {
+                contract_id: 42,
+                exchange: "SMART".into(),
+            }))
+            .unwrap_err()
+            .to_string(),
+            "market depth rerouted to contract 42 on SMART",
+        );
     }
 }
