@@ -1,13 +1,9 @@
-use super::process_notice;
+use super::{convert_gap, process_notice};
 use crate::external_broker_client::ExternalBrokerClientError;
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{StreamExt, future::try_join_all};
-use ibapi::{
-    Client,
-    accounts::{AccountSummaryResult, types::AccountGroup},
-    subscriptions::SubscriptionItem,
-};
+use ibapi::{Client, accounts::AccountSummaryResult, subscriptions::SubscriptionItem};
 use mafty::{Cache, Currency};
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
@@ -50,14 +46,13 @@ pub(super) async fn subscribe_cash_balance(
     client: Arc<Client>,
     cache: Arc<dyn Cache + Send + Sync>,
 ) -> Result<(), ExternalBrokerClientError> {
-    let mut subscription = client
-        .account_summary(&AccountGroup::from("All"), &LEDGER_TAGS)
-        .await?;
+    let mut subscription = client.account_summary("All", &LEDGER_TAGS).await?;
 
     while let Some(item) = subscription.next().await.transpose()? {
         match item {
             SubscriptionItem::Data(result) => write_cash_balance(cache.as_ref(), result).await?,
             SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
+            SubscriptionItem::Gap(gap) => return Err(convert_gap(gap, "account summary")),
         }
     }
 
