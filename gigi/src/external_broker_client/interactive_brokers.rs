@@ -1269,6 +1269,33 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn skip_order_results_for_what_if_order() {
+            let (client, account) = create_client(108).await;
+            let mut results = client.order_results().await.unwrap();
+
+            let error = client
+                .analyze_order(
+                    account,
+                    &OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10_000_000, 0),
+                        TimeInForce::Day,
+                    ),
+                    &sample_contract(),
+                )
+                .await
+                .unwrap_err()
+                .to_string();
+
+            assert!(error.starts_with("[201]"), "unexpected error: {error}");
+            timeout(Duration::from_secs(5), results.next())
+                .await
+                .unwrap_err();
+        }
+
+        #[tokio::test]
         async fn subscribe_market_data_stream() {
             let (client, _) = create_client(102).await;
             let mut stream = client

@@ -158,6 +158,11 @@ impl OrderUpdateHandler {
                     None
                 }
             }
+            OrderUpdate::OpenOrder(data) if data.order.what_if => {
+                info!(order_id = data.order.order_id, "skipping what-if order");
+
+                None
+            }
             OrderUpdate::OpenOrder(data) => {
                 info!(
                     account = data.order.account,
@@ -592,6 +597,18 @@ mod tests {
         })
     }
 
+    fn what_if_order_update(order_id: i32) -> OrderUpdate {
+        OrderUpdate::OpenOrder(OrderData {
+            order: Order {
+                order_id,
+                account: TEST_IB_ACCOUNT.to_owned(),
+                what_if: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
     fn notice(request_id: Option<i32>, code: i32, message: &str) -> Notice {
         Notice {
             request_id,
@@ -1004,6 +1021,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn skip_what_if_order() {
+        let cache = Arc::new(MemoryCache::new());
+
+        assert!(
+            OrderUpdateHandler::new(
+                cache.clone(),
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                test_accounts(),
+            )
+            .handle(what_if_order_update(41))
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            cache
+                .get(&account_key(TEST_NAMESPACE, 41))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            cache
+                .get(&reject_reason_key(TEST_NAMESPACE, 41))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn tag_terminal_result_with_per_order_account() {
         let account_a = Uuid::from_u128(10);
         let account_b = Uuid::from_u128(20);
@@ -1139,6 +1188,21 @@ mod tests {
         assert!(
             handler
                 .handle_notice(&notice(Some(52), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_what_if_order() {
+        let handler = create_handler();
+
+        handler.handle(what_if_order_update(53)).await.unwrap();
+
+        assert!(
+            handler
+                .handle_notice(&notice(Some(53), 201, "Order rejected - reason:foo"))
                 .await
                 .unwrap()
                 .is_none()
