@@ -9,7 +9,7 @@ on chat_groups (name);
 
 create table if not exists chat_messages (
     id text primary key,
-    group_id text not null references chat_groups (id),
+    group_id text not null references chat_groups(id),
     sender text not null,
     content text not null,
     created_at text not null

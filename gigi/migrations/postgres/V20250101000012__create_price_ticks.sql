@@ -1,5 +1,5 @@
 create table price_ticks (
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     type tick_type not null,
     value numeric not null,
     created_at timestamptz not null,

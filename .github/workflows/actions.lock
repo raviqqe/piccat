@@ -21,6 +21,7 @@ workflows:
         - 'bufbuild/buf-setup-action@v1.50.0'
         - 'lycheeverse/lychee-action@v2.9.0'
         - 'pnpm/action-setup@v6.1.1'
+        - 'quarylabs/install-sqruff-cli-action@main'
         - 'streetsidesoftware/cspell-action@v9.3.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/release.yaml':
@@ -166,6 +167,11 @@ dependencies:
         commit: 'sha1-73e46992e05b19abd31f2f3c20e0e7370d762115'
         owner_id: 21320719
         repo_id: 262289747
+    'quarylabs/install-sqruff-cli-action@main':
+        ref: 'main'
+        commit: 'sha1-7805329baf7cf340e849e254cddc782f08f2d36c'
+        owner_id: 150465085
+        repo_id: 801139985
     'raviqqe/goreleaser-action@v1.0.2':
         ref: 'v1.0.2'
         commit: 'sha1-2ec1f4c6dd2c754f5f9c7779e8de095c0cf64e62'

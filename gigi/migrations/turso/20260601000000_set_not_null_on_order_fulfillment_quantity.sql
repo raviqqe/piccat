@@ -1,5 +1,5 @@
 create table order_fulfillments_new (
-    order_id uuid primary key references orders (id),
+    order_id uuid primary key references orders(id),
     price text not null,
     quantity text not null,
     commission text not null,
