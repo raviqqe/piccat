@@ -1,5 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use ibapi::{Notice, SUBSCRIPTION_LAG_CODE};
+use ibapi::notices::Notice;
 use tracing::{info, warn};
 
 pub fn process_notice(notice: &Notice, context: &str) -> Result<(), ExternalBrokerClientError> {
@@ -12,7 +12,6 @@ pub fn process_notice(notice: &Notice, context: &str) -> Result<(), ExternalBrok
         || notice.is_system_message()
         || notice.is_warning()
         || notice.is_data_advisory()
-        || notice.code == SUBSCRIPTION_LAG_CODE
     {
         warn!(
             code = notice.code,

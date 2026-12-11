@@ -1,7 +1,5 @@
 # Mafty
 
-Project [Mafty](https://gundam-official.com/hathaway/)
-
 - [Documentation](https://raviqqe.com/mafty/mafty/)
 
 ## Components
