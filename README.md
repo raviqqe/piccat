@@ -2,10 +2,6 @@
 
 - [Documentation](https://raviqqe.com/mafty/mafty/)
 
-## Components
-
-- [Hathaway](hathaway/README.md)
-
 ## References
 
 - [IB TWS API](https://www.interactivebrokers.com/docs/tws-api/doc/introduction)
