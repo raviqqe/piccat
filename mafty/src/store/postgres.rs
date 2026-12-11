@@ -105,6 +105,7 @@ pub async fn run_migrations(pool: &Pool, runner: Runner) -> Result<(), StoreErro
         .execute("select pg_advisory_lock($1)", &[&MIGRATION_LOCK_ID])
         .await?;
     runner
+        .set_abort_divergent(false)
         .set_abort_missing(false)
         .run_async(&mut *client)
         .await?;
@@ -355,16 +356,25 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_divergent_migrations() {
+        async fn ignore_divergent_migrations() {
             let pool = create_test_pool().await;
 
             run_migrations(&pool, runner(&[FOO])).await.unwrap();
+            run_migrations(&pool, runner(&[("V1__create_foo", "select 1")]))
+                .await
+                .unwrap();
+        }
 
-            assert!(
-                run_migrations(&pool, runner(&[("V1__create_foo", "select 1")]))
-                    .await
-                    .is_err()
-            );
+        #[tokio::test]
+        async fn apply_new_migrations_after_divergent_migrations() {
+            let pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO])).await.unwrap();
+            run_migrations(&pool, runner(&[("V1__create_foo", "select 1"), BAR]))
+                .await
+                .unwrap();
+
+            assert!(table_exists(&pool, "bar").await);
         }
 
         #[tokio::test]
@@ -382,9 +392,8 @@ mod tests {
         async fn release_lock_after_failure() {
             let pool = create_test_pool().await;
 
-            run_migrations(&pool, runner(&[FOO])).await.unwrap();
             assert!(
-                run_migrations(&pool, runner(&[("V1__create_foo", "select 1")]))
+                run_migrations(&pool, runner(&[("V1__fail", "invalid")]))
                     .await
                     .is_err()
             );
