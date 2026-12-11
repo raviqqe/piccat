@@ -1,4 +1,4 @@
-alter table news_articles add column contract_id integer references contracts (
+alter table news_articles add column contract_id integer references contracts(
     id
 );
 

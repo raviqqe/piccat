@@ -1,5 +1,5 @@
 create table bars (
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     "interval" interval not null,
     opened_at timestamptz not null,
     open numeric not null,

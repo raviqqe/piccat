@@ -1,5 +1,5 @@
 create table size_ticks (
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     type tick_type not null,
     value bigint not null check (value >= 0),
     created_at timestamptz not null,

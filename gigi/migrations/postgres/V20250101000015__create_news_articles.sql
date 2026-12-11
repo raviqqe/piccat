@@ -1,6 +1,6 @@
 create table news_articles (
     id uuid primary key,
-    contract_id integer references contracts (id),
+    contract_id integer references contracts(id),
     provider text not null,
     headline text not null,
     body text not null,

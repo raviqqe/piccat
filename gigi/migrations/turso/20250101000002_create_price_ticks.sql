@@ -1,5 +1,5 @@
 create table if not exists price_ticks (
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     type text not null check (type in (
         'ask', 'average_volume', 'bid', 'close',
         'fifty_two_week_high', 'fifty_two_week_low', 'five_minute_volume',
