@@ -1,6 +1,6 @@
 create table if not exists orders (
     id uuid primary key,
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     buy boolean not null,
     quantity text not null,
     paper boolean not null,

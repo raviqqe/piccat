@@ -9,7 +9,7 @@ on chat_groups (name);
 
 create table chat_messages (
     id uuid primary key,
-    group_id uuid not null references chat_groups (id),
+    group_id uuid not null references chat_groups(id),
     sender text not null,
     content text not null,
     created_at timestamptz not null

@@ -1,5 +1,5 @@
 create table if not exists order_fulfillments (
-    order_id uuid primary key references orders (id),
+    order_id uuid primary key references orders(id),
     price text not null,
     commission text not null,
     commission_currency text not null,
@@ -12,7 +12,7 @@ on order_fulfillments (
 );
 
 create table if not exists order_failures (
-    order_id uuid primary key references orders (id),
+    order_id uuid primary key references orders(id),
     message text not null,
     created_at timestamp not null
 ) strict;

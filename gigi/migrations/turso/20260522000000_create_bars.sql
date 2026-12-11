@@ -1,5 +1,5 @@
 create table if not exists bars (
-    contract_id integer not null references contracts (id),
+    contract_id integer not null references contracts(id),
     interval integer not null,
     opened_at text not null,
     open text not null,

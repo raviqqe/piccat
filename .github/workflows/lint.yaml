@@ -53,8 +53,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: $/.github/actions/setup
-      - run: cargo install --locked sqruff@0.38.0
+      # spell-checker: ignore quarylabs
+      - uses: quarylabs/install-sqruff-cli-action@main
+        with:
+          version: v0.44.0
       - run: sqruff lint
         working-directory: ${{ matrix.crate }}/migrations/${{ matrix.directory }}
   javascript:
