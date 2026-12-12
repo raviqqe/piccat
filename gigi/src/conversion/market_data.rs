@@ -1,4 +1,7 @@
-use super::{DecodeError, EncodeError, common::decode_tick_type};
+use super::{
+    DecodeError, EncodeError,
+    common::{decode_tick_type, decode_timestamp, encode_timestamp},
+};
 use crate::proto;
 use mafty::{Bar, MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
@@ -10,7 +13,7 @@ impl TryFrom<Tick<Decimal>> for proto::PriceTick {
         Ok(Self {
             r#type: proto::TickType::from(tick.r#type()) as i32,
             value: Some(tick.value().try_into()?),
-            time: Some(tick.time().try_into()?),
+            time: Some(encode_timestamp(tick.time())),
         })
     }
 }
@@ -25,10 +28,7 @@ impl TryFrom<proto::PriceTick> for Tick<Decimal> {
                 .value
                 .ok_or(DecodeError::MissingField("value"))?
                 .try_into()?,
-            message
-                .time
-                .ok_or(DecodeError::MissingField("time"))?
-                .try_into()?,
+            decode_timestamp(message.time.ok_or(DecodeError::MissingField("time"))?)?,
         ))
     }
 }
@@ -40,7 +40,7 @@ impl TryFrom<Tick<u64>> for proto::SizeTick {
         Ok(Self {
             r#type: proto::TickType::from(tick.r#type()) as i32,
             value: tick.value().try_into()?,
-            time: Some(tick.time().try_into()?),
+            time: Some(encode_timestamp(tick.time())),
         })
     }
 }
@@ -52,10 +52,7 @@ impl TryFrom<proto::SizeTick> for Tick<u64> {
         Ok(Self::new(
             decode_tick_type(message.r#type)?,
             message.value.try_into()?,
-            message
-                .time
-                .ok_or(DecodeError::MissingField("time"))?
-                .try_into()?,
+            decode_timestamp(message.time.ok_or(DecodeError::MissingField("time"))?)?,
         ))
     }
 }
@@ -66,7 +63,7 @@ impl TryFrom<MarketData> for proto::MarketData {
     fn try_from(data: MarketData) -> Result<Self, Self::Error> {
         Ok(Self {
             contract_id: Some(data.contract_id().into()),
-            timestamp: Some(data.timestamp().try_into()?),
+            timestamp: Some(encode_timestamp(data.timestamp())),
             open: encode_optional_decimal(data.open())?,
             high: encode_optional_decimal(data.high())?,
             low: encode_optional_decimal(data.low())?,
@@ -108,10 +105,11 @@ impl TryFrom<proto::MarketData> for MarketData {
                 .contract_id
                 .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
-            message
-                .timestamp
-                .ok_or(DecodeError::MissingField("timestamp"))?
-                .try_into()?,
+            decode_timestamp(
+                message
+                    .timestamp
+                    .ok_or(DecodeError::MissingField("timestamp"))?,
+            )?,
         )
         .with_open(decode_optional_decimal(message.open)?)
         .with_high(decode_optional_decimal(message.high)?)
@@ -150,7 +148,7 @@ impl TryFrom<MarketDataHistory> for proto::MarketDataHistory {
     fn try_from(history: MarketDataHistory) -> Result<Self, Self::Error> {
         Ok(Self {
             contract_id: Some(history.contract_id().into()),
-            since: Some(history.since().try_into()?),
+            since: Some(encode_timestamp(history.since())),
             price_ticks: history
                 .price_ticks()
                 .iter()
@@ -176,10 +174,7 @@ impl TryFrom<proto::MarketDataHistory> for MarketDataHistory {
                 .contract_id
                 .ok_or(DecodeError::MissingField("contract_id"))?
                 .into(),
-            message
-                .since
-                .ok_or(DecodeError::MissingField("since"))?
-                .try_into()?,
+            decode_timestamp(message.since.ok_or(DecodeError::MissingField("since"))?)?,
             message
                 .price_ticks
                 .into_iter()
@@ -200,7 +195,7 @@ impl TryFrom<Bar> for proto::Bar {
     fn try_from(bar: Bar) -> Result<Self, Self::Error> {
         Ok(Self {
             interval: Some(bar.interval().try_into()?),
-            opened_at: Some(bar.opened_at().try_into()?),
+            opened_at: Some(encode_timestamp(bar.opened_at())),
             open: Some(bar.open().try_into()?),
             high: Some(bar.high().try_into()?),
             low: Some(bar.low().try_into()?),
@@ -220,10 +215,11 @@ impl TryFrom<proto::Bar> for Bar {
                 .interval
                 .ok_or(DecodeError::MissingField("interval"))?
                 .try_into()?,
-            message
-                .opened_at
-                .ok_or(DecodeError::MissingField("opened_at"))?
-                .try_into()?,
+            decode_timestamp(
+                message
+                    .opened_at
+                    .ok_or(DecodeError::MissingField("opened_at"))?,
+            )?,
             message
                 .open
                 .ok_or(DecodeError::MissingField("open"))?
@@ -288,7 +284,7 @@ impl TryFrom<MarketDepth> for proto::MarketDepth {
                 .iter()
                 .map(TryInto::try_into)
                 .collect::<Result<_, _>>()?,
-            time: Some(depth.time().try_into()?),
+            time: Some(encode_timestamp(depth.time())),
         })
     }
 }
@@ -308,10 +304,7 @@ impl TryFrom<proto::MarketDepth> for MarketDepth {
                 .into_iter()
                 .map(MarketDepthLevel::try_from)
                 .collect::<Result<_, _>>()?,
-            message
-                .time
-                .ok_or(DecodeError::MissingField("time"))?
-                .try_into()?,
+            decode_timestamp(message.time.ok_or(DecodeError::MissingField("time"))?)?,
         ))
     }
 }
@@ -345,7 +338,7 @@ mod tests {
                 Tick::<Decimal>::try_from(proto::PriceTick {
                     r#type: proto::TickType::Close as i32,
                     value: None,
-                    time: Some(sample_time().try_into().unwrap()),
+                    time: Some(encode_timestamp(sample_time())),
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("value"),
@@ -447,7 +440,7 @@ mod tests {
             assert_eq!(
                 MarketData::try_from(proto::MarketData {
                     contract_id: None,
-                    timestamp: Some(sample_time().try_into().unwrap()),
+                    timestamp: Some(encode_timestamp(sample_time())),
                     ..Default::default()
                 })
                 .unwrap_err(),
@@ -511,12 +504,26 @@ mod tests {
             assert_eq!(
                 MarketDataHistory::try_from(proto::MarketDataHistory {
                     contract_id: None,
-                    since: Some(sample_time().try_into().unwrap()),
+                    since: Some(encode_timestamp(sample_time())),
                     price_ticks: vec![],
                     size_ticks: vec![],
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("contract_id"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_since() {
+            assert_eq!(
+                MarketDataHistory::try_from(proto::MarketDataHistory {
+                    contract_id: Some(proto::ContractId { value: 1 }),
+                    since: None,
+                    price_ticks: vec![],
+                    size_ticks: vec![],
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("since"),
             );
         }
     }

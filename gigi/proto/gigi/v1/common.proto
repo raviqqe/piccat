@@ -7,10 +7,6 @@ message Decimal {
   uint32 scale = 2;
 }
 
-message Timestamp {
-  uint64 millis = 1;
-}
-
 message Uuid {
   bytes value = 1;
 }

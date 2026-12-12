@@ -4,22 +4,23 @@ package gigi.v1;
 
 import "gigi/v1/common.proto";
 import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
 
 message PriceTick {
   TickType type = 1;
   Decimal value = 2;
-  Timestamp time = 3;
+  google.protobuf.Timestamp time = 3;
 }
 
 message SizeTick {
   TickType type = 1;
   sint64 value = 2;
-  Timestamp time = 3;
+  google.protobuf.Timestamp time = 3;
 }
 
 message MarketData {
   ContractId contract_id = 1;
-  Timestamp timestamp = 2;
+  google.protobuf.Timestamp timestamp = 2;
   Decimal open = 3;
   Decimal high = 4;
   Decimal low = 5;
@@ -48,14 +49,14 @@ message MarketData {
 
 message MarketDataHistory {
   ContractId contract_id = 1;
-  Timestamp since = 2;
+  google.protobuf.Timestamp since = 2;
   repeated PriceTick price_ticks = 3;
   repeated SizeTick size_ticks = 4;
 }
 
 message Bar {
   google.protobuf.Duration interval = 1;
-  Timestamp opened_at = 2;
+  google.protobuf.Timestamp opened_at = 2;
   Decimal open = 3;
   Decimal high = 4;
   Decimal low = 5;
@@ -73,5 +74,5 @@ message MarketDepthLevel {
 message MarketDepth {
   repeated MarketDepthLevel bids = 1;
   repeated MarketDepthLevel asks = 2;
-  Timestamp time = 3;
+  google.protobuf.Timestamp time = 3;
 }

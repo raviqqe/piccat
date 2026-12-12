@@ -1,7 +1,8 @@
 use super::{DecodeError, EncodeError};
 use crate::proto;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use mafty::{ContractId, Currency, TickType};
+use prost_types::Timestamp;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -39,24 +40,23 @@ impl TryFrom<proto::Decimal> for Decimal {
     }
 }
 
-impl TryFrom<DateTime<Utc>> for proto::Timestamp {
-    type Error = EncodeError;
-
-    fn try_from(time: DateTime<Utc>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            millis: time.timestamp_millis().try_into()?,
-        })
+/// Encodes a time into a timestamp.
+pub fn encode_timestamp(time: DateTime<Utc>) -> Timestamp {
+    Timestamp {
+        seconds: time.timestamp(),
+        nanos: time.timestamp_subsec_nanos() as i32,
     }
+    .normalized()
 }
 
-impl TryFrom<proto::Timestamp> for DateTime<Utc> {
-    type Error = DecodeError;
-
-    fn try_from(message: proto::Timestamp) -> Result<Self, Self::Error> {
-        Self::from_timestamp_millis(message.millis.try_into()?).ok_or_else(|| {
-            DecodeError::InvalidTimestamp(format!("millis out of range: {}", message.millis))
-        })
-    }
+/// Decodes a time from a timestamp.
+pub fn decode_timestamp(timestamp: Timestamp) -> Result<DateTime<Utc>, DecodeError> {
+    u32::try_from(timestamp.nanos)
+        .ok()
+        .filter(|nanos| *nanos < 1_000_000_000)
+        .and_then(|nanos| DateTime::from_timestamp(timestamp.seconds, nanos))
+        .filter(|time| (1..=9999).contains(&time.year()))
+        .ok_or_else(|| DecodeError::InvalidTimestamp(format!("{timestamp:?}")))
 }
 
 impl From<Uuid> for proto::Uuid {
@@ -249,15 +249,13 @@ mod tests {
 
     mod timestamp {
         use super::*;
+        use chrono::Timelike;
 
         #[test]
         fn round_trip() {
             let time = Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap();
 
-            assert_eq!(
-                DateTime::<Utc>::try_from(proto::Timestamp::try_from(time).unwrap()).unwrap(),
-                time,
-            );
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
         }
 
         #[test]
@@ -268,10 +266,163 @@ mod tests {
                 .checked_add_signed(chrono::Duration::milliseconds(123))
                 .unwrap();
 
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
+        }
+
+        #[test]
+        fn round_trip_with_nanoseconds() {
+            let time = Utc
+                .with_ymd_and_hms(2025, 1, 15, 16, 0, 0)
+                .unwrap()
+                .with_nanosecond(123_456_789)
+                .unwrap();
+
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
+        }
+
+        #[test]
+        fn round_trip_before_epoch() {
+            let time = Utc
+                .with_ymd_and_hms(1969, 7, 20, 20, 17, 40)
+                .unwrap()
+                .with_nanosecond(500_000_000)
+                .unwrap();
+
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
+        }
+
+        #[test]
+        fn round_trip_minimum() {
+            let time = Utc.with_ymd_and_hms(1, 1, 1, 0, 0, 0).unwrap();
+
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
+        }
+
+        #[test]
+        fn round_trip_maximum() {
+            let time = Utc
+                .with_ymd_and_hms(9999, 12, 31, 23, 59, 59)
+                .unwrap()
+                .with_nanosecond(999_999_999)
+                .unwrap();
+
+            assert_eq!(decode_timestamp(encode_timestamp(time)).unwrap(), time);
+        }
+
+        #[test]
+        fn encode_before_epoch() {
             assert_eq!(
-                DateTime::<Utc>::try_from(proto::Timestamp::try_from(time).unwrap()).unwrap(),
-                time,
+                encode_timestamp(
+                    Utc.with_ymd_and_hms(1969, 12, 31, 23, 59, 59)
+                        .unwrap()
+                        .with_nanosecond(250_000_000)
+                        .unwrap(),
+                ),
+                Timestamp {
+                    seconds: -1,
+                    nanos: 250_000_000,
+                },
             );
+        }
+
+        #[test]
+        fn encode_leap_second() {
+            assert_eq!(
+                encode_timestamp(
+                    Utc.with_ymd_and_hms(2016, 12, 31, 23, 59, 59)
+                        .unwrap()
+                        .with_nanosecond(1_500_000_000)
+                        .unwrap(),
+                ),
+                Timestamp {
+                    seconds: 1_483_228_800,
+                    nanos: 500_000_000,
+                },
+            );
+        }
+
+        #[test]
+        fn reject_too_large_nanos() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: 1,
+                    nanos: 1_000_000_000,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_leap_second() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: 1_483_228_799,
+                    nanos: 1_000_000_000,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_negative_nanos() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: 1,
+                    nanos: -1,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_seconds_before_minimum() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: -62_135_596_801,
+                    nanos: 999_999_999,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_seconds_after_maximum() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: 253_402_300_800,
+                    nanos: 0,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_minimum_integer_seconds() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: i64::MIN,
+                    nanos: 0,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
+        }
+
+        #[test]
+        fn reject_maximum_integer_seconds() {
+            assert!(matches!(
+                decode_timestamp(Timestamp {
+                    seconds: i64::MAX,
+                    nanos: 0,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidTimestamp(_),
+            ));
         }
     }
 

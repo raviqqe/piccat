@@ -2,11 +2,11 @@ syntax = "proto3";
 
 package gigi.v1;
 
-import "gigi/v1/common.proto";
+import "google/protobuf/timestamp.proto";
 
 message NewsArticle {
   string provider = 1;
   string headline = 2;
   string body = 3;
-  Timestamp time = 4;
+  google.protobuf.Timestamp time = 4;
 }
