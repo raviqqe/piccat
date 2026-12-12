@@ -2,7 +2,10 @@
 
 use crate::{
     BrokerClient, ClientError,
-    conversion::{DecodeError, EncodeError, decode_completed_order_result, decode_order_result},
+    conversion::{
+        DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
+        encode_timestamp,
+    },
     metadata::ACCOUNT_KEY,
     proto,
 };
@@ -235,7 +238,7 @@ impl BrokerClient for GrpcBrokerClient {
             .client
             .clone()
             .list_news_articles(proto::ListNewsArticlesRequest {
-                since: Some(since.try_into()?),
+                since: Some(encode_timestamp(since)),
             })
             .await?
             .into_inner()
@@ -277,7 +280,7 @@ impl BrokerClient for GrpcBrokerClient {
             .clone()
             .list_contract_news_articles(proto::ListContractNewsArticlesRequest {
                 contract_id: Some(contract_id.into()),
-                since: Some(since.try_into()?),
+                since: Some(encode_timestamp(since)),
             })
             .await?
             .into_inner()
@@ -329,7 +332,7 @@ impl BrokerClient for GrpcBrokerClient {
             .clone()
             .get_market_data_history(proto::GetMarketDataHistoryRequest {
                 contract_id: Some(contract_id.into()),
-                since: Some(since.try_into()?),
+                since: Some(encode_timestamp(since)),
                 price_tick_types: price_tick_types
                     .iter()
                     .copied()
@@ -381,7 +384,7 @@ impl BrokerClient for GrpcBrokerClient {
             .list_bars(proto::ListBarsRequest {
                 contract_id: Some(contract_id.into()),
                 interval: Some(interval.try_into().map_err(EncodeError::from)?),
-                since: Some(since.try_into()?),
+                since: Some(encode_timestamp(since)),
             })
             .await?
             .into_inner()
@@ -450,8 +453,8 @@ impl BrokerClient for GrpcBrokerClient {
             .client
             .clone()
             .list_order_results(proto::ListOrderResultsRequest {
-                from: Some(from.try_into()?),
-                to: Some(to.try_into()?),
+                from: Some(encode_timestamp(from)),
+                to: Some(encode_timestamp(to)),
             })
             .await?
             .into_inner()

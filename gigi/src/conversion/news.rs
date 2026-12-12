@@ -1,17 +1,18 @@
-use super::{DecodeError, EncodeError};
+use super::{
+    DecodeError,
+    common::{decode_timestamp, encode_timestamp},
+};
 use crate::proto;
 use mafty::NewsArticle;
 
-impl TryFrom<NewsArticle> for proto::NewsArticle {
-    type Error = EncodeError;
-
-    fn try_from(article: NewsArticle) -> Result<Self, Self::Error> {
-        Ok(Self {
+impl From<NewsArticle> for proto::NewsArticle {
+    fn from(article: NewsArticle) -> Self {
+        Self {
             provider: article.provider().into(),
             headline: article.headline().into(),
             body: article.body().into(),
-            time: Some(article.time().try_into()?),
-        })
+            time: Some(encode_timestamp(article.time())),
+        }
     }
 }
 
@@ -23,10 +24,7 @@ impl TryFrom<proto::NewsArticle> for NewsArticle {
             message.provider,
             message.headline,
             message.body,
-            message
-                .time
-                .ok_or(DecodeError::MissingField("time"))?
-                .try_into()?,
+            decode_timestamp(message.time.ok_or(DecodeError::MissingField("time"))?)?,
         ))
     }
 }
@@ -46,7 +44,7 @@ mod tests {
         );
 
         assert_eq!(
-            NewsArticle::try_from(proto::NewsArticle::try_from(article.clone()).unwrap()).unwrap(),
+            NewsArticle::try_from(proto::NewsArticle::from(article.clone())).unwrap(),
             article,
         );
     }
@@ -61,7 +59,7 @@ mod tests {
         );
 
         assert_eq!(
-            NewsArticle::try_from(proto::NewsArticle::try_from(article.clone()).unwrap()).unwrap(),
+            NewsArticle::try_from(proto::NewsArticle::from(article.clone())).unwrap(),
             article,
         );
     }

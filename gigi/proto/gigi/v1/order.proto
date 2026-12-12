@@ -3,6 +3,7 @@ syntax = "proto3";
 package gigi.v1;
 
 import "gigi/v1/common.proto";
+import "google/protobuf/timestamp.proto";
 
 enum OrderSide {
   ORDER_SIDE_UNSPECIFIED = 0;
@@ -38,7 +39,7 @@ message Order {
   Decimal quantity = 5;
   TimeInForce time_in_force = 6;
   bool paper = 7 [deprecated = true];
-  Timestamp created_at = 8;
+  google.protobuf.Timestamp created_at = 8;
 }
 
 message OrderValue {
