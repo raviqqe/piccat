@@ -106,6 +106,8 @@ Run `piccat-ally --help` for the options. Every option can also be set by an env
 - `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
 - `--contract-id`: contract ID of a security
 
+Piccat supports bar intervals of `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, and `1d`. The `--bar-interval` option defaults to `1m` and accepts equivalent durations such as `60s`.
+
 ## Limitations
 
 - Bars are available only since market data subscriptions. So algorithms need to warm up for as many bars as they need.

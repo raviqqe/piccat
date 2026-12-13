@@ -4,11 +4,11 @@ extern crate alloc;
 
 use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
-use core::{error::Error, num::NonZeroU32};
+use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
 use piccat::{BrokerClient, GrpcBrokerClientArguments};
 use piccat_ally::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
-use piccat_core::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
+use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
 use rust_decimal::Decimal;
 use tokio::select;
 use tracing::{error, info};
@@ -35,9 +35,9 @@ struct Arguments {
     /// A contract ID of a security to trade.
     #[arg(long, env)]
     contract_id: u32,
-    /// A bar interval.
-    #[arg(long, env, default_value = DEFAULT_BAR_INTERVAL)]
-    bar_interval: DurationString,
+    /// A bar interval of 1m, 5m, 15m, 30m, 1h, 4h, or 1d.
+    #[arg(long, env, default_value = DEFAULT_BAR_INTERVAL, value_parser = parse_bar_interval)]
+    bar_interval: Duration,
     /// A maximum number of recent bars passed to the algorithm.
     #[arg(long, env, default_value = DEFAULT_BAR_COUNT)]
     bar_count: NonZeroU32,
@@ -82,6 +82,19 @@ enum Command {
     HealthCheck,
 }
 
+fn parse_bar_interval(value: &str) -> Result<Duration, String> {
+    let duration = value
+        .parse::<DurationString>()
+        .map_err(|error| error.to_string())?
+        .into();
+
+    if !BarInterval::ALL.map(Duration::from).contains(&duration) {
+        return Err(format!("unsupported bar interval: {value}"));
+    }
+
+    Ok(duration)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = Arguments::parse();
@@ -124,7 +137,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             .get_contract(ContractId::new(arguments.contract_id))
             .await?,
         TraderConfig::new(
-            arguments.bar_interval.into(),
+            arguments.bar_interval,
             arguments.bar_count,
             arguments.poll_interval.into(),
             arguments.order_timeout.into(),
@@ -180,6 +193,35 @@ mod tests {
     #[test]
     fn reject_unknown_algorithm() {
         assert!(parse(&["--algorithm=unknown"]).is_err());
+    }
+
+    #[test]
+    fn parse_supported_bar_intervals() {
+        for (value, interval) in ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]
+            .into_iter()
+            .zip(BarInterval::ALL)
+        {
+            assert_eq!(
+                parse(&[&format!("--bar-interval={value}")])
+                    .unwrap()
+                    .bar_interval,
+                Duration::from(interval)
+            );
+        }
+    }
+
+    #[test]
+    fn parse_equivalent_bar_interval() {
+        assert_eq!(
+            parse(&["--bar-interval=60s"]).unwrap().bar_interval,
+            Duration::from_mins(1)
+        );
+    }
+
+    #[test]
+    fn reject_unsupported_bar_interval() {
+        assert!(parse(&["--bar-interval=2m"]).is_err());
+        assert!(parse(&["--bar-interval=0s"]).is_err());
     }
 
     #[test]
