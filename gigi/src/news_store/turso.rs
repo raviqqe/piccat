@@ -4,7 +4,7 @@ use super::NewsStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{
+use pickat_core::{
     ContractId, NewsArticle, Timer,
     store::{
         StoreError,
@@ -134,7 +134,7 @@ fn decode_news_article(row: Row) -> Result<NewsArticle, StoreError> {
 mod tests {
     use super::{super::test::news_store_tests, *};
     use crate::{TursoContractStore, store::turso::create_test_database};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     news_store_tests!({
         let database = create_test_database().await;

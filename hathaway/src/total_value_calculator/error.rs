@@ -1,7 +1,7 @@
 //! A total value calculator error.
 
 use gigi::ClientError;
-use mafty::PortfolioError;
+use pickat_core::PortfolioError;
 use thiserror::Error;
 
 /// A total value calculator error.

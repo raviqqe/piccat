@@ -1,7 +1,7 @@
 //! A bar calculator error.
 
 use crate::bar_builder::BarBuilderError;
-use mafty::store::StoreError;
+use pickat_core::store::StoreError;
 use thiserror::Error;
 
 /// A bar calculator error.

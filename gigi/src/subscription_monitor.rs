@@ -6,11 +6,11 @@ pub use self::error::SubscriptionMonitorError;
 use crate::{subscription::SubscriptionKind, subscription_store::SubscriptionStore};
 use alloc::sync::Arc;
 use core::time::Duration;
-use mafty::Timer;
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
+use pickat_core::Timer;
 use tracing::info;
 
 /// A subscription monitor.
@@ -67,12 +67,12 @@ mod tests {
         store::turso::create_test_database, subscription::Subscription, test::meter_provider,
     };
     use chrono::{DateTime, Utc};
-    use mafty::{ContractId, ContractValue, Currency, StubTimer};
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
         InMemoryMetricExporter,
         data::{AggregatedMetrics, MetricData},
     };
+    use pickat_core::{ContractId, ContractValue, Currency, StubTimer};
     use turso::Database;
 
     fn sample_time() -> DateTime<Utc> {

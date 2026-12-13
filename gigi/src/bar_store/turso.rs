@@ -4,7 +4,7 @@ use super::BarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::time::Duration;
-use mafty::{
+use pickat_core::{
     Bar, ContractId,
     store::{
         StoreError,

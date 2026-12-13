@@ -4,7 +4,7 @@ use super::ExternalOrderStore;
 use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use mafty::{
+use pickat_core::{
     BrokerKind, Timer,
     store::{
         StoreError,
@@ -105,7 +105,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
 mod tests {
     use super::{super::test::external_order_store_tests, *};
     use crate::{TursoContractStore, TursoTradeStore, store::turso::create_test_database};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     external_order_store_tests!({
         let database = create_test_database().await;

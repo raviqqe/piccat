@@ -1,5 +1,5 @@
-use mafty::{Contract, Order};
 use opentelemetry::KeyValue;
+use pickat_core::{Contract, Order};
 use uuid::Uuid;
 
 pub fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [KeyValue; 4] {
@@ -15,7 +15,7 @@ pub fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [K
 mod tests {
     use super::*;
     use chrono::Utc;
-    use mafty::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
+    use pickat_core::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
 
     #[test]

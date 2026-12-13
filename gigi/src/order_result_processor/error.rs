@@ -1,7 +1,7 @@
 //! An order result processor error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
-use mafty::StoreError;
+use pickat_core::StoreError;
 use thiserror::Error;
 use uuid::Uuid;
 

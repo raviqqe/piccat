@@ -2,7 +2,7 @@
 
 use crate::{AiClientError, TotalValueError, reporter::ReportError};
 use gigi::ClientError;
-use mafty::{CacheError, JobError, PortfolioError, SecretError, StoreError};
+use pickat_core::{CacheError, JobError, PortfolioError, SecretError, StoreError};
 use rust_decimal::Decimal;
 
 /// An error.
@@ -203,7 +203,7 @@ mod tests {
     fn display_portfolio() {
         assert_eq!(
             Error::Portfolio(PortfolioError::PositionCurrencyMissing(
-                mafty::ContractId::new(42)
+                pickat_core::ContractId::new(42)
             ))
             .to_string(),
             "portfolio: currency missing for position: 42",
@@ -214,7 +214,7 @@ mod tests {
     fn display_total_value() {
         assert_eq!(
             Error::TotalValue(TotalValueError::Portfolio(
-                PortfolioError::PositionCurrencyMissing(mafty::ContractId::new(42)),
+                PortfolioError::PositionCurrencyMissing(pickat_core::ContractId::new(42)),
             ))
             .to_string(),
             "total value: portfolio: currency missing for position: 42",

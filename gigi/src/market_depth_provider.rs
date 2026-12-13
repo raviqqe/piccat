@@ -14,7 +14,9 @@ use crate::{
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
-use mafty::{Contract, ContractId, MarketDepth, MarketDepthEvent, Timer, TransientJobProcessor};
+use pickat_core::{
+    Contract, ContractId, MarketDepth, MarketDepthEvent, Timer, TransientJobProcessor,
+};
 use scc::{HashMap, hash_map::Entry};
 use tokio::{spawn, sync::Semaphore};
 use tracing::warn;
@@ -243,7 +245,7 @@ mod tests {
         external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
     };
     use core::time::Duration;
-    use mafty::{
+    use pickat_core::{
         ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
         MarketDepthUpdate,
     };

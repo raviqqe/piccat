@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
-use mafty::{ContractId, NewsArticle, Timer, store::StoreError};
+use pickat_core::{ContractId, NewsArticle, Timer, store::StoreError};
 use tracing::debug;
 use uuid::Uuid;
 
@@ -142,7 +142,7 @@ impl NewsStore for PostgresNewsStore {
 mod tests {
     use super::{super::test::news_store_tests, *};
     use crate::{PostgresContractStore, postgres_test::create_pool};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     news_store_tests!({
         let pool = create_pool().await;

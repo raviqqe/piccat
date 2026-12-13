@@ -1,6 +1,6 @@
 //! An external order.
 
-use mafty::BrokerKind;
+use pickat_core::BrokerKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

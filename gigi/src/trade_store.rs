@@ -11,7 +11,7 @@ pub use self::postgres::PostgresTradeStore;
 pub use self::turso::TursoTradeStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{Order, OrderFulfillment, OrderValue, store::StoreError};
+use pickat_core::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use uuid::Uuid;
 
 /// A trade store.

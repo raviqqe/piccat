@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use deadpool_postgres::Pool;
-use mafty::{Bar, ContractId, store::StoreError};
+use pickat_core::{Bar, ContractId, store::StoreError};
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
 

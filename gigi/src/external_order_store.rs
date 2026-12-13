@@ -11,7 +11,7 @@ pub use self::postgres::PostgresExternalOrderStore;
 pub use self::turso::TursoExternalOrderStore;
 use crate::external_broker_client::ExternalOrder;
 use async_trait::async_trait;
-use mafty::store::StoreError;
+use pickat_core::store::StoreError;
 use uuid::Uuid;
 
 /// An external order store.

@@ -19,13 +19,13 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::StreamExt;
-use mafty::{
-    Bar, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickSet, TickType, Timer,
-    TransientJobProcessor,
-};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
+};
+use pickat_core::{
+    Bar, Contract, ContractId, MarketData, MarketDataHistory, Tick, TickSet, TickType, Timer,
+    TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use scc::{HashMap, hash_map::Entry};
@@ -462,7 +462,7 @@ mod tests {
         store::turso::create_test_database,
     };
     use chrono::SubsecRound;
-    use mafty::{ClockTimer, ContractValue, Currency};
+    use pickat_core::{ClockTimer, ContractValue, Currency};
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
     use turso::Database;

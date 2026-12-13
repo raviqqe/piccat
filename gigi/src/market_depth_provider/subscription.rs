@@ -1,5 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use mafty::MarketDepth;
+use pickat_core::MarketDepth;
 use tokio::{sync::OwnedSemaphorePermit, task::AbortHandle};
 
 pub struct MarketDepthSubscription {

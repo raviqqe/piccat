@@ -7,11 +7,11 @@ use crate::{bar_builder::BarBuilder, bar_store::BarStore};
 use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
-use mafty::{ContractId, Tick, TickSet, TickType};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
 };
+use pickat_core::{ContractId, Tick, TickSet, TickType};
 use scc::HashMap;
 use std::time::Instant;
 
@@ -126,8 +126,8 @@ mod tests {
     };
     use async_trait::async_trait;
     use chrono::TimeZone;
-    use mafty::{Bar, store::StoreError};
     use opentelemetry::metrics::MeterProvider;
+    use pickat_core::{Bar, store::StoreError};
     use rust_decimal::Decimal;
     use std::sync::Mutex;
 

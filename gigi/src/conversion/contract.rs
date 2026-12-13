@@ -1,6 +1,6 @@
 use super::{DecodeError, common::decode_currency};
 use crate::proto;
-use mafty::Contract;
+use pickat_core::Contract;
 
 impl From<Contract> for proto::Contract {
     fn from(contract: Contract) -> Self {
@@ -29,7 +29,7 @@ impl TryFrom<proto::Contract> for Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mafty::{ContractId, Currency};
+    use pickat_core::{ContractId, Currency};
 
     fn sample() -> Contract {
         Contract::restore(

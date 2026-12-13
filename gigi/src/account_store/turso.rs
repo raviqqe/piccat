@@ -3,7 +3,7 @@
 use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use mafty::{
+use pickat_core::{
     BrokerKind, Timer,
     store::{
         StoreError,
@@ -76,7 +76,7 @@ impl AccountStore for TursoAccountStore {
 mod tests {
     use super::{super::test::account_store_tests, *};
     use crate::store::turso::create_test_database;
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     account_store_tests!({
         let database = create_test_database().await;
@@ -88,19 +88,19 @@ mod tests {
         let store =
             TursoAccountStore::new(create_test_database().await, Arc::new(ClockTimer::new()));
         let account = store
-            .get(mafty::BrokerKind::InteractiveBrokers, "DU1111111")
+            .get(pickat_core::BrokerKind::InteractiveBrokers, "DU1111111")
             .await
             .unwrap();
 
         assert!(
             store
-                .get(mafty::BrokerKind::Stub, "DU1111111")
+                .get(pickat_core::BrokerKind::Stub, "DU1111111")
                 .await
                 .is_err()
         );
         assert_eq!(
             store
-                .get(mafty::BrokerKind::InteractiveBrokers, "DU1111111")
+                .get(pickat_core::BrokerKind::InteractiveBrokers, "DU1111111")
                 .await
                 .unwrap(),
             account,

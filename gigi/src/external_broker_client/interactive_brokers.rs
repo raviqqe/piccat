@@ -42,7 +42,7 @@ use ibapi::{
     },
     subscriptions::{Subscription, SubscriptionItem},
 };
-use mafty::{
+use pickat_core::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
     OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
 };
@@ -264,7 +264,7 @@ impl InteractiveBrokersExternalBrokerClient {
             }
             TickTypes::String(tick) if tick.tick_type == TickType::RtVolume => {
                 if let Some(vwap) = parse_realtime_volume_vwap(&tick.value)? {
-                    prices.push(Tick::new(mafty::TickType::Vwap, vwap, now));
+                    prices.push(Tick::new(pickat_core::TickType::Vwap, vwap, now));
                 }
             }
             TickTypes::Reroute(reroute) => {
@@ -314,8 +314,8 @@ impl From<TickTypeError> for ExternalBrokerClientError {
     }
 }
 
-const fn decode_tick_type(tick_type: TickType) -> Result<mafty::TickType, TickTypeError> {
-    use mafty::TickType as Domain;
+const fn decode_tick_type(tick_type: TickType) -> Result<pickat_core::TickType, TickTypeError> {
+    use pickat_core::TickType as Domain;
 
     match tick_type {
         TickType::Open | TickType::DelayedOpen => Ok(Domain::Open),
@@ -457,7 +457,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        contract: &mafty::Contract,
+        contract: &pickat_core::Contract,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -483,7 +483,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_depth(
         &self,
-        contract: &mafty::Contract,
+        contract: &pickat_core::Contract,
         levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         debug!(
@@ -523,7 +523,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_contract_news(
         &self,
-        contract: &mafty::Contract,
+        contract: &pickat_core::Contract,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -569,8 +569,8 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     async fn submit_order(
         &self,
         account: Uuid,
-        order: &mafty::Order,
-        contract: &mafty::Contract,
+        order: &pickat_core::Order,
+        contract: &pickat_core::Contract,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
@@ -689,7 +689,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
         order: &OrderValue,
-        contract: &mafty::Contract,
+        contract: &pickat_core::Contract,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
@@ -725,7 +725,7 @@ async fn connect(address: &str, client_id: i32, nagle: bool) -> Result<Client, i
         .await
 }
 
-fn build_contract(contract: &mafty::Contract) -> Contract {
+fn build_contract(contract: &pickat_core::Contract) -> Contract {
     // We ignore exchanges specified in orders for smart routing by IB.
     Contract::stock(contract.symbol())
         .in_currency(contract.currency().to_string())
@@ -1020,34 +1020,37 @@ mod tests {
 
     #[test]
     fn convert_price_tick() {
-        assert_eq!(decode_tick_type(TickType::Open), Ok(mafty::TickType::Open),);
+        assert_eq!(
+            decode_tick_type(TickType::Open),
+            Ok(pickat_core::TickType::Open),
+        );
     }
 
     #[test]
     fn convert_size_tick() {
         assert_eq!(
             decode_tick_type(TickType::Volume),
-            Ok(mafty::TickType::Volume),
+            Ok(pickat_core::TickType::Volume),
         );
         assert_eq!(
             decode_tick_type(TickType::AvgVolume),
-            Ok(mafty::TickType::AverageVolume),
+            Ok(pickat_core::TickType::AverageVolume),
         );
         assert_eq!(
             decode_tick_type(TickType::LastSize),
-            Ok(mafty::TickType::Last),
+            Ok(pickat_core::TickType::Last),
         );
         assert_eq!(
             decode_tick_type(TickType::ShortTermVolume3Min),
-            Ok(mafty::TickType::ThreeMinuteVolume),
+            Ok(pickat_core::TickType::ThreeMinuteVolume),
         );
         assert_eq!(
             decode_tick_type(TickType::ShortTermVolume5Min),
-            Ok(mafty::TickType::FiveMinuteVolume),
+            Ok(pickat_core::TickType::FiveMinuteVolume),
         );
         assert_eq!(
             decode_tick_type(TickType::ShortTermVolume10Min),
-            Ok(mafty::TickType::TenMinuteVolume),
+            Ok(pickat_core::TickType::TenMinuteVolume),
         );
     }
 
@@ -1055,11 +1058,11 @@ mod tests {
     fn convert_generic_tick() {
         assert_eq!(
             decode_tick_type(TickType::OptionHistoricalVol),
-            Ok(mafty::TickType::HistoricalVolatility),
+            Ok(pickat_core::TickType::HistoricalVolatility),
         );
         assert_eq!(
             decode_tick_type(TickType::OptionImpliedVol),
-            Ok(mafty::TickType::ImpliedVolatility),
+            Ok(pickat_core::TickType::ImpliedVolatility),
         );
     }
 
@@ -1067,39 +1070,39 @@ mod tests {
     fn convert_delayed_tick() {
         assert_eq!(
             decode_tick_type(TickType::DelayedOpen),
-            Ok(mafty::TickType::Open)
+            Ok(pickat_core::TickType::Open)
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedClose),
-            Ok(mafty::TickType::Close),
+            Ok(pickat_core::TickType::Close),
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedBid),
-            Ok(mafty::TickType::Bid)
+            Ok(pickat_core::TickType::Bid)
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedAsk),
-            Ok(mafty::TickType::Ask)
+            Ok(pickat_core::TickType::Ask)
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedLast),
-            Ok(mafty::TickType::Last)
+            Ok(pickat_core::TickType::Last)
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedBidSize),
-            Ok(mafty::TickType::Bid),
+            Ok(pickat_core::TickType::Bid),
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedAskSize),
-            Ok(mafty::TickType::Ask),
+            Ok(pickat_core::TickType::Ask),
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedLastSize),
-            Ok(mafty::TickType::Last),
+            Ok(pickat_core::TickType::Last),
         );
         assert_eq!(
             decode_tick_type(TickType::DelayedVolume),
-            Ok(mafty::TickType::Volume),
+            Ok(pickat_core::TickType::Volume),
         );
     }
 
@@ -1175,7 +1178,7 @@ mod tests {
             .unwrap();
 
             assert_eq!(ticks.prices().len(), 1);
-            assert_eq!(ticks.prices()[0].r#type(), mafty::TickType::Vwap);
+            assert_eq!(ticks.prices()[0].r#type(), pickat_core::TickType::Vwap);
             assert_eq!(ticks.prices()[0].value(), Decimal::new(15005, 2));
             assert!(ticks.sizes().is_empty());
         }
@@ -1200,14 +1203,14 @@ mod tests {
         use super::*;
         use crate::{TursoAccountStore, store::turso::create_test_database};
         use futures::StreamExt;
-        use mafty::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
+        use pickat_core::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
         use tokio::time::{sleep, timeout};
         use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
-        fn sample_contract() -> mafty::Contract {
-            mafty::Contract::restore(
+        fn sample_contract() -> pickat_core::Contract {
+            pickat_core::Contract::restore(
                 ContractId::new(0),
                 "AAPL".into(),
                 Currency::Usd,

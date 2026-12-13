@@ -2,7 +2,7 @@
 
 use crate::AgentProfile;
 use alloc::collections::BTreeSet;
-use mafty::Currency;
+use pickat_core::Currency;
 
 /// A default prompt.
 pub const DEFAULT_PROMPT: &str = include_str!("./prompt/main.md");

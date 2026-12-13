@@ -5,7 +5,7 @@ mod error;
 pub use self::error::TotalValueError;
 use alloc::{collections::BTreeMap, sync::Arc};
 use gigi::BrokerClient;
-use mafty::{Currency, Portfolio, PortfolioError};
+use pickat_core::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -61,7 +61,7 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use gigi::StubBrokerClient;
-    use mafty::{Contract, ContractId, MarketData, Position};
+    use pickat_core::{Contract, ContractId, MarketData, Position};
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const TOYOTA_ID: ContractId = ContractId::new(2);

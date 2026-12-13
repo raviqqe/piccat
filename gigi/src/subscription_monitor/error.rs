@@ -1,6 +1,6 @@
 //! A subscription monitor error.
 
-use mafty::StoreError;
+use pickat_core::StoreError;
 use thiserror::Error;
 
 /// A subscription monitor error.

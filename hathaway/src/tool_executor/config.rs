@@ -1,7 +1,7 @@
 //! A tool executor configuration.
 
 use alloc::collections::BTreeSet;
-use mafty::{Currency, RiskLimit};
+use pickat_core::{Currency, RiskLimit};
 use uuid::Uuid;
 
 /// A tool executor configuration.

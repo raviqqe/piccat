@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresAccountStore;
 pub use self::turso::TursoAccountStore;
 use async_trait::async_trait;
-use mafty::{BrokerKind, store::StoreError};
+use pickat_core::{BrokerKind, store::StoreError};
 use uuid::Uuid;
 
 /// An account store.

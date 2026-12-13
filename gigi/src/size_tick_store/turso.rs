@@ -4,7 +4,7 @@ use super::SizeTickStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
-use mafty::{
+use pickat_core::{
     ContractId, Tick, TickType,
     store::{
         StoreError,

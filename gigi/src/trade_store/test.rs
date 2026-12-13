@@ -6,7 +6,7 @@ macro_rules! trade_store_tests {
             trade_store::TradeStore,
         };
         use chrono::Utc;
-        use mafty::{
+        use pickat_core::{
             ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,
             TimeInForce,
         };

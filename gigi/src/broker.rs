@@ -11,11 +11,11 @@ use crate::{
 use alloc::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
-use mafty::{
+use opentelemetry::metrics::{Counter, Meter};
+use pickat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio,
 };
-use opentelemetry::metrics::{Counter, Meter};
 use tokio::try_join;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -328,11 +328,11 @@ mod tests {
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
-    use mafty::{
+    use opentelemetry::KeyValue;
+    use pickat_core::{
         ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position,
         TimeInForce,
     };
-    use opentelemetry::KeyValue;
     use rust_decimal::Decimal;
     use turso::Database;
 
@@ -552,7 +552,7 @@ mod tests {
     mod analyze_order {
         use super::*;
         use crate::external_broker_client::ExternalBrokerClientError;
-        use mafty::OrderAnalysis;
+        use pickat_core::OrderAnalysis;
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(

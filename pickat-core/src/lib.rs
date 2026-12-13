@@ -1,4 +1,4 @@
-//! Mafty.
+//! Pickat core.
 
 extern crate alloc;
 

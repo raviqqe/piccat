@@ -3,7 +3,7 @@
 use crate::{
     bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
 };
-use mafty::{ContractId, JobError, StoreError};
+use pickat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 

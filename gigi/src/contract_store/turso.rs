@@ -2,7 +2,7 @@
 
 use super::ContractStore;
 use async_trait::async_trait;
-use mafty::{
+use pickat_core::{
     Contract, ContractId, ContractValue,
     store::{
         StoreError,

@@ -5,7 +5,7 @@ mod error;
 pub use self::error::BarBuilderError;
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use core::time::Duration;
-use mafty::Bar;
+use pickat_core::Bar;
 use rust_decimal::Decimal;
 
 /// A bar builder.

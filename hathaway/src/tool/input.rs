@@ -2,7 +2,7 @@
 
 use alloc::collections::BTreeSet;
 use core::time::Duration;
-use mafty::{BarInterval, ContractId, Currency, OrderValue, TickType};
+use pickat_core::{BarInterval, ContractId, Currency, OrderValue, TickType};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -318,7 +318,7 @@ pub struct MemoryRecallInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mafty::{OrderType, TimeInForce};
+    use pickat_core::{OrderType, TimeInForce};
 
     #[test]
     fn deserialize_submit_order_market() {

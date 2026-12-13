@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{StreamExt, future::try_join_all};
 use ibapi::{Client, accounts::AccountSummaryResult, subscriptions::SubscriptionItem};
-use mafty::{Cache, Currency};
+use pickat_core::{Cache, Currency};
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
 use tracing::debug;
@@ -91,7 +91,7 @@ fn balance_key(account: &str, currency: &str) -> String {
 mod tests {
     use super::*;
     use ibapi::accounts::AccountSummary;
-    use mafty::{MemoryCache, StubCache};
+    use pickat_core::{MemoryCache, StubCache};
 
     fn summary(account: &str, tag: &str, currency: &str, value: &str) -> AccountSummaryResult {
         AccountSummaryResult::Summary(AccountSummary {

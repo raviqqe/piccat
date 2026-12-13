@@ -3,7 +3,7 @@ use super::{
     common::{decode_timestamp, encode_timestamp},
 };
 use crate::proto;
-use mafty::NewsArticle;
+use pickat_core::NewsArticle;
 
 impl From<NewsArticle> for proto::NewsArticle {
     fn from(article: NewsArticle) -> Self {

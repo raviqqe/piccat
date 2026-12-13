@@ -4,11 +4,11 @@ use crate::{Error, TotalValueCalculator};
 use alloc::sync::Arc;
 use core::time::Duration;
 use gigi::BrokerClient;
-use mafty::{StoreError, Timer};
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
+use pickat_core::{StoreError, Timer};
 use std::collections::HashMap;
 use tracing::info;
 
@@ -105,7 +105,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use chrono::Utc;
     use gigi::StubBrokerClient;
-    use mafty::{Contract, ContractId, Currency, MarketData, Portfolio, Position, StubTimer};
+    use pickat_core::{Contract, ContractId, Currency, MarketData, Portfolio, Position, StubTimer};
     use rust_decimal::Decimal;
 
     const AAPL_ID: ContractId = ContractId::new(1);

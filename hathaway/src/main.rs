@@ -22,8 +22,8 @@ use hathaway::{PostgresChatStore, PostgresMemoryStore, run_postgres_migrations};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 #[cfg(feature = "postgres")]
-use mafty::store::postgres::create_pool;
-use mafty::{
+use pickat_core::store::postgres::create_pool;
+use pickat_core::{
     ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check, parse_ratio,
 };
 use rust_decimal::Decimal;
@@ -240,10 +240,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    mafty::initialize_tracing();
+    pickat_core::initialize_tracing();
 
     #[cfg(feature = "otel")]
-    let _meter_provider = mafty::initialize_opentelemetry()?;
+    let _meter_provider = pickat_core::initialize_opentelemetry()?;
 
     let result = run(arguments).await;
 
@@ -256,8 +256,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let secret_store = cfg_select! {
-        feature = "aws" => { mafty::AwsSecretStore::try_new().await? }
-        _ => { mafty::EnvironmentSecretStore::new() }
+        feature = "aws" => { pickat_core::AwsSecretStore::try_new().await? }
+        _ => { pickat_core::EnvironmentSecretStore::new() }
     };
 
     let timer = Arc::new(ClockTimer::new());

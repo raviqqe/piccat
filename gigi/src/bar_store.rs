@@ -12,7 +12,7 @@ pub use self::turso::TursoBarStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::time::Duration;
-use mafty::{Bar, ContractId, store::StoreError};
+use pickat_core::{Bar, ContractId, store::StoreError};
 
 /// A bar store.
 #[async_trait]

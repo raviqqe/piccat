@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use deadpool_postgres::Pool;
-use mafty::{ContractId, Tick, TickType, store::StoreError};
+use pickat_core::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 
 /// A price tick store by PostgreSQL.
