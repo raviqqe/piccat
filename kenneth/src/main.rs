@@ -47,10 +47,10 @@ struct Arguments {
     /// A timeout of a pending order and its cancellation.
     #[arg(long, env, default_value = DEFAULT_ORDER_TIMEOUT)]
     order_timeout: DurationString,
-    /// A cooldown after an order submission failure, doubled on every consecutive failure.
+    /// A cooldown after an order submission failure or timeout, doubled on every consecutive one.
     #[arg(long, env, default_value = DEFAULT_SUBMISSION_COOLDOWN)]
     submission_cooldown: DurationString,
-    /// A maximum cooldown after consecutive order submission failures.
+    /// A maximum cooldown after consecutive order submission failures or timeouts.
     #[arg(long, env, default_value = DEFAULT_MAX_SUBMISSION_COOLDOWN)]
     max_submission_cooldown: DurationString,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].

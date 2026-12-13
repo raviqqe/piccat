@@ -57,12 +57,12 @@ impl TraderConfig {
         self.order_timeout
     }
 
-    /// Returns a cooldown after an order submission failure.
+    /// Returns a cooldown after an order submission failure or timeout.
     pub const fn submission_cooldown(&self) -> Duration {
         self.submission_cooldown
     }
 
-    /// Returns a maximum cooldown after consecutive order submission failures.
+    /// Returns a maximum cooldown after consecutive order submission failures or timeouts.
     pub const fn max_submission_cooldown(&self) -> Duration {
         self.max_submission_cooldown
     }

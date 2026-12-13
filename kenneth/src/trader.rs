@@ -263,6 +263,7 @@ impl Trader {
             (_, None) if has_elapsed(self.config.order_timeout(), order.submitted_at, now) => {
                 self.metrics.orders_timed_out.add(1, &[]);
                 error!(%order_id, "order timed out");
+                self.fail_submission(now);
                 self.cancel_order(order, now).await;
                 return Ok(());
             }
@@ -280,6 +281,10 @@ impl Trader {
                 return Ok(());
             }
             (None, _) => return Err(Error::OrderNotFound(order_id)),
+        }
+
+        if order.cancellation.is_none() {
+            self.submission_failure = None;
         }
 
         self.pending_order = None;
@@ -323,10 +328,19 @@ impl Trader {
 
         info!(
             failure_count = failure.count,
-            "cooling down after order submission failure"
+            "cooling down after order submission failure or timeout"
         );
 
         true
+    }
+
+    fn fail_submission(&mut self, time: DateTime<Utc>) {
+        self.submission_failure = Some(SubmissionFailure {
+            count: self
+                .submission_failure
+                .map_or(1, |failure| failure.count.saturating_add(1)),
+            failed_at: time,
+        });
     }
 
     fn submission_cooldown(&self, failure_count: u32) -> Duration {
@@ -428,15 +442,7 @@ impl Trader {
             )
             .await;
         let now = self.timer.now().await;
-
-        self.submission_failure = result.is_err().then(|| SubmissionFailure {
-            count: self
-                .submission_failure
-                .map_or(1, |failure| failure.count.saturating_add(1)),
-            failed_at: now,
-        });
-
-        let order = result?;
+        let order = result.inspect_err(|_| self.fail_submission(now))?;
 
         self.metrics
             .orders
@@ -1416,6 +1422,65 @@ mod tests {
             );
         }
 
+        #[tokio::test]
+        async fn cool_down_after_timeout() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_pending_orders(vec![order.clone()])
+                    .with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(300), time(330), time(360)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
+                    .with_submitted_order(order),
+            );
+            trader.trade().await.unwrap();
+
+            assert!(trader.pending_order.is_none());
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn double_on_consecutive_timeout() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_pending_orders(vec![order.clone()])
+                    .with_submitted_order(order),
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                StubTimer::new(vec![time(3600), time(3600), time(3900)]),
+            );
+            trader.submission_failure = Some(SubmissionFailure {
+                count: 1,
+                failed_at: time(0),
+            });
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                trader
+                    .submission_failure
+                    .map(|failure| (failure.count, failure.failed_at)),
+                Some((2, time(3900)))
+            );
+        }
+
         #[test]
         fn cap() {
             let trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
@@ -1427,18 +1492,31 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reset_after_submission() {
+        async fn reset_after_fulfillment() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let mut trader = create_trader_with_timer(
-                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+                default_stub()
+                    .with_order_results(vec![(
+                        order.clone(),
+                        Ok(OrderFulfillment::new(
+                            Decimal::new(100, 0),
+                            Decimal::new(10, 0),
+                            Decimal::ONE,
+                            Currency::Usd,
+                        )),
+                    )])
+                    .with_submitted_order(order),
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
                 default_config(),
-                StubTimer::new(vec![time(3600)]),
+                StubTimer::new(vec![time(3600), time(3600), time(3610)]),
             );
             trader.submission_failure = Some(SubmissionFailure {
                 count: 3,
                 failed_at: time(0),
             });
 
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert!(trader.submission_failure.is_none());
