@@ -3402,7 +3402,7 @@ dependencies = [
 
 [[package]]
 name = "piccat"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3441,7 +3441,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-agent"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-openai",
  "async-trait",
@@ -3480,7 +3480,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-ally"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "any-fn",
  "clap",
@@ -3502,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "aws-config",
