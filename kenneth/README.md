@@ -96,7 +96,7 @@ After a run, Kenneth:
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order submission fails, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure up to `--max-submission-cooldown`.
+Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order is pending for `--order-timeout`, Kenneth cancels it on a best-effort basis and resumes trading from a current portfolio. If an order submission fails, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure up to `--max-submission-cooldown`.
 
 ## Configuration
 

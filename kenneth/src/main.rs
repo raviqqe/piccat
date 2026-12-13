@@ -16,6 +16,7 @@ use tracing::{error, info};
 const DEFAULT_BAR_INTERVAL: &str = "1m";
 const DEFAULT_BAR_COUNT: &str = "100";
 const DEFAULT_POLL_INTERVAL: &str = "10s";
+const DEFAULT_ORDER_TIMEOUT: &str = "5m";
 const DEFAULT_SUBMISSION_COOLDOWN: &str = "1m";
 const DEFAULT_MAX_SUBMISSION_COOLDOWN: &str = "1h";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
@@ -43,6 +44,9 @@ struct Arguments {
     /// A polling interval of bars.
     #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
     poll_interval: DurationString,
+    /// A timeout of a pending order, after which the order is cancelled.
+    #[arg(long, env, default_value = DEFAULT_ORDER_TIMEOUT)]
+    order_timeout: DurationString,
     /// A cooldown after an order submission failure, doubled on every consecutive failure.
     #[arg(long, env, default_value = DEFAULT_SUBMISSION_COOLDOWN)]
     submission_cooldown: DurationString,
@@ -123,6 +127,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.bar_interval.into(),
             arguments.bar_count,
             arguments.poll_interval.into(),
+            arguments.order_timeout.into(),
             arguments.submission_cooldown.into(),
             arguments.max_submission_cooldown.into(),
             RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),

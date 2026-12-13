@@ -9,6 +9,7 @@ pub struct TraderConfig {
     bar_interval: Duration,
     bar_count: NonZeroU32,
     poll_interval: Duration,
+    order_timeout: Duration,
     submission_cooldown: Duration,
     max_submission_cooldown: Duration,
     risk_limit: RiskLimit,
@@ -20,6 +21,7 @@ impl TraderConfig {
         bar_interval: Duration,
         bar_count: NonZeroU32,
         poll_interval: Duration,
+        order_timeout: Duration,
         submission_cooldown: Duration,
         max_submission_cooldown: Duration,
         risk_limit: RiskLimit,
@@ -28,6 +30,7 @@ impl TraderConfig {
             bar_interval,
             bar_count,
             poll_interval,
+            order_timeout,
             submission_cooldown,
             max_submission_cooldown,
             risk_limit,
@@ -47,6 +50,11 @@ impl TraderConfig {
     /// Returns a polling interval.
     pub const fn poll_interval(&self) -> Duration {
         self.poll_interval
+    }
+
+    /// Returns a timeout of a pending order.
+    pub const fn order_timeout(&self) -> Duration {
+        self.order_timeout
     }
 
     /// Returns a cooldown after an order submission failure.
