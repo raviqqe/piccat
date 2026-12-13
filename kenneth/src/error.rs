@@ -5,6 +5,7 @@ use gigi::ClientError;
 use mafty::RiskLimitError;
 use rust_decimal::Decimal;
 use tokio::task::JoinError;
+use uuid::Uuid;
 
 /// An error.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +28,9 @@ pub enum Error {
     /// A look-back duration overflowed when subtracted from a bar time.
     #[error("look-back duration overflow")]
     LookBackOverflow,
+    /// An order not found.
+    #[error("order not found: {0}")]
+    OrderNotFound(Uuid),
     /// A risk limit error.
     #[error("risk limit: {0}")]
     RiskLimit(#[from] RiskLimitError),
@@ -47,6 +51,14 @@ mod tests {
         assert_eq!(
             Error::InvalidTargetPosition(Decimal::new(-1, 0)).to_string(),
             "invalid target position: -1",
+        );
+    }
+
+    #[test]
+    fn display_order_not_found() {
+        assert_eq!(
+            Error::OrderNotFound(Uuid::nil()).to_string(),
+            "order not found: 00000000-0000-0000-0000-000000000000",
         );
     }
 

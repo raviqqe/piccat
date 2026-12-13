@@ -96,7 +96,7 @@ After a run, Kenneth:
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Kenneth does not run an algorithm while its last order is pending.
+Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order submission fails, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure up to `--max-submission-cooldown`.
 
 ## Configuration
 
@@ -110,6 +110,7 @@ Run `kenneth --help` for the options. Every option can also be set by an environ
 
 - Bars are available only since market data subscriptions. So algorithms need to warm up for as many bars as they need.
 - Kenneth keeps its pending order only in memory. A pending order at a restart can lead to a duplicate order.
+- Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Kenneth only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
 - Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
 
 Missing inputs from Gigi are listed as TODO comments in [`broker.proto`](../gigi/proto/gigi/v1/broker.proto).

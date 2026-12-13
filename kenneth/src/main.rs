@@ -16,6 +16,8 @@ use tracing::{error, info};
 const DEFAULT_BAR_INTERVAL: &str = "1m";
 const DEFAULT_BAR_COUNT: &str = "100";
 const DEFAULT_POLL_INTERVAL: &str = "10s";
+const DEFAULT_SUBMISSION_COOLDOWN: &str = "1m";
+const DEFAULT_MAX_SUBMISSION_COOLDOWN: &str = "1h";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
@@ -41,6 +43,12 @@ struct Arguments {
     /// A polling interval of bars.
     #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
     poll_interval: DurationString,
+    /// A cooldown after an order submission failure, doubled on every consecutive failure.
+    #[arg(long, env, default_value = DEFAULT_SUBMISSION_COOLDOWN)]
+    submission_cooldown: DurationString,
+    /// A maximum cooldown after consecutive order submission failures.
+    #[arg(long, env, default_value = DEFAULT_MAX_SUBMISSION_COOLDOWN)]
+    max_submission_cooldown: DurationString,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
     #[arg(
         long,
@@ -115,6 +123,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.bar_interval.into(),
             arguments.bar_count,
             arguments.poll_interval.into(),
+            arguments.submission_cooldown.into(),
+            arguments.max_submission_cooldown.into(),
             RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),
         ),
         &opentelemetry::global::meter(SCOPE_NAME),

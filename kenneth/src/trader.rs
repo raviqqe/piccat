@@ -6,6 +6,7 @@ pub use self::config::TraderConfig;
 use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, Error, TargetPosition};
 use alloc::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
+use core::time::Duration;
 use gigi::BrokerClient;
 use mafty::{
     Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
@@ -18,7 +19,7 @@ use opentelemetry::{
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
 use tokio::{task::spawn_blocking, try_join};
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use uuid::Uuid;
 
 struct Metrics {
@@ -46,6 +47,12 @@ impl Metrics {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct SubmissionFailure {
+    count: u32,
+    time: DateTime<Utc>,
+}
+
 /// A trader that trades a security with an algorithm.
 ///
 /// A trader polls bars of a security and runs an algorithm on every new bar. Then, it submits a
@@ -59,6 +66,7 @@ pub struct Trader {
     metrics: Metrics,
     bar_time: Option<DateTime<Utc>>,
     order_id: Option<Uuid>,
+    submission_failure: Option<SubmissionFailure>,
 }
 
 impl Trader {
@@ -80,6 +88,7 @@ impl Trader {
             metrics: Metrics::new(meter),
             bar_time: None,
             order_id: None,
+            submission_failure: None,
         }
     }
 
@@ -103,6 +112,7 @@ impl Trader {
     }
 
     async fn trade(&mut self) -> Result<(), Error> {
+        let now = self.timer.now().await;
         let contract_id = self.contract.id();
         let interval = self.config.bar_interval();
 
@@ -117,6 +127,7 @@ impl Trader {
         if self.bar_time == Some(bar.opened_at())
             || bar.trade_count() == 0
             || self.is_order_pending().await?
+            || self.is_cooling_down(now)
         {
             return Ok(());
         }
@@ -165,6 +176,7 @@ impl Trader {
                 .collect(),
             bar.close(),
             target,
+            now,
         )
         .await
     }
@@ -231,12 +243,40 @@ impl Trader {
                 "order fulfilled",
             ),
             Some((_, Some(Err(error)))) => error!(%order_id, error, "order failed"),
-            None => warn!(%order_id, "order not found"),
+            None => return Err(Error::OrderNotFound(order_id)),
         }
 
         self.order_id = None;
 
         Ok(false)
+    }
+
+    fn is_cooling_down(&self, now: DateTime<Utc>) -> bool {
+        let Some(failure) = self.submission_failure else {
+            return false;
+        };
+
+        if (now - failure.time)
+            .to_std()
+            .is_ok_and(|elapsed| elapsed >= self.submission_cooldown(failure.count))
+        {
+            return false;
+        }
+
+        info!(
+            failure_count = failure.count,
+            "cooling down after order submission failure"
+        );
+
+        true
+    }
+
+    fn submission_cooldown(&self, failure_count: u32) -> Duration {
+        2u32.checked_pow(failure_count - 1)
+            .and_then(|factor| self.config.submission_cooldown().checked_mul(factor))
+            .map_or(self.config.max_submission_cooldown(), |cooldown| {
+                cooldown.min(self.config.max_submission_cooldown())
+            })
     }
 
     async fn run_algorithm(&self, input: AlgorithmInput) -> Result<AlgorithmOutput, Error> {
@@ -266,6 +306,7 @@ impl Trader {
         currencies: &HashMap<ContractId, Currency>,
         price: Decimal,
         target: &TargetPosition,
+        now: DateTime<Utc>,
     ) -> Result<(), Error> {
         let contract_id = self.contract.id();
         let quantity = target.quantity();
@@ -322,13 +363,22 @@ impl Trader {
             "submitting order",
         );
 
-        let order = self
+        let result = self
             .broker
             .submit_order(
                 &order,
                 &format!("{}: {}", self.algorithm.name(), target.rationale()),
             )
-            .await?;
+            .await;
+
+        self.submission_failure = result.is_err().then(|| SubmissionFailure {
+            count: self
+                .submission_failure
+                .map_or(1, |failure| failure.count.saturating_add(1)),
+            time: now,
+        });
+
+        let order = result?;
 
         self.metrics
             .orders
@@ -356,7 +406,8 @@ mod tests {
         test::{bar, carry_forward_bar},
     };
     use alloc::collections::BTreeMap;
-    use core::{num::NonZeroU32, time::Duration};
+    use chrono::TimeZone;
+    use core::num::NonZeroU32;
     use gigi::StubBrokerClient;
     use mafty::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
@@ -461,11 +512,17 @@ mod tests {
             .with_portfolio(cash())
     }
 
+    fn time(seconds: u64) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 10, 15, 15, 0, 0).unwrap() + Duration::from_secs(seconds)
+    }
+
     fn test_config(bar_count: u32, risk_limit: RiskLimit) -> TraderConfig {
         TraderConfig::new(
             Duration::from_mins(1),
             NonZeroU32::new(bar_count).unwrap(),
             Duration::from_secs(10),
+            Duration::from_mins(1),
+            Duration::from_mins(4),
             risk_limit,
         )
     }
@@ -479,10 +536,19 @@ mod tests {
         algorithm: Arc<dyn Algorithm + Send + Sync>,
         config: TraderConfig,
     ) -> Trader {
+        create_trader_with_timer(stub, algorithm, config, StubTimer::new(vec![]))
+    }
+
+    fn create_trader_with_timer(
+        stub: StubBrokerClient,
+        algorithm: Arc<dyn Algorithm + Send + Sync>,
+        config: TraderConfig,
+        timer: StubTimer,
+    ) -> Trader {
         Trader::new(
             Arc::new(stub),
             algorithm,
-            Arc::new(StubTimer::new(vec![])),
+            Arc::new(timer),
             aapl_contract(),
             config,
             &opentelemetry::global::meter("kenneth"),
@@ -988,6 +1054,98 @@ mod tests {
         trader.trade().await.unwrap();
 
         assert_eq!(algorithm.inputs().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn keep_pending_order_not_found() {
+        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+        let mut trader = create_trader(
+            default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+            algorithm.clone(),
+            default_config(),
+        );
+
+        trader.trade().await.unwrap();
+        trader.bar_time = None;
+
+        assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
+        assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
+        assert_eq!(algorithm.inputs().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cool_down_after_submission_failure() {
+        let stub = default_stub();
+        let requests = stub.submit_order_requests();
+        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+        let mut trader = create_trader_with_timer(
+            stub,
+            algorithm.clone(),
+            default_config(),
+            StubTimer::new(vec![time(0), time(30), time(60)]),
+        );
+
+        assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
+        trader.bar_time = None;
+        trader.trade().await.unwrap();
+
+        assert_eq!(algorithm.inputs().len(), 1);
+
+        assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
+
+        assert_eq!(algorithm.inputs().len(), 2);
+        assert_eq!(requests.lock().await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn double_submission_cooldown() {
+        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+        let mut trader = create_trader_with_timer(
+            default_stub(),
+            algorithm.clone(),
+            default_config(),
+            StubTimer::new(vec![time(0), time(60), time(120), time(180)]),
+        );
+
+        assert!(trader.trade().await.is_err());
+        trader.bar_time = None;
+        assert!(trader.trade().await.is_err());
+        trader.bar_time = None;
+        trader.trade().await.unwrap();
+
+        assert_eq!(algorithm.inputs().len(), 2);
+
+        assert!(trader.trade().await.is_err());
+
+        assert_eq!(algorithm.inputs().len(), 3);
+    }
+
+    #[test]
+    fn cap_submission_cooldown() {
+        let trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
+
+        assert_eq!(
+            [1, 2, 3, 4, 100].map(|count| trader.submission_cooldown(count)),
+            [1, 2, 4, 4, 4].map(Duration::from_mins),
+        );
+    }
+
+    #[tokio::test]
+    async fn reset_submission_cooldown_after_submission() {
+        let mut trader = create_trader_with_timer(
+            default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+            StubAlgorithm::new(target(Decimal::new(10, 0))),
+            default_config(),
+            StubTimer::new(vec![time(3600)]),
+        );
+        trader.submission_failure = Some(SubmissionFailure {
+            count: 3,
+            time: time(0),
+        });
+
+        trader.trade().await.unwrap();
+
+        assert!(trader.submission_failure.is_none());
     }
 
     #[tokio::test]
