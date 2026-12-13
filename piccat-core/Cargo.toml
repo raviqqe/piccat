@@ -6,6 +6,8 @@ description = "The core library for Piccat"
 readme.workspace = true
 repository.workspace = true
 license.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = []

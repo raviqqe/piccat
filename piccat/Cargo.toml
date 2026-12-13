@@ -6,6 +6,8 @@ description = "Piccat, the broker"
 readme.workspace = true
 repository.workspace = true
 license.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = []
