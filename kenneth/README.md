@@ -9,6 +9,7 @@ Kenneth is an algorithmic trading service. It trades a security with an algorith
 ## Constraints
 
 - One security per service instance
+- One service instance per security in an account, and no other client trading the security in the account, since Kenneth treats the whole position of the security in the account as its own
 - Static algorithms built into the binary, which never change after deployment
 - Cash account only: whole shares, no short selling, and market orders
 
