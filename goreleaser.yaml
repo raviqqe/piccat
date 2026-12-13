@@ -3,12 +3,12 @@ builds:
   - id: pickat
     binary: pickat
     builder: rust
-    flags: --release -p pickat
+    flags: --release -p=pickat
     targets:
       - aarch64-unknown-linux-gnu
   - id: pickat-agent
     binary: pickat-agent
     builder: rust
-    flags: --release -p pickat-agent
+    flags: --release -p=pickat-agent
     targets:
       - aarch64-unknown-linux-gnu
