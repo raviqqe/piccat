@@ -6,7 +6,7 @@ use crate::{
     external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
 };
 use alloc::sync::Arc;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
@@ -24,10 +24,8 @@ pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: Uuid = Uuid::from_u128(1);
 pub const PAPER_ACCOUNT: Uuid = Uuid::from_u128(2);
 
-pub fn sample_time() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+pub fn sample_time() -> Timestamp {
+    "2025-01-15T16:00:00Z".parse().unwrap()
 }
 
 pub fn sample_contract_id() -> proto::ContractId {

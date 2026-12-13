@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresTradeStore;
 pub use self::turso::TursoTradeStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use uuid::Uuid;
 
@@ -34,16 +34,16 @@ pub trait TradeStore {
     /// Returns orders within a time range.
     async fn orders(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<Order>, StoreError>;
 
     /// Returns order results within a time range.
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
 

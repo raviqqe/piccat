@@ -63,10 +63,12 @@ impl SubscriptionMonitor {
 mod tests {
     use super::*;
     use crate::{
-        TursoContractStore, TursoSubscriptionStore, contract_store::ContractStore,
-        store::turso::create_test_database, subscription::Subscription, test::meter_provider,
+        TursoContractStore, TursoSubscriptionStore,
+        contract_store::ContractStore,
+        store::turso::create_test_database,
+        subscription::Subscription,
+        test::{meter_provider, sample_time},
     };
-    use chrono::{DateTime, Utc};
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
         InMemoryMetricExporter,
@@ -74,12 +76,6 @@ mod tests {
     };
     use piccat_core::{ContractId, ContractValue, Currency, StubTimer};
     use turso::Database;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     async fn create_contract(contract_store: &TursoContractStore, symbol: &str) -> ContractId {
         contract_store

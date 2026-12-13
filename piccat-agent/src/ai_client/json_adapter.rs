@@ -215,7 +215,6 @@ mod tests {
         },
     };
     use alloc::sync::Arc;
-    use chrono::DateTime;
     use core::time::Duration;
     use piccat_core::{Bar, BarInterval, ContractId, Currency, TickType};
     use rust_decimal::Decimal;
@@ -601,9 +600,7 @@ mod tests {
         assert_eq!(
             serialize_output(&ToolOutput::LatestBarQuery(Ok(Some(Box::new(Bar::new(
                 Duration::from_mins(1),
-                DateTime::parse_from_rfc3339("2026-05-21T14:37:00Z")
-                    .unwrap()
-                    .to_utc(),
+                "2026-05-21T14:37:00Z".parse().unwrap(),
                 Decimal::new(15000, 2),
                 Decimal::new(15200, 2),
                 Decimal::new(14900, 2),
@@ -904,8 +901,7 @@ mod tests {
                     uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
                     "trader_a".into(),
                     "hello".into(),
-                    chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, 1, 15, 16, 0, 0)
-                        .unwrap(),
+                    "2025-01-15T16:00:00Z".parse().unwrap(),
                 ),
             ])))
             .unwrap(),
@@ -932,8 +928,7 @@ mod tests {
                     uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
                     "trader_a".into(),
                     "hello".into(),
-                    chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, 1, 15, 16, 0, 0)
-                        .unwrap(),
+                    "2025-01-15T16:00:00Z".parse().unwrap(),
                 ),
             ))))
             .unwrap(),

@@ -3,7 +3,7 @@
 use super::TradeStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{
     ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
     store::{
@@ -140,8 +140,8 @@ impl TradeStore for TursoTradeStore {
 
     async fn orders(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<Order>, StoreError> {
         debug!(%from, %to, %account, "fetching orders");
@@ -175,8 +175,8 @@ impl TradeStore for TursoTradeStore {
 
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         debug!(%from, %to, %account, "fetching concluded order results");

@@ -10,7 +10,7 @@ pub use self::{
     update::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate},
 };
 use alloc::sync::Arc;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -21,16 +21,12 @@ type LevelVec = Arc<Vec<MarketDepthLevel>>;
 pub struct MarketDepth {
     bids: LevelVec,
     asks: LevelVec,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 impl MarketDepth {
     /// Creates a market depth.
-    pub fn new(
-        bids: Vec<MarketDepthLevel>,
-        asks: Vec<MarketDepthLevel>,
-        time: DateTime<Utc>,
-    ) -> Self {
+    pub fn new(bids: Vec<MarketDepthLevel>, asks: Vec<MarketDepthLevel>, time: Timestamp) -> Self {
         Self {
             bids: bids.into(),
             asks: asks.into(),
@@ -39,7 +35,7 @@ impl MarketDepth {
     }
 
     /// Returns a time.
-    pub const fn time(&self) -> DateTime<Utc> {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 
@@ -93,7 +89,7 @@ impl MarketDepth {
     }
 
     /// Removes all rows.
-    pub fn reset(&mut self, time: DateTime<Utc>) {
+    pub fn reset(&mut self, time: Timestamp) {
         self.bids = Default::default();
         self.asks = Default::default();
         self.time = time;
@@ -103,12 +99,11 @@ impl MarketDepth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::time::Duration;
     use rust_decimal::Decimal;
 
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
+    fn sample_time() -> Timestamp {
+        "2025-01-15T16:00:00Z".parse().unwrap()
     }
 
     fn sample_depth() -> MarketDepth {
@@ -173,7 +168,7 @@ mod tests {
 
         #[test]
         fn track_latest_update_time() {
-            let later = sample_time() + chrono::Duration::seconds(1);
+            let later = sample_time() + Duration::from_secs(1);
             let mut depth = MarketDepth::new(vec![], vec![], sample_time());
 
             depth.apply(MarketDepthUpdate::new(
@@ -363,7 +358,7 @@ mod tests {
 
         #[test]
         fn remove_all_rows() {
-            let later = sample_time() + chrono::Duration::seconds(1);
+            let later = sample_time() + Duration::from_secs(1);
             let mut depth = sample_depth();
 
             depth.reset(later);

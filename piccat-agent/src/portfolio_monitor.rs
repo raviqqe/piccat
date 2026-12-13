@@ -103,7 +103,7 @@ impl PortfolioMonitor {
 mod tests {
     use super::*;
     use alloc::collections::BTreeMap;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use piccat::StubBrokerClient;
     use piccat_core::{Contract, ContractId, Currency, MarketData, Portfolio, Position, StubTimer};
     use rust_decimal::Decimal;
@@ -141,7 +141,7 @@ mod tests {
                 StubBrokerClient::new()
                     .with_portfolio(portfolio.clone())
                     .with_contracts(contracts),
-                |stub, &id| stub.with_market_data(id, MarketData::new(id, Utc::now())),
+                |stub, &id| stub.with_market_data(id, MarketData::new(id, Timestamp::now())),
             ),
         );
         let timer = Arc::new(StubTimer::new(vec![]));

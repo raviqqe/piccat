@@ -1,19 +1,15 @@
 macro_rules! news_store_tests {
     ($create_stores:expr) => {
-        use crate::{contract_store::ContractStore, news_store::NewsStore};
-        use chrono::{DateTime, TimeZone, Utc};
+        use crate::{contract_store::ContractStore, news_store::NewsStore, test::sample_time};
+        use jiff::Timestamp;
         use piccat_core::{ContractId, ContractValue, Currency, NewsArticle};
-
-        fn sample_time() -> DateTime<Utc> {
-            Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()
-        }
 
         fn sample_article(headline: &str) -> NewsArticle {
             NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
         }
 
-        fn epoch() -> DateTime<Utc> {
-            Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap()
+        fn epoch() -> Timestamp {
+            "2000-01-01T00:00:00Z".parse().unwrap()
         }
 
         async fn create_contract(store: &(impl ContractStore + Sync), symbol: &str) -> ContractId {
@@ -69,7 +65,7 @@ macro_rules! news_store_tests {
 
             assert!(
                 store
-                    .latest(Utc.with_ymd_and_hms(2100, 1, 1, 0, 0, 0).unwrap())
+                    .latest("2100-01-01T00:00:00Z".parse().unwrap())
                     .await
                     .unwrap()
                     .is_empty(),

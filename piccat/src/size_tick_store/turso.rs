@@ -2,8 +2,8 @@
 
 use super::SizeTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::str::FromStr;
+use jiff::Timestamp;
 use piccat_core::{
     ContractId, Tick, TickType,
     store::{
@@ -58,7 +58,7 @@ impl SizeTickStore for TursoSizeTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<u64>>, StoreError> {
         let mut rows = self
             .database
@@ -88,7 +88,7 @@ impl SizeTickStore for TursoSizeTickStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<u64>>, StoreError> {
         if types.is_empty() {

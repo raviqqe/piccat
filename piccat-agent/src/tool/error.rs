@@ -64,8 +64,8 @@ impl From<StoreError> for ToolError {
     }
 }
 
-impl From<chrono::OutOfRangeError> for ToolError {
-    fn from(error: chrono::OutOfRangeError) -> Self {
+impl From<jiff::Error> for ToolError {
+    fn from(error: jiff::Error) -> Self {
         Self::OutOfRange(error.to_string())
     }
 }

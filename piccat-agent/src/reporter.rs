@@ -13,7 +13,6 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-use chrono::{DateTime, Utc};
 use comrak::{
     Arena, Options, format_commonmark,
     nodes::{
@@ -23,6 +22,7 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
+use jiff::{Timestamp, tz::Offset};
 use piccat::BrokerClient;
 use piccat_core::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
@@ -98,8 +98,11 @@ impl Reporter {
 
     async fn report(&self) -> Result<(), ReportError> {
         let now = self.timer.now().await;
+        let since = now
+            .checked_sub(self.interval)
+            .map_err(|_| ReportError::IntervalOutOfRange)?;
         let portfolio = self.broker.portfolio().await?;
-        let order_results = self.broker.order_results(now - self.interval, now).await?;
+        let order_results = self.broker.order_results(since, now).await?;
 
         let mut contract_ids = portfolio
             .positions()
@@ -124,9 +127,7 @@ impl Reporter {
         for agent in &self.agents {
             memories.insert(
                 agent.clone(),
-                self.memory_store
-                    .list(agent, now - self.interval, MEMORY_LIMIT)
-                    .await?,
+                self.memory_store.list(agent, since, MEMORY_LIMIT).await?,
             );
         }
 
@@ -137,7 +138,7 @@ impl Reporter {
                 conversations.insert(
                     name.clone(),
                     self.chat_store
-                        .messages_since(id, now - self.interval, MESSAGE_LIMIT)
+                        .messages_since(id, since, MESSAGE_LIMIT)
                         .await?,
                 );
             }
@@ -163,7 +164,7 @@ impl Reporter {
 
 #[expect(clippy::too_many_arguments)]
 fn build_report(
-    now: DateTime<Utc>,
+    now: Timestamp,
     interval: Duration,
     paper: bool,
     portfolio: &Portfolio,
@@ -202,14 +203,17 @@ fn build_report(
 
 fn metadata_list<'a>(
     arena: &'a Arena<'a>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     paper: bool,
     interval: Duration,
 ) -> &'a AstNode<'a> {
     bullet_list(
         arena,
         [
-            paragraph_text(arena, format!("Generated at: {}", now.to_rfc3339())),
+            paragraph_text(
+                arena,
+                format!("Generated at: {}", now.display_with_offset(Offset::UTC)),
+            ),
             paragraph_text(
                 arena,
                 format!("Account type: {}", if paper { "paper" } else { "live" }),
@@ -293,7 +297,13 @@ fn activity_block<'a>(
                 let contract = lookup_contract(contracts, order.contract_id())?;
 
                 Ok([
-                    text(arena, order.created_at().to_rfc3339()),
+                    text(
+                        arena,
+                        order
+                            .created_at()
+                            .display_with_offset(Offset::UTC)
+                            .to_string(),
+                    ),
                     text(arena, order.side().to_string()),
                     text(arena, order.quantity().to_string()),
                     text(arena, contract.symbol().to_owned()),
@@ -366,7 +376,13 @@ fn conversation_section<'a>(
                         arena,
                         4,
                         [
-                            text(arena, format!("{} ", message.created_at().to_rfc3339())),
+                            text(
+                                arena,
+                                format!(
+                                    "{} ",
+                                    message.created_at().display_with_offset(Offset::UTC)
+                                ),
+                            ),
                             code(arena, message.sender().to_owned()),
                         ],
                     )]
@@ -545,9 +561,7 @@ mod tests {
             OrderType::Market,
             Decimal::new(if matches!(side, OrderSide::Buy) { 5 } else { 3 }, 0),
             TimeInForce::FillOrKill,
-            DateTime::parse_from_rfc3339("2026-05-15T10:00:00Z")
-                .unwrap()
-                .into(),
+            "2026-05-15T10:00:00Z".parse().unwrap(),
         )
     }
 
@@ -558,10 +572,8 @@ mod tests {
         chat_store: Arc<TursoChatStore>,
     }
 
-    fn report_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
-            .unwrap()
-            .into()
+    fn report_time() -> Timestamp {
+        "2026-05-15T12:00:00Z".parse().unwrap()
     }
 
     async fn create_fixture(stub: StubBrokerClient, interval: Duration) -> Fixture {
@@ -571,7 +583,7 @@ mod tests {
     async fn create_fixture_with_times(
         stub: StubBrokerClient,
         interval: Duration,
-        times: Vec<DateTime<Utc>>,
+        times: Vec<Timestamp>,
     ) -> Fixture {
         let timer = Arc::new(StubTimer::new(times));
         let database = create_test_database().await;
@@ -624,7 +636,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now())),
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -646,7 +658,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_results(vec![(
                     msft_order(OrderSide::Buy),
                     Ok(OrderFulfillment::new(
@@ -676,7 +688,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_results(vec![(
                     msft_order(OrderSide::Sell),
                     Err("insufficient liquidity".into()),
@@ -742,12 +754,7 @@ mod tests {
                 .with_paper(true)
                 .with_portfolio(Portfolio::new(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
-            vec![
-                DateTime::parse_from_rfc3339("2026-05-10T12:00:00Z")
-                    .unwrap()
-                    .into(),
-                report_time(),
-            ],
+            vec!["2026-05-10T12:00:00Z".parse().unwrap(), report_time()],
         )
         .await;
 
@@ -819,9 +826,7 @@ mod tests {
             Duration::from_secs(24 * 60 * 60),
             vec![
                 report_time(),
-                DateTime::parse_from_rfc3339("2026-05-10T12:00:00Z")
-                    .unwrap()
-                    .into(),
+                "2026-05-10T12:00:00Z".parse().unwrap(),
                 report_time(),
             ],
         )
@@ -882,9 +887,24 @@ mod tests {
         assert!(!report.contains("rotating into bonds"));
     }
 
+    #[tokio::test]
+    async fn reject_interval_before_minimum_timestamp() {
+        let fixture = create_fixture_with_times(
+            StubBrokerClient::new(),
+            Duration::from_nanos(1),
+            vec![Timestamp::MIN],
+        )
+        .await;
+
+        assert!(matches!(
+            fixture.reporter.report().await,
+            Err(ReportError::IntervalOutOfRange),
+        ));
+        assert!(fixture.report_client.sent().await.is_empty());
+    }
+
     mod snapshots {
         use super::*;
-        use chrono::DateTime;
         use insta::assert_snapshot;
         use piccat_core::Contract;
         use uuid::Uuid;
@@ -894,16 +914,12 @@ mod tests {
         const TOYOTA: ContractId = ContractId::new(3);
         const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
-        fn fixed_now() -> DateTime<Utc> {
-            DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
-                .unwrap()
-                .into()
+        fn fixed_now() -> Timestamp {
+            "2026-05-15T12:00:00Z".parse().unwrap()
         }
 
-        fn fixed_order_time() -> DateTime<Utc> {
-            DateTime::parse_from_rfc3339("2026-05-15T03:00:00Z")
-                .unwrap()
-                .into()
+        fn fixed_order_time() -> Timestamp {
+            "2026-05-15T03:00:00Z".parse().unwrap()
         }
 
         fn fixed_uuid(value: u128) -> Uuid {
@@ -1160,16 +1176,12 @@ mod tests {
                                 Memory::restore(
                                     "earnings_run".into(),
                                     "fade by day three".into(),
-                                    DateTime::parse_from_rfc3339("2026-05-15T09:30:00Z")
-                                        .unwrap()
-                                        .into(),
+                                    "2026-05-15T09:30:00Z".parse().unwrap(),
                                 ),
                                 Memory::restore(
                                     "macro_outlook".into(),
                                     "- watch FOMC minutes\n- copper rolling over".into(),
-                                    DateTime::parse_from_rfc3339("2026-05-14T18:00:00Z")
-                                        .unwrap()
-                                        .into(),
+                                    "2026-05-14T18:00:00Z".parse().unwrap(),
                                 ),
                             ],
                         ),
@@ -1178,9 +1190,7 @@ mod tests {
                             vec![Memory::restore(
                                 "earnings_run".into(),
                                 "rotates into staples".into(),
-                                DateTime::parse_from_rfc3339("2026-05-15T08:00:00Z")
-                                    .unwrap()
-                                    .into(),
+                                "2026-05-15T08:00:00Z".parse().unwrap(),
                             )],
                         ),
                     ]),
@@ -1213,9 +1223,7 @@ mod tests {
                                 fixed_uuid(0x0000_0000_0000_0010),
                                 "analyst_gamma".into(),
                                 "hello world".into(),
-                                DateTime::parse_from_rfc3339("2026-05-15T08:00:00Z")
-                                    .unwrap()
-                                    .into(),
+                                "2026-05-15T08:00:00Z".parse().unwrap(),
                             )],
                         ),
                         (
@@ -1225,17 +1233,13 @@ mod tests {
                                     fixed_uuid(0x0000_0000_0000_0020),
                                     "trader_alpha".into(),
                                     "scaling into AAPL on the dip".into(),
-                                    DateTime::parse_from_rfc3339("2026-05-15T09:30:00Z")
-                                        .unwrap()
-                                        .into(),
+                                    "2026-05-15T09:30:00Z".parse().unwrap(),
                                 ),
                                 ChatMessage::restore(
                                     fixed_uuid(0x0000_0000_0000_0021),
                                     "trader_beta".into(),
                                     "- trimming MSFT\n- watching FOMC minutes".into(),
-                                    DateTime::parse_from_rfc3339("2026-05-15T10:15:00Z")
-                                        .unwrap()
-                                        .into(),
+                                    "2026-05-15T10:15:00Z".parse().unwrap(),
                                 ),
                             ],
                         ),

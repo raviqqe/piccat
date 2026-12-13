@@ -2,9 +2,9 @@
 
 use super::SizeTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{ContractId, Tick, TickType, store::StoreError};
 
 /// A size tick store by PostgreSQL.
@@ -54,7 +54,7 @@ impl SizeTickStore for PostgresSizeTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<u64>>, StoreError> {
         let client = self.pool.get().await?;
 
@@ -81,7 +81,7 @@ impl SizeTickStore for PostgresSizeTickStore {
                 Ok(Tick::new(
                     TickType::from_str(row.get::<_, &str>("type"))?,
                     u64::try_from(row.get::<_, i64>("value"))?,
-                    row.get::<_, DateTime<Utc>>("created_at"),
+                    row.try_get("created_at")?,
                 ))
             })
             .collect()
@@ -90,7 +90,7 @@ impl SizeTickStore for PostgresSizeTickStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<u64>>, StoreError> {
         if types.is_empty() {
@@ -121,7 +121,7 @@ impl SizeTickStore for PostgresSizeTickStore {
                 Ok(Tick::new(
                     TickType::from_str(row.get::<_, &str>("type"))?,
                     u64::try_from(row.get::<_, i64>("value"))?,
-                    row.get::<_, DateTime<Utc>>("created_at"),
+                    row.try_get("created_at")?,
                 ))
             })
             .collect()

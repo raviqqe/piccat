@@ -1,16 +1,16 @@
 macro_rules! bar_store_tests {
     ($create_stores:expr) => {
         use crate::{bar_store::BarStore, contract_store::ContractStore};
-        use chrono::{DateTime, Utc};
         use core::time::Duration;
+        use jiff::Timestamp;
         use piccat_core::{Bar, ContractId, ContractValue, Currency};
         use rust_decimal::Decimal;
 
-        const fn time(seconds: i64) -> DateTime<Utc> {
-            DateTime::from_timestamp(seconds * 24 * 60 * 60, 0).unwrap()
+        const fn time(days: i64) -> Timestamp {
+            Timestamp::constant(days * 24 * 60 * 60, 0)
         }
 
-        fn bar(opened_at: DateTime<Utc>, close: i64) -> Bar {
+        fn bar(opened_at: Timestamp, close: i64) -> Bar {
             Bar::new(
                 Duration::from_hours(24),
                 opened_at,

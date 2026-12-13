@@ -1,7 +1,7 @@
 //! Market data.
 
 use crate::ContractId;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ pub struct MarketData {
     last_size: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     volume: Option<u64>,
-    timestamp: DateTime<Utc>,
+    timestamp: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bid: Option<Decimal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,7 +63,7 @@ pub struct MarketData {
 
 impl MarketData {
     /// Creates market data.
-    pub const fn new(contract_id: ContractId, timestamp: DateTime<Utc>) -> Self {
+    pub const fn new(contract_id: ContractId, timestamp: Timestamp) -> Self {
         Self {
             contract_id,
             open: None,
@@ -177,7 +177,7 @@ impl MarketData {
     }
 
     /// Returns a timestamp.
-    pub const fn timestamp(&self) -> DateTime<Utc> {
+    pub const fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
 
@@ -374,17 +374,12 @@ mod tests {
     use super::*;
 
     fn create_market_data() -> MarketData {
-        MarketData::new(
-            ContractId::new(0),
-            DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                .unwrap()
-                .into(),
-        )
-        .with_open(Some(Decimal::new(14900, 2)))
-        .with_high(Some(Decimal::new(15200, 2)))
-        .with_low(Some(Decimal::new(14850, 2)))
-        .with_close(Some(Decimal::new(15100, 2)))
-        .with_volume(Some(1_000_000))
+        MarketData::new(ContractId::new(0), "2025-01-15T16:00:00Z".parse().unwrap())
+            .with_open(Some(Decimal::new(14900, 2)))
+            .with_high(Some(Decimal::new(15200, 2)))
+            .with_low(Some(Decimal::new(14850, 2)))
+            .with_close(Some(Decimal::new(15100, 2)))
+            .with_volume(Some(1_000_000))
     }
 
     #[test]

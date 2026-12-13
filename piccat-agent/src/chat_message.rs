@@ -1,6 +1,6 @@
 //! A chat message.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -11,7 +11,7 @@ pub struct ChatMessage {
     group_id: Uuid,
     sender: String,
     content: String,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 impl ChatMessage {
@@ -20,7 +20,7 @@ impl ChatMessage {
         group_id: Uuid,
         sender: String,
         content: String,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
     ) -> Self {
         Self {
             group_id,
@@ -46,7 +46,7 @@ impl ChatMessage {
     }
 
     /// Returns a creation time.
-    pub const fn created_at(&self) -> DateTime<Utc> {
+    pub const fn created_at(&self) -> Timestamp {
         self.created_at
     }
 }

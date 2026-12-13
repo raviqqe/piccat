@@ -74,11 +74,7 @@ mod tests {
 
     #[test]
     fn display_bar_builder() {
-        use chrono::TimeZone;
-
-        let time = chrono::Utc
-            .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
-            .unwrap();
+        let time = "2026-05-21T14:37:30Z".parse().unwrap();
 
         assert_eq!(
             BrokerError::BarBuilder(BarBuilderError::OutOfOrder(time)).to_string(),

@@ -56,12 +56,12 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
-chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.5.60", features = ["derive", "env"] }
 comrak = { version = "1.0.0", default-features = false }
 deadpool-postgres = { version = "0.15.0", optional = true }
 duration-string = "0.5.3"
 futures = "0.3.32"
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 opentelemetry = "0.33.0"
 piccat = { path = "../piccat", version = "0.2.2" }
 piccat-core = { path = "../piccat-core", version = "0.2.2" }
@@ -78,7 +78,7 @@ reqwest = {
 }
 rust_decimal = { version = "1.42.0", features = ["serde", "serde-str"] }
 rustls = "0.23.40"
-schemars = { version = "1.2.1", features = ["chrono04", "rust_decimal1", "uuid1"] }
+schemars = { version = "1.2.1", features = ["rust_decimal1", "uuid1"] }
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 serde_json = "1.0.150"
 thiserror = "2.0.21"

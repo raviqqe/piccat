@@ -2,9 +2,9 @@
 
 use super::PriceTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::str::FromStr;
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 
@@ -59,7 +59,7 @@ impl PriceTickStore for PostgresPriceTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         let client = self.pool.get().await?;
 
@@ -86,7 +86,7 @@ impl PriceTickStore for PostgresPriceTickStore {
                 Ok(Tick::new(
                     TickType::from_str(row.get::<_, &str>("type"))?,
                     row.get::<_, Decimal>("value"),
-                    row.get::<_, DateTime<Utc>>("created_at"),
+                    row.try_get("created_at")?,
                 ))
             })
             .collect()
@@ -95,7 +95,7 @@ impl PriceTickStore for PostgresPriceTickStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         if types.is_empty() {
@@ -126,7 +126,7 @@ impl PriceTickStore for PostgresPriceTickStore {
                 Ok(Tick::new(
                     TickType::from_str(row.get::<_, &str>("type"))?,
                     row.get::<_, Decimal>("value"),
-                    row.get::<_, DateTime<Utc>>("created_at"),
+                    row.try_get("created_at")?,
                 ))
             })
             .collect()

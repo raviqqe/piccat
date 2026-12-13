@@ -32,7 +32,7 @@ impl TryFrom<proto::NewsArticle> for NewsArticle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
+    use crate::test::sample_time;
 
     #[test]
     fn round_trip() {
@@ -40,7 +40,7 @@ mod tests {
             "DJNL".into(),
             "Headline".into(),
             "Body".into(),
-            Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
+            sample_time(),
         );
 
         assert_eq!(
@@ -51,12 +51,7 @@ mod tests {
 
     #[test]
     fn round_trip_empty_strings() {
-        let article = NewsArticle::new(
-            String::new(),
-            String::new(),
-            String::new(),
-            Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
-        );
+        let article = NewsArticle::new(String::new(), String::new(), String::new(), sample_time());
 
         assert_eq!(
             NewsArticle::try_from(proto::NewsArticle::from(article.clone())).unwrap(),

@@ -44,17 +44,12 @@ mod tests {
         TursoNewsStore,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         store::turso::create_test_database,
+        test::sample_time,
     };
-    use chrono::{DateTime, Utc};
     use core::time::Duration;
+    use jiff::Timestamp;
     use piccat_core::{ClockTimer, NewsArticle};
     use tokio::time::timeout;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     fn sample_article(headline: &str) -> NewsArticle {
         NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
@@ -92,7 +87,7 @@ mod tests {
             Err(BroadNewsSubscriptionError::StreamEnded),
         );
 
-        let articles = news_store.latest(DateTime::<Utc>::MIN_UTC).await.unwrap();
+        let articles = news_store.latest(Timestamp::MIN).await.unwrap();
 
         assert_eq!(articles.len(), 2);
         assert_eq!(articles[0].headline(), "1");

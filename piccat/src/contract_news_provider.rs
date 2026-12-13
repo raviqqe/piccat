@@ -13,8 +13,8 @@ use crate::{
     subscription_store::SubscriptionStore,
 };
 use alloc::sync::Arc;
-use chrono::{DateTime, Utc};
 use futures::StreamExt;
+use jiff::Timestamp;
 use piccat_core::{ContractId, NewsArticle, Timer, TransientJobProcessor};
 use scc::{HashMap, hash_map::Entry};
 use tokio::{spawn, sync::Semaphore};
@@ -188,7 +188,7 @@ impl ContractNewsProvider {
     pub async fn articles(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, ContractNewsError> {
         self.subscriptions
             .read_async(&contract_id, |_, subscription| {
@@ -213,17 +213,12 @@ mod tests {
     use crate::{
         TursoContractStore, TursoNewsStore, TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
+        test::sample_time,
     };
     use core::time::Duration;
     use piccat_core::{ClockTimer, Contract, ContractValue, Currency};
     use tokio::{task::yield_now, time::timeout};
     use turso::Database;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     fn sample_contract() -> Contract {
         Contract::restore(
@@ -316,7 +311,7 @@ mod tests {
 
         assert_eq!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await,
             Err(ContractNewsError::ContractNotSubscribed(
                 sample_contract().id()
@@ -332,7 +327,7 @@ mod tests {
 
         assert!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap()
                 .is_empty(),
@@ -352,7 +347,7 @@ mod tests {
         }
 
         let articles = provider
-            .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+            .articles(sample_contract().id(), Timestamp::MIN)
             .await
             .unwrap();
 
@@ -396,16 +391,10 @@ mod tests {
             yield_now().await;
         }
 
-        assert!(
-            news_store
-                .latest(DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap()
-                .is_empty(),
-        );
+        assert!(news_store.latest(Timestamp::MIN).await.unwrap().is_empty());
         assert_eq!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap()
                 .iter()
@@ -449,7 +438,7 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await,
             Err(ContractNewsError::Client(_)),
         ));
@@ -474,7 +463,7 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await,
             Err(ContractNewsError::Client(_)),
         ));
@@ -483,7 +472,7 @@ mod tests {
 
         assert!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap()
                 .is_empty(),
@@ -510,7 +499,7 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await,
             Err(ContractNewsError::Client(_)),
         ));
@@ -545,7 +534,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .articles(sample_contract().id(), Timestamp::MIN)
                     .await,
                 Err(ContractNewsError::ContractNotSubscribed(
                     sample_contract().id()
@@ -578,7 +567,7 @@ mod tests {
 
             assert_eq!(client.contract_news_subscription_count(), 2);
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap();
         }
@@ -605,7 +594,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .articles(sample_contract().id(), Timestamp::MIN)
                     .await,
                 Err(ContractNewsError::ContractNotSubscribed(
                     sample_contract().id()
@@ -668,7 +657,7 @@ mod tests {
                 subscription.await.unwrap().unwrap();
 
                 provider
-                    .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .articles(sample_contract().id(), Timestamp::MIN)
                     .await
                     .unwrap();
                 assert!(
@@ -707,7 +696,7 @@ mod tests {
 
                 assert_eq!(
                     provider
-                        .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                        .articles(sample_contract().id(), Timestamp::MIN)
                         .await,
                     Err(ContractNewsError::ContractNotSubscribed(
                         sample_contract().id()
@@ -758,9 +747,7 @@ mod tests {
             );
             assert_eq!(client.contract_news_subscription_count(), 1);
             assert_eq!(
-                provider
-                    .articles(other.id(), DateTime::<Utc>::MIN_UTC)
-                    .await,
+                provider.articles(other.id(), Timestamp::MIN).await,
                 Err(ContractNewsError::ContractNotSubscribed(other.id())),
             );
             assert!(
@@ -804,7 +791,7 @@ mod tests {
             provider.subscribe(sample_contract().id()).await.unwrap();
 
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap();
         }
@@ -824,10 +811,7 @@ mod tests {
             provider.unsubscribe(sample_contract().id()).await.unwrap();
             provider.subscribe(other.id()).await.unwrap();
 
-            provider
-                .articles(other.id(), DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap();
+            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -854,10 +838,7 @@ mod tests {
 
             provider.subscribe(other.id()).await.unwrap();
 
-            provider
-                .articles(other.id(), DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap();
+            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -883,10 +864,7 @@ mod tests {
 
             provider.subscribe(other.id()).await.unwrap();
 
-            provider
-                .articles(other.id(), DateTime::<Utc>::MIN_UTC)
-                .await
-                .unwrap();
+            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -1015,7 +993,7 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             provider
-                .articles(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                .articles(sample_contract().id(), Timestamp::MIN)
                 .await
                 .unwrap();
         }
@@ -1042,7 +1020,7 @@ mod tests {
                     .create(&Subscription::new(
                         id,
                         SubscriptionKind::ContractNews,
-                        sample_time() + chrono::Duration::hours(hours),
+                        sample_time() + Duration::from_hours(hours),
                     ))
                     .await
                     .unwrap();

@@ -1,6 +1,6 @@
 //! A market depth update.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 
 /// A market depth update.
@@ -13,7 +13,7 @@ pub struct MarketDepthUpdate {
     price: Decimal,
     size: u64,
     market_maker: Option<String>,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 impl MarketDepthUpdate {
@@ -25,7 +25,7 @@ impl MarketDepthUpdate {
         price: Decimal,
         size: u64,
         market_maker: Option<String>,
-        time: DateTime<Utc>,
+        time: Timestamp,
     ) -> Self {
         Self {
             side,
@@ -74,7 +74,7 @@ impl MarketDepthUpdate {
     }
 
     /// Returns a time.
-    pub const fn time(&self) -> DateTime<Utc> {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 }
@@ -103,10 +103,8 @@ pub enum MarketDepthOperation {
 mod tests {
     use super::*;
 
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
+    fn sample_time() -> Timestamp {
+        "2025-01-15T16:00:00Z".parse().unwrap()
     }
 
     #[test]
