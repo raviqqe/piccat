@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package pickat.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message NewsArticle {
+  string provider = 1;
+  string headline = 2;
+  string body = 3;
+  google.protobuf.Timestamp time = 4;
+}

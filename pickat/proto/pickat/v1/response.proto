@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package pickat.v1;
+
+import "pickat/v1/contract.proto";
+import "pickat/v1/market_data.proto";
+import "pickat/v1/news.proto";
+import "pickat/v1/order.proto";
+import "pickat/v1/portfolio.proto";
+
+message IsPaperResponse {
+  bool paper = 1;
+}
+
+message GetContractResponse {
+  Contract contract = 1;
+}
+
+message ListContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message SearchContractsResponse {
+  repeated Contract contracts = 1;
+}
+
+message IsMarketDataSubscribedResponse {
+  bool subscribed = 1;
+}
+
+message ListMarketDataSubscriptionsResponse {
+  repeated Contract contracts = 1;
+}
+
+message SubscribeMarketDataResponse {}
+
+message UnsubscribeMarketDataResponse {}
+
+message IsMarketDepthSubscribedResponse {
+  bool subscribed = 1;
+}
+
+message ListMarketDepthSubscriptionsResponse {
+  repeated Contract contracts = 1;
+}
+
+message SubscribeMarketDepthResponse {}
+
+message UnsubscribeMarketDepthResponse {}
+
+message ListNewsArticlesResponse {
+  repeated NewsArticle articles = 1;
+}
+
+message SubscribeContractNewsResponse {}
+
+message UnsubscribeContractNewsResponse {}
+
+message ListContractNewsArticlesResponse {
+  repeated NewsArticle articles = 1;
+}
+
+message GetPortfolioResponse {
+  Portfolio portfolio = 1;
+}
+
+message GetMarketDataResponse {
+  MarketData market_data = 1;
+}
+
+message GetMarketDataHistoryResponse {
+  MarketDataHistory history = 1;
+}
+
+message GetLatestBarResponse {
+  Bar bar = 1;
+}
+
+message ListBarsResponse {
+  repeated Bar bars = 1;
+}
+
+message GetMarketDepthResponse {
+  MarketDepth depth = 1;
+}
+
+message SubmitOrderResponse {
+  Order order = 1;
+}
+
+message GetOrderResultResponse {
+  OrderResult result = 1;
+}
+
+message ListOrderResultsResponse {
+  repeated OrderResult results = 1;
+}
+
+message CancelOrderResponse {}
+
+message AnalyzeOrderResponse {
+  OrderAnalysis analysis = 1;
+}

@@ -1,0 +1,21 @@
+//! An account store.
+
+#[cfg(feature = "postgres")]
+mod postgres;
+#[cfg(test)]
+mod test;
+mod turso;
+
+#[cfg(feature = "postgres")]
+pub use self::postgres::PostgresAccountStore;
+pub use self::turso::TursoAccountStore;
+use async_trait::async_trait;
+use pickat_core::{BrokerKind, store::StoreError};
+use uuid::Uuid;
+
+/// An account store.
+#[async_trait]
+pub trait AccountStore {
+    /// Returns an account ID.
+    async fn get(&self, broker: BrokerKind, external_account: &str) -> Result<Uuid, StoreError>;
+}
