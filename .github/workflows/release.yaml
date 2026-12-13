@@ -76,6 +76,7 @@ jobs:
       sign: "false"
       set-meta-labels: true
       meta-images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+      meta-flavor: latest=${{ github.ref == 'refs/heads/main' }}
       meta-tags: |
         type=sha
         type=ref,event=pr
