@@ -1,4 +1,4 @@
-//! Kenneth.
+//! The ally for Pickat.
 
 extern crate alloc;
 
@@ -6,8 +6,8 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32};
 use duration_string::DurationString;
-use kenneth::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use pickat::{BrokerClient, GrpcBrokerClientArguments};
+use pickat_ally::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use pickat_core::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
 use rust_decimal::Decimal;
 use tokio::select;
@@ -22,7 +22,7 @@ const DEFAULT_MAX_SUBMISSION_COOLDOWN: &str = "1h";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
-const SCOPE_NAME: &str = "kenneth";
+const SCOPE_NAME: &str = "pickat-ally";
 
 #[derive(clap::Parser)]
 #[command(about = "The algorithmic trading service", version)]
@@ -156,7 +156,7 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<Arguments, clap::Error> {
         Arguments::try_parse_from(
-            ["kenneth"]
+            ["pickat-ally"]
                 .into_iter()
                 .chain(REQUIRED_ARGUMENTS)
                 .chain(arguments.iter().copied()),

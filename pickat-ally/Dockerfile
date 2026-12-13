@@ -4,10 +4,10 @@ WORKDIR /src
 RUN apk add build-base ca-certificates protobuf-dev protoc
 ARG PROFILE=release
 ARG FEATURES
-RUN cargo build --profile $PROFILE --locked --package kenneth --target $(uname -m)-unknown-linux-musl --features $FEATURES,
+RUN cargo build --profile $PROFILE --locked --package pickat-ally --target $(uname -m)-unknown-linux-musl --features $FEATURES,
 
 FROM scratch
-COPY --from=build /src/target/*-unknown-linux-musl/*/kenneth /kenneth
+COPY --from=build /src/target/*-unknown-linux-musl/*/pickat-ally /pickat-ally
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN ["/kenneth", "--version"]
-ENTRYPOINT ["/kenneth"]
+RUN ["/pickat-ally", "--version"]
+ENTRYPOINT ["/pickat-ally"]

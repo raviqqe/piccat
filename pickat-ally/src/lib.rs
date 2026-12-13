@@ -1,4 +1,4 @@
-//! Kenneth.
+//! The ally for Pickat.
 
 extern crate alloc;
 

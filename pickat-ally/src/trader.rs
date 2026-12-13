@@ -634,7 +634,7 @@ mod tests {
             Arc::new(timer),
             aapl_contract(),
             config,
-            &opentelemetry::global::meter("kenneth"),
+            &opentelemetry::global::meter("pickat-ally"),
         )
     }
 

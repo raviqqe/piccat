@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kenneth", "pickat", "pickat-agent", "pickat-core"]
+members = ["pickat", "pickat-agent", "pickat-ally", "pickat-core"]
 
 [workspace.package]
 version = "0.2.1"

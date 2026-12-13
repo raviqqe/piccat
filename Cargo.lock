@@ -2664,28 +2664,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kenneth"
-version = "0.2.1"
-dependencies = [
- "any-fn",
- "chrono",
- "clap",
- "duration-string",
- "opentelemetry",
- "pickat",
- "pickat-core",
- "pretty_assertions",
- "rust_decimal",
- "stak",
- "stak-build",
- "thiserror 2.0.21",
- "tokio",
- "tonic",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3463,6 +3441,28 @@ dependencies = [
  "toml",
  "tracing",
  "turso",
+ "uuid",
+]
+
+[[package]]
+name = "pickat-ally"
+version = "0.2.1"
+dependencies = [
+ "any-fn",
+ "chrono",
+ "clap",
+ "duration-string",
+ "opentelemetry",
+ "pickat",
+ "pickat-core",
+ "pretty_assertions",
+ "rust_decimal",
+ "stak",
+ "stak-build",
+ "thiserror 2.0.21",
+ "tokio",
+ "tonic",
+ "tracing",
  "uuid",
 ]
 
