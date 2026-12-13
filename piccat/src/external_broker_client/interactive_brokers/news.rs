@@ -2,7 +2,6 @@ use super::{gap::convert_gap, notice::process_notice};
 use crate::external_broker_client::{ExternalBrokerClientError, NewsArticleStream};
 use alloc::{collections::BTreeSet, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{DateTime, Utc};
 use futures::{Stream, StreamExt, future::try_join_all, stream, stream::select_all};
 use ibapi::{
     Client,
@@ -10,6 +9,7 @@ use ibapi::{
     news::{ArticleType, NewsArticleBody, NewsHeadline},
     subscriptions::{Subscription, SubscriptionItem},
 };
+use jiff::Timestamp;
 use piccat_core::NewsArticle;
 use tokio::task::spawn_blocking;
 use tracing::debug;
@@ -122,8 +122,8 @@ async fn convert_article(
     ))
 }
 
-fn decode_time(article: &NewsHeadline) -> Result<DateTime<Utc>, ExternalBrokerClientError> {
-    Ok(DateTime::from_timestamp_nanos(
+fn decode_time(article: &NewsHeadline) -> Result<Timestamp, ExternalBrokerClientError> {
+    Timestamp::from_nanosecond(
         article
             .time
             .ok_or_else(|| {
@@ -132,8 +132,9 @@ fn decode_time(article: &NewsHeadline) -> Result<DateTime<Utc>, ExternalBrokerCl
                     article.article_id,
                 ))
             })?
-            .unix_timestamp_nanos() as _,
-    ))
+            .unix_timestamp_nanos(),
+    )
+    .map_err(ExternalBrokerClientError::new)
 }
 
 async fn decode_body(body: NewsArticleBody) -> Result<String, ExternalBrokerClientError> {
@@ -153,19 +154,37 @@ async fn extract_pdf_text(text: String) -> Result<String, ExternalBrokerClientEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::time::Duration;
+    use std::time::UNIX_EPOCH;
+
+    fn headline() -> NewsHeadline {
+        NewsHeadline {
+            time: None,
+            provider_code: "BZ".into(),
+            article_id: "BZ$1".into(),
+            headline: "Headline".into(),
+            extra_data: None,
+        }
+    }
+
+    #[test]
+    fn decode_article_time_beyond_signed_64_bit_nanoseconds() {
+        let time = Timestamp::constant(10_000_000_000, 123_456_789);
+
+        assert_eq!(
+            decode_time(&NewsHeadline {
+                time: Some((UNIX_EPOCH + Duration::new(10_000_000_000, 123_456_789)).into()),
+                ..headline()
+            })
+            .unwrap(),
+            time,
+        );
+    }
 
     #[test]
     fn reject_article_without_time() {
         assert_eq!(
-            decode_time(&NewsHeadline {
-                time: None,
-                provider_code: "BZ".into(),
-                article_id: "BZ$1".into(),
-                headline: "Headline".into(),
-                extra_data: None,
-            })
-            .unwrap_err()
-            .to_string(),
+            decode_time(&headline()).unwrap_err().to_string(),
             "news article BZ$1 reported with no time",
         );
     }

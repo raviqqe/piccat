@@ -3,8 +3,8 @@
 mod error;
 
 pub use self::error::BarBuilderError;
-use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::Bar;
 use rust_decimal::Decimal;
 
@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 pub struct BarBuilder {
     interval: Duration,
     current: Option<PartialBar>,
-    last_time: Option<DateTime<Utc>>,
+    last_time: Option<Timestamp>,
 }
 
 impl BarBuilder {
@@ -30,14 +30,20 @@ impl BarBuilder {
         &mut self,
         price: Decimal,
         size: u64,
-        time: DateTime<Utc>,
+        time: Timestamp,
     ) -> Result<Vec<Bar>, BarBuilderError> {
         if self.last_time.is_some_and(|last| time < last) {
             return Err(BarBuilderError::OutOfOrder(time));
         }
 
-        let interval = TimeDelta::from_std(self.interval)?;
-        let bucket = time.duration_trunc(interval)?;
+        if self.interval.is_zero() || self.interval.as_nanos() > i64::MAX as u128 {
+            return Err(BarBuilderError::Interval(self.interval));
+        }
+
+        let nanos = time.as_nanosecond();
+        let bucket =
+            Timestamp::from_nanosecond(nanos - nanos.rem_euclid(self.interval.as_nanos() as i128))
+                .map_err(|error| BarBuilderError::Rounding(error.to_string()))?;
         self.last_time = Some(time);
 
         Ok(match &mut self.current {
@@ -65,7 +71,7 @@ impl BarBuilder {
                         partial.trade_count,
                     );
                     let close = bar.close();
-                    let mut next_time = bar.opened_at() + interval;
+                    let mut next_time = bar.opened_at() + self.interval;
                     bars.push(bar);
 
                     while next_time < bucket {
@@ -79,7 +85,7 @@ impl BarBuilder {
                             0,
                             0,
                         ));
-                        next_time += interval;
+                        next_time += self.interval;
                     }
                 }
 
@@ -92,7 +98,7 @@ impl BarBuilder {
 }
 
 struct PartialBar {
-    opened_at: DateTime<Utc>,
+    opened_at: Timestamp,
     open: Decimal,
     high: Decimal,
     low: Decimal,
@@ -102,7 +108,7 @@ struct PartialBar {
 }
 
 impl PartialBar {
-    const fn new(opened_at: DateTime<Utc>, price: Decimal, size: u64) -> Self {
+    const fn new(opened_at: Timestamp, price: Decimal, size: u64) -> Self {
         Self {
             opened_at,
             open: price,
@@ -118,10 +124,11 @@ impl PartialBar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{RoundingError, TimeZone};
+    use jiff::{civil::datetime, tz::Offset};
 
-    fn time(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, minute, second)
+    fn time(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> Timestamp {
+        Offset::UTC
+            .to_timestamp(datetime(year, month, day, hour, minute, second, 0))
             .unwrap()
     }
 
@@ -322,12 +329,38 @@ mod tests {
         }
 
         #[test]
+        fn round_down_before_epoch() {
+            let mut builder = BarBuilder::new(Duration::from_millis(250));
+
+            builder
+                .update(price(100), 1, Timestamp::constant(0, -1))
+                .unwrap();
+
+            let bars = builder
+                .update(price(110), 1, Timestamp::UNIX_EPOCH)
+                .unwrap();
+
+            assert_eq!(bars.len(), 1);
+            assert_eq!(bars[0].opened_at(), Timestamp::constant(0, -250_000_000));
+        }
+
+        #[test]
+        fn reject_bucket_before_minimum() {
+            assert!(matches!(
+                BarBuilder::new(Duration::from_hours(24))
+                    .update(price(100), 1, Timestamp::MIN)
+                    .unwrap_err(),
+                BarBuilderError::Rounding(_),
+            ));
+        }
+
+        #[test]
         fn reject_zero_interval() {
             assert_eq!(
                 BarBuilder::new(Duration::ZERO)
                     .update(price(100), 1, time(2026, 5, 21, 14, 37, 0))
                     .unwrap_err(),
-                BarBuilderError::Rounding(RoundingError::DurationExceedsLimit),
+                BarBuilderError::Interval(Duration::ZERO),
             );
         }
 
@@ -377,7 +410,7 @@ mod tests {
             assert_eq!(bars[0].trade_count(), 1);
 
             for (index, bar) in bars.iter().enumerate().take(3 + 1).skip(1) {
-                assert_eq!(bar.opened_at(), time(2026, 5, 19 + index as u32, 0, 0, 0));
+                assert_eq!(bar.opened_at(), time(2026, 5, 19 + index as i8, 0, 0, 0));
                 assert_eq!(bar.open(), price(100));
                 assert_eq!(bar.high(), price(100));
                 assert_eq!(bar.low(), price(100));

@@ -3,5 +3,5 @@ all-features = true
 
 [advisories]
 ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono has no patched version, and both the workspace and Turso depend on it." },
+  { id = "RUSTSEC-2026-0543", reason = "Turso still depends on chrono." },
 ]

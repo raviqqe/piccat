@@ -4,7 +4,7 @@ use super::ChatStore;
 use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{
     Timer,
     store::{
@@ -130,7 +130,7 @@ impl ChatStore for TursoChatStore {
     async fn messages_since(
         &self,
         group_id: Uuid,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<ChatMessage>, StoreError> {
         let mut rows = self

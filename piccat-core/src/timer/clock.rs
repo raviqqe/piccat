@@ -1,7 +1,7 @@
 use super::Timer;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use tokio::time::sleep;
 
 /// A timer by the system clock.
@@ -16,8 +16,8 @@ impl ClockTimer {
 
 #[async_trait]
 impl Timer for ClockTimer {
-    async fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    async fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 
     async fn sleep(&self, duration: Duration) {

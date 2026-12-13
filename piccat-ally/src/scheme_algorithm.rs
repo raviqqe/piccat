@@ -3,6 +3,7 @@
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
 use core::cell::RefCell;
+use jiff::Timestamp;
 use piccat_core::Bar;
 use rust_decimal::Decimal;
 use stak::{engine::Engine, module::UniversalModule};
@@ -123,7 +124,7 @@ impl TryFrom<&Bar> for SchemeBar {
 
     fn try_from(bar: &Bar) -> Result<Self, Self::Error> {
         Ok(Self {
-            opened_at: bar.opened_at().timestamp(),
+            opened_at: unix_seconds(bar.opened_at()),
             open: bar.open().try_into()?,
             high: bar.high().try_into()?,
             low: bar.low().try_into()?,
@@ -132,6 +133,10 @@ impl TryFrom<&Bar> for SchemeBar {
             trade_count: bar.trade_count(),
         })
     }
+}
+
+fn unix_seconds(time: Timestamp) -> i64 {
+    time.as_second() - i64::from(time.subsec_nanosecond() < 0)
 }
 
 fn bar_field<'a, T: Default + 'a>(
@@ -157,7 +162,6 @@ fn bar_field<'a, T: Default + 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use core::time::Duration;
     use piccat_core::Position;
     use pretty_assertions::assert_eq;
@@ -180,7 +184,7 @@ mod tests {
             vec![
                 Bar::new(
                     Duration::from_mins(1),
-                    Utc.with_ymd_and_hms(2026, 10, 15, 14, 30, 0).unwrap(),
+                    "2026-10-15T14:30:00Z".parse().unwrap(),
                     Decimal::new(10025, 2),
                     Decimal::new(10150, 2),
                     Decimal::new(9975, 2),
@@ -190,7 +194,7 @@ mod tests {
                 ),
                 Bar::new(
                     Duration::from_mins(1),
-                    Utc.with_ymd_and_hms(2026, 10, 15, 14, 31, 0).unwrap(),
+                    "2026-10-15T14:31:00Z".parse().unwrap(),
                     Decimal::new(10100, 2),
                     Decimal::new(10200, 2),
                     Decimal::new(10050, 2),
@@ -240,6 +244,14 @@ mod tests {
                 "5000",
             ],
         );
+    }
+
+    #[test]
+    fn round_down_to_whole_seconds() {
+        assert_eq!(unix_seconds(Timestamp::new(-1, -1).unwrap()), -2);
+        assert_eq!(unix_seconds(Timestamp::new(-1, 0).unwrap()), -1);
+        assert_eq!(unix_seconds(Timestamp::new(0, -1).unwrap()), -1);
+        assert_eq!(unix_seconds(Timestamp::new(0, 1).unwrap()), 0);
     }
 
     #[test]

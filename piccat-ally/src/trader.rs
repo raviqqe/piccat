@@ -5,8 +5,8 @@ mod config;
 pub use self::config::TraderConfig;
 use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, Error, TargetPosition};
 use alloc::sync::Arc;
-use chrono::{DateTime, TimeDelta, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Gauge, Histogram, Meter},
@@ -53,20 +53,20 @@ impl Metrics {
 #[derive(Clone, Copy, Debug)]
 struct PendingOrder {
     id: Uuid,
-    submitted_at: DateTime<Utc>,
+    submitted_at: Timestamp,
     cancellation: Option<Cancellation>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Cancellation {
-    requested_at: DateTime<Utc>,
+    requested_at: Timestamp,
     failed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct SubmissionFailure {
     count: u32,
-    failed_at: DateTime<Utc>,
+    failed_at: Timestamp,
 }
 
 /// A trader that trades a security with an algorithm.
@@ -81,7 +81,7 @@ pub struct Trader {
     contract: Contract,
     config: TraderConfig,
     metrics: Metrics,
-    bar_time: Option<DateTime<Utc>>,
+    bar_time: Option<Timestamp>,
     pending_order: Option<PendingOrder>,
     submission_failure: Option<SubmissionFailure>,
 }
@@ -244,7 +244,7 @@ impl Trader {
         )
     }
 
-    async fn update_pending_order(&mut self, now: DateTime<Utc>) -> Result<(), Error> {
+    async fn update_pending_order(&mut self, now: Timestamp) -> Result<(), Error> {
         let Some(order) = self.pending_order else {
             return Ok(());
         };
@@ -293,7 +293,7 @@ impl Trader {
         Ok(())
     }
 
-    async fn cancel_order(&mut self, order: PendingOrder, requested_at: DateTime<Utc>) {
+    async fn cancel_order(&mut self, order: PendingOrder, requested_at: Timestamp) {
         self.pending_order = Some(PendingOrder {
             cancellation: Some(Cancellation {
                 requested_at,
@@ -314,7 +314,7 @@ impl Trader {
         });
     }
 
-    fn is_cooling_down(&self, now: DateTime<Utc>) -> bool {
+    fn is_cooling_down(&self, now: Timestamp) -> bool {
         let Some(failure) = self.submission_failure else {
             return false;
         };
@@ -335,7 +335,7 @@ impl Trader {
         true
     }
 
-    fn fail_submission(&mut self, time: DateTime<Utc>) {
+    fn fail_submission(&mut self, time: Timestamp) {
         self.submission_failure = Some(SubmissionFailure {
             count: self
                 .submission_failure
@@ -459,20 +459,19 @@ impl Trader {
         Ok(())
     }
 
-    fn look_back(&self, time: DateTime<Utc>) -> Result<DateTime<Utc>, Error> {
+    fn look_back(&self, time: Timestamp) -> Result<Timestamp, Error> {
         self.config
             .bar_interval()
             .checked_mul(self.config.bar_count().get() - 1)
-            .and_then(|duration| TimeDelta::from_std(duration).ok())
-            .and_then(|duration| time.checked_sub_signed(duration))
+            .and_then(|duration| time.checked_sub(duration).ok())
             .ok_or(Error::LookBackOverflow)
     }
 }
 
-fn has_elapsed(duration: Duration, start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    (now - start)
-        .to_std()
-        .is_ok_and(|elapsed| elapsed >= duration)
+fn has_elapsed(duration: Duration, start: Timestamp, now: Timestamp) -> bool {
+    start
+        .checked_add(duration)
+        .is_ok_and(|deadline| now >= deadline)
 }
 
 #[cfg(test)]
@@ -483,7 +482,6 @@ mod tests {
         test::{bar, carry_forward_bar},
     };
     use alloc::collections::BTreeMap;
-    use chrono::TimeZone;
     use core::num::NonZeroU32;
     use piccat::StubBrokerClient;
     use piccat_core::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
@@ -575,7 +573,7 @@ mod tests {
             OrderType::Market,
             quantity,
             TimeInForce::Day,
-            Utc::now(),
+            Timestamp::now(),
         )
     }
 
@@ -601,8 +599,8 @@ mod tests {
         default_stub().with_bars(AAPL_ID, vec![bar(minute, Decimal::new(100, 0))])
     }
 
-    fn time(seconds: u64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 15, 15, 0, 0).unwrap() + Duration::from_secs(seconds)
+    fn time(seconds: u64) -> Timestamp {
+        "2026-10-15T15:00:00Z".parse::<Timestamp>().unwrap() + Duration::from_secs(seconds)
     }
 
     fn test_config(bar_count: u32, risk_limit: RiskLimit) -> TraderConfig {
@@ -643,6 +641,27 @@ mod tests {
             config,
             &opentelemetry::global::meter("piccat-ally"),
         )
+    }
+
+    mod has_elapsed {
+        use super::*;
+
+        #[test]
+        fn reach_deadline_at_maximum_timestamp() {
+            let duration = Duration::from_nanos(1);
+
+            assert!(has_elapsed(
+                duration,
+                Timestamp::MAX - duration,
+                Timestamp::MAX
+            ));
+            assert!(!has_elapsed(duration, Timestamp::MAX, Timestamp::MAX));
+        }
+
+        #[test]
+        fn handle_clock_going_backwards() {
+            assert!(!has_elapsed(Duration::ZERO, time(1), time(0)));
+        }
     }
 
     mod input {
@@ -694,6 +713,16 @@ mod tests {
                     Decimal::new(10_000, 0),
                 )],
             );
+        }
+
+        #[test]
+        fn reject_look_back_before_minimum_timestamp() {
+            let trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
+
+            assert!(matches!(
+                trader.look_back(Timestamp::MIN),
+                Err(Error::LookBackOverflow)
+            ));
         }
 
         #[tokio::test]

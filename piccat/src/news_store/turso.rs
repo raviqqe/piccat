@@ -3,7 +3,7 @@
 use super::NewsStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{
     ContractId, NewsArticle, Timer,
     store::{
@@ -69,7 +69,7 @@ impl NewsStore for TursoNewsStore {
         self.insert(Some(contract_id), article).await
     }
 
-    async fn latest(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, StoreError> {
+    async fn latest(&self, since: Timestamp) -> Result<Vec<NewsArticle>, StoreError> {
         let mut rows = self
             .database
             .connect()?
@@ -94,7 +94,7 @@ impl NewsStore for TursoNewsStore {
     async fn latest_for_contract(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, StoreError> {
         let mut rows = self
             .database

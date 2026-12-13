@@ -1,19 +1,19 @@
 use super::Timer;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use tokio::sync::Mutex;
 
 /// A stub timer.
 #[derive(Debug)]
 pub struct StubTimer {
-    times: Mutex<Vec<DateTime<Utc>>>,
+    times: Mutex<Vec<Timestamp>>,
     sleep_durations: Mutex<Vec<Duration>>,
 }
 
 impl StubTimer {
     /// Creates a stub timer.
-    pub fn new(times: Vec<DateTime<Utc>>) -> Self {
+    pub fn new(times: Vec<Timestamp>) -> Self {
         Self {
             times: Mutex::new(times),
             sleep_durations: Mutex::new(vec![]),
@@ -28,11 +28,11 @@ impl StubTimer {
 
 #[async_trait]
 impl Timer for StubTimer {
-    async fn now(&self) -> DateTime<Utc> {
+    async fn now(&self) -> Timestamp {
         let mut times = self.times.lock().await;
 
         if times.is_empty() {
-            Utc::now()
+            Timestamp::now()
         } else {
             times.remove(0)
         }

@@ -59,7 +59,7 @@ impl TotalValueCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use piccat::StubBrokerClient;
     use piccat_core::{Contract, ContractId, MarketData, Position};
 
@@ -93,8 +93,8 @@ mod tests {
         let stub = Arc::new(
             StubBrokerClient::new()
                 .with_contracts(vec![aapl_contract(), toyota_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
-                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Utc::now())),
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
+                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Timestamp::now())),
         );
         let requests = stub.subscribe_market_data_requests();
         let calculator = TotalValueCalculator::new(stub);
@@ -118,7 +118,7 @@ mod tests {
         let calculator = TotalValueCalculator::new(Arc::new(
             StubBrokerClient::new()
                 .with_contracts(vec![aapl_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now())),
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now())),
         ));
 
         assert_eq!(
@@ -147,7 +147,8 @@ mod tests {
                 .with_contracts(vec![aapl_contract()])
                 .with_market_data(
                     AAPL_ID,
-                    MarketData::new(AAPL_ID, Utc::now()).with_last(Some(Decimal::new(20000, 2))),
+                    MarketData::new(AAPL_ID, Timestamp::now())
+                        .with_last(Some(Decimal::new(20000, 2))),
                 ),
         ));
 
@@ -200,8 +201,8 @@ mod tests {
         let calculator = TotalValueCalculator::new(Arc::new(
             StubBrokerClient::new()
                 .with_contracts(vec![aapl_contract(), toyota_contract()])
-                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Utc::now()))
-                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Utc::now())),
+                .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
+                .with_market_data(TOYOTA_ID, MarketData::new(TOYOTA_ID, Timestamp::now())),
         ));
 
         assert_eq!(

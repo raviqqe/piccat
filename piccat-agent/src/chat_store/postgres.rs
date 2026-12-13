@@ -4,8 +4,8 @@ use super::ChatStore;
 use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{Timer, store::StoreError};
 use tracing::debug;
 use uuid::Uuid;
@@ -135,7 +135,7 @@ impl ChatStore for PostgresChatStore {
     async fn messages_since(
         &self,
         group_id: Uuid,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<ChatMessage>, StoreError> {
         debug!(%group_id, %since, limit, "listing chat messages since time");

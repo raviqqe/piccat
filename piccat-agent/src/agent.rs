@@ -92,7 +92,7 @@ mod tests {
         tool_executor::ToolExecutorConfig,
     };
     use alloc::collections::{BTreeMap, BTreeSet};
-    use chrono::Utc;
+    use jiff::Timestamp;
     use piccat::{BrokerClient, StubBrokerClient};
     use piccat_core::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
@@ -114,11 +114,11 @@ mod tests {
     }
 
     fn aapl_market_data(close: Decimal) -> MarketData {
-        MarketData::new(AAPL_ID, Utc::now()).with_close(Some(close))
+        MarketData::new(AAPL_ID, Timestamp::now()).with_close(Some(close))
     }
 
     fn msft_market_data(close: Decimal) -> MarketData {
-        MarketData::new(MSFT_ID, Utc::now()).with_close(Some(close))
+        MarketData::new(MSFT_ID, Timestamp::now()).with_close(Some(close))
     }
 
     fn usd_cash(amount: Decimal) -> BTreeMap<Currency, Decimal> {
@@ -153,7 +153,7 @@ mod tests {
             order_type,
             quantity,
             TimeInForce::FillOrKill,
-            Utc::now(),
+            Timestamp::now(),
         )
     }
 

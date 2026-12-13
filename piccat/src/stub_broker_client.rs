@@ -6,8 +6,8 @@ use alloc::{
     sync::Arc,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
@@ -296,7 +296,7 @@ impl BrokerClient for StubBrokerClient {
         }
     }
 
-    async fn news_articles(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError> {
+    async fn news_articles(&self, since: Timestamp) -> Result<Vec<NewsArticle>, ClientError> {
         Ok(self
             .news_articles
             .iter()
@@ -322,7 +322,7 @@ impl BrokerClient for StubBrokerClient {
     async fn contract_news_articles(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, ClientError> {
         if !self.subscribed_news_contract_ids.contains(&contract_id) {
             return Err(ClientError::Status(Status::not_found(format!(
@@ -356,7 +356,7 @@ impl BrokerClient for StubBrokerClient {
     async fn market_data_history(
         &self,
         contract_id: ContractId,
-        _since: DateTime<Utc>,
+        _since: Timestamp,
         _price_tick_types: &[TickType],
         _size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, ClientError> {
@@ -385,7 +385,7 @@ impl BrokerClient for StubBrokerClient {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, ClientError> {
         Ok(self
             .bars
@@ -408,7 +408,7 @@ impl BrokerClient for StubBrokerClient {
             .market_depth
             .get(&contract_id)
             .cloned()
-            .unwrap_or_else(|| MarketDepth::new(vec![], vec![], Utc::now())))
+            .unwrap_or_else(|| MarketDepth::new(vec![], vec![], Timestamp::now())))
     }
 
     async fn submit_order(
@@ -447,8 +447,8 @@ impl BrokerClient for StubBrokerClient {
 
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError> {
         Ok(self
             .order_results

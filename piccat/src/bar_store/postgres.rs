@@ -2,9 +2,9 @@
 
 use super::BarStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{Bar, ContractId, store::StoreError};
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
@@ -56,7 +56,7 @@ impl BarStore for PostgresBarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<Option<Bar>, StoreError> {
         let client = self.pool.get().await?;
 
@@ -86,7 +86,7 @@ impl BarStore for PostgresBarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, StoreError> {
         let client = self.pool.get().await?;
 
@@ -117,7 +117,7 @@ impl BarStore for PostgresBarStore {
 fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
     Ok(Bar::new(
         interval,
-        row.get::<_, DateTime<Utc>>("opened_at"),
+        row.try_get("opened_at")?,
         row.get::<_, Decimal>("open"),
         row.get::<_, Decimal>("high"),
         row.get::<_, Decimal>("low"),

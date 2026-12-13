@@ -73,7 +73,6 @@ mod tests {
         bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
         external_broker_client::ExternalBrokerClientError,
     };
-    use chrono::TimeZone;
     use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
 
@@ -130,9 +129,7 @@ mod tests {
     #[test]
     fn map_bar_builder_error_to_internal() {
         let status = Status::from(BrokerError::BarBuilder(BarBuilderError::OutOfOrder(
-            chrono::Utc
-                .with_ymd_and_hms(2026, 5, 21, 14, 37, 30)
-                .unwrap(),
+            "2026-05-21T14:37:30Z".parse().unwrap(),
         )));
 
         assert_eq!(status.code(), tonic::Code::Internal);

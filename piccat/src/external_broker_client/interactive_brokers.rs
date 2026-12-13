@@ -25,7 +25,6 @@ use alloc::{
     sync::Arc,
 };
 use async_trait::async_trait;
-use chrono::Utc;
 use core::{iter::once, pin::Pin, time::Duration};
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
@@ -42,6 +41,7 @@ use ibapi::{
     },
     subscriptions::{Subscription, SubscriptionItem},
 };
+use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
     OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
@@ -221,7 +221,7 @@ impl InteractiveBrokersExternalBrokerClient {
             };
         }
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut prices = vec![];
         let mut sizes = vec![];
 

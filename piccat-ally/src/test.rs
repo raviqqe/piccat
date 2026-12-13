@@ -1,5 +1,5 @@
-use chrono::{TimeZone, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::Bar;
 use rust_decimal::Decimal;
 
@@ -14,7 +14,7 @@ pub fn carry_forward_bar(minute: u64, close: Decimal) -> Bar {
 fn create_bar(minute: u64, close: Decimal, volume: u64, trade_count: u32) -> Bar {
     Bar::new(
         Duration::from_mins(1),
-        Utc.with_ymd_and_hms(2026, 10, 15, 14, 0, 0).unwrap() + Duration::from_mins(minute),
+        "2026-10-15T14:00:00Z".parse::<Timestamp>().unwrap() + Duration::from_mins(minute),
         close,
         close,
         close,

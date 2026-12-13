@@ -17,13 +17,10 @@ workflows:
         - 'lycheeverse/lychee-action@v2.9.0'
         - 'pnpm/action-setup@v6.1.1'
         - 'quarylabs/install-sqruff-cli-action@main'
-        - 'streetsidesoftware/cspell-action@v9.3.0'
+        - 'streetsidesoftware/cspell-action@v10.0.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'docker/build-push-action@v7.4.0'
-        - 'docker/login-action@v4.8.0'
-        - 'docker/metadata-action@v6.2.0'
         - 'homebrew/actions@2026.12.07.1'
         - 'raviqqe/goreleaser-action@v1.0.2'
         - 'rust-lang/crates-io-auth-action@v1.0.6'
@@ -110,21 +107,6 @@ dependencies:
         commit: 'sha1-a47c93e0b1648d5651a065437926377d060baa99'
         owner_id: 54191850
         repo_id: 348845583
-    'docker/build-push-action@v7.4.0':
-        ref: 'v7.4.0'
-        commit: 'sha1-c3c9e263c25d99ce0380d002d59b67737d91b0dc'
-        owner_id: 5429470
-        repo_id: 241092383
-    'docker/login-action@v4.8.0':
-        ref: 'v4.8.0'
-        commit: 'sha1-8aa5831fb8d48d8f76594c7ddde61ae58019f550'
-        owner_id: 5429470
-        repo_id: 287743349
-    'docker/metadata-action@v6.2.0':
-        ref: 'v6.2.0'
-        commit: 'sha1-dc802804100637a589fabce1cb79ff13a1411302'
-        owner_id: 5429470
-        repo_id: 306769011
     'embarkstudios/cargo-deny-action@v2.1.5':
         ref: 'v2.1.5'
         commit: 'sha1-bb119f768ea239e765aeaef5769558d4f21213aa'
@@ -180,9 +162,9 @@ dependencies:
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
         owner_id: 5430905
         repo_id: 1008931044
-    'streetsidesoftware/cspell-action@v9.3.0':
-        ref: 'v9.3.0'
-        commit: 'sha1-6775881c37fa4d293f36b318316d59d03c839b39'
+    'streetsidesoftware/cspell-action@v10.0.0':
+        ref: 'v10.0.0'
+        commit: 'sha1-8b9cb07fd664a567beafb195df6be8dd0e0aa510'
         owner_id: 50543896
         repo_id: 243818802
     'swatinem/rust-cache@v2.9.3':

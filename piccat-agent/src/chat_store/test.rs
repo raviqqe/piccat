@@ -1,6 +1,7 @@
 macro_rules! chat_store_tests {
     ($create_store:expr) => {
         use crate::ChatStore;
+        use core::time::Duration;
         use uuid::Uuid;
 
         #[tokio::test]
@@ -215,11 +216,7 @@ macro_rules! chat_store_tests {
 
             assert!(
                 store
-                    .messages_since(
-                        group_id,
-                        message.created_at() + chrono::Duration::seconds(1),
-                        10,
-                    )
+                    .messages_since(group_id, message.created_at() + Duration::from_secs(1), 10)
                     .await
                     .unwrap()
                     .is_empty()

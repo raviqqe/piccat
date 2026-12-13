@@ -4,7 +4,7 @@ mod value;
 
 pub use self::value::OrderValue;
 use crate::{ContractId, OrderSide, OrderType, TimeInForce};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -19,7 +19,7 @@ pub struct Order {
     r#type: OrderType,
     quantity: Decimal,
     time_in_force: TimeInForce,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 impl Order {
@@ -31,7 +31,7 @@ impl Order {
         r#type: OrderType,
         quantity: Decimal,
         time_in_force: TimeInForce,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
     ) -> Self {
         Self {
             id,
@@ -75,7 +75,7 @@ impl Order {
     }
 
     /// Returns a timestamp.
-    pub const fn created_at(&self) -> DateTime<Utc> {
+    pub const fn created_at(&self) -> Timestamp {
         self.created_at
     }
 }
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn restore() {
         let id = Uuid::now_v7();
-        let created_at = Utc::now();
+        let created_at = Timestamp::now();
         let order = Order::restore(
             id,
             ContractId::new(0),
@@ -116,7 +116,7 @@ mod tests {
             },
             Decimal::new(10, 0),
             TimeInForce::Day,
-            Utc::now(),
+            Timestamp::now(),
         );
         let json = serde_json::to_string(&order).unwrap();
         let deserialized: Order = serde_json::from_str(&json).unwrap();

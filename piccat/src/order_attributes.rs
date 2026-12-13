@@ -14,7 +14,7 @@ pub fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [K
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use piccat_core::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
 
@@ -34,7 +34,7 @@ mod tests {
             OrderType::Market,
             Decimal::new(1, 0),
             TimeInForce::Day,
-            Utc::now(),
+            Timestamp::now(),
         );
 
         assert_eq!(

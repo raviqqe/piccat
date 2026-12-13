@@ -12,8 +12,8 @@ use crate::{
     subscription_store::SubscriptionStore,
 };
 use alloc::sync::Arc;
-use chrono::{DateTime, Utc};
 use futures::StreamExt;
+use jiff::Timestamp;
 use piccat_core::{
     Contract, ContractId, MarketDepth, MarketDepthEvent, Timer, TransientJobProcessor,
 };
@@ -132,7 +132,7 @@ impl MarketDepthProvider {
     async fn start_subscription(
         &self,
         subscription: &Subscription,
-        time: DateTime<Utc>,
+        time: Timestamp,
     ) -> Result<(), MarketDepthError> {
         let contract_id = subscription.contract_id();
 
@@ -243,6 +243,7 @@ mod tests {
     use crate::{
         TursoContractStore, TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
+        test::sample_time,
     };
     use core::time::Duration;
     use piccat_core::{
@@ -252,12 +253,6 @@ mod tests {
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::timeout};
     use turso::Database;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     fn sample_contract() -> Contract {
         Contract::restore(
@@ -878,7 +873,7 @@ mod tests {
         #[tokio::test]
         async fn rebuild_book_after_reset() {
             let time = sample_time();
-            let later = time + chrono::Duration::seconds(1);
+            let later = time + Duration::from_secs(1);
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
@@ -1278,7 +1273,7 @@ mod tests {
                     .create(&Subscription::new(
                         id,
                         SubscriptionKind::MarketDepth,
-                        sample_time() + chrono::Duration::hours(hours),
+                        sample_time() + Duration::from_hours(hours),
                     ))
                     .await
                     .unwrap();

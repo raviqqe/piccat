@@ -16,9 +16,9 @@ use crate::{
     subscription_store::SubscriptionStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
-use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::StreamExt;
+use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
@@ -320,7 +320,7 @@ impl MarketDataProvider {
     pub async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         price_tick_types: &[TickType],
         size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, MarketDataError> {
@@ -370,7 +370,7 @@ impl MarketDataProvider {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, MarketDataError> {
         Ok(self
             .bar_store
@@ -388,7 +388,7 @@ impl MarketDataProvider {
     async fn subscription(
         &self,
         contract_id: ContractId,
-    ) -> Result<Option<DateTime<Utc>>, MarketDataError> {
+    ) -> Result<Option<Timestamp>, MarketDataError> {
         match self
             .subscriptions
             .read_async(&contract_id, |_, subscription| {
@@ -459,18 +459,15 @@ mod tests {
     use crate::{
         TursoBarStore, TursoContractStore, TursoPriceTickStore, TursoSizeTickStore,
         TursoSubscriptionStore, external_broker_client::StubExternalBrokerClient,
-        store::turso::create_test_database,
+        store::turso::create_test_database, test::sample_time,
     };
-    use chrono::SubsecRound;
     use piccat_core::{ClockTimer, ContractValue, Currency};
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
     use turso::Database;
 
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
+    fn current_second() -> Timestamp {
+        Timestamp::from_second(Timestamp::now().as_second()).unwrap()
     }
 
     fn sample_contract() -> Contract {
@@ -482,7 +479,7 @@ mod tests {
         )
     }
 
-    fn sample_price_ticks(time: DateTime<Utc>) -> Vec<Tick<Decimal>> {
+    fn sample_price_ticks(time: Timestamp) -> Vec<Tick<Decimal>> {
         vec![
             Tick::new(TickType::Open, Decimal::new(14900, 2), time),
             Tick::new(TickType::High, Decimal::new(15200, 2), time),
@@ -491,14 +488,14 @@ mod tests {
         ]
     }
 
-    fn sample_size_ticks(time: DateTime<Utc>) -> Vec<Tick<u64>> {
+    fn sample_size_ticks(time: Timestamp) -> Vec<Tick<u64>> {
         vec![
             Tick::new(TickType::Volume, 1_000_000u64, time),
             Tick::new(TickType::Last, 100u64, time),
         ]
     }
 
-    fn sample_bar(interval: Duration, opened_at: DateTime<Utc>) -> Bar {
+    fn sample_bar(interval: Duration, opened_at: Timestamp) -> Bar {
         Bar::new(
             interval,
             opened_at,
@@ -632,7 +629,7 @@ mod tests {
     async fn populate_ticks(
         price_tick_store: &TursoPriceTickStore,
         size_tick_store: &TursoSizeTickStore,
-        time: DateTime<Utc>,
+        time: Timestamp,
     ) {
         price_tick_store
             .create(sample_contract().id(), &sample_price_ticks(time))
@@ -653,7 +650,7 @@ mod tests {
             .subscribe(&[sample_contract().id()].into())
             .await
             .unwrap();
-        populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+        populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
         let data = provider.data(sample_contract().id()).await.unwrap();
 
@@ -685,12 +682,12 @@ mod tests {
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
 
         // Subscription times are persisted at whole-second precision on Turso.
-        let before = Utc::now().trunc_subsecs(0);
+        let before = current_second();
         provider
             .subscribe(&[sample_contract().id()].into())
             .await
             .unwrap();
-        let after = Utc::now();
+        let after = Timestamp::now();
 
         let data = provider.data(sample_contract().id()).await.unwrap();
 
@@ -761,7 +758,7 @@ mod tests {
                 provider
                     .history(
                         sample_contract().id(),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                         &[TickType::Last],
                         &[TickType::Volume],
                     )
@@ -925,7 +922,7 @@ mod tests {
 
             assert_eq!(
                 price_tick_store
-                    .latest(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .latest(sample_contract().id(), Timestamp::MIN)
                     .await
                     .unwrap()
                     .len(),
@@ -933,7 +930,7 @@ mod tests {
             );
             assert_eq!(
                 size_tick_store
-                    .latest(sample_contract().id(), DateTime::<Utc>::MIN_UTC)
+                    .latest(sample_contract().id(), Timestamp::MIN)
                     .await
                     .unwrap()
                     .len(),
@@ -1055,12 +1052,12 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
                 .history(
                     sample_contract().id(),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
                 )
@@ -1070,11 +1067,11 @@ mod tests {
             assert_eq!(history.contract_id(), sample_contract().id());
             assert_eq!(
                 history.price_ticks().len(),
-                sample_price_ticks(Utc::now()).len(),
+                sample_price_ticks(Timestamp::now()).len(),
             );
             assert_eq!(
                 history.size_ticks().len(),
-                sample_size_ticks(Utc::now()).len(),
+                sample_size_ticks(Timestamp::now()).len(),
             );
         }
 
@@ -1086,7 +1083,7 @@ mod tests {
                 provider
                     .history(
                         sample_contract().id(),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                         ALL_PRICE_TICK_TYPES,
                         ALL_SIZE_TICK_TYPES,
                     )
@@ -1111,7 +1108,7 @@ mod tests {
             let history = provider
                 .history(
                     sample_contract().id(),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
                 )
@@ -1131,12 +1128,12 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
                 .history(
                     sample_contract().id(),
-                    Utc::now() + chrono::Duration::days(1),
+                    Timestamp::now() + Duration::from_hours(24),
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
                 )
@@ -1156,12 +1153,12 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
                 .history(
                     sample_contract().id(),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                     &[TickType::Close],
                     &[],
                 )
@@ -1182,12 +1179,12 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
                 .history(
                     sample_contract().id(),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                     &[],
                     &[TickType::Volume],
                 )
@@ -1208,12 +1205,12 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let only_size = provider
                 .history(
                     sample_contract().id(),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                     &[],
                     &[TickType::Last],
                 )
@@ -1238,10 +1235,10 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            populate_ticks(&price_tick_store, &size_tick_store, Utc::now()).await;
+            populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
-                .history(sample_contract().id(), DateTime::<Utc>::MIN_UTC, &[], &[])
+                .history(sample_contract().id(), Timestamp::MIN, &[], &[])
                 .await
                 .unwrap();
 
@@ -1260,16 +1257,16 @@ mod tests {
                 vec![],
             )
             .await;
-            let time = Utc::now().trunc_subsecs(0);
+            let time = current_second();
 
             provider
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
-                sample_bar(Duration::from_hours(1), time + chrono::Duration::minutes(3)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
+                sample_bar(Duration::from_hours(1), time + Duration::from_mins(3)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1284,7 +1281,7 @@ mod tests {
                     .unwrap(),
                 Some(sample_bar(
                     Duration::from_mins(1),
-                    time + chrono::Duration::minutes(2),
+                    time + Duration::from_mins(2),
                 )),
             );
         }
@@ -1369,16 +1366,16 @@ mod tests {
                 vec![],
             )
             .await;
-            let time = Utc::now().trunc_subsecs(0);
+            let time = current_second();
 
             provider
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
-                sample_bar(Duration::from_hours(1), time + chrono::Duration::minutes(1)),
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                sample_bar(Duration::from_hours(1), time + Duration::from_mins(1)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1391,13 +1388,13 @@ mod tests {
                     .bars(
                         sample_contract().id(),
                         Duration::from_mins(1),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                     )
                     .await
                     .unwrap(),
                 [
-                    sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
-                    sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
+                    sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                    sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
                 ],
             );
         }
@@ -1427,7 +1424,7 @@ mod tests {
                     .bars(
                         sample_contract().id(),
                         Duration::from_mins(1),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                     )
                     .await
                     .unwrap(),
@@ -1442,15 +1439,15 @@ mod tests {
                 vec![],
             )
             .await;
-            let time = Utc::now().trunc_subsecs(0);
+            let time = current_second();
 
             provider
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
             for bar in [
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(1)),
-                sample_bar(Duration::from_mins(1), time + chrono::Duration::minutes(2)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
             ] {
                 bar_store
                     .create(sample_contract().id(), &bar)
@@ -1463,13 +1460,13 @@ mod tests {
                     .bars(
                         sample_contract().id(),
                         Duration::from_mins(1),
-                        time + chrono::Duration::minutes(2),
+                        time + Duration::from_mins(2),
                     )
                     .await
                     .unwrap(),
                 [sample_bar(
                     Duration::from_mins(1),
-                    time + chrono::Duration::minutes(2),
+                    time + Duration::from_mins(2),
                 )],
             );
         }
@@ -1487,7 +1484,7 @@ mod tests {
                     .bars(
                         sample_contract().id(),
                         Duration::from_mins(1),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                     )
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
@@ -1541,18 +1538,12 @@ mod tests {
 
         let id = sample_contract().id();
 
-        let price_ticks = price_store
-            .latest(id, DateTime::<Utc>::MIN_UTC)
-            .await
-            .unwrap();
+        let price_ticks = price_store.latest(id, Timestamp::MIN).await.unwrap();
 
         assert_eq!(price_ticks.len(), 1);
         assert_eq!(price_ticks[0].r#type(), TickType::Close);
 
-        let size_ticks = size_store
-            .latest(id, DateTime::<Utc>::MIN_UTC)
-            .await
-            .unwrap();
+        let size_ticks = size_store.latest(id, Timestamp::MIN).await.unwrap();
 
         assert_eq!(size_ticks.len(), 1);
         assert_eq!(size_ticks[0].r#type(), TickType::Volume);
@@ -2058,23 +2049,19 @@ mod tests {
     mod bar_persistence {
         use super::*;
 
-        fn last_tick(price: i64, time: DateTime<Utc>) -> Tick<Decimal> {
+        fn last_tick(price: i64, time: Timestamp) -> Tick<Decimal> {
             Tick::new(TickType::Last, Decimal::new(price, 0), time)
         }
 
-        fn last_size(size: u64, time: DateTime<Utc>) -> Tick<u64> {
+        fn last_size(size: u64, time: Timestamp) -> Tick<u64> {
             Tick::new(TickType::Last, size, time)
         }
 
         #[tokio::test]
         async fn persist_bar_on_bucket_rollover() {
             let database = create_database_with_sample_contract().await;
-            let day_one = DateTime::parse_from_rfc3339("2026-05-19T14:30:00Z")
-                .unwrap()
-                .into();
-            let day_two = DateTime::parse_from_rfc3339("2026-05-20T14:30:00Z")
-                .unwrap()
-                .into();
+            let day_one = "2026-05-19T14:30:00Z".parse().unwrap();
+            let day_two = "2026-05-20T14:30:00Z".parse().unwrap();
             let (provider, bar_store) = create_provider_with_tick_sets(
                 database,
                 vec![TickSet::new(
@@ -2096,18 +2083,13 @@ mod tests {
                 .history(
                     sample_contract().id(),
                     Duration::from_hours(24),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                 )
                 .await
                 .unwrap();
 
             assert_eq!(bars.len(), 1);
-            assert_eq!(
-                bars[0].opened_at(),
-                DateTime::parse_from_rfc3339("2026-05-19T00:00:00Z")
-                    .unwrap()
-                    .to_utc(),
-            );
+            assert_eq!(bars[0].opened_at(), "2026-05-19T00:00:00Z".parse().unwrap());
             assert_eq!(bars[0].close(), Decimal::new(100, 0));
             assert_eq!(bars[0].volume(), 5);
             assert_eq!(bars[0].trade_count(), 1);
@@ -2116,12 +2098,8 @@ mod tests {
         #[tokio::test]
         async fn persist_carry_forward_bars_for_empty_buckets() {
             let database = create_database_with_sample_contract().await;
-            let day_one = DateTime::parse_from_rfc3339("2026-05-19T14:30:00Z")
-                .unwrap()
-                .into();
-            let day_four = DateTime::parse_from_rfc3339("2026-05-22T14:30:00Z")
-                .unwrap()
-                .into();
+            let day_one = "2026-05-19T14:30:00Z".parse().unwrap();
+            let day_four = "2026-05-22T14:30:00Z".parse().unwrap();
             let (provider, bar_store) = create_provider_with_tick_sets(
                 database,
                 vec![TickSet::new(
@@ -2143,7 +2121,7 @@ mod tests {
                 .history(
                     sample_contract().id(),
                     Duration::from_hours(24),
-                    DateTime::<Utc>::MIN_UTC,
+                    Timestamp::MIN,
                 )
                 .await
                 .unwrap();
@@ -2160,12 +2138,8 @@ mod tests {
         #[tokio::test]
         async fn persist_bars_for_every_interval() {
             let database = create_database_with_sample_contract().await;
-            let open = DateTime::parse_from_rfc3339("2026-05-21T15:59:00Z")
-                .unwrap()
-                .into();
-            let rollover = DateTime::parse_from_rfc3339("2026-05-21T16:01:00Z")
-                .unwrap()
-                .into();
+            let open = "2026-05-21T15:59:00Z".parse().unwrap();
+            let rollover = "2026-05-21T16:01:00Z".parse().unwrap();
             let (provider, bar_store) = create_provider_with_tick_sets(
                 database,
                 vec![TickSet::new(
@@ -2194,7 +2168,7 @@ mod tests {
             ] {
                 assert_eq!(
                     bar_store
-                        .history(sample_contract().id(), interval, DateTime::<Utc>::MIN_UTC)
+                        .history(sample_contract().id(), interval, Timestamp::MIN)
                         .await
                         .unwrap()
                         .len(),
@@ -2207,15 +2181,9 @@ mod tests {
         #[tokio::test]
         async fn reset_bar_states_on_resubscription() {
             let database = create_database_with_sample_contract().await;
-            let late = DateTime::parse_from_rfc3339("2026-05-21T15:05:00Z")
-                .unwrap()
-                .into();
-            let open = DateTime::parse_from_rfc3339("2026-05-21T14:59:00Z")
-                .unwrap()
-                .into();
-            let rollover = DateTime::parse_from_rfc3339("2026-05-21T15:01:00Z")
-                .unwrap()
-                .into();
+            let late = "2026-05-21T15:05:00Z".parse().unwrap();
+            let open = "2026-05-21T14:59:00Z".parse().unwrap();
+            let rollover = "2026-05-21T15:01:00Z".parse().unwrap();
             let client = Arc::new(
                 StubExternalBrokerClient::new(
                     Default::default(),
@@ -2272,7 +2240,7 @@ mod tests {
                     .history(
                         sample_contract().id(),
                         Duration::from_mins(1),
-                        DateTime::<Utc>::MIN_UTC,
+                        Timestamp::MIN,
                     )
                     .await
                     .unwrap()
@@ -2465,7 +2433,7 @@ mod tests {
                     .create(&Subscription::new(
                         id,
                         SubscriptionKind::MarketData,
-                        sample_time() + chrono::Duration::hours(hours),
+                        sample_time() + Duration::from_hours(hours),
                     ))
                     .await
                     .unwrap();
@@ -2563,7 +2531,7 @@ mod tests {
             );
             assert_eq!(
                 provider
-                    .history(sample_contract().id(), DateTime::<Utc>::MIN_UTC, &[], &[],)
+                    .history(sample_contract().id(), Timestamp::MIN, &[], &[])
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()

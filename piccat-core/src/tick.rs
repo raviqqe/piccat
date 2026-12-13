@@ -1,7 +1,7 @@
 //! A tick.
 
 use crate::TickType;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A tick.
@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 pub struct Tick<T> {
     r#type: TickType,
     value: T,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 impl<V: Copy> Tick<V> {
     /// Creates a tick.
-    pub const fn new(r#type: TickType, value: V, time: DateTime<Utc>) -> Self {
+    pub const fn new(r#type: TickType, value: V, time: Timestamp) -> Self {
         Self {
             r#type,
             value,
@@ -33,7 +33,7 @@ impl<V: Copy> Tick<V> {
     }
 
     /// Returns a tick time.
-    pub const fn time(&self) -> DateTime<Utc> {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 }
@@ -47,9 +47,7 @@ mod tests {
         Tick::new(
             TickType::Close,
             Decimal::new(15100, 2),
-            DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                .unwrap()
-                .into(),
+            "2025-01-15T16:00:00Z".parse().unwrap(),
         )
     }
 

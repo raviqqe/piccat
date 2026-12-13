@@ -10,9 +10,9 @@ otel = ["piccat-core/otel"]
 
 [dependencies]
 any-fn = "0.6.3"
-chrono = "0.4.45"
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 opentelemetry = "0.33.0"
 piccat = { path = "../piccat" }
 piccat-core = { path = "../piccat-core" }

@@ -1,12 +1,12 @@
 macro_rules! price_tick_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, price_tick_store::PriceTickStore};
-        use chrono::{DateTime, Utc};
+        use jiff::Timestamp;
         use piccat_core::{ContractValue, Currency, Tick, TickType};
         use rust_decimal::Decimal;
 
-        const fn time(seconds: i64) -> DateTime<Utc> {
-            DateTime::from_timestamp(seconds, 0).unwrap()
+        const fn time(seconds: i64) -> Timestamp {
+            Timestamp::constant(seconds, 0)
         }
 
         #[tokio::test]

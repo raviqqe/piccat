@@ -325,7 +325,7 @@ pub fn decode_completed_order_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
+    use crate::test::sample_time;
     use piccat_core::ContractId;
 
     mod order_side {
@@ -444,14 +444,14 @@ mod tests {
                 },
                 Decimal::new(10, 0),
                 TimeInForce::Day,
-                Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
+                sample_time(),
             )
         }
 
         #[test]
         fn round_trip() {
             let id = Uuid::now_v7();
-            let created_at = Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap();
+            let created_at = sample_time();
             let build = || {
                 Order::restore(
                     id,
@@ -633,7 +633,7 @@ mod tests {
                 OrderType::Market,
                 Decimal::new(10, 0),
                 TimeInForce::Day,
-                Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
+                sample_time(),
             )
         }
 

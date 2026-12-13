@@ -4,8 +4,8 @@ use super::MemoryStore;
 use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{Timer, store::StoreError};
 use tracing::debug;
 use uuid::Uuid;
@@ -64,7 +64,7 @@ impl MemoryStore for PostgresMemoryStore {
     async fn list(
         &self,
         agent: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<Memory>, StoreError> {
         debug!(agent, limit, "listing memories");

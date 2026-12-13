@@ -2,8 +2,8 @@
 
 use super::BarStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::{
     Bar, ContractId,
     store::{
@@ -55,7 +55,7 @@ impl BarStore for TursoBarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<Option<Bar>, StoreError> {
         let mut rows = self
             .database
@@ -86,7 +86,7 @@ impl BarStore for TursoBarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, StoreError> {
         let mut rows = self
             .database

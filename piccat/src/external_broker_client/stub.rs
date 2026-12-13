@@ -9,13 +9,13 @@ use crate::{
 };
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::{
     mem::take,
     pin::Pin,
     sync::atomic::{AtomicUsize, Ordering},
 };
 use futures::{Stream, StreamExt, stream};
+use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate,
     NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
@@ -126,7 +126,7 @@ impl StubExternalBrokerClient {
     }
 
     /// Queues a depth reset to be drained by the next subscription.
-    pub fn enqueue_depth_reset(mut self, time: DateTime<Utc>) -> Self {
+    pub fn enqueue_depth_reset(mut self, time: Timestamp) -> Self {
         self.depth_events
             .get_mut()
             .push(Ok(MarketDepthEvent::Reset(time)));

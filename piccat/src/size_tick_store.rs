@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresSizeTickStore;
 pub use self::turso::TursoSizeTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{ContractId, Tick, TickType, store::StoreError};
 
 /// A size tick store.
@@ -23,14 +23,14 @@ pub trait SizeTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<u64>>, StoreError>;
 
     /// Returns a tick history.
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<u64>>, StoreError>;
 }

@@ -3,7 +3,7 @@
 mod kind;
 
 pub use self::kind::{SubscriptionKind, SubscriptionKindError};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::ContractId;
 
 /// A broker subscription.
@@ -11,7 +11,7 @@ use piccat_core::ContractId;
 pub struct Subscription {
     contract_id: ContractId,
     kind: SubscriptionKind,
-    subscribed_at: DateTime<Utc>,
+    subscribed_at: Timestamp,
 }
 
 impl Subscription {
@@ -19,7 +19,7 @@ impl Subscription {
     pub const fn new(
         contract_id: ContractId,
         kind: SubscriptionKind,
-        subscribed_at: DateTime<Utc>,
+        subscribed_at: Timestamp,
     ) -> Self {
         Self {
             contract_id,
@@ -39,7 +39,7 @@ impl Subscription {
     }
 
     /// Returns a start time.
-    pub const fn subscribed_at(&self) -> DateTime<Utc> {
+    pub const fn subscribed_at(&self) -> Timestamp {
         self.subscribed_at
     }
 }
