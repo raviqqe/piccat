@@ -65,12 +65,7 @@ services:
       retries: 30
     restart: on-failure:20
   ib-gateway:
-    build:
-      context: ib-gateway
-    develop:
-      watch:
-        - action: rebuild
-          path: ib-gateway
+    image: gnzsnz/ib-gateway:10.53.1b@sha256:88c0ea5289518544f50b46af5f121f9d438c0af2d62572b9fc79c2a4f489512b
     environment:
       EXISTING_SESSION_DETECTED_ACTION: primary
       READ_ONLY_API: no

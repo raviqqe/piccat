@@ -1,5 +1,2 @@
-packages:
-  - infrastructure
 allowBuilds:
-  esbuild: false
   tombi: false
