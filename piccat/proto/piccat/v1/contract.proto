@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package piccat.v1;
+
+import "piccat/v1/common.proto";
+
+message Contract {
+  ContractId id = 1;
+  string symbol = 2;
+  Currency currency = 3;
+  string exchange = 4;
+}

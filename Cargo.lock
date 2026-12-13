@@ -3324,7 +3324,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat"
+name = "piccat"
 version = "0.2.1"
 dependencies = [
  "async-trait",
@@ -3339,7 +3339,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "pdf-extract",
- "pickat-core",
+ "piccat-core",
  "prost",
  "prost-types",
  "refinery",
@@ -3362,7 +3362,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat-agent"
+name = "piccat-agent"
 version = "0.2.1"
 dependencies = [
  "async-openai",
@@ -3380,8 +3380,8 @@ dependencies = [
  "jsonschema",
  "opentelemetry",
  "opentelemetry_sdk",
- "pickat",
- "pickat-core",
+ "piccat",
+ "piccat-core",
  "pretty_assertions",
  "refinery",
  "regex",
@@ -3402,7 +3402,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat-core"
+name = "piccat-core"
 version = "0.2.1"
 dependencies = [
  "async-trait",

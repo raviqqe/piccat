@@ -1,7 +1,7 @@
-# Pickat
+# Piccat
 
 ```python
-pick + cat = pickat
+pick + cat = piccat
 ```
 
 ## License

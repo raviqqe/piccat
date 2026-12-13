@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package piccat.v1;
+
+import "piccat/v1/request.proto";
+import "piccat/v1/response.proto";
+
+service BrokerService {
+  // Contracts
+
+  rpc GetContract(GetContractRequest) returns (GetContractResponse);
+  rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
+  rpc SearchContracts(SearchContractsRequest) returns (SearchContractsResponse);
+
+  // Market data
+
+  rpc IsMarketDataSubscribed(IsMarketDataSubscribedRequest) returns (IsMarketDataSubscribedResponse);
+  rpc ListMarketDataSubscriptions(ListMarketDataSubscriptionsRequest) returns (ListMarketDataSubscriptionsResponse);
+  rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (SubscribeMarketDataResponse);
+  rpc UnsubscribeMarketData(UnsubscribeMarketDataRequest) returns (UnsubscribeMarketDataResponse);
+  rpc GetMarketData(GetMarketDataRequest) returns (GetMarketDataResponse);
+  rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
+  rpc GetLatestBar(GetLatestBarRequest) returns (GetLatestBarResponse);
+  rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
+
+  // Market depths
+
+  rpc IsMarketDepthSubscribed(IsMarketDepthSubscribedRequest) returns (IsMarketDepthSubscribedResponse);
+  rpc ListMarketDepthSubscriptions(ListMarketDepthSubscriptionsRequest) returns (ListMarketDepthSubscriptionsResponse);
+  rpc SubscribeMarketDepth(SubscribeMarketDepthRequest) returns (SubscribeMarketDepthResponse);
+  rpc UnsubscribeMarketDepth(UnsubscribeMarketDepthRequest) returns (UnsubscribeMarketDepthResponse);
+  rpc GetMarketDepth(GetMarketDepthRequest) returns (GetMarketDepthResponse);
+
+  // News
+
+  rpc ListNewsArticles(ListNewsArticlesRequest) returns (ListNewsArticlesResponse);
+  rpc SubscribeContractNews(SubscribeContractNewsRequest) returns (SubscribeContractNewsResponse);
+  rpc UnsubscribeContractNews(UnsubscribeContractNewsRequest) returns (UnsubscribeContractNewsResponse);
+  rpc ListContractNewsArticles(ListContractNewsArticlesRequest) returns (ListContractNewsArticlesResponse);
+
+  // Orders
+
+  rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
+  rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+  rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
+  rpc ListOrderResults(ListOrderResultsRequest) returns (ListOrderResultsResponse);
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+
+  // Profile
+
+  rpc GetPortfolio(GetPortfolioRequest) returns (GetPortfolioResponse);
+  rpc IsPaper(IsPaperRequest) returns (IsPaperResponse);
+}
