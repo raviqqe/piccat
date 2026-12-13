@@ -290,8 +290,7 @@ impl Trader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlgorithmError, static_algorithm};
-    use chrono::TimeZone;
+    use crate::{AlgorithmError, static_algorithm, test::bar};
     use core::{num::NonZeroU32, time::Duration};
     use gigi::StubBrokerClient;
     use mafty::{
@@ -336,19 +335,6 @@ mod tests {
 
     fn aapl_contract() -> Contract {
         Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
-    }
-
-    fn bar(minute: u32, close: Decimal) -> Bar {
-        Bar::new(
-            Duration::from_mins(1),
-            Utc.with_ymd_and_hms(2026, 10, 15, 14, minute, 0).unwrap(),
-            close,
-            close,
-            close,
-            close,
-            100,
-            10,
-        )
     }
 
     fn bars() -> Vec<Bar> {
@@ -401,13 +387,17 @@ mod tests {
             .with_portfolio(cash())
     }
 
-    fn default_config() -> TraderConfig {
+    fn test_config(bar_count: u32, risk_limit: RiskLimit) -> TraderConfig {
         TraderConfig::new(
             Duration::from_mins(1),
-            NonZeroU32::new(3).unwrap(),
+            NonZeroU32::new(bar_count).unwrap(),
             Duration::from_secs(10),
-            RiskLimit::new(Decimal::ONE, Decimal::ZERO),
+            risk_limit,
         )
+    }
+
+    fn default_config() -> TraderConfig {
+        test_config(3, RiskLimit::new(Decimal::ONE, Decimal::ZERO))
     }
 
     fn create_trader(
@@ -624,18 +614,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sell_without_risk_limit() {
+        let stub = default_stub()
+            .with_portfolio(position(Decimal::new(100, 0)))
+            .with_submitted_order(order(OrderSide::Sell, Decimal::new(100, 0)));
+        let requests = stub.submit_order_requests();
+        let mut trader = create_trader(
+            stub,
+            StubAlgorithm::new(target(Decimal::ZERO)),
+            test_config(3, RiskLimit::new(Decimal::ZERO, Decimal::ONE)),
+        );
+
+        trader.trade().await.unwrap();
+
+        assert_eq!(requests.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
     async fn reject_buy_exceeding_risk_limit() {
         let stub = default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(60, 0)));
         let requests = stub.submit_order_requests();
         let mut trader = create_trader(
             stub,
             StubAlgorithm::new(target(Decimal::new(60, 0))),
-            TraderConfig::new(
-                Duration::from_mins(1),
-                NonZeroU32::new(3).unwrap(),
-                Duration::from_secs(10),
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
-            ),
+            test_config(3, RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO)),
         );
 
         assert!(matches!(
@@ -645,28 +647,6 @@ mod tests {
             ))
         ));
         assert_eq!(*requests.lock().await, []);
-    }
-
-    #[tokio::test]
-    async fn sell_without_risk_limit() {
-        let stub = default_stub()
-            .with_portfolio(position(Decimal::new(100, 0)))
-            .with_submitted_order(order(OrderSide::Sell, Decimal::new(100, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::ZERO)),
-            TraderConfig::new(
-                Duration::from_mins(1),
-                NonZeroU32::new(3).unwrap(),
-                Duration::from_secs(10),
-                RiskLimit::new(Decimal::ZERO, Decimal::ONE),
-            ),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(requests.lock().await.len(), 1);
     }
 
     #[tokio::test]
@@ -757,26 +737,19 @@ mod tests {
 
     #[tokio::test]
     async fn trade_with_static_algorithm() {
-        let stub = StubBrokerClient::new()
-            .with_contracts(vec![aapl_contract()])
+        let stub = default_stub()
             .with_bars(
                 AAPL_ID,
                 (0..30)
                     .map(|minute| bar(minute, Decimal::from(100 + minute)))
                     .collect(),
             )
-            .with_portfolio(cash())
             .with_submitted_order(order(OrderSide::Buy, Decimal::ONE));
         let requests = stub.submit_order_requests();
         let mut trader = create_trader(
             stub,
             Arc::new(static_algorithm("moving_average_crossover").unwrap()),
-            TraderConfig::new(
-                Duration::from_mins(1),
-                NonZeroU32::new(30).unwrap(),
-                Duration::from_secs(10),
-                RiskLimit::new(Decimal::ONE, Decimal::ZERO),
-            ),
+            test_config(30, RiskLimit::new(Decimal::ONE, Decimal::ZERO)),
         );
 
         trader.trade().await.unwrap();

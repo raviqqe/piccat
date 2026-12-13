@@ -24,10 +24,9 @@ pub fn static_algorithm_names() -> impl Iterator<Item = &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, TargetPosition};
-    use chrono::{TimeZone, Utc};
+    use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, TargetPosition, test::bar};
     use core::time::Duration;
-    use mafty::{Bar, Position};
+    use mafty::Position;
     use rust_decimal::Decimal;
 
     fn input(closes: impl IntoIterator<Item = i64>) -> AlgorithmInput {
@@ -36,19 +35,7 @@ mod tests {
             closes
                 .into_iter()
                 .zip(0..)
-                .map(|(close, minute)| {
-                    Bar::new(
-                        Duration::from_mins(1),
-                        Utc.with_ymd_and_hms(2026, 10, 15, 14, 0, 0).unwrap()
-                            + Duration::from_mins(minute),
-                        Decimal::new(close, 0),
-                        Decimal::new(close, 0),
-                        Decimal::new(close, 0),
-                        Decimal::new(close, 0),
-                        100,
-                        10,
-                    )
-                })
+                .map(|(close, minute)| bar(minute, Decimal::new(close, 0)))
                 .collect(),
             Position::new(Decimal::ZERO, Decimal::ZERO),
             Decimal::new(10_000, 0),

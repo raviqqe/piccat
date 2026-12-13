@@ -6,6 +6,8 @@ mod algorithm;
 mod error;
 mod scheme_algorithm;
 mod static_algorithm;
+#[cfg(test)]
+mod test;
 mod trader;
 
 pub use self::{
