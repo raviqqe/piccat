@@ -7,7 +7,7 @@ use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, Error, TargetPosition};
 use alloc::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
 use core::time::Duration;
-use gigi::BrokerClient;
+use gigi::{BrokerClient, ClientError};
 use mafty::{
     Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
     TimeInForce, Timer,
@@ -19,6 +19,7 @@ use opentelemetry::{
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
 use tokio::{task::spawn_blocking, try_join};
+use tonic::Code;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -53,6 +54,13 @@ impl Metrics {
 struct PendingOrder {
     id: Uuid,
     submitted_at: DateTime<Utc>,
+    cancellation: Option<Cancellation>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Cancellation {
+    requested_at: DateTime<Utc>,
+    failed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -241,30 +249,37 @@ impl Trader {
         };
         let order_id = order.id;
 
-        match self.broker.order_result(order_id).await? {
-            Some((_, Some(Ok(fulfillment)))) => info!(
+        match (
+            self.broker.order_result(order_id).await?,
+            order.cancellation,
+        ) {
+            (Some((_, Some(Ok(fulfillment)))), _) => info!(
                 %order_id,
                 price = %fulfillment.price(),
                 quantity = %fulfillment.quantity(),
                 "order fulfilled",
             ),
-            Some((_, Some(Err(error)))) => error!(%order_id, error, "order failed"),
-            _ if (now - order.submitted_at)
-                .to_std()
-                .is_ok_and(|elapsed| elapsed >= self.config.order_timeout()) =>
-            {
-                if let Err(error) = self.broker.cancel_order(order_id).await {
-                    warn!(%order_id, %error, "order cancellation failed");
-                }
-
+            (Some((_, Some(Err(error)))), _) => error!(%order_id, error, "order failed"),
+            (_, None) if has_elapsed(self.config.order_timeout(), order.submitted_at, now) => {
                 self.metrics.orders_timed_out.add(1, &[]);
                 error!(%order_id, "order timed out");
+                self.cancel_order(order, now).await;
+                return Ok(());
             }
-            Some((_, None)) => {
+            (_, Some(cancellation))
+                if has_elapsed(self.config.order_timeout(), cancellation.requested_at, now) =>
+            {
+                error!(%order_id, "order cancellation timed out");
+            }
+            (_, Some(cancellation)) if cancellation.failed => {
+                self.cancel_order(order, cancellation.requested_at).await;
+                return Ok(());
+            }
+            (Some((_, None)), _) => {
                 info!(%order_id, "waiting for order");
                 return Ok(());
             }
-            None => return Err(Error::OrderNotFound(order_id)),
+            (None, _) => return Err(Error::OrderNotFound(order_id)),
         }
 
         self.pending_order = None;
@@ -272,15 +287,37 @@ impl Trader {
         Ok(())
     }
 
+    async fn cancel_order(&mut self, order: PendingOrder, requested_at: DateTime<Utc>) {
+        self.pending_order = Some(PendingOrder {
+            cancellation: Some(Cancellation {
+                requested_at,
+                failed: match self.broker.cancel_order(order.id).await {
+                    Ok(()) => false,
+                    Err(ClientError::Status(status))
+                        if matches!(status.code(), Code::NotFound | Code::FailedPrecondition) =>
+                    {
+                        false
+                    }
+                    Err(error) => {
+                        warn!(order_id = %order.id, %error, "order cancellation failed");
+                        true
+                    }
+                },
+            }),
+            ..order
+        });
+    }
+
     fn is_cooling_down(&self, now: DateTime<Utc>) -> bool {
         let Some(failure) = self.submission_failure else {
             return false;
         };
 
-        if (now - failure.failed_at)
-            .to_std()
-            .is_ok_and(|elapsed| elapsed >= self.submission_cooldown(failure.count))
-        {
+        if has_elapsed(
+            self.submission_cooldown(failure.count),
+            failure.failed_at,
+            now,
+        ) {
             return false;
         }
 
@@ -407,6 +444,7 @@ impl Trader {
         self.pending_order = Some(PendingOrder {
             id: order.id(),
             submitted_at: now,
+            cancellation: None,
         });
 
         Ok(())
@@ -420,6 +458,12 @@ impl Trader {
             .and_then(|duration| time.checked_sub_signed(duration))
             .ok_or(Error::LookBackOverflow)
     }
+}
+
+fn has_elapsed(duration: Duration, start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    (now - start)
+        .to_std()
+        .is_ok_and(|elapsed| elapsed >= duration)
 }
 
 #[cfg(test)]
@@ -436,6 +480,7 @@ mod tests {
     use mafty::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
+    use tonic::Status;
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const AAPL_NASDAQ_ID: ContractId = ContractId::new(2);
@@ -1140,7 +1185,115 @@ mod tests {
             trader.bar_time = None;
             trader.trade().await.unwrap();
 
+            assert_eq!(algorithm.inputs().len(), 1);
+            assert_eq!(*requests.lock().await, [order.id()]);
+        }
+
+        #[tokio::test]
+        async fn resume_after_cancellation() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_pending_orders(vec![order.clone()])
+                    .with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(300), time(310), time(360)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
+                    .with_submitted_order(order),
+            );
+            trader.trade().await.unwrap();
+
             assert_eq!(algorithm.inputs().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn resume_after_cancellation_timeout() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(300), time(599), time(600)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+            assert_eq!(*requests.lock().await, [order.id()]);
+        }
+
+        #[tokio::test]
+        async fn retry_failed_cancellation() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_cancel_order_error(Status::unavailable("disconnected"))
+                .with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(300), time(310)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+            assert_eq!(*requests.lock().await, [order.id(), order.id()]);
+        }
+
+        #[tokio::test]
+        async fn skip_cancellation_retry_for_completed_order() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_cancel_order_error(Status::failed_precondition("completed"))
+                .with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(300), time(310)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
             assert_eq!(*requests.lock().await, [order.id()]);
         }
 
@@ -1154,11 +1307,16 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(0), time(300)]),
+                StubTimer::new(vec![time(0), time(0), time(300), time(310), time(600)]),
             );
 
             trader.trade().await.unwrap();
             trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
+            assert_eq!(algorithm.inputs().len(), 1);
+
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);

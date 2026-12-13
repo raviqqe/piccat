@@ -2758,6 +2758,7 @@ dependencies = [
  "stak-build",
  "thiserror 2.0.21",
  "tokio",
+ "tonic",
  "tracing",
  "uuid",
 ]

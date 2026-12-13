@@ -96,7 +96,7 @@ After a run, Kenneth:
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order is pending for `--order-timeout`, Kenneth cancels it on a best-effort basis and resumes trading from a current portfolio. If an order submission fails, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure up to `--max-submission-cooldown`.
+Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order is pending for `--order-timeout`, Kenneth cancels it and keeps it pending until Gigi reports its result or another `--order-timeout` passes. While cancelling an order, Kenneth resends a cancellation on later polls if the previous one failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure up to `--max-submission-cooldown`.
 
 ## Configuration
 
@@ -110,6 +110,7 @@ Run `kenneth --help` for the options. Every option can also be set by an environ
 
 - Bars are available only since market data subscriptions. So algorithms need to warm up for as many bars as they need.
 - Kenneth keeps its pending order only in memory. A pending order at a restart can lead to a duplicate order.
+- Interactive Brokers holds market orders submitted outside regular trading hours until markets open. Kenneth cancels them after `--order-timeout` instead.
 - Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Kenneth only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
 - Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
 

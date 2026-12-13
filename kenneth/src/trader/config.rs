@@ -52,7 +52,7 @@ impl TraderConfig {
         self.poll_interval
     }
 
-    /// Returns a timeout of a pending order.
+    /// Returns a timeout of a pending order and its cancellation.
     pub const fn order_timeout(&self) -> Duration {
         self.order_timeout
     }

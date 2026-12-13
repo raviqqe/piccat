@@ -29,6 +29,7 @@ pub struct StubBrokerClient {
     analysis_error: Option<String>,
     pending_orders: Vec<Order>,
     order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
+    cancel_order_error: Option<Status>,
     news_articles: Vec<NewsArticle>,
     contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
     market_data: BTreeMap<ContractId, MarketData>,
@@ -107,6 +108,12 @@ impl StubBrokerClient {
         order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
     ) -> Self {
         self.order_results = order_results;
+        self
+    }
+
+    /// Sets an order cancellation error.
+    pub fn with_cancel_order_error(mut self, status: Status) -> Self {
+        self.cancel_order_error = Some(status);
         self
     }
 
@@ -457,7 +464,9 @@ impl BrokerClient for StubBrokerClient {
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
         self.cancel_order_requests.lock().await.push(order_id);
 
-        if self
+        if let Some(status) = &self.cancel_order_error {
+            return Err(ClientError::Status(status.clone()));
+        } else if self
             .pending_orders
             .iter()
             .any(|order| order.id() == order_id)

@@ -20,6 +20,7 @@ rust_decimal = "1.42.0"
 stak = "0.12.34"
 thiserror = "2.0.21"
 tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "time"] }
+tonic = { version = "0.14.6", default-features = false }
 tracing = { version = "0.1.44", features = ["valuable"] }
 uuid = "1.23.3"
 

@@ -44,7 +44,7 @@ struct Arguments {
     /// A polling interval of bars.
     #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
     poll_interval: DurationString,
-    /// A timeout of a pending order, after which the order is cancelled.
+    /// A timeout of a pending order and its cancellation.
     #[arg(long, env, default_value = DEFAULT_ORDER_TIMEOUT)]
     order_timeout: DurationString,
     /// A cooldown after an order submission failure, doubled on every consecutive failure.
