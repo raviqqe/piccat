@@ -19,6 +19,9 @@ pub enum Error {
     /// A decimal error.
     #[error(transparent)]
     Decimal(#[from] rust_decimal::Error),
+    /// A fractional order quantity.
+    #[error("fractional order quantity: {0}")]
+    FractionalOrderQuantity(Decimal),
     /// An invalid target position.
     #[error("invalid target position: {0}")]
     InvalidTargetPosition(Decimal),
@@ -45,6 +48,14 @@ impl From<JoinError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_fractional_order_quantity() {
+        assert_eq!(
+            Error::FractionalOrderQuantity(Decimal::new(5, 1)).to_string(),
+            "fractional order quantity: 0.5",
+        );
+    }
 
     #[test]
     fn display_invalid_target_position() {

@@ -403,6 +403,8 @@ impl Trader {
 
         if difference.is_zero() {
             return Ok(());
+        } else if !difference.fract().is_zero() {
+            return Err(Error::FractionalOrderQuantity(difference.abs()));
         }
 
         let order = OrderValue::new(
@@ -1014,6 +1016,51 @@ mod tests {
                 trader.trade().await,
                 Err(Error::InvalidTargetPosition(quantity)) if quantity == Decimal::new(15, 1)
             ));
+        }
+
+        #[tokio::test]
+        async fn reject_fractional_buy() {
+            let stub = default_stub().with_portfolio(position(Decimal::new(5, 1)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::ONE)),
+                default_config(),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::FractionalOrderQuantity(quantity)) if quantity == Decimal::new(5, 1)
+            ));
+            assert!(requests.lock().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reject_fractional_sell_with_other_contract() {
+            let stub = default_stub()
+                .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
+                .with_portfolio(positions(
+                    [
+                        (AAPL_ID, Position::new(Decimal::ONE, Decimal::new(100, 0))),
+                        (
+                            AAPL_NASDAQ_ID,
+                            Position::new(Decimal::new(5, 1), Decimal::new(100, 0)),
+                        ),
+                    ]
+                    .into(),
+                ));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::ZERO)),
+                default_config(),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::FractionalOrderQuantity(quantity)) if quantity == Decimal::new(15, 1)
+            ));
+            assert!(requests.lock().await.is_empty());
         }
     }
 

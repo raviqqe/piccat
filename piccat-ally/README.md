@@ -90,7 +90,7 @@ If a program does not set any target position, Piccat ally keeps a current posit
 
 After a run, Piccat ally:
 
-1. Rejects negative or fractional target positions.
+1. Rejects negative or fractional target positions and any order for a fractional number of shares.
 2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with the Piccat agent. Piccat ally values a security at its latest closing price and the other positions at their cost bases.
 3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
