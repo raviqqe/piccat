@@ -28,6 +28,8 @@ jobs:
       - cargo
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -46,13 +48,14 @@ jobs:
           snapshot: ${{ github.ref != 'refs/heads/main' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: tag
+        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
   docker:
     needs:
       - goreleaser
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
         include:
@@ -60,35 +63,29 @@ jobs:
             build-args: FEATURES=aws,otel,postgres,valkey
           - name: piccat-agent
             build-args: FEATURES=aws,otel,postgres
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-      - id: version
-        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
-      - uses: docker/login-action@v4.8.0
-        with:
-          registry: ghcr.io
+    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
+    with:
+      runner: |
+        default=ubuntu-latest
+        linux/arm64=ubuntu-26.04-arm
+      platforms: linux/amd64,linux/arm64
+      file: ${{ matrix.name }}/Dockerfile
+      build-args: ${{ matrix.build-args }}
+      output: image
+      push: ${{ github.ref == 'refs/heads/main' }}
+      sign: "false"
+      set-meta-labels: true
+      meta-images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+      meta-flavor: latest=${{ github.ref == 'refs/heads/main' }}
+      meta-tags: |
+        type=sha
+        type=ref,event=pr
+        type=raw,value=${{ needs.goreleaser.outputs.version }}
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-        if: github.ref == 'refs/heads/main'
-      - id: meta
-        uses: docker/metadata-action@v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
-          tags: |
-            type=sha
-            type=ref,event=pr
-            type=raw,value=${{ steps.version.outputs.version }}
-      - uses: docker/build-push-action@v7.4.0
-        with:
-          context: .
-          file: ${{ matrix.name }}/Dockerfile
-          build-args: ${{ matrix.build-args }}
-          push: ${{ github.ref == 'refs/heads/main' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-        if: github.ref == 'refs/heads/main'
   release:
     needs:
       - cargo
