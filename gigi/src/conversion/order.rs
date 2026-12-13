@@ -1,4 +1,7 @@
-use super::{DecodeError, EncodeError, common::decode_currency};
+use super::{
+    DecodeError, EncodeError,
+    common::{decode_currency, decode_timestamp, encode_timestamp},
+};
 use crate::proto;
 use mafty::{
     Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
@@ -104,7 +107,7 @@ impl TryFrom<Order> for proto::Order {
             quantity: Some(order.quantity().try_into()?),
             time_in_force: proto::TimeInForce::from(order.time_in_force()) as i32,
             paper: Default::default(),
-            created_at: Some(order.created_at().try_into()?),
+            created_at: Some(encode_timestamp(order.created_at())),
         })
     }
 }
@@ -129,10 +132,11 @@ impl TryFrom<proto::Order> for Order {
                 .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
             decode_time_in_force(message.time_in_force)?,
-            message
-                .created_at
-                .ok_or(DecodeError::MissingField("created_at"))?
-                .try_into()?,
+            decode_timestamp(
+                message
+                    .created_at
+                    .ok_or(DecodeError::MissingField("created_at"))?,
+            )?,
         ))
     }
 }
@@ -493,6 +497,20 @@ mod tests {
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("quantity"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_created_at() {
+            let message = proto::Order::try_from(sample()).unwrap();
+
+            assert_eq!(
+                Order::try_from(proto::Order {
+                    created_at: None,
+                    ..message
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("created_at"),
             );
         }
     }

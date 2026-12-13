@@ -70,9 +70,6 @@ pub enum EncodeError {
     /// An invalid duration.
     #[error("invalid duration: {0}")]
     InvalidDuration(String),
-    /// An invalid timestamp.
-    #[error("invalid timestamp: {0}")]
-    InvalidTimestamp(String),
     /// An integer overflow.
     #[error("integer overflow: {0}")]
     Overflow(#[from] TryFromIntError),
@@ -190,14 +187,6 @@ mod tests {
             assert_eq!(
                 EncodeError::InvalidDuration("bad".into()).to_string(),
                 "invalid duration: bad",
-            );
-        }
-
-        #[test]
-        fn display_invalid_timestamp() {
-            assert_eq!(
-                EncodeError::InvalidTimestamp("bad".into()).to_string(),
-                "invalid timestamp: bad",
             );
         }
 

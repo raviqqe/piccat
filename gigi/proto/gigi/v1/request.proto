@@ -5,6 +5,7 @@ package gigi.v1;
 import "gigi/v1/common.proto";
 import "gigi/v1/order.proto";
 import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
 
 message IsPaperRequest {}
 
@@ -51,7 +52,7 @@ message UnsubscribeMarketDepthRequest {
 }
 
 message ListNewsArticlesRequest {
-  Timestamp since = 1;
+  google.protobuf.Timestamp since = 1;
 }
 
 message SubscribeContractNewsRequest {
@@ -64,7 +65,7 @@ message UnsubscribeContractNewsRequest {
 
 message ListContractNewsArticlesRequest {
   ContractId contract_id = 1;
-  Timestamp since = 2;
+  google.protobuf.Timestamp since = 2;
 }
 
 message GetPortfolioRequest {}
@@ -75,7 +76,7 @@ message GetMarketDataRequest {
 
 message GetMarketDataHistoryRequest {
   ContractId contract_id = 1;
-  Timestamp since = 2;
+  google.protobuf.Timestamp since = 2;
   repeated TickType price_tick_types = 3;
   repeated TickType size_tick_types = 4;
 }
@@ -88,7 +89,7 @@ message GetLatestBarRequest {
 message ListBarsRequest {
   ContractId contract_id = 1;
   google.protobuf.Duration interval = 2;
-  Timestamp since = 3;
+  google.protobuf.Timestamp since = 3;
 }
 
 message GetMarketDepthRequest {
@@ -105,8 +106,8 @@ message GetOrderResultRequest {
 }
 
 message ListOrderResultsRequest {
-  Timestamp from = 1;
-  Timestamp to = 2;
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
 }
 
 message CancelOrderRequest {

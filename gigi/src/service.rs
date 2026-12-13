@@ -4,7 +4,9 @@ mod error;
 
 use crate::{
     Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    conversion::{DecodeError, decode_currency, decode_tick_type, encode_order_result},
+    conversion::{
+        DecodeError, decode_currency, decode_tick_type, decode_timestamp, encode_order_result,
+    },
     metadata::ACCOUNT_KEY,
     proto,
 };
@@ -264,17 +266,16 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::ListNewsArticlesResponse {
             articles: self
                 .broker
-                .news_articles(
+                .news_articles(decode_timestamp(
                     request
                         .into_inner()
                         .since
-                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?
-                        .try_into()?,
-                )
+                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                )?)
                 .await?
                 .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
+                .map(Into::into)
+                .collect(),
         }))
     }
 
@@ -326,15 +327,16 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                         .into(),
-                    request
-                        .since
-                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?
-                        .try_into()?,
+                    decode_timestamp(
+                        request
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
                 )
                 .await?
                 .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
+                .map(Into::into)
+                .collect(),
         }))
     }
 
@@ -386,10 +388,11 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .contract_id
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                             .into(),
-                        request
-                            .since
-                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?
-                            .try_into()?,
+                        decode_timestamp(
+                            request
+                                .since
+                                .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                        )?,
                         &request
                             .price_tick_types
                             .iter()
@@ -454,10 +457,11 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
                         .try_into()
                         .map_err(DecodeError::from)?,
-                    request
-                        .since
-                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?
-                        .try_into()?,
+                    decode_timestamp(
+                        request
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
                 )
                 .await?
                 .into_iter()
@@ -545,14 +549,16 @@ impl proto::broker_service_server::BrokerService for BrokerService {
             results: self
                 .broker
                 .order_results(
-                    request
-                        .from
-                        .ok_or_else(|| Status::invalid_argument("missing field: from"))?
-                        .try_into()?,
-                    request
-                        .to
-                        .ok_or_else(|| Status::invalid_argument("missing field: to"))?
-                        .try_into()?,
+                    decode_timestamp(
+                        request
+                            .from
+                            .ok_or_else(|| Status::invalid_argument("missing field: from"))?,
+                    )?,
+                    decode_timestamp(
+                        request
+                            .to
+                            .ok_or_else(|| Status::invalid_argument("missing field: to"))?,
+                    )?,
                     account,
                 )
                 .await?
@@ -611,7 +617,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        external_broker_client::StubExternalBrokerClient,
+        conversion::encode_timestamp, external_broker_client::StubExternalBrokerClient,
         proto::broker_service_server::BrokerService as _, test::*, trade_store::TradeStore,
     };
     use alloc::sync::Arc;
@@ -1105,7 +1111,7 @@ mod tests {
                 service
                     .get_market_data_history(Request::new(proto::GetMarketDataHistoryRequest {
                         contract_id: Some(sample_contract_id()),
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
                         price_tick_types: vec![],
                         size_tick_types: vec![],
                     }))
@@ -1226,7 +1232,7 @@ mod tests {
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
                     }))
                     .await
                     .unwrap()
@@ -1244,7 +1250,7 @@ mod tests {
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
                     }))
                     .await
                     .unwrap_err()
@@ -1278,7 +1284,7 @@ mod tests {
                     .list_bars(Request::new(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: None,
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
                     }))
                     .await
                     .unwrap_err()
@@ -1298,7 +1304,27 @@ mod tests {
                             seconds: -60,
                             nanos: 0,
                         }),
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_invalid_since() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                        since: Some(prost_types::Timestamp {
+                            seconds: 1,
+                            nanos: -1,
+                        }),
                     }))
                     .await
                     .unwrap_err()
@@ -1318,7 +1344,7 @@ mod tests {
             assert!(
                 service
                     .list_news_articles(Request::new(proto::ListNewsArticlesRequest {
-                        since: Some(sample_time().try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
                     }))
                     .await
                     .unwrap()
@@ -1353,7 +1379,7 @@ mod tests {
                     .list_contract_news_articles(Request::new(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
-                            since: Some(sample_time().try_into().unwrap()),
+                            since: Some(encode_timestamp(sample_time())),
                         }
                     ))
                     .await
@@ -1379,7 +1405,7 @@ mod tests {
                     .list_contract_news_articles(Request::new(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
-                            since: Some(sample_time().try_into().unwrap()),
+                            since: Some(encode_timestamp(sample_time())),
                         }
                     ))
                     .await
@@ -1412,7 +1438,7 @@ mod tests {
                     .list_contract_news_articles(Request::new(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
-                            since: Some(sample_time().try_into().unwrap()),
+                            since: Some(encode_timestamp(sample_time())),
                         }
                     ))
                     .await
@@ -1829,8 +1855,8 @@ mod tests {
             assert!(
                 service
                     .list_order_results(account_request(proto::ListOrderResultsRequest {
-                        from: Some(sample_time().try_into().unwrap()),
-                        to: Some(Utc::now().try_into().unwrap()),
+                        from: Some(encode_timestamp(sample_time())),
+                        to: Some(encode_timestamp(Utc::now())),
                     }))
                     .await
                     .unwrap()
@@ -1848,7 +1874,7 @@ mod tests {
                 service
                     .list_order_results(account_request(proto::ListOrderResultsRequest {
                         from: None,
-                        to: Some(Utc::now().try_into().unwrap()),
+                        to: Some(encode_timestamp(Utc::now())),
                     }))
                     .await
                     .unwrap_err()
