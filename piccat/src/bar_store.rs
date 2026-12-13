@@ -10,8 +10,8 @@ mod turso;
 pub use self::postgres::PostgresBarStore;
 pub use self::turso::TursoBarStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::{Bar, ContractId, store::StoreError};
 
 /// A bar store.
@@ -25,7 +25,7 @@ pub trait BarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<Option<Bar>, StoreError>;
 
     /// Returns a bar history.
@@ -33,6 +33,6 @@ pub trait BarStore {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, StoreError>;
 }

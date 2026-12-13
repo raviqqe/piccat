@@ -5,8 +5,8 @@ mod error;
 pub use self::error::BarCalculatorError;
 use crate::{bar_builder::BarBuilder, bar_store::BarStore};
 use alloc::{collections::BTreeMap, sync::Arc};
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
@@ -109,7 +109,7 @@ impl BarCalculator {
     }
 }
 
-fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<DateTime<Utc>, u64> {
+fn last_sizes_by_time(sizes: &[Tick<u64>]) -> BTreeMap<Timestamp, u64> {
     sizes
         .iter()
         .filter(|tick| tick.r#type() == TickType::Last)
@@ -125,7 +125,7 @@ mod tests {
         test::{counter_value, histogram_count, meter_provider},
     };
     use async_trait::async_trait;
-    use chrono::TimeZone;
+    use jiff::{civil::datetime, tz::Offset};
     use opentelemetry::metrics::MeterProvider;
     use piccat_core::{Bar, store::StoreError};
     use rust_decimal::Decimal;
@@ -169,7 +169,7 @@ mod tests {
             &self,
             _contract_id: ContractId,
             _interval: Duration,
-            _since: Option<DateTime<Utc>>,
+            _since: Option<Timestamp>,
         ) -> Result<Option<Bar>, StoreError> {
             Ok(None)
         }
@@ -178,22 +178,23 @@ mod tests {
             &self,
             _contract_id: ContractId,
             _interval: Duration,
-            _since: DateTime<Utc>,
+            _since: Timestamp,
         ) -> Result<Vec<Bar>, StoreError> {
             Ok(vec![])
         }
     }
 
-    fn time(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 5, 21, hour, minute, second)
+    fn time(hour: i8, minute: i8, second: i8) -> Timestamp {
+        Offset::UTC
+            .to_timestamp(datetime(2026, 5, 21, hour, minute, second, 0))
             .unwrap()
     }
 
-    fn last_price(value: i64, time: DateTime<Utc>) -> Tick<Decimal> {
+    fn last_price(value: i64, time: Timestamp) -> Tick<Decimal> {
         Tick::new(TickType::Last, Decimal::new(value, 0), time)
     }
 
-    fn last_size(value: u64, time: DateTime<Utc>) -> Tick<u64> {
+    fn last_size(value: u64, time: Timestamp) -> Tick<u64> {
         Tick::new(TickType::Last, value, time)
     }
 

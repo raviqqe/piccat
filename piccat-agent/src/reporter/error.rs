@@ -17,6 +17,9 @@ pub enum ReportError {
     /// A contract not found.
     #[error("contract not found: {0}")]
     ContractNotFound(ContractId),
+    /// A reporting interval extending before the minimum timestamp.
+    #[error("reporting interval out of range")]
+    IntervalOutOfRange,
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[source] PortfolioError),
@@ -61,6 +64,14 @@ mod tests {
         assert_eq!(
             ReportError::ContractNotFound(ContractId::new(42)).to_string(),
             "contract not found: 42",
+        );
+    }
+
+    #[test]
+    fn display_interval_out_of_range() {
+        assert_eq!(
+            ReportError::IntervalOutOfRange.to_string(),
+            "reporting interval out of range",
         );
     }
 

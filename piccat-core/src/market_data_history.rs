@@ -1,7 +1,7 @@
 //! A market data history.
 
 use crate::{ContractId, Tick};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct MarketDataHistory {
     contract_id: ContractId,
-    since: DateTime<Utc>,
+    since: Timestamp,
     price_ticks: Vec<Tick<Decimal>>,
     size_ticks: Vec<Tick<u64>>,
 }
@@ -19,7 +19,7 @@ impl MarketDataHistory {
     /// Creates a market data history.
     pub const fn new(
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         price_ticks: Vec<Tick<Decimal>>,
         size_ticks: Vec<Tick<u64>>,
     ) -> Self {
@@ -37,7 +37,7 @@ impl MarketDataHistory {
     }
 
     /// Returns a start time.
-    pub const fn since(&self) -> DateTime<Utc> {
+    pub const fn since(&self) -> Timestamp {
         self.since
     }
 
@@ -57,16 +57,12 @@ mod tests {
     use super::*;
     use crate::TickType;
 
-    fn sample_since() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T15:30:00Z")
-            .unwrap()
-            .into()
+    fn sample_since() -> Timestamp {
+        "2025-01-15T15:30:00Z".parse().unwrap()
     }
 
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
+    fn sample_time() -> Timestamp {
+        "2025-01-15T16:00:00Z".parse().unwrap()
     }
 
     fn sample_history() -> MarketDataHistory {

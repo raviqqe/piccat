@@ -3,8 +3,8 @@
 use super::NewsStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{ContractId, NewsArticle, Timer, store::StoreError};
 use tracing::debug;
 use uuid::Uuid;
@@ -73,7 +73,7 @@ impl NewsStore for PostgresNewsStore {
         self.insert(Some(contract_id), article).await
     }
 
-    async fn latest(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, StoreError> {
+    async fn latest(&self, since: Timestamp) -> Result<Vec<NewsArticle>, StoreError> {
         debug!(%since, "listing news articles");
 
         let client = self.pool.get().await?;
@@ -106,7 +106,7 @@ impl NewsStore for PostgresNewsStore {
     async fn latest_for_contract(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, StoreError> {
         debug!(%contract_id, %since, "listing news articles for contract");
 

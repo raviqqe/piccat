@@ -621,7 +621,7 @@ mod tests {
         proto::broker_service_server::BrokerService as _, test::*, trade_store::TradeStore,
     };
     use alloc::sync::Arc;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use piccat_core::{
         ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
     };
@@ -1858,7 +1858,7 @@ mod tests {
                 service
                     .list_order_results(account_request(proto::ListOrderResultsRequest {
                         from: Some(encode_timestamp(sample_time())),
-                        to: Some(encode_timestamp(Utc::now())),
+                        to: Some(encode_timestamp(Timestamp::now())),
                     }))
                     .await
                     .unwrap()
@@ -1876,7 +1876,7 @@ mod tests {
                 service
                     .list_order_results(account_request(proto::ListOrderResultsRequest {
                         from: None,
-                        to: Some(encode_timestamp(Utc::now())),
+                        to: Some(encode_timestamp(Timestamp::now())),
                     }))
                     .await
                     .unwrap_err()

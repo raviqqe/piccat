@@ -11,7 +11,7 @@ pub use self::postgres::PostgresMemoryStore;
 pub use self::turso::TursoMemoryStore;
 use crate::{Memory, MemoryKey};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::store::StoreError;
 
 /// A memory store.
@@ -24,7 +24,7 @@ pub trait MemoryStore {
     async fn list(
         &self,
         agent: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<Memory>, StoreError>;
 

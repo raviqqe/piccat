@@ -1,7 +1,7 @@
 //! A bar.
 
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Bar {
     interval: Duration,
-    opened_at: DateTime<Utc>,
+    opened_at: Timestamp,
     open: Decimal,
     high: Decimal,
     low: Decimal,
@@ -23,7 +23,7 @@ impl Bar {
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
         interval: Duration,
-        opened_at: DateTime<Utc>,
+        opened_at: Timestamp,
         open: Decimal,
         high: Decimal,
         low: Decimal,
@@ -49,7 +49,7 @@ impl Bar {
     }
 
     /// Returns an open time.
-    pub const fn opened_at(&self) -> DateTime<Utc> {
+    pub const fn opened_at(&self) -> Timestamp {
         self.opened_at
     }
 
@@ -87,10 +87,9 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn sample_time() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 5, 21, 0, 0, 0).unwrap()
+    fn sample_time() -> Timestamp {
+        "2026-05-21T00:00:00Z".parse().unwrap()
     }
 
     fn sample_bar() -> Bar {

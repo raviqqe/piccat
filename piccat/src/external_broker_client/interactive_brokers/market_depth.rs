@@ -1,11 +1,11 @@
 use super::{gap::convert_gap, notice::process_notice};
 use crate::external_broker_client::{ExternalBrokerClientError, MarketDepthStream};
-use chrono::{DateTime, Utc};
 use futures::{StreamExt, stream};
 use ibapi::{
     market_data::realtime::{DepthOperation, DepthSide, MarketDepth, MarketDepthL2, MarketDepths},
     subscriptions::{Subscription, SubscriptionItem},
 };
+use jiff::Timestamp;
 use piccat_core::{MarketDepthEvent, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
 use rust_decimal::Decimal;
 
@@ -34,7 +34,7 @@ pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDe
 }
 
 fn convert_depths(depths: MarketDepths) -> Result<MarketDepthEvent, ExternalBrokerClientError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     Ok(match depths {
         MarketDepths::MarketDepth(depth) => {
@@ -55,7 +55,7 @@ fn convert_depths(depths: MarketDepths) -> Result<MarketDepthEvent, ExternalBrok
 
 fn convert_market_depth(
     depth: MarketDepth,
-    time: DateTime<Utc>,
+    time: Timestamp,
 ) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
     Ok(MarketDepthUpdate::new(
         decode_market_depth_side(depth.side)?,
@@ -70,7 +70,7 @@ fn convert_market_depth(
 
 fn convert_market_depth_l2(
     depth: MarketDepthL2,
-    time: DateTime<Utc>,
+    time: Timestamp,
 ) -> Result<MarketDepthUpdate, ExternalBrokerClientError> {
     Ok(MarketDepthUpdate::new(
         decode_market_depth_side(depth.side)?,
@@ -109,13 +109,8 @@ fn decode_market_depth_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::sample_time;
     use ibapi::market_data::realtime::Reroute;
-
-    fn sample_time() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into()
-    }
 
     #[test]
     fn convert_ask_side() {

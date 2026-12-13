@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresPriceTickStore;
 pub use self::turso::TursoPriceTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 
@@ -28,14 +28,14 @@ pub trait PriceTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<Decimal>>, StoreError>;
 
     /// Returns a tick history.
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<Decimal>>, StoreError>;
 }

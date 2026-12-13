@@ -11,7 +11,7 @@ pub use self::postgres::PostgresChatStore;
 pub use self::turso::TursoChatStore;
 use crate::ChatMessage;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::store::StoreError;
 use uuid::Uuid;
 
@@ -39,7 +39,7 @@ pub trait ChatStore {
     async fn messages_since(
         &self,
         group_id: Uuid,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<ChatMessage>, StoreError>;
 }

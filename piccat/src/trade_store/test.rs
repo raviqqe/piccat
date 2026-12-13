@@ -5,7 +5,7 @@ macro_rules! trade_store_tests {
             test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
             trade_store::TradeStore,
         };
-        use chrono::Utc;
+        use jiff::Timestamp;
         use piccat_core::{
             ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,
             TimeInForce,
@@ -26,7 +26,7 @@ macro_rules! trade_store_tests {
                 .unwrap()
                 .id();
 
-            let before = Utc::now();
+            let before = Timestamp::now();
             let order = store
                 .create_order(
                     &OrderValue::new(
@@ -48,7 +48,7 @@ macro_rules! trade_store_tests {
             assert_eq!(order.time_in_force(), TimeInForce::FillOrKill);
 
             let orders = store
-                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .orders(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -68,7 +68,7 @@ macro_rules! trade_store_tests {
                 .unwrap()
                 .id();
 
-            let before = Utc::now();
+            let before = Timestamp::now();
             let order = store
                 .create_order(
                     &OrderValue::new(
@@ -85,7 +85,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let orders = store
-                .orders(before, Utc::now(), PAPER_ACCOUNT)
+                .orders(before, Timestamp::now(), PAPER_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -113,7 +113,7 @@ macro_rules! trade_store_tests {
                 TimeInForce::FillOrKill,
             );
 
-            let before = Utc::now();
+            let before = Timestamp::now();
             let live_order = store
                 .create_order(&order_value, "live momentum", LIVE_ACCOUNT)
                 .await
@@ -124,7 +124,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let live_orders = store
-                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .orders(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -336,7 +336,7 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let before = Utc::now();
+            let before = Timestamp::now();
 
             store
                 .update_order_result(
@@ -352,7 +352,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let results = store
-                .order_results(before, Utc::now(), LIVE_ACCOUNT)
+                .order_results(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -397,7 +397,7 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let before = Utc::now();
+            let before = Timestamp::now();
 
             store
                 .update_order_result(order.id(), &Err("insufficient funds".into()))
@@ -405,7 +405,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let results = store
-                .order_results(before, Utc::now(), LIVE_ACCOUNT)
+                .order_results(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -774,7 +774,7 @@ macro_rules! trade_store_tests {
                 .unwrap()
                 .id();
 
-            let before = Utc::now();
+            let before = Timestamp::now();
 
             let order = store
                 .create_order(
@@ -792,7 +792,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let orders = store
-                .orders(before, Utc::now(), LIVE_ACCOUNT)
+                .orders(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 

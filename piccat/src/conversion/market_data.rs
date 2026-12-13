@@ -312,12 +312,8 @@ impl TryFrom<proto::MarketDepth> for MarketDepth {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, TimeZone, Utc};
+    use crate::test::sample_time;
     use piccat_core::{ContractId, TickType};
-
-    fn sample_time() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()
-    }
 
     mod price_tick {
         use super::*;

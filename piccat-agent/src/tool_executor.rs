@@ -19,9 +19,9 @@ use crate::{
     },
 };
 use alloc::{collections::BTreeMap, sync::Arc};
-use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, stream};
+use jiff::{SignedDuration, Timestamp};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
@@ -507,12 +507,12 @@ impl ToolExecutor {
             .await?)
     }
 
-    async fn since(&self, duration: Duration) -> Result<DateTime<Utc>, ToolError> {
+    async fn since(&self, duration: Duration) -> Result<Timestamp, ToolError> {
         self.timer
             .now()
             .await
-            .checked_sub_signed(chrono::Duration::from_std(duration)?)
-            .ok_or(ToolError::LookBackOverflow)
+            .checked_sub(SignedDuration::try_from(duration)?)
+            .map_err(|_| ToolError::LookBackOverflow)
     }
 
     async fn list_memory_keys(&self) -> Result<Vec<MemoryKey>, ToolError> {
@@ -742,7 +742,6 @@ mod tests {
         },
     };
     use alloc::collections::{BTreeMap, BTreeSet};
-    use chrono::Utc;
     use core::time::Duration;
     use piccat::StubBrokerClient;
     use piccat_core::{
@@ -776,11 +775,11 @@ mod tests {
     }
 
     fn aapl_market_data(close: Decimal) -> MarketData {
-        MarketData::new(AAPL_ID, Utc::now()).with_close(Some(close))
+        MarketData::new(AAPL_ID, Timestamp::now()).with_close(Some(close))
     }
 
     fn jpy_market_data(close: Decimal) -> MarketData {
-        MarketData::new(JPY_ID, Utc::now()).with_close(Some(close))
+        MarketData::new(JPY_ID, Timestamp::now()).with_close(Some(close))
     }
 
     fn canned_order(side: OrderSide, order_type: OrderType, quantity: Decimal) -> Order {
@@ -791,7 +790,7 @@ mod tests {
             order_type,
             quantity,
             TimeInForce::FillOrKill,
-            Utc::now(),
+            Timestamp::now(),
         )
     }
 
@@ -821,7 +820,7 @@ mod tests {
             },
             Decimal::new(1, 0),
             TimeInForce::FillOrKill,
-            Utc::now(),
+            Timestamp::now(),
         )
     }
 
@@ -1147,7 +1146,7 @@ mod tests {
     async fn query_market_depth() {
         let stub = default_stub()
             .with_subscribed_depth_contracts([AAPL_ID].into())
-            .with_market_depth(AAPL_ID, MarketDepth::new(vec![], vec![], Utc::now()));
+            .with_market_depth(AAPL_ID, MarketDepth::new(vec![], vec![], Timestamp::now()));
         let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor
@@ -1314,16 +1313,16 @@ mod tests {
     async fn query_market_data_history() {
         let history = MarketDataHistory::new(
             AAPL_ID,
-            Utc::now(),
+            Timestamp::now(),
             vec![Tick::new(
                 TickType::Close,
                 Decimal::new(15100, 2),
-                Utc::now(),
+                Timestamp::now(),
             )],
             vec![],
         );
         let stub = default_stub().with_market_data_history(AAPL_ID, history);
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
         let input = ToolCall::new(
             "call-history".into(),
@@ -1346,8 +1345,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_look_back_before_minimum_timestamp() {
+        let executor = create_executor_with_timer(
+            default_stub(),
+            default_executor_config(),
+            Arc::new(StubTimer::new(vec![Timestamp::MIN])),
+        )
+        .await;
+
+        assert_eq!(
+            executor.since(Duration::from_nanos(1)).await.unwrap_err(),
+            ToolError::LookBackOverflow,
+        );
+    }
+
+    #[tokio::test]
     async fn reject_market_data_history_query_duration_overflow() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
         let input = ToolCall::new(
@@ -1372,7 +1386,7 @@ mod tests {
         use super::*;
         use piccat_core::BarInterval;
 
-        fn aapl_bar(interval: Duration, opened_at: DateTime<Utc>) -> Bar {
+        fn aapl_bar(interval: Duration, opened_at: Timestamp) -> Bar {
             Bar::new(
                 interval,
                 opened_at,
@@ -1387,13 +1401,13 @@ mod tests {
 
         #[tokio::test]
         async fn query_latest_bar() {
-            let time = Utc::now();
+            let time = Timestamp::now();
             let executor = create_executor(
                 default_stub().with_bars(
                     AAPL_ID,
                     vec![
-                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(2)),
-                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(1)),
+                        aapl_bar(Duration::from_mins(1), time - Duration::from_mins(2)),
+                        aapl_bar(Duration::from_mins(1), time - Duration::from_mins(1)),
                         aapl_bar(Duration::from_hours(1), time),
                     ],
                 ),
@@ -1416,7 +1430,7 @@ mod tests {
                 output.value(),
                 &ToolOutput::LatestBarQuery(Ok(Some(Box::new(aapl_bar(
                     Duration::from_mins(1),
-                    time - chrono::Duration::minutes(1),
+                    time - Duration::from_mins(1),
                 ))))),
             );
         }
@@ -1440,17 +1454,14 @@ mod tests {
 
         #[tokio::test]
         async fn query_bars_within_look_back_window() {
-            let time = Utc::now();
+            let time = Timestamp::now();
             let executor = create_executor_with_timer(
                 default_stub().with_bars(
                     AAPL_ID,
                     vec![
-                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::hours(2)),
-                        aapl_bar(Duration::from_mins(1), time - chrono::Duration::minutes(30)),
-                        aapl_bar(
-                            Duration::from_hours(1),
-                            time - chrono::Duration::minutes(30),
-                        ),
+                        aapl_bar(Duration::from_mins(1), time - Duration::from_hours(2)),
+                        aapl_bar(Duration::from_mins(1), time - Duration::from_mins(30)),
+                        aapl_bar(Duration::from_hours(1), time - Duration::from_mins(30)),
                     ],
                 ),
                 default_executor_config(),
@@ -1474,7 +1485,7 @@ mod tests {
                 output.value(),
                 &ToolOutput::BarListQuery(Ok(vec![aapl_bar(
                     Duration::from_mins(1),
-                    time - chrono::Duration::minutes(30),
+                    time - Duration::from_mins(30),
                 )])),
             );
         }
@@ -1484,7 +1495,7 @@ mod tests {
             let executor = create_executor_with_timer(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![Utc::now()])),
+                Arc::new(StubTimer::new(vec![Timestamp::now()])),
             )
             .await;
 
@@ -1526,7 +1537,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_empty_order_results() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
         let input = ToolCall::new(
@@ -1557,7 +1568,7 @@ mod tests {
             },
             Decimal::new(2, 0),
             TimeInForce::FillOrKill,
-            Utc::now(),
+            Timestamp::now(),
         );
         #[expect(clippy::inconsistent_digit_grouping)]
         let fulfillment = OrderFulfillment::new(
@@ -1566,7 +1577,7 @@ mod tests {
             Decimal::new(125, 2),
             Currency::Usd,
         );
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let stub = default_stub()
             .with_pending_orders(vec![canned_buy_order()])
             .with_order_results(vec![(completed, Ok(fulfillment))]);
@@ -1591,7 +1602,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_order_result_list_duration_overflow() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
@@ -1652,7 +1663,7 @@ mod tests {
                 |stub, contract| {
                     stub.with_market_data(
                         contract.id(),
-                        MarketData::new(contract.id(), Utc::now())
+                        MarketData::new(contract.id(), Timestamp::now())
                             .with_close(Some(Decimal::new(15100, 2))),
                     )
                 },
@@ -2176,9 +2187,10 @@ mod tests {
 
     #[tokio::test]
     async fn query_news_articles() {
-        let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
+        let article =
+            NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Timestamp::now());
         let stub = default_stub().with_news_articles(vec![article]);
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
         let output = executor
@@ -2199,7 +2211,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_news_article_query_duration_overflow() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
@@ -2282,11 +2294,12 @@ mod tests {
 
     #[tokio::test]
     async fn query_contract_news_articles() {
-        let article = NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Utc::now());
+        let article =
+            NewsArticle::new("BZ".into(), "Hello".into(), "Body".into(), Timestamp::now());
         let stub = default_stub()
             .with_subscribed_news_contracts([AAPL_ID].into())
             .with_contract_news_articles(AAPL_ID, vec![article]);
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
         let output = executor
@@ -2308,7 +2321,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_contract_news_article_query_duration_overflow() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 
@@ -2330,7 +2343,7 @@ mod tests {
 
     #[tokio::test]
     async fn fail_contract_news_article_query_before_subscription() {
-        let timer = Arc::new(StubTimer::new(vec![Utc::now()]));
+        let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
 

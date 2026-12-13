@@ -3,7 +3,7 @@
 mod key;
 
 pub use self::key::MemoryKey;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 /// A memory.
@@ -12,12 +12,12 @@ use serde::Serialize;
 pub struct Memory {
     key: String,
     value: String,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 impl Memory {
     /// Restores a memory.
-    pub const fn restore(key: String, value: String, created_at: DateTime<Utc>) -> Self {
+    pub const fn restore(key: String, value: String, created_at: Timestamp) -> Self {
         Self {
             key,
             value,
@@ -36,7 +36,7 @@ impl Memory {
     }
 
     /// Returns a creation time.
-    pub const fn created_at(&self) -> DateTime<Utc> {
+    pub const fn created_at(&self) -> Timestamp {
         self.created_at
     }
 }

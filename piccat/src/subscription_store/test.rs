@@ -4,15 +4,10 @@ macro_rules! subscription_store_tests {
             contract_store::ContractStore,
             subscription::{Subscription, SubscriptionKind},
             subscription_store::SubscriptionStore,
+            test::sample_time,
         };
-        use chrono::{DateTime, Duration, Utc};
+        use core::time::Duration;
         use piccat_core::{ContractId, ContractValue, Currency};
-
-        fn sample_time() -> DateTime<Utc> {
-            DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-                .unwrap()
-                .with_timezone(&Utc)
-        }
 
         async fn create_contract(store: &impl ContractStore) -> ContractId {
             store
@@ -109,7 +104,7 @@ macro_rules! subscription_store_tests {
                 .create(&Subscription::new(
                     micro,
                     SubscriptionKind::MarketData,
-                    sample_time() + Duration::hours(1),
+                    sample_time() + Duration::from_hours(1),
                 ))
                 .await
                 .unwrap();
@@ -120,7 +115,7 @@ macro_rules! subscription_store_tests {
                     Subscription::new(
                         micro,
                         SubscriptionKind::MarketData,
-                        sample_time() + Duration::hours(1),
+                        sample_time() + Duration::from_hours(1),
                     ),
                     Subscription::new(apple, SubscriptionKind::MarketData, sample_time()),
                 ],
@@ -236,7 +231,7 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for time in [sample_time(), sample_time() + Duration::hours(1)] {
+            for time in [sample_time(), sample_time() + Duration::from_hours(1)] {
                 store
                     .create(&Subscription::new(
                         contract_id,
@@ -252,7 +247,7 @@ macro_rules! subscription_store_tests {
                 vec![Subscription::new(
                     contract_id,
                     SubscriptionKind::MarketData,
-                    sample_time() + Duration::hours(1),
+                    sample_time() + Duration::from_hours(1),
                 )],
             );
         }

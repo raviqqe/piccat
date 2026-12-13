@@ -9,8 +9,8 @@ use crate::{
     order_attributes::order_attributes, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
-use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
+use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
@@ -138,10 +138,7 @@ impl Broker {
     }
 
     /// Returns news articles.
-    pub async fn news_articles(
-        &self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<NewsArticle>, BrokerError> {
+    pub async fn news_articles(&self, since: Timestamp) -> Result<Vec<NewsArticle>, BrokerError> {
         Ok(self.news_store.latest(since).await?)
     }
 
@@ -258,8 +255,8 @@ impl Broker {
     /// Returns order results.
     pub async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, BrokerError> {
         Ok(self.trade_store.order_results(from, to, account).await?)
@@ -328,6 +325,7 @@ mod tests {
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
+    use core::time::Duration;
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position,
@@ -537,8 +535,8 @@ mod tests {
 
             let results = trade_store
                 .order_results(
-                    Utc::now() - chrono::Duration::days(1),
-                    Utc::now() + chrono::Duration::days(1),
+                    Timestamp::now() - Duration::from_hours(24),
+                    Timestamp::now() + Duration::from_hours(24),
                     LIVE_ACCOUNT,
                 )
                 .await
@@ -1031,8 +1029,8 @@ mod tests {
 
             let results = broker
                 .order_results(
-                    Utc::now() - chrono::Duration::days(1),
-                    Utc::now() + chrono::Duration::days(1),
+                    Timestamp::now() - Duration::from_hours(24),
+                    Timestamp::now() + Duration::from_hours(24),
                     LIVE_ACCOUNT,
                 )
                 .await

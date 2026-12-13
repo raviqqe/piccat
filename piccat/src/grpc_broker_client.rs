@@ -11,8 +11,8 @@ use crate::{
 };
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
@@ -233,7 +233,7 @@ impl BrokerClient for GrpcBrokerClient {
         Ok(())
     }
 
-    async fn news_articles(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError> {
+    async fn news_articles(&self, since: Timestamp) -> Result<Vec<NewsArticle>, ClientError> {
         Ok(self
             .client
             .clone()
@@ -273,7 +273,7 @@ impl BrokerClient for GrpcBrokerClient {
     async fn contract_news_articles(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, ClientError> {
         Ok(self
             .client
@@ -323,7 +323,7 @@ impl BrokerClient for GrpcBrokerClient {
     async fn market_data_history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         price_tick_types: &[TickType],
         size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, ClientError> {
@@ -376,7 +376,7 @@ impl BrokerClient for GrpcBrokerClient {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, ClientError> {
         Ok(self
             .client
@@ -446,8 +446,8 @@ impl BrokerClient for GrpcBrokerClient {
 
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError> {
         Ok(self
             .client
@@ -976,7 +976,7 @@ mod tests {
             assert!(result.is_none());
             assert!(
                 client
-                    .order_results(sample_time(), Utc::now())
+                    .order_results(sample_time(), Timestamp::now())
                     .await
                     .unwrap()
                     .is_empty(),

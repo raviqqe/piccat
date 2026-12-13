@@ -2,8 +2,8 @@
 
 use super::PriceTickStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::str::FromStr;
+use jiff::Timestamp;
 use piccat_core::{
     ContractId, Tick, TickType,
     store::{
@@ -63,7 +63,7 @@ impl PriceTickStore for TursoPriceTickStore {
     async fn latest(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         let mut rows = self
             .database
@@ -93,7 +93,7 @@ impl PriceTickStore for TursoPriceTickStore {
     async fn history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         types: &[TickType],
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
         if types.is_empty() {

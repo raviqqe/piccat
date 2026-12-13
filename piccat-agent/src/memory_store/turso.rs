@@ -4,7 +4,7 @@ use super::MemoryStore;
 use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{
     Timer,
     store::{
@@ -68,7 +68,7 @@ impl MemoryStore for TursoMemoryStore {
     async fn list(
         &self,
         agent: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
         limit: usize,
     ) -> Result<Vec<Memory>, StoreError> {
         let mut rows = self

@@ -1,6 +1,6 @@
 //! A memory key.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 /// A memory key.
@@ -8,12 +8,12 @@ use serde::Serialize;
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct MemoryKey {
     key: String,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 impl MemoryKey {
     /// Restores a memory key.
-    pub const fn restore(key: String, time: DateTime<Utc>) -> Self {
+    pub const fn restore(key: String, time: Timestamp) -> Self {
         Self { key, time }
     }
 
@@ -23,7 +23,7 @@ impl MemoryKey {
     }
 
     /// Returns a creation time.
-    pub const fn time(&self) -> DateTime<Utc> {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 }

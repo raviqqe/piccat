@@ -4,8 +4,8 @@ use super::StoreError;
 use crate::trade_store::TradeStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
+use jiff::Timestamp;
 use piccat_core::{
     ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
@@ -90,7 +90,7 @@ impl TradeStore for PostgresTradeStore {
                         commission_amount = %row.try_get::<_, Decimal>("commission_amount")?,
                         commission_currency =
                             row.try_get::<_, String>("commission_currency")?,
-                        created_at = %row.try_get::<_, DateTime<Utc>>("created_at")?,
+                        created_at = %row.try_get::<_, Timestamp>("created_at")?,
                         "order fulfillment overwritten",
                     );
 
@@ -134,7 +134,7 @@ impl TradeStore for PostgresTradeStore {
                     warn!(
                         %order_id,
                         message = row.try_get::<_, String>("message")?,
-                        created_at = %row.try_get::<_, DateTime<Utc>>("created_at")?,
+                        created_at = %row.try_get::<_, Timestamp>("created_at")?,
                         "order failure overwritten",
                     );
 
@@ -148,8 +148,8 @@ impl TradeStore for PostgresTradeStore {
 
     async fn orders(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<Order>, StoreError> {
         debug!(%from, %to, %account, "fetching orders");
@@ -179,8 +179,8 @@ impl TradeStore for PostgresTradeStore {
 
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
         account: Uuid,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         debug!(%from, %to, %account, "fetching concluded order results");

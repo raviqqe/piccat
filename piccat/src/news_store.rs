@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresNewsStore;
 pub use self::turso::TursoNewsStore;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use piccat_core::{ContractId, NewsArticle, store::StoreError};
 
 /// A news store.
@@ -27,12 +27,12 @@ pub trait NewsStore {
     ) -> Result<(), StoreError>;
 
     /// Returns the latest news articles from the broad tape.
-    async fn latest(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, StoreError>;
+    async fn latest(&self, since: Timestamp) -> Result<Vec<NewsArticle>, StoreError>;
 
     /// Returns the latest news articles for a contract.
     async fn latest_for_contract(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, StoreError>;
 }

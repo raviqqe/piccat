@@ -5,8 +5,8 @@ mod error;
 pub use self::error::ClientError;
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use core::time::Duration;
+use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
@@ -65,7 +65,7 @@ pub trait BrokerClient {
     async fn unsubscribe_market_depth(&self, contract_id: ContractId) -> Result<(), ClientError>;
 
     /// Lists recent news articles.
-    async fn news_articles(&self, since: DateTime<Utc>) -> Result<Vec<NewsArticle>, ClientError>;
+    async fn news_articles(&self, since: Timestamp) -> Result<Vec<NewsArticle>, ClientError>;
 
     /// Subscribes to contract news.
     async fn subscribe_contract_news(&self, contract_id: ContractId) -> Result<(), ClientError>;
@@ -77,7 +77,7 @@ pub trait BrokerClient {
     async fn contract_news_articles(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<NewsArticle>, ClientError>;
 
     /// Returns a portfolio.
@@ -90,7 +90,7 @@ pub trait BrokerClient {
     async fn market_data_history(
         &self,
         contract_id: ContractId,
-        since: DateTime<Utc>,
+        since: Timestamp,
         price_tick_types: &[TickType],
         size_tick_types: &[TickType],
     ) -> Result<MarketDataHistory, ClientError>;
@@ -107,7 +107,7 @@ pub trait BrokerClient {
         &self,
         contract_id: ContractId,
         interval: Duration,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<Bar>, ClientError>;
 
     /// Returns a market depth.
@@ -126,8 +126,8 @@ pub trait BrokerClient {
     /// Returns order results.
     async fn order_results(
         &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
+        from: Timestamp,
+        to: Timestamp,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError>;
 
     /// Cancels an order.

@@ -1,6 +1,6 @@
 //! A news article.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A news article.
@@ -9,17 +9,12 @@ pub struct NewsArticle {
     provider: String,
     headline: String,
     body: String,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 impl NewsArticle {
     /// Creates a news article.
-    pub const fn new(
-        provider: String,
-        headline: String,
-        body: String,
-        time: DateTime<Utc>,
-    ) -> Self {
+    pub const fn new(provider: String, headline: String, body: String, time: Timestamp) -> Self {
         Self {
             provider,
             headline,
@@ -44,7 +39,7 @@ impl NewsArticle {
     }
 
     /// Returns a time.
-    pub const fn time(&self) -> DateTime<Utc> {
+    pub const fn time(&self) -> Timestamp {
         self.time
     }
 }
@@ -52,10 +47,9 @@ impl NewsArticle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn sample_time() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()
+    fn sample_time() -> Timestamp {
+        "2025-01-15T16:00:00Z".parse().unwrap()
     }
 
     #[test]

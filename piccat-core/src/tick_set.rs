@@ -32,7 +32,6 @@ impl TickSet {
 mod tests {
     use super::*;
     use crate::TickType;
-    use chrono::DateTime;
 
     #[test]
     fn create_empty() {
@@ -44,9 +43,7 @@ mod tests {
 
     #[test]
     fn create_with_ticks() {
-        let time = DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")
-            .unwrap()
-            .into();
+        let time = "2025-01-15T16:00:00Z".parse().unwrap();
 
         let set = TickSet::new(
             vec![Tick::new(TickType::Close, Decimal::new(15100, 2), time)],
