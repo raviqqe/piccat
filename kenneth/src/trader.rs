@@ -440,6 +440,8 @@ mod tests {
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const AAPL_NASDAQ_ID: ContractId = ContractId::new(2);
+    const AAPL_IBIS_ID: ContractId = ContractId::new(3);
+    const MSFT_ID: ContractId = ContractId::new(4);
 
     struct StubAlgorithm {
         output: Option<AlgorithmOutput>,
@@ -486,6 +488,14 @@ mod tests {
         )
     }
 
+    fn aapl_ibis_contract() -> Contract {
+        Contract::restore(AAPL_IBIS_ID, "AAPL".into(), Currency::Eur, "IBIS".into())
+    }
+
+    fn msft_contract() -> Contract {
+        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+    }
+
     fn bars() -> Vec<Bar> {
         (0..5)
             .map(|minute| bar(minute, Decimal::new(100, 0)))
@@ -493,10 +503,7 @@ mod tests {
     }
 
     fn cash() -> Portfolio {
-        Portfolio::new(
-            [(Currency::Usd, Decimal::new(10_000, 0))].into(),
-            Default::default(),
-        )
+        positions(Default::default())
     }
 
     fn position(quantity: Decimal) -> Portfolio {
@@ -581,666 +588,690 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn subscribe_market_data() {
-        let stub = default_stub();
-        let requests = stub.subscribe_market_data_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(Some(Default::default())),
-            default_config(),
-        );
+    mod input {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn subscribe_market_data() {
+            let stub = default_stub();
+            let requests = stub.subscribe_market_data_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(Some(Default::default())),
+                default_config(),
+            );
 
-        assert_eq!(*requests.lock().await, [[AAPL_ID].into()]);
+            trader.trade().await.unwrap();
+
+            assert_eq!(*requests.lock().await, [[AAPL_ID].into()]);
+        }
+
+        #[tokio::test]
+        async fn skip_without_bars() {
+            let algorithm = StubAlgorithm::new(target(Decimal::ONE));
+            let mut trader = create_trader(
+                StubBrokerClient::new().with_portfolio(cash()),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs(), []);
+        }
+
+        #[tokio::test]
+        async fn run_algorithm_with_latest_bars() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                algorithm.inputs(),
+                [AlgorithmInput::new(
+                    Duration::from_mins(1),
+                    bars()[2..].to_vec(),
+                    Position::new(Decimal::ZERO, Decimal::ZERO),
+                    Decimal::new(10_000, 0),
+                )],
+            );
+        }
+
+        #[tokio::test]
+        async fn pass_position() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub().with_portfolio(position(Decimal::new(5, 0))),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                algorithm.inputs()[0].position(),
+                &Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+            );
+        }
+
+        #[tokio::test]
+        async fn pass_cash_in_contract_currency() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub().with_portfolio(Portfolio::new(
+                    [
+                        (Currency::Jpy, Decimal::new(1_000_000, 0)),
+                        (Currency::Usd, Decimal::new(42, 0)),
+                    ]
+                    .into(),
+                    Default::default(),
+                )),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs()[0].cash(), Decimal::new(42, 0));
+        }
+
+        #[tokio::test]
+        async fn skip_evaluated_bar() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
+
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn skip_carry_forward_bar() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub().with_bars(
+                    AAPL_ID,
+                    bars()
+                        .into_iter()
+                        .chain([carry_forward_bar(5, Decimal::new(100, 0))])
+                        .collect(),
+                ),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs(), []);
+        }
     }
 
-    #[tokio::test]
-    async fn skip_without_bars() {
-        let algorithm = StubAlgorithm::new(target(Decimal::ONE));
-        let mut trader = create_trader(
-            StubBrokerClient::new().with_portfolio(cash()),
-            algorithm.clone(),
-            default_config(),
-        );
+    mod position {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn pass_other_contract() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub()
+                    .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
+                    .with_portfolio(positions(
+                        [(
+                            AAPL_NASDAQ_ID,
+                            Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                        )]
+                        .into(),
+                    )),
+                algorithm.clone(),
+                default_config(),
+            );
 
-        assert_eq!(algorithm.inputs(), []);
-    }
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn run_algorithm_with_latest_bars() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
+            assert_eq!(
+                algorithm.inputs()[0].position(),
+                &Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+            );
+        }
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn combine_same_security() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub()
+                    .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
+                    .with_portfolio(positions(
+                        [
+                            (
+                                AAPL_ID,
+                                Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                            ),
+                            (
+                                AAPL_NASDAQ_ID,
+                                Position::new(Decimal::new(15, 0), Decimal::new(110, 0)),
+                            ),
+                        ]
+                        .into(),
+                    )),
+                algorithm.clone(),
+                default_config(),
+            );
 
-        assert_eq!(
-            algorithm.inputs(),
-            [AlgorithmInput::new(
-                Duration::from_mins(1),
-                bars()[2..].to_vec(),
-                Position::new(Decimal::ZERO, Decimal::ZERO),
-                Decimal::new(10_000, 0),
-            )],
-        );
-    }
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn pass_position() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub().with_portfolio(position(Decimal::new(5, 0))),
-            algorithm.clone(),
-            default_config(),
-        );
+            assert_eq!(
+                algorithm.inputs()[0].position(),
+                &Position::new(Decimal::new(20, 0), Decimal::new(105, 0)),
+            );
+        }
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn ignore_other_securities() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub()
+                    .with_contracts(vec![aapl_contract(), aapl_ibis_contract(), msft_contract()])
+                    .with_portfolio(positions(
+                        [
+                            (
+                                AAPL_IBIS_ID,
+                                Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                            ),
+                            (
+                                MSFT_ID,
+                                Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                            ),
+                        ]
+                        .into(),
+                    )),
+                algorithm.clone(),
+                default_config(),
+            );
 
-        assert_eq!(
-            algorithm.inputs()[0].position(),
-            &Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
-        );
-    }
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn pass_position_of_other_contract() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub()
+            assert_eq!(
+                algorithm.inputs()[0].position(),
+                &Position::new(Decimal::ZERO, Decimal::ZERO),
+            );
+        }
+
+        #[tokio::test]
+        async fn sell_other_contract() {
+            let stub = default_stub()
                 .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
                 .with_portfolio(positions(
                     [(
                         AAPL_NASDAQ_ID,
-                        Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                        Position::new(Decimal::new(10, 0), Decimal::new(90, 0)),
                     )]
                     .into(),
-                )),
-            algorithm.clone(),
-            default_config(),
-        );
+                ))
+                .with_submitted_order(order(OrderSide::Sell, Decimal::new(10, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::ZERO)),
+                default_config(),
+            );
 
-        trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
 
-        assert_eq!(
-            algorithm.inputs()[0].position(),
-            &Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
-        );
-    }
+            assert_eq!(
+                *requests.lock().await,
+                [(
+                    order_value(OrderSide::Sell, Decimal::new(10, 0)),
+                    "stub: reason".into()
+                )],
+            );
+        }
 
-    #[tokio::test]
-    async fn combine_positions_of_security() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub()
+        #[tokio::test]
+        async fn keep_other_contract() {
+            let stub = default_stub()
                 .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
                 .with_portfolio(positions(
-                    [
-                        (
-                            AAPL_ID,
-                            Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
-                        ),
-                        (
-                            AAPL_NASDAQ_ID,
-                            Position::new(Decimal::new(15, 0), Decimal::new(110, 0)),
-                        ),
-                    ]
+                    [(
+                        AAPL_NASDAQ_ID,
+                        Position::new(Decimal::new(10, 0), Decimal::new(90, 0)),
+                    )]
                     .into(),
-                )),
-            algorithm.clone(),
-            default_config(),
-        );
+                ));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+            );
 
-        trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
 
-        assert_eq!(
-            algorithm.inputs()[0].position(),
-            &Position::new(Decimal::new(20, 0), Decimal::new(105, 0)),
-        );
+            assert_eq!(*requests.lock().await, []);
+        }
     }
 
-    #[tokio::test]
-    async fn ignore_positions_of_other_securities() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub()
-                .with_contracts(vec![
-                    aapl_contract(),
-                    Contract::restore(
-                        ContractId::new(3),
-                        "AAPL".into(),
-                        Currency::Eur,
-                        "IBIS".into(),
-                    ),
-                    Contract::restore(
-                        ContractId::new(4),
-                        "MSFT".into(),
-                        Currency::Usd,
-                        "NASDAQ".into(),
-                    ),
-                ])
-                .with_portfolio(positions(
-                    [
-                        (
-                            ContractId::new(3),
-                            Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
-                        ),
-                        (
-                            ContractId::new(4),
-                            Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
-                        ),
-                    ]
-                    .into(),
-                )),
-            algorithm.clone(),
-            default_config(),
-        );
+    mod target_position {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn buy() {
+            let stub =
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+            );
 
-        assert_eq!(
-            algorithm.inputs()[0].position(),
-            &Position::new(Decimal::ZERO, Decimal::ZERO),
-        );
-    }
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn pass_cash_in_contract_currency() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub().with_portfolio(Portfolio::new(
-                [
-                    (Currency::Jpy, Decimal::new(1_000_000, 0)),
-                    (Currency::Usd, Decimal::new(42, 0)),
-                ]
-                .into(),
-                Default::default(),
-            )),
-            algorithm.clone(),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs()[0].cash(), Decimal::new(42, 0));
-    }
-
-    #[tokio::test]
-    async fn skip_evaluated_bar() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
-
-        trader.trade().await.unwrap();
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn skip_carry_forward_bar() {
-        let algorithm = StubAlgorithm::new(Some(Default::default()));
-        let mut trader = create_trader(
-            default_stub().with_bars(
-                AAPL_ID,
-                bars()
-                    .into_iter()
-                    .chain([carry_forward_bar(5, Decimal::new(100, 0))])
-                    .collect(),
-            ),
-            algorithm.clone(),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs(), []);
-    }
-
-    #[tokio::test]
-    async fn buy_to_target_position() {
-        let stub = default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(10, 0))),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(
-            *requests.lock().await,
-            [(
-                order_value(OrderSide::Buy, Decimal::new(10, 0)),
-                "stub: reason".into()
-            )],
-        );
-    }
-
-    #[tokio::test]
-    async fn sell_to_target_position() {
-        let stub = default_stub()
-            .with_portfolio(position(Decimal::new(10, 0)))
-            .with_submitted_order(order(OrderSide::Sell, Decimal::new(6, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(4, 0))),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(
-            *requests.lock().await,
-            [(
-                order_value(OrderSide::Sell, Decimal::new(6, 0)),
-                "stub: reason".into()
-            )],
-        );
-    }
-
-    #[tokio::test]
-    async fn keep_target_position() {
-        let stub = default_stub().with_portfolio(position(Decimal::new(10, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(10, 0))),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-
-        assert_eq!(*requests.lock().await, []);
-    }
-
-    #[tokio::test]
-    async fn sell_position_of_other_contract() {
-        let stub = default_stub()
-            .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
-            .with_portfolio(positions(
+            assert_eq!(
+                *requests.lock().await,
                 [(
-                    AAPL_NASDAQ_ID,
-                    Position::new(Decimal::new(10, 0), Decimal::new(90, 0)),
-                )]
-                .into(),
-            ))
-            .with_submitted_order(order(OrderSide::Sell, Decimal::new(10, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::ZERO)),
-            default_config(),
-        );
+                    order_value(OrderSide::Buy, Decimal::new(10, 0)),
+                    "stub: reason".into()
+                )],
+            );
+        }
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn sell() {
+            let stub = default_stub()
+                .with_portfolio(position(Decimal::new(10, 0)))
+                .with_submitted_order(order(OrderSide::Sell, Decimal::new(6, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(4, 0))),
+                default_config(),
+            );
 
-        assert_eq!(
-            *requests.lock().await,
-            [(
-                order_value(OrderSide::Sell, Decimal::new(10, 0)),
-                "stub: reason".into()
-            )],
-        );
-    }
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn keep_position_of_other_contract() {
-        let stub = default_stub()
-            .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
-            .with_portfolio(positions(
+            assert_eq!(
+                *requests.lock().await,
                 [(
-                    AAPL_NASDAQ_ID,
-                    Position::new(Decimal::new(10, 0), Decimal::new(90, 0)),
-                )]
-                .into(),
+                    order_value(OrderSide::Sell, Decimal::new(6, 0)),
+                    "stub: reason".into()
+                )],
+            );
+        }
+
+        #[tokio::test]
+        async fn keep() {
+            let stub = default_stub().with_portfolio(position(Decimal::new(10, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(*requests.lock().await, []);
+        }
+
+        #[tokio::test]
+        async fn hold_if_unset() {
+            let stub = default_stub();
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(Some(Default::default())),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(*requests.lock().await, []);
+        }
+
+        #[tokio::test]
+        async fn reject_negative() {
+            let mut trader = create_trader(
+                default_stub(),
+                StubAlgorithm::new(target(Decimal::new(-1, 0))),
+                default_config(),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::InvalidTargetPosition(quantity)) if quantity == Decimal::new(-1, 0)
             ));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(10, 0))),
-            default_config(),
-        );
+        }
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn reject_fractional() {
+            let mut trader = create_trader(
+                default_stub(),
+                StubAlgorithm::new(target(Decimal::new(15, 1))),
+                default_config(),
+            );
 
-        assert_eq!(*requests.lock().await, []);
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::InvalidTargetPosition(quantity)) if quantity == Decimal::new(15, 1)
+            ));
+        }
     }
 
-    #[tokio::test]
-    async fn hold_without_target_position() {
-        let stub = default_stub();
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(Some(Default::default())),
-            default_config(),
-        );
+    mod risk_limit {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn allow_sell() {
+            let stub = default_stub()
+                .with_portfolio(position(Decimal::new(100, 0)))
+                .with_submitted_order(order(OrderSide::Sell, Decimal::new(100, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::ZERO)),
+                test_config(3, RiskLimit::new(Decimal::ZERO, Decimal::ONE)),
+            );
 
-        assert_eq!(*requests.lock().await, []);
+            trader.trade().await.unwrap();
+
+            assert_eq!(requests.lock().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn reject_buy() {
+            let stub =
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(60, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(60, 0))),
+                test_config(3, RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO)),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::RiskLimit(
+                    RiskLimitError::PositionSizeExceeded { .. }
+                ))
+            ));
+            assert_eq!(*requests.lock().await, []);
+        }
+
+        #[tokio::test]
+        async fn reject_buy_with_other_contract() {
+            let stub = default_stub()
+                .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
+                .with_portfolio(positions(
+                    [(
+                        AAPL_NASDAQ_ID,
+                        Position::new(Decimal::new(50, 0), Decimal::new(200, 0)),
+                    )]
+                    .into(),
+                ))
+                .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
+            let requests = stub.submit_order_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(60, 0))),
+                test_config(3, RiskLimit::new(Decimal::new(35, 2), Decimal::ZERO)),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::RiskLimit(
+                    RiskLimitError::PositionSizeExceeded { ratio, .. }
+                )) if ratio == Decimal::new(4, 1)
+            ));
+            assert_eq!(*requests.lock().await, []);
+        }
     }
 
-    #[tokio::test]
-    async fn reject_negative_target_position() {
-        let mut trader = create_trader(
-            default_stub(),
-            StubAlgorithm::new(target(Decimal::new(-1, 0))),
-            default_config(),
-        );
+    mod pending_order {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        assert!(matches!(
-            trader.trade().await,
-            Err(Error::InvalidTargetPosition(quantity)) if quantity == Decimal::new(-1, 0)
-        ));
+        #[tokio::test]
+        async fn wait() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_submitted_order(order);
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(299)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+            assert!(requests.lock().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn resume_after_fulfillment() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader(
+                default_stub()
+                    .with_order_results(vec![(
+                        order.clone(),
+                        Ok(OrderFulfillment::new(
+                            Decimal::new(100, 0),
+                            Decimal::new(10, 0),
+                            Decimal::ONE,
+                            Currency::Usd,
+                        )),
+                    )])
+                    .with_submitted_order(order),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn resume_after_failure() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader(
+                default_stub()
+                    .with_order_results(vec![(order.clone(), Err("rejected".into()))])
+                    .with_submitted_order(order),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn cancel_on_timeout() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(300)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+            assert_eq!(*requests.lock().await, [order.id()]);
+        }
+
+        #[tokio::test]
+        async fn time_out_not_found() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub().with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(300)]),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+            assert_eq!(*requests.lock().await, [order.id()]);
+        }
+
+        #[tokio::test]
+        async fn keep_not_found() {
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader(
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            trader.bar_time = None;
+
+            assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
+            assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
+            assert_eq!(algorithm.inputs().len(), 1);
+        }
     }
 
-    #[tokio::test]
-    async fn reject_fractional_target_position() {
-        let mut trader = create_trader(
-            default_stub(),
-            StubAlgorithm::new(target(Decimal::new(15, 1))),
-            default_config(),
-        );
+    mod submission_cooldown {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        assert!(matches!(
-            trader.trade().await,
-            Err(Error::InvalidTargetPosition(quantity)) if quantity == Decimal::new(15, 1)
-        ));
+        #[tokio::test]
+        async fn cool_down_after_failure() {
+            let stub = default_stub();
+            let requests = stub.submit_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(30), time(60)]),
+            );
+
+            assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
+
+            assert_eq!(algorithm.inputs().len(), 2);
+            assert_eq!(requests.lock().await.len(), 2);
+        }
+
+        #[tokio::test]
+        async fn double_on_consecutive_failure() {
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader_with_timer(
+                default_stub(),
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(60), time(120), time(180)]),
+            );
+
+            assert!(trader.trade().await.is_err());
+            trader.bar_time = None;
+            assert!(trader.trade().await.is_err());
+            trader.bar_time = None;
+            trader.trade().await.unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 2);
+
+            assert!(trader.trade().await.is_err());
+
+            assert_eq!(algorithm.inputs().len(), 3);
+        }
+
+        #[test]
+        fn cap() {
+            let trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
+
+            assert_eq!(
+                [1, 2, 3, 4, 100].map(|count| trader.submission_cooldown(count)),
+                [1, 2, 4, 4, 4].map(Duration::from_mins),
+            );
+        }
+
+        #[tokio::test]
+        async fn reset_after_submission() {
+            let mut trader = create_trader_with_timer(
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                StubTimer::new(vec![time(3600)]),
+            );
+            trader.submission_failure = Some(SubmissionFailure {
+                count: 3,
+                failed_at: time(0),
+            });
+
+            trader.trade().await.unwrap();
+
+            assert!(trader.submission_failure.is_none());
+        }
     }
 
-    #[tokio::test]
-    async fn sell_without_risk_limit() {
-        let stub = default_stub()
-            .with_portfolio(position(Decimal::new(100, 0)))
-            .with_submitted_order(order(OrderSide::Sell, Decimal::new(100, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::ZERO)),
-            test_config(3, RiskLimit::new(Decimal::ZERO, Decimal::ONE)),
-        );
+    mod algorithm {
+        use super::*;
+        use pretty_assertions::assert_eq;
 
-        trader.trade().await.unwrap();
+        #[tokio::test]
+        async fn propagate_failure() {
+            let mut trader =
+                create_trader(default_stub(), StubAlgorithm::new(None), default_config());
 
-        assert_eq!(requests.lock().await.len(), 1);
-    }
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::Algorithm(AlgorithmError::Engine(_)))
+            ));
+        }
 
-    #[tokio::test]
-    async fn reject_buy_exceeding_risk_limit() {
-        let stub = default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(60, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(60, 0))),
-            test_config(3, RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO)),
-        );
+        #[tokio::test]
+        async fn skip_bar_after_failure() {
+            let algorithm = StubAlgorithm::new(None);
+            let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
 
-        assert!(matches!(
-            trader.trade().await,
-            Err(Error::RiskLimit(
-                RiskLimitError::PositionSizeExceeded { .. }
-            ))
-        ));
-        assert_eq!(*requests.lock().await, []);
-    }
+            assert!(trader.trade().await.is_err());
+            trader.trade().await.unwrap();
 
-    #[tokio::test]
-    async fn reject_buy_exceeding_risk_limit_with_position_of_other_contract() {
-        let stub = default_stub()
-            .with_contracts(vec![aapl_contract(), aapl_nasdaq_contract()])
-            .with_portfolio(positions(
-                [(
-                    AAPL_NASDAQ_ID,
-                    Position::new(Decimal::new(50, 0), Decimal::new(200, 0)),
-                )]
-                .into(),
-            ))
-            .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
-        let requests = stub.submit_order_requests();
-        let mut trader = create_trader(
-            stub,
-            StubAlgorithm::new(target(Decimal::new(60, 0))),
-            test_config(3, RiskLimit::new(Decimal::new(35, 2), Decimal::ZERO)),
-        );
-
-        assert!(matches!(
-            trader.trade().await,
-            Err(Error::RiskLimit(
-                RiskLimitError::PositionSizeExceeded { ratio, .. }
-            )) if ratio == Decimal::new(4, 1)
-        ));
-        assert_eq!(*requests.lock().await, []);
-    }
-
-    #[tokio::test]
-    async fn wait_for_pending_order() {
-        let order = order(OrderSide::Buy, Decimal::new(10, 0));
-        let stub = default_stub()
-            .with_pending_orders(vec![order.clone()])
-            .with_submitted_order(order);
-        let requests = stub.cancel_order_requests();
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader_with_timer(
-            stub,
-            algorithm.clone(),
-            default_config(),
-            StubTimer::new(vec![time(0), time(299)]),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 1);
-        assert!(requests.lock().await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn resume_after_completed_order() {
-        let order = order(OrderSide::Buy, Decimal::new(10, 0));
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader(
-            default_stub()
-                .with_order_results(vec![(
-                    order.clone(),
-                    Ok(OrderFulfillment::new(
-                        Decimal::new(100, 0),
-                        Decimal::new(10, 0),
-                        Decimal::ONE,
-                        Currency::Usd,
-                    )),
-                )])
-                .with_submitted_order(order),
-            algorithm.clone(),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn resume_after_failed_order() {
-        let order = order(OrderSide::Buy, Decimal::new(10, 0));
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader(
-            default_stub()
-                .with_order_results(vec![(order.clone(), Err("rejected".into()))])
-                .with_submitted_order(order),
-            algorithm.clone(),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn cancel_timed_out_order() {
-        let order = order(OrderSide::Buy, Decimal::new(10, 0));
-        let stub = default_stub()
-            .with_pending_orders(vec![order.clone()])
-            .with_submitted_order(order.clone());
-        let requests = stub.cancel_order_requests();
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader_with_timer(
-            stub,
-            algorithm.clone(),
-            default_config(),
-            StubTimer::new(vec![time(0), time(300)]),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 2);
-        assert_eq!(*requests.lock().await, [order.id()]);
-    }
-
-    #[tokio::test]
-    async fn time_out_order_not_found() {
-        let order = order(OrderSide::Buy, Decimal::new(10, 0));
-        let stub = default_stub().with_submitted_order(order.clone());
-        let requests = stub.cancel_order_requests();
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader_with_timer(
-            stub,
-            algorithm.clone(),
-            default_config(),
-            StubTimer::new(vec![time(0), time(300)]),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 2);
-        assert_eq!(*requests.lock().await, [order.id()]);
-    }
-
-    #[tokio::test]
-    async fn keep_pending_order_not_found() {
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader(
-            default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
-            algorithm.clone(),
-            default_config(),
-        );
-
-        trader.trade().await.unwrap();
-        trader.bar_time = None;
-
-        assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
-        assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
-        assert_eq!(algorithm.inputs().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn cool_down_after_submission_failure() {
-        let stub = default_stub();
-        let requests = stub.submit_order_requests();
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader_with_timer(
-            stub,
-            algorithm.clone(),
-            default_config(),
-            StubTimer::new(vec![time(0), time(30), time(60)]),
-        );
-
-        assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 1);
-
-        assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
-
-        assert_eq!(algorithm.inputs().len(), 2);
-        assert_eq!(requests.lock().await.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn double_submission_cooldown() {
-        let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-        let mut trader = create_trader_with_timer(
-            default_stub(),
-            algorithm.clone(),
-            default_config(),
-            StubTimer::new(vec![time(0), time(60), time(120), time(180)]),
-        );
-
-        assert!(trader.trade().await.is_err());
-        trader.bar_time = None;
-        assert!(trader.trade().await.is_err());
-        trader.bar_time = None;
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 2);
-
-        assert!(trader.trade().await.is_err());
-
-        assert_eq!(algorithm.inputs().len(), 3);
-    }
-
-    #[test]
-    fn cap_submission_cooldown() {
-        let trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
-
-        assert_eq!(
-            [1, 2, 3, 4, 100].map(|count| trader.submission_cooldown(count)),
-            [1, 2, 4, 4, 4].map(Duration::from_mins),
-        );
-    }
-
-    #[tokio::test]
-    async fn reset_submission_cooldown_after_submission() {
-        let mut trader = create_trader_with_timer(
-            default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
-            StubAlgorithm::new(target(Decimal::new(10, 0))),
-            default_config(),
-            StubTimer::new(vec![time(3600)]),
-        );
-        trader.submission_failure = Some(SubmissionFailure {
-            count: 3,
-            failed_at: time(0),
-        });
-
-        trader.trade().await.unwrap();
-
-        assert!(trader.submission_failure.is_none());
-    }
-
-    #[tokio::test]
-    async fn propagate_algorithm_failure() {
-        let mut trader = create_trader(default_stub(), StubAlgorithm::new(None), default_config());
-
-        assert!(matches!(
-            trader.trade().await,
-            Err(Error::Algorithm(AlgorithmError::Engine(_)))
-        ));
-    }
-
-    #[tokio::test]
-    async fn skip_bar_after_algorithm_failure() {
-        let algorithm = StubAlgorithm::new(None);
-        let mut trader = create_trader(default_stub(), algorithm.clone(), default_config());
-
-        assert!(trader.trade().await.is_err());
-        trader.trade().await.unwrap();
-
-        assert_eq!(algorithm.inputs().len(), 1);
+            assert_eq!(algorithm.inputs().len(), 1);
+        }
     }
 
     #[tokio::test]

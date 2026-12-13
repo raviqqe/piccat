@@ -136,7 +136,7 @@ mod tests {
         }
 
         #[test]
-        fn hold_with_insufficient_bars_with_trades() {
+        fn hold_with_insufficient_traded_bars() {
             assert_eq!(
                 run_bars(
                     (0..10)
