@@ -15,7 +15,7 @@ pub enum ClientError {
     /// A gRPC status error.
     #[error(transparent)]
     Status(#[from] tonic::Status),
-    /// TLS configured with an endpoint not of HTTPS.
+    /// TLS configured for a non-HTTPS endpoint.
     #[error("TLS configured with HTTP endpoint")]
     TlsWithoutHttps,
     /// A transport error.
