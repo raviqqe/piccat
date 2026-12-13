@@ -58,7 +58,7 @@ struct PendingOrder {
 #[derive(Clone, Copy, Debug)]
 struct SubmissionFailure {
     count: u32,
-    time: DateTime<Utc>,
+    failed_at: DateTime<Utc>,
 }
 
 /// A trader that trades a security with an algorithm.
@@ -73,7 +73,7 @@ pub struct Trader {
     config: TraderConfig,
     metrics: Metrics,
     bar_time: Option<DateTime<Utc>>,
-    order: Option<PendingOrder>,
+    pending_order: Option<PendingOrder>,
     submission_failure: Option<SubmissionFailure>,
 }
 
@@ -95,7 +95,7 @@ impl Trader {
             config,
             metrics: Metrics::new(meter),
             bar_time: None,
-            order: None,
+            pending_order: None,
             submission_failure: None,
         }
     }
@@ -132,11 +132,13 @@ impl Trader {
             return Ok(());
         };
 
-        if self.bar_time == Some(bar.opened_at())
-            || bar.trade_count() == 0
-            || self.is_order_pending(now).await?
-            || self.is_cooling_down(now)
-        {
+        if self.bar_time == Some(bar.opened_at()) || bar.trade_count() == 0 {
+            return Ok(());
+        }
+
+        self.update_pending_order(now).await?;
+
+        if self.pending_order.is_some() || self.is_cooling_down(now) {
             return Ok(());
         }
 
@@ -149,7 +151,7 @@ impl Trader {
             .broker
             .list_contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
             .await?;
-        let portfolio = self.merge_positions(&portfolio, &contracts);
+        let portfolio = self.combine_positions(&portfolio, &contracts);
 
         self.bar_time = Some(bar.opened_at());
 
@@ -189,7 +191,7 @@ impl Trader {
         .await
     }
 
-    fn merge_positions(&self, portfolio: &Portfolio, contracts: &[Contract]) -> Portfolio {
+    fn combine_positions(&self, portfolio: &Portfolio, contracts: &[Contract]) -> Portfolio {
         let (positions, other_positions) = portfolio
             .positions()
             .iter()
@@ -234,9 +236,9 @@ impl Trader {
         )
     }
 
-    async fn is_order_pending(&mut self, now: DateTime<Utc>) -> Result<bool, Error> {
-        let Some(order) = self.order else {
-            return Ok(false);
+    async fn update_pending_order(&mut self, now: DateTime<Utc>) -> Result<(), Error> {
+        let Some(order) = self.pending_order else {
+            return Ok(());
         };
         let order_id = order.id;
 
@@ -261,14 +263,14 @@ impl Trader {
             }
             Some((_, None)) => {
                 info!(%order_id, "waiting for order");
-                return Ok(true);
+                return Ok(());
             }
             None => return Err(Error::OrderNotFound(order_id)),
         }
 
-        self.order = None;
+        self.pending_order = None;
 
-        Ok(false)
+        Ok(())
     }
 
     fn is_cooling_down(&self, now: DateTime<Utc>) -> bool {
@@ -276,7 +278,7 @@ impl Trader {
             return false;
         };
 
-        if (now - failure.time)
+        if (now - failure.failed_at)
             .to_std()
             .is_ok_and(|elapsed| elapsed >= self.submission_cooldown(failure.count))
         {
@@ -395,7 +397,7 @@ impl Trader {
             count: self
                 .submission_failure
                 .map_or(1, |failure| failure.count.saturating_add(1)),
-            time: now,
+            failed_at: now,
         });
 
         let order = result?;
@@ -403,7 +405,7 @@ impl Trader {
         self.metrics
             .orders
             .add(1, &[KeyValue::new("side", order.side().to_string())]);
-        self.order = Some(PendingOrder {
+        self.pending_order = Some(PendingOrder {
             id: order.id(),
             submitted_at: now,
         });
@@ -1212,7 +1214,7 @@ mod tests {
         );
         trader.submission_failure = Some(SubmissionFailure {
             count: 3,
-            time: time(0),
+            failed_at: time(0),
         });
 
         trader.trade().await.unwrap();
