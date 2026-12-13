@@ -57,8 +57,8 @@ comrak = { version = "1.0.0", default-features = false }
 deadpool-postgres = { version = "0.15.0", optional = true }
 duration-string = "0.5.3"
 futures = "0.3.32"
-gigi = { path = "../gigi" }
 opentelemetry = "0.33.0"
+pickat = { path = "../pickat" }
 pickat-core = { path = "../pickat-core" }
 refinery = { version = "0.10.0", default-features = false, features = ["int8-versions"], optional = true }
 reqwest = {
@@ -86,10 +86,10 @@ turso = { version = "0.8.0", default-features = false }
 uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
-gigi = { path = "../gigi", features = ["test"] }
 insta = "1.47.2"
 jsonschema = "0.65.0"
 opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
+pickat = { path = "../pickat", features = ["test"] }
 pickat-core = { path = "../pickat-core", features = ["test"] }
 pretty_assertions = "1.4.1"
 regex = "1.12.4"

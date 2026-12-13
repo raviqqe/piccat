@@ -1,7 +1,7 @@
 //! A tool error.
 
 use crate::TotalValueError;
-use gigi::ClientError;
+use pickat::ClientError;
 use pickat_core::{JobError, RiskLimitError, store::StoreError};
 use serde::Serialize;
 use thiserror::Error;

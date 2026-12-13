@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package gigi.v1;
+package pickat.v1;
 
-import "gigi/v1/request.proto";
-import "gigi/v1/response.proto";
+import "pickat/v1/request.proto";
+import "pickat/v1/response.proto";
 
 service BrokerService {
   // Contracts

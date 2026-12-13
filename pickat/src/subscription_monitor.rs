@@ -112,7 +112,7 @@ mod tests {
             store,
             Arc::new(StubTimer::new(vec![])),
             Duration::from_secs(60),
-            &provider.meter("gigi"),
+            &provider.meter("pickat"),
         )
         .report()
         .await
@@ -184,7 +184,7 @@ mod tests {
             Arc::new(TursoSubscriptionStore::new(create_test_database().await)),
             timer.clone(),
             Duration::from_secs(60),
-            &provider.meter("gigi"),
+            &provider.meter("pickat"),
         );
 
         monitor.report().await.unwrap();

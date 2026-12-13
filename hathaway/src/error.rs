@@ -1,7 +1,7 @@
 //! Error types.
 
 use crate::{AiClientError, TotalValueError, reporter::ReportError};
-use gigi::ClientError;
+use pickat::ClientError;
 use pickat_core::{CacheError, JobError, PortfolioError, SecretError, StoreError};
 use rust_decimal::Decimal;
 

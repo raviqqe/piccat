@@ -1995,44 +1995,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gigi"
-version = "0.2.1"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "chrono",
- "clap",
- "deadpool-postgres",
- "futures",
- "glob",
- "http",
- "ibapi",
- "opentelemetry",
- "opentelemetry_sdk",
- "pdf-extract",
- "pickat-core",
- "prost",
- "prost-types",
- "refinery",
- "rust_decimal",
- "rustls",
- "scc",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
- "tower-layer",
- "tower-service",
- "tracing",
- "turso",
- "uuid",
-]
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2092,11 +2054,11 @@ dependencies = [
  "deadpool-postgres",
  "duration-string",
  "futures",
- "gigi",
  "insta",
  "jsonschema",
  "opentelemetry",
  "opentelemetry_sdk",
+ "pickat",
  "pickat-core",
  "pretty_assertions",
  "refinery",
@@ -3399,6 +3361,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "pickat"
+version = "0.2.1"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "deadpool-postgres",
+ "futures",
+ "glob",
+ "http",
+ "ibapi",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "pdf-extract",
+ "pickat-core",
+ "prost",
+ "prost-types",
+ "refinery",
+ "rust_decimal",
+ "rustls",
+ "scc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "turso",
+ "uuid",
 ]
 
 [[package]]

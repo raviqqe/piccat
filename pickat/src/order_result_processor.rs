@@ -246,7 +246,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         )
     }
 

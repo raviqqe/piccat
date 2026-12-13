@@ -145,7 +145,7 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             news_store.clone(),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         ),
         ContractNewsProvider::new(
             client.clone(),
@@ -164,13 +164,13 @@ pub async fn create_broker(
             Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )),
             subscription_store.clone(),
             None,
             transient_job_processor.clone(),
             timer.clone(),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         ),
         MarketDepthProvider::new(
             client,

@@ -1,37 +1,4 @@
 services:
-  gigi:
-    build:
-      context: .
-      dockerfile: gigi/Dockerfile
-      args:
-        FEATURES: postgres,valkey
-        PROFILE: dev
-    develop:
-      watch:
-        - action: rebuild
-          path: gigi/src
-    depends_on:
-      ib-gateway:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      valkey:
-        condition: service_healthy
-    environment:
-      LIVE_IB_GATEWAY_ADDRESS: ib-gateway:4004
-      POSTGRES_URL: postgres://postgres@postgres/gigi
-      RUST_BACKTRACE: full
-      RUST_LOG: gigi=info
-      VALKEY_URL: redis://valkey:6379
-    healthcheck:
-      test:
-        - CMD
-        - /gigi
-        - health-check
-      interval: 1s
-      timeout: 5s
-      retries: 30
-    restart: on-failure:20
   hathaway:
     build:
       context: .
@@ -44,14 +11,14 @@ services:
         - action: rebuild
           path: hathaway/src
     depends_on:
-      gigi:
+      pickat:
         condition: service_healthy
       postgres:
         condition: service_healthy
     environment:
-      GIGI_ACCOUNT: ${GIGI_ACCOUNT}
-      GIGI_ENDPOINT: http://gigi:50051
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      PICKAT_ACCOUNT: ${PICKAT_ACCOUNT}
+      PICKAT_ENDPOINT: http://pickat:50051
       POSTGRES_URL: postgres://postgres@postgres/hathaway
       RUST_BACKTRACE: full
       RUST_LOG: hathaway=info
@@ -87,6 +54,39 @@ services:
         published: 4002
         target: 4004
     restart: always
+  pickat:
+    build:
+      context: .
+      dockerfile: pickat/Dockerfile
+      args:
+        FEATURES: postgres,valkey
+        PROFILE: dev
+    develop:
+      watch:
+        - action: rebuild
+          path: pickat/src
+    depends_on:
+      ib-gateway:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      LIVE_IB_GATEWAY_ADDRESS: ib-gateway:4004
+      POSTGRES_URL: postgres://postgres@postgres/pickat
+      RUST_BACKTRACE: full
+      RUST_LOG: pickat=info
+      VALKEY_URL: redis://valkey:6379
+    healthcheck:
+      test:
+        - CMD
+        - /pickat
+        - health-check
+      interval: 1s
+      timeout: 5s
+      retries: 30
+    restart: on-failure:20
   postgres:
     image: postgres:18.4
     configs:
@@ -120,6 +120,6 @@ services:
 configs:
   postgres-databases:
     content: |
-      create database gigi;
+      create database pickat;
 volumes:
   postgres-data:

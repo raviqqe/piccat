@@ -1,7 +1,7 @@
 //! A report error.
 
 use crate::{ReportClientError, TotalValueError};
-use gigi::ClientError;
+use pickat::ClientError;
 use pickat_core::{ContractId, PortfolioError, StoreError};
 use thiserror::Error;
 
@@ -37,7 +37,7 @@ impl From<TotalValueError> for ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gigi::DecodeError;
+    use pickat::DecodeError;
 
     #[test]
     fn display_broker() {

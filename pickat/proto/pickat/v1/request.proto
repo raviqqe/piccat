@@ -1,11 +1,11 @@
 syntax = "proto3";
 
-package gigi.v1;
+package pickat.v1;
 
-import "gigi/v1/common.proto";
-import "gigi/v1/order.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
+import "pickat/v1/common.proto";
+import "pickat/v1/order.proto";
 
 message IsPaperRequest {}
 

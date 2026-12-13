@@ -4,7 +4,7 @@ mod error;
 
 pub use self::error::TotalValueError;
 use alloc::{collections::BTreeMap, sync::Arc};
-use gigi::BrokerClient;
+use pickat::BrokerClient;
 use pickat_core::{Currency, Portfolio, PortfolioError};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ pub struct TotalValueCalculator {
     broker: Arc<dyn BrokerClient + Send + Sync>,
 }
 
-// TODO Move this to Gigi.
+// TODO Move this to Pickat.
 impl TotalValueCalculator {
     /// Creates a calculator.
     pub const fn new(broker: Arc<dyn BrokerClient + Send + Sync>) -> Self {
@@ -60,7 +60,7 @@ impl TotalValueCalculator {
 mod tests {
     use super::*;
     use chrono::Utc;
-    use gigi::StubBrokerClient;
+    use pickat::StubBrokerClient;
     use pickat_core::{Contract, ContractId, MarketData, Position};
 
     const AAPL_ID: ContractId = ContractId::new(1);

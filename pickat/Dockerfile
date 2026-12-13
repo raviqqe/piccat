@@ -4,12 +4,12 @@ WORKDIR /src
 RUN apk add build-base ca-certificates protobuf-dev protoc
 ARG PROFILE=release
 ARG FEATURES
-RUN cargo build --profile $PROFILE --locked --package gigi --target $(uname -m)-unknown-linux-musl --features $FEATURES,
+RUN cargo build --profile $PROFILE --locked --package pickat --target $(uname -m)-unknown-linux-musl --features $FEATURES,
 
 FROM scratch
-COPY --from=build /src/target/*-unknown-linux-musl/*/gigi /gigi
+COPY --from=build /src/target/*-unknown-linux-musl/*/pickat /pickat
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-ca.pem
 ENV POSTGRES_TLS_CA_PATH=/etc/ssl/certs/rds-ca.pem
-RUN ["/gigi", "--version"]
-ENTRYPOINT ["/gigi"]
+RUN ["/pickat", "--version"]
+ENTRYPOINT ["/pickat"]

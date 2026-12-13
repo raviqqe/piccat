@@ -11,7 +11,6 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use gigi::{BrokerClient, GrpcBrokerClient};
 use hathaway::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
@@ -21,6 +20,7 @@ use hathaway::{
 use hathaway::{PostgresChatStore, PostgresMemoryStore, run_postgres_migrations};
 #[cfg(not(feature = "postgres"))]
 use hathaway::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
+use pickat::{BrokerClient, GrpcBrokerClient};
 #[cfg(feature = "postgres")]
 use pickat_core::store::postgres::create_pool;
 use pickat_core::{
@@ -48,11 +48,11 @@ const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
 const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
-const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
-const DEFAULT_GIGI_CONNECT_TIMEOUT: &str = "10s";
-const DEFAULT_GIGI_REQUEST_TIMEOUT: &str = "30s";
-const DEFAULT_GIGI_KEEP_ALIVE_INTERVAL: &str = "30s";
-const DEFAULT_GIGI_KEEP_ALIVE_TIMEOUT: &str = "10s";
+const DEFAULT_PICKAT_ENDPOINT: &str = "http://localhost:50051";
+const DEFAULT_PICKAT_CONNECT_TIMEOUT: &str = "10s";
+const DEFAULT_PICKAT_REQUEST_TIMEOUT: &str = "30s";
+const DEFAULT_PICKAT_KEEP_ALIVE_INTERVAL: &str = "30s";
+const DEFAULT_PICKAT_KEEP_ALIVE_TIMEOUT: &str = "10s";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/hathaway";
 #[cfg(feature = "postgres")]
@@ -95,27 +95,27 @@ struct Arguments {
     #[cfg(feature = "claude")]
     #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
     claude_max_tokens: u32,
-    /// The Gigi endpoint.
-    #[arg(long, env, default_value = DEFAULT_GIGI_ENDPOINT)]
-    gigi_endpoint: String,
-    /// A CA certificate for Gigi.
+    /// The Pickat endpoint.
+    #[arg(long, env, default_value = DEFAULT_PICKAT_ENDPOINT)]
+    pickat_endpoint: String,
+    /// A CA certificate for Pickat.
     #[arg(long, env)]
-    gigi_tls_ca: Option<String>,
-    /// A TLS domain of Gigi.
+    pickat_tls_ca: Option<String>,
+    /// A TLS domain of Pickat.
     #[arg(long, env)]
-    gigi_tls_domain: Option<String>,
-    /// A timeout for connecting to Gigi.
-    #[arg(long, env, default_value = DEFAULT_GIGI_CONNECT_TIMEOUT)]
-    gigi_connect_timeout: DurationString,
-    /// A timeout for each request to Gigi.
-    #[arg(long, env, default_value = DEFAULT_GIGI_REQUEST_TIMEOUT)]
-    gigi_request_timeout: DurationString,
-    /// An HTTP/2 keep-alive interval for Gigi.
-    #[arg(long, env, default_value = DEFAULT_GIGI_KEEP_ALIVE_INTERVAL)]
-    gigi_keep_alive_interval: DurationString,
-    /// An HTTP/2 keep-alive timeout for Gigi.
-    #[arg(long, env, default_value = DEFAULT_GIGI_KEEP_ALIVE_TIMEOUT)]
-    gigi_keep_alive_timeout: DurationString,
+    pickat_tls_domain: Option<String>,
+    /// A timeout for connecting to Pickat.
+    #[arg(long, env, default_value = DEFAULT_PICKAT_CONNECT_TIMEOUT)]
+    pickat_connect_timeout: DurationString,
+    /// A timeout for each request to Pickat.
+    #[arg(long, env, default_value = DEFAULT_PICKAT_REQUEST_TIMEOUT)]
+    pickat_request_timeout: DurationString,
+    /// An HTTP/2 keep-alive interval for Pickat.
+    #[arg(long, env, default_value = DEFAULT_PICKAT_KEEP_ALIVE_INTERVAL)]
+    pickat_keep_alive_interval: DurationString,
+    /// An HTTP/2 keep-alive timeout for Pickat.
+    #[arg(long, env, default_value = DEFAULT_PICKAT_KEEP_ALIVE_TIMEOUT)]
+    pickat_keep_alive_timeout: DurationString,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -148,9 +148,9 @@ struct Arguments {
         value_parser = parse_ratio,
     )]
     max_position_size: Decimal,
-    /// The Gigi account.
+    /// The Pickat account.
     #[arg(long, env)]
-    gigi_account: Uuid,
+    pickat_account: Uuid,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
@@ -191,26 +191,28 @@ enum Command {
     HealthCheck,
 }
 
-fn gigi_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
+fn pickat_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
     let config = ClientTlsConfig::new()
-        .ca_certificate(Certificate::from_pem(arguments.gigi_tls_ca.as_deref()?));
+        .ca_certificate(Certificate::from_pem(arguments.pickat_tls_ca.as_deref()?));
 
-    Some(if let Some(domain) = arguments.gigi_tls_domain.as_deref() {
-        config.domain_name(domain)
-    } else {
-        config
-    })
+    Some(
+        if let Some(domain) = arguments.pickat_tls_domain.as_deref() {
+            config.domain_name(domain)
+        } else {
+            config
+        },
+    )
 }
 
-fn gigi_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
-    let endpoint = Endpoint::from_shared(arguments.gigi_endpoint.clone())?
-        .connect_timeout(arguments.gigi_connect_timeout.into())
-        .timeout(arguments.gigi_request_timeout.into())
-        .http2_keep_alive_interval(arguments.gigi_keep_alive_interval.into())
-        .keep_alive_timeout(arguments.gigi_keep_alive_timeout.into())
+fn pickat_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
+    let endpoint = Endpoint::from_shared(arguments.pickat_endpoint.clone())?
+        .connect_timeout(arguments.pickat_connect_timeout.into())
+        .timeout(arguments.pickat_request_timeout.into())
+        .http2_keep_alive_interval(arguments.pickat_keep_alive_interval.into())
+        .keep_alive_timeout(arguments.pickat_keep_alive_timeout.into())
         .keep_alive_while_idle(true);
 
-    let Some(tls_config) = gigi_tls_config(arguments) else {
+    let Some(tls_config) = pickat_tls_config(arguments) else {
         return Ok(endpoint);
     };
 
@@ -302,7 +304,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     info!(
-        endpoint = arguments.gigi_endpoint.as_str(),
+        endpoint = arguments.pickat_endpoint.as_str(),
         model = cfg_select! {
             feature = "claude" => { arguments.claude_model.as_str() }
             _ => { arguments.openai_model.as_str() }
@@ -311,8 +313,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
-        gigi_endpoint(&arguments)?.connect().await?,
-        arguments.gigi_account,
+        pickat_endpoint(&arguments)?.connect().await?,
+        arguments.pickat_account,
     )?);
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
@@ -478,7 +480,7 @@ mod tests {
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Arguments {
         let mut arguments = vec![
             "hathaway".to_owned(),
-            "--gigi-account=00000000-0000-0000-0000-000000000000".to_owned(),
+            "--pickat-account=00000000-0000-0000-0000-000000000000".to_owned(),
         ];
 
         arguments.extend(options);
@@ -532,24 +534,26 @@ mod tests {
         use super::*;
 
         fn arguments(
-            gigi_endpoint: &str,
-            gigi_tls_ca: Option<&str>,
-            gigi_tls_domain: Option<&str>,
+            pickat_endpoint: &str,
+            pickat_tls_ca: Option<&str>,
+            pickat_tls_domain: Option<&str>,
         ) -> Arguments {
             parse_arguments(
-                once(format!("--gigi-endpoint={gigi_endpoint}"))
-                    .chain(gigi_tls_ca.map(|certificate| format!("--gigi-tls-ca={certificate}")))
-                    .chain(gigi_tls_domain.map(|domain| format!("--gigi-tls-domain={domain}"))),
+                once(format!("--pickat-endpoint={pickat_endpoint}"))
+                    .chain(
+                        pickat_tls_ca.map(|certificate| format!("--pickat-tls-ca={certificate}")),
+                    )
+                    .chain(pickat_tls_domain.map(|domain| format!("--pickat-tls-domain={domain}"))),
             )
         }
 
         #[test]
         fn enable_with_ca_certificate() {
             assert!(
-                gigi_tls_config(&arguments(
-                    "https://gigi:50051",
+                pickat_tls_config(&arguments(
+                    "https://pickat:50051",
                     Some("certificate"),
-                    Some("gigi"),
+                    Some("pickat"),
                 ))
                 .is_some()
             );
@@ -558,34 +562,45 @@ mod tests {
         #[test]
         fn enable_without_domain() {
             assert!(
-                gigi_tls_config(&arguments("https://gigi:50051", Some("certificate"), None))
-                    .is_some()
+                pickat_tls_config(&arguments(
+                    "https://pickat:50051",
+                    Some("certificate"),
+                    None
+                ))
+                .is_some()
             );
         }
 
         #[test]
         fn disable_without_ca_certificate() {
             assert!(
-                gigi_tls_config(&arguments("https://gigi:50051", None, Some("gigi"))).is_none()
+                pickat_tls_config(&arguments("https://pickat:50051", None, Some("pickat")))
+                    .is_none()
             );
         }
 
         #[test]
         fn build_plain_endpoint() {
-            assert!(gigi_endpoint(&arguments("http://gigi:50051", None, None)).is_ok());
+            assert!(pickat_endpoint(&arguments("http://pickat:50051", None, None)).is_ok());
         }
 
         #[test]
         fn build_tls_endpoint() {
             assert!(
-                gigi_endpoint(&arguments("https://gigi:50051", Some("certificate"), None)).is_ok()
+                pickat_endpoint(&arguments(
+                    "https://pickat:50051",
+                    Some("certificate"),
+                    None
+                ))
+                .is_ok()
             );
         }
 
         #[test]
         fn reject_tls_endpoint_without_https() {
             assert!(
-                gigi_endpoint(&arguments("http://gigi:50051", Some("certificate"), None)).is_err()
+                pickat_endpoint(&arguments("http://pickat:50051", Some("certificate"), None))
+                    .is_err()
             );
         }
     }
@@ -593,7 +608,7 @@ mod tests {
     mod connection {
         use super::*;
         use core::time::Duration;
-        use gigi::ClientError;
+        use pickat::ClientError;
         use tokio::{net::TcpListener, time::timeout};
         use tonic::Code;
 
@@ -606,7 +621,7 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let arguments = parse_arguments(
                 once(format!(
-                    "--gigi-endpoint=http://{}",
+                    "--pickat-endpoint=http://{}",
                     listener.local_addr().unwrap()
                 ))
                 .chain(options),
@@ -614,8 +629,12 @@ mod tests {
 
             (
                 GrpcBrokerClient::new(
-                    gigi_endpoint(&arguments).unwrap().connect().await.unwrap(),
-                    arguments.gigi_account,
+                    pickat_endpoint(&arguments)
+                        .unwrap()
+                        .connect()
+                        .await
+                        .unwrap(),
+                    arguments.pickat_account,
                 )
                 .unwrap(),
                 listener,
@@ -625,9 +644,9 @@ mod tests {
         #[test]
         fn set_connect_timeout() {
             assert_eq!(
-                gigi_endpoint(&parse_arguments([
-                    "--gigi-endpoint=http://gigi:50051".to_owned(),
-                    "--gigi-connect-timeout=42s".to_owned(),
+                pickat_endpoint(&parse_arguments([
+                    "--pickat-endpoint=http://pickat:50051".to_owned(),
+                    "--pickat-connect-timeout=42s".to_owned(),
                 ]))
                 .unwrap()
                 .get_connect_timeout(),
@@ -638,7 +657,7 @@ mod tests {
         #[tokio::test]
         async fn time_out_unanswered_request() {
             let (client, _listener) =
-                create_client(["--gigi-request-timeout=10ms".to_owned()]).await;
+                create_client(["--pickat-request-timeout=10ms".to_owned()]).await;
 
             assert!(matches!(
                 timeout(TEST_TIMEOUT, client.portfolio()).await.unwrap(),
@@ -649,9 +668,9 @@ mod tests {
         #[tokio::test]
         async fn fail_request_on_unanswered_keep_alive() {
             let (client, _listener) = create_client([
-                "--gigi-request-timeout=1h".to_owned(),
-                "--gigi-keep-alive-interval=10ms".to_owned(),
-                "--gigi-keep-alive-timeout=10ms".to_owned(),
+                "--pickat-request-timeout=1h".to_owned(),
+                "--pickat-keep-alive-interval=10ms".to_owned(),
+                "--pickat-keep-alive-timeout=10ms".to_owned(),
             ])
             .await;
 

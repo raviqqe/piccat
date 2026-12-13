@@ -1,4 +1,4 @@
-//! Pickat core.
+//! The core library for Pickat.
 
 extern crate alloc;
 

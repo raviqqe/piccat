@@ -1,12 +1,12 @@
 syntax = "proto3";
 
-package gigi.v1;
+package pickat.v1;
 
-import "gigi/v1/contract.proto";
-import "gigi/v1/market_data.proto";
-import "gigi/v1/news.proto";
-import "gigi/v1/order.proto";
-import "gigi/v1/portfolio.proto";
+import "pickat/v1/contract.proto";
+import "pickat/v1/market_data.proto";
+import "pickat/v1/news.proto";
+import "pickat/v1/order.proto";
+import "pickat/v1/portfolio.proto";
 
 message IsPaperResponse {
   bool paper = 1;

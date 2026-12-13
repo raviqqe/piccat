@@ -1,6 +1,6 @@
 //! A total value calculator error.
 
-use gigi::ClientError;
+use pickat::ClientError;
 use pickat_core::PortfolioError;
 use thiserror::Error;
 

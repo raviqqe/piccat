@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package gigi.v1;
+package pickat.v1;
 
-import "gigi/v1/common.proto";
+import "pickat/v1/common.proto";
 
 message Contract {
   ContractId id = 1;
