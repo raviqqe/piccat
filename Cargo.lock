@@ -2128,7 +2128,6 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "toml",
- "tonic",
  "tracing",
  "turso",
  "uuid",
