@@ -107,7 +107,7 @@ struct Arguments {
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
-    /// A minimum cash reserve as a ratio of cash balance in [0, 1].
+    /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
     #[arg(
         long,
         env,
