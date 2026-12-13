@@ -14,10 +14,8 @@ updates:
       interval: daily
   - package-ecosystem: docker
     directories:
-      - /adot
       - /gigi
       - /hathaway
-      - /ib-gateway
       - /kenneth
     schedule:
       interval: daily
@@ -31,10 +29,6 @@ updates:
     directory: /
     schedule:
       interval: daily
-    groups:
-      aws_cdk:
-        patterns:
-          - "aws-cdk*"
   - package-ecosystem: rust-toolchain
     directory: /
     schedule:
