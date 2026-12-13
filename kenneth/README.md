@@ -47,6 +47,7 @@ Kenneth runs an algorithm once on every newly completed bar.
 - Gigi aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
 - Gigi completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
+- When Gigi completes a bar after a gap, such as one while markets are closed, it also completes carry-forward bars for the empty buckets in between. They have no trades, and their prices are the last closing price. Kenneth does not run algorithms on carry-forward bars, but algorithms still receive them as recent bars.
 - After a gap, Kenneth runs an algorithm only on the latest bar rather than replaying missed bars.
 
 Grids and market making need resting limit orders, fill events, and states per price level. They are out of scope for now.

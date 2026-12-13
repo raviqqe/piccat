@@ -114,7 +114,10 @@ impl Trader {
             return Ok(());
         };
 
-        if self.bar_time == Some(bar.opened_at()) || self.is_order_pending().await? {
+        if self.bar_time == Some(bar.opened_at())
+            || bar.trade_count() == 0
+            || self.is_order_pending().await?
+        {
             return Ok(());
         }
 
@@ -348,7 +351,10 @@ impl Trader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlgorithmError, static_algorithm, test::bar};
+    use crate::{
+        AlgorithmError, static_algorithm,
+        test::{bar, carry_forward_bar},
+    };
     use alloc::collections::BTreeMap;
     use core::{num::NonZeroU32, time::Duration};
     use gigi::StubBrokerClient;
@@ -678,6 +684,26 @@ mod tests {
         trader.trade().await.unwrap();
 
         assert_eq!(algorithm.inputs().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn skip_carry_forward_bar() {
+        let algorithm = StubAlgorithm::new(Some(Default::default()));
+        let mut trader = create_trader(
+            default_stub().with_bars(
+                AAPL_ID,
+                bars()
+                    .into_iter()
+                    .chain([carry_forward_bar(5, Decimal::new(100, 0))])
+                    .collect(),
+            ),
+            algorithm.clone(),
+            default_config(),
+        );
+
+        trader.trade().await.unwrap();
+
+        assert_eq!(algorithm.inputs(), []);
     }
 
     #[tokio::test]

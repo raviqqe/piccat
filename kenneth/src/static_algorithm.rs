@@ -24,19 +24,18 @@ pub fn static_algorithm_names() -> impl Iterator<Item = &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, TargetPosition, test::bar};
+    use crate::{
+        Algorithm, AlgorithmInput, AlgorithmOutput, TargetPosition,
+        test::{bar, carry_forward_bar},
+    };
     use core::time::Duration;
-    use mafty::Position;
+    use mafty::{Bar, Position};
     use rust_decimal::Decimal;
 
-    fn input(closes: impl IntoIterator<Item = i64>) -> AlgorithmInput {
+    fn input(bars: Vec<Bar>) -> AlgorithmInput {
         AlgorithmInput::new(
             Duration::from_mins(1),
-            closes
-                .into_iter()
-                .zip(0..)
-                .map(|(close, minute)| bar(minute, Decimal::new(close, 0)))
-                .collect(),
+            bars,
             Position::new(Decimal::ZERO, Decimal::ZERO),
             Decimal::new(10_000, 0),
         )
@@ -66,7 +65,7 @@ mod tests {
     #[test]
     fn run_algorithms_without_bars() {
         for name in static_algorithm_names() {
-            static_algorithm(name).unwrap().run(&input([])).unwrap();
+            static_algorithm(name).unwrap().run(&input(vec![])).unwrap();
         }
     }
 
@@ -74,9 +73,19 @@ mod tests {
         use super::*;
 
         fn run(closes: impl IntoIterator<Item = i64>) -> AlgorithmOutput {
+            run_bars(
+                closes
+                    .into_iter()
+                    .zip(0..)
+                    .map(|(close, minute)| bar(minute, Decimal::new(close, 0)))
+                    .collect(),
+            )
+        }
+
+        fn run_bars(bars: Vec<Bar>) -> AlgorithmOutput {
             static_algorithm("moving_average_crossover")
                 .unwrap()
-                .run(&input(closes))
+                .run(&input(bars))
                 .unwrap()
         }
 
@@ -123,6 +132,38 @@ mod tests {
                     .unwrap()
                     .quantity(),
                 Decimal::ONE,
+            );
+        }
+
+        #[test]
+        fn hold_with_insufficient_bars_with_trades() {
+            assert_eq!(
+                run_bars(
+                    (0..10)
+                        .map(|minute| bar(minute, Decimal::new(100, 0)))
+                        .chain(
+                            (10..60).map(|minute| carry_forward_bar(minute, Decimal::new(100, 0)))
+                        )
+                        .collect()
+                ),
+                AlgorithmOutput::default()
+            );
+        }
+
+        #[test]
+        fn ignore_carry_forward_bars() {
+            assert_eq!(
+                run_bars(
+                    (0..15)
+                        .map(|minute| bar(minute, Decimal::from(100 + minute)))
+                        .chain(
+                            (15..55).map(|minute| carry_forward_bar(minute, Decimal::new(114, 0)))
+                        )
+                        .chain((55..70).map(|minute| bar(minute, Decimal::from(60 + minute))))
+                        .collect()
+                )
+                .logs(),
+                ["fast moving average: 124.5, slow moving average: 114.5"],
             );
         }
 
