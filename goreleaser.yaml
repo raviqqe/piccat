@@ -1,9 +1,14 @@
 version: 2
 builds:
-  - id: pickat-agent
-    binary: pickat-agent
+  - id: piccat
+    binary: piccat
     builder: rust
-    command: build
-    flags: --release -p=pickat-agent
+    flags: --release -p=piccat
+    targets:
+      - aarch64-unknown-linux-gnu
+  - id: piccat-agent
+    binary: piccat-agent
+    builder: rust
+    flags: --release -p=piccat-agent
     targets:
       - aarch64-unknown-linux-gnu

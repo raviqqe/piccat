@@ -1,0 +1,72 @@
+//! Errors.
+
+use crate::AlgorithmError;
+use piccat::ClientError;
+use piccat_core::RiskLimitError;
+use rust_decimal::Decimal;
+use tokio::task::JoinError;
+use uuid::Uuid;
+
+/// An error.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// An algorithm error.
+    #[error("algorithm: {0}")]
+    Algorithm(#[from] AlgorithmError),
+    /// A broker client error.
+    #[error("broker: {0}")]
+    Broker(#[from] ClientError),
+    /// A decimal error.
+    #[error(transparent)]
+    Decimal(#[from] rust_decimal::Error),
+    /// An invalid target position.
+    #[error("invalid target position: {0}")]
+    InvalidTargetPosition(Decimal),
+    /// A task join error.
+    #[error("join: {0}")]
+    Join(String),
+    /// A look-back duration overflowed when subtracted from a bar time.
+    #[error("look-back duration overflow")]
+    LookBackOverflow,
+    /// An order not found.
+    #[error("order not found: {0}")]
+    OrderNotFound(Uuid),
+    /// A risk limit error.
+    #[error("risk limit: {0}")]
+    RiskLimit(#[from] RiskLimitError),
+}
+
+impl From<JoinError> for Error {
+    fn from(error: JoinError) -> Self {
+        Self::Join(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_invalid_target_position() {
+        assert_eq!(
+            Error::InvalidTargetPosition(Decimal::new(-1, 0)).to_string(),
+            "invalid target position: -1",
+        );
+    }
+
+    #[test]
+    fn display_order_not_found() {
+        assert_eq!(
+            Error::OrderNotFound(Uuid::nil()).to_string(),
+            "order not found: 00000000-0000-0000-0000-000000000000",
+        );
+    }
+
+    #[test]
+    fn display_risk_limit() {
+        assert_eq!(
+            Error::RiskLimit(RiskLimitError::UnhealthyPortfolio).to_string(),
+            "risk limit: unhealthy portfolio state",
+        );
+    }
+}

@@ -64,11 +64,12 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.8.16"
+version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
+checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -3367,8 +3368,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat"
-version = "0.2.1"
+name = "piccat"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3383,7 +3384,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "pdf-extract",
- "pickat-core",
+ "piccat-core",
  "prost",
  "prost-types",
  "refinery",
@@ -3406,8 +3407,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat-agent"
-version = "0.2.1"
+name = "piccat-agent"
+version = "0.2.2"
 dependencies = [
  "async-openai",
  "async-trait",
@@ -3424,8 +3425,8 @@ dependencies = [
  "jsonschema",
  "opentelemetry",
  "opentelemetry_sdk",
- "pickat",
- "pickat-core",
+ "piccat",
+ "piccat-core",
  "pretty_assertions",
  "refinery",
  "regex",
@@ -3445,16 +3446,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat-ally"
-version = "0.2.1"
+name = "piccat-ally"
+version = "0.2.2"
 dependencies = [
  "any-fn",
  "chrono",
  "clap",
  "duration-string",
  "opentelemetry",
- "pickat",
- "pickat-core",
+ "piccat",
+ "piccat-core",
  "pretty_assertions",
  "rust_decimal",
  "stak",
@@ -3467,8 +3468,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickat-core"
-version = "0.2.1"
+name = "piccat-core"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -5052,7 +5053,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

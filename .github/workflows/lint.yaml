@@ -45,8 +45,8 @@ jobs:
     strategy:
       matrix:
         crate:
-          - pickat
-          - pickat-agent
+          - piccat
+          - piccat-agent
         directory:
           - postgres
           - turso

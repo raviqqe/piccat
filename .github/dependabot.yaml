@@ -14,9 +14,9 @@ updates:
       interval: daily
   - package-ecosystem: docker
     directories:
-      - /pickat
-      - /pickat-agent
-      - /pickat-ally
+      - /piccat
+      - /piccat-agent
+      - /piccat-ally
     schedule:
       interval: daily
   - package-ecosystem: github-actions

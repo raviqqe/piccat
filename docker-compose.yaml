@@ -22,17 +22,17 @@ services:
         published: 4002
         target: 4004
     restart: always
-  pickat:
+  piccat:
     build:
       context: .
-      dockerfile: pickat/Dockerfile
+      dockerfile: piccat/Dockerfile
       args:
         FEATURES: postgres,valkey
         PROFILE: dev
     develop:
       watch:
         - action: rebuild
-          path: pickat/src
+          path: piccat/src
     depends_on:
       ib-gateway:
         condition: service_healthy
@@ -42,46 +42,46 @@ services:
         condition: service_healthy
     environment:
       LIVE_IB_GATEWAY_ADDRESS: ib-gateway:4004
-      POSTGRES_URL: postgres://postgres@postgres/pickat
+      POSTGRES_URL: postgres://postgres@postgres/piccat
       RUST_BACKTRACE: full
-      RUST_LOG: pickat=info
+      RUST_LOG: piccat=info
       VALKEY_URL: redis://valkey:6379
     healthcheck:
       test:
         - CMD
-        - /pickat
+        - /piccat
         - health-check
       interval: 1s
       timeout: 5s
       retries: 30
     restart: on-failure:20
-  pickat-agent:
+  piccat-agent:
     build:
       context: .
-      dockerfile: pickat-agent/Dockerfile
+      dockerfile: piccat-agent/Dockerfile
       args:
         FEATURES: postgres
         PROFILE: dev
     develop:
       watch:
         - action: rebuild
-          path: pickat-agent/src
+          path: piccat-agent/src
     depends_on:
-      pickat:
+      piccat:
         condition: service_healthy
       postgres:
         condition: service_healthy
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      PICKAT_ACCOUNT: ${PICKAT_ACCOUNT}
-      PICKAT_ENDPOINT: http://pickat:50051
-      POSTGRES_URL: postgres://postgres@postgres/pickat_agent
+      PICCAT_ACCOUNT: ${PICCAT_ACCOUNT}
+      PICCAT_ENDPOINT: http://piccat:50051
+      POSTGRES_URL: postgres://postgres@postgres/piccat_agent
       RUST_BACKTRACE: full
-      RUST_LOG: pickat_agent=info
+      RUST_LOG: piccat_agent=info
     healthcheck:
       test:
         - CMD
-        - /pickat-agent
+        - /piccat-agent
         - health-check
       interval: 1s
       timeout: 5s
@@ -93,7 +93,7 @@ services:
       - source: postgres-databases
         target: /docker-entrypoint-initdb.d/create-databases.sql
     environment:
-      POSTGRES_DB: pickat_agent
+      POSTGRES_DB: piccat_agent
       POSTGRES_HOST_AUTH_METHOD: trust
     healthcheck:
       test:
@@ -120,6 +120,6 @@ services:
 configs:
   postgres-databases:
     content: |
-      create database pickat;
+      create database piccat;
 volumes:
   postgres-data:

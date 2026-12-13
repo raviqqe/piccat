@@ -1,11 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["pickat", "pickat-agent", "pickat-ally", "pickat-core"]
+members = ["piccat", "piccat-agent", "piccat-ally", "piccat-core"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
-publish = false
+readme = "README.md"
+repository = "https://github.com/raviqqe/piccat"
+license = "Unlicense"
+keywords = ["trading"]
+categories = ["finance"]
 
 [workspace.lints.cargo]
 unused_dependencies = "deny"

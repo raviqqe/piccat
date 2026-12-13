@@ -1,0 +1,1888 @@
+//! A broker service.
+
+mod error;
+
+use crate::{
+    Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
+    conversion::{
+        DecodeError, decode_currency, decode_tick_type, decode_timestamp, encode_order_result,
+    },
+    metadata::ACCOUNT_KEY,
+    proto,
+};
+use piccat_core::OrderValue;
+use tonic::{Request, Response, Status, async_trait};
+use uuid::Uuid;
+
+/// A broker service.
+pub struct BrokerService {
+    broker: Broker,
+    contract_news_provider: ContractNewsProvider,
+    market_data_provider: MarketDataProvider,
+    market_depth_provider: MarketDepthProvider,
+}
+
+impl BrokerService {
+    /// Creates a broker service.
+    pub const fn new(
+        broker: Broker,
+        contract_news_provider: ContractNewsProvider,
+        market_data_provider: MarketDataProvider,
+        market_depth_provider: MarketDepthProvider,
+    ) -> Self {
+        Self {
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+        }
+    }
+}
+
+fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
+    request
+        .metadata()
+        .get(ACCOUNT_KEY)
+        .ok_or_else(|| Status::invalid_argument("missing account metadata"))?
+        .to_str()
+        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))?
+        .parse()
+        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))
+}
+
+#[async_trait]
+impl proto::broker_service_server::BrokerService for BrokerService {
+    async fn is_paper(
+        &self,
+        request: Request<proto::IsPaperRequest>,
+    ) -> Result<Response<proto::IsPaperResponse>, Status> {
+        Ok(Response::new(proto::IsPaperResponse {
+            paper: self.broker.is_paper(account(&request)?)?,
+        }))
+    }
+
+    async fn get_contract(
+        &self,
+        request: Request<proto::GetContractRequest>,
+    ) -> Result<Response<proto::GetContractResponse>, Status> {
+        Ok(Response::new(proto::GetContractResponse {
+            contract: Some(
+                self.broker
+                    .get_contract(
+                        request
+                            .into_inner()
+                            .id
+                            .ok_or_else(|| Status::invalid_argument("missing field: id"))?
+                            .into(),
+                    )
+                    .await?
+                    .into(),
+            ),
+        }))
+    }
+
+    async fn list_contracts(
+        &self,
+        request: Request<proto::ListContractsRequest>,
+    ) -> Result<Response<proto::ListContractsResponse>, Status> {
+        Ok(Response::new(proto::ListContractsResponse {
+            contracts: self
+                .broker
+                .list_contracts(
+                    &request
+                        .into_inner()
+                        .ids
+                        .into_iter()
+                        .map(Into::into)
+                        .collect::<Vec<_>>(),
+                )
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn search_contracts(
+        &self,
+        request: Request<proto::SearchContractsRequest>,
+    ) -> Result<Response<proto::SearchContractsResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::SearchContractsResponse {
+            contracts: self
+                .broker
+                .contracts(
+                    &request.symbol,
+                    decode_currency(request.currency)?,
+                    request.exchange.as_deref(),
+                )
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn is_market_data_subscribed(
+        &self,
+        request: Request<proto::IsMarketDataSubscribedRequest>,
+    ) -> Result<Response<proto::IsMarketDataSubscribedResponse>, Status> {
+        Ok(Response::new(proto::IsMarketDataSubscribedResponse {
+            subscribed: self
+                .market_data_provider
+                .is_subscribed(
+                    request
+                        .into_inner()
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                )
+                .await,
+        }))
+    }
+
+    async fn list_market_data_subscriptions(
+        &self,
+        _request: Request<proto::ListMarketDataSubscriptionsRequest>,
+    ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
+        Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
+            contracts: self
+                .market_data_provider
+                .subscriptions()
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn subscribe_market_data(
+        &self,
+        request: Request<proto::SubscribeMarketDataRequest>,
+    ) -> Result<Response<proto::SubscribeMarketDataResponse>, Status> {
+        self.market_data_provider
+            .subscribe(
+                &request
+                    .into_inner()
+                    .contract_ids
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::SubscribeMarketDataResponse {}))
+    }
+
+    async fn unsubscribe_market_data(
+        &self,
+        request: Request<proto::UnsubscribeMarketDataRequest>,
+    ) -> Result<Response<proto::UnsubscribeMarketDataResponse>, Status> {
+        self.market_data_provider
+            .unsubscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::UnsubscribeMarketDataResponse {}))
+    }
+
+    async fn is_market_depth_subscribed(
+        &self,
+        request: Request<proto::IsMarketDepthSubscribedRequest>,
+    ) -> Result<Response<proto::IsMarketDepthSubscribedResponse>, Status> {
+        Ok(Response::new(proto::IsMarketDepthSubscribedResponse {
+            subscribed: self
+                .market_depth_provider
+                .is_subscribed(
+                    request
+                        .into_inner()
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                )
+                .await,
+        }))
+    }
+
+    async fn list_market_depth_subscriptions(
+        &self,
+        _request: Request<proto::ListMarketDepthSubscriptionsRequest>,
+    ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
+        Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
+            contracts: self
+                .market_depth_provider
+                .subscriptions()
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn subscribe_market_depth(
+        &self,
+        request: Request<proto::SubscribeMarketDepthRequest>,
+    ) -> Result<Response<proto::SubscribeMarketDepthResponse>, Status> {
+        self.market_depth_provider
+            .subscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::SubscribeMarketDepthResponse {}))
+    }
+
+    async fn unsubscribe_market_depth(
+        &self,
+        request: Request<proto::UnsubscribeMarketDepthRequest>,
+    ) -> Result<Response<proto::UnsubscribeMarketDepthResponse>, Status> {
+        self.market_depth_provider
+            .unsubscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::UnsubscribeMarketDepthResponse {}))
+    }
+
+    async fn list_news_articles(
+        &self,
+        request: Request<proto::ListNewsArticlesRequest>,
+    ) -> Result<Response<proto::ListNewsArticlesResponse>, Status> {
+        Ok(Response::new(proto::ListNewsArticlesResponse {
+            articles: self
+                .broker
+                .news_articles(decode_timestamp(
+                    request
+                        .into_inner()
+                        .since
+                        .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                )?)
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn subscribe_contract_news(
+        &self,
+        request: Request<proto::SubscribeContractNewsRequest>,
+    ) -> Result<Response<proto::SubscribeContractNewsResponse>, Status> {
+        self.contract_news_provider
+            .subscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::SubscribeContractNewsResponse {}))
+    }
+
+    async fn unsubscribe_contract_news(
+        &self,
+        request: Request<proto::UnsubscribeContractNewsRequest>,
+    ) -> Result<Response<proto::UnsubscribeContractNewsResponse>, Status> {
+        self.contract_news_provider
+            .unsubscribe(
+                request
+                    .into_inner()
+                    .contract_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                    .into(),
+            )
+            .await?;
+
+        Ok(Response::new(proto::UnsubscribeContractNewsResponse {}))
+    }
+
+    async fn list_contract_news_articles(
+        &self,
+        request: Request<proto::ListContractNewsArticlesRequest>,
+    ) -> Result<Response<proto::ListContractNewsArticlesResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::ListContractNewsArticlesResponse {
+            articles: self
+                .contract_news_provider
+                .articles(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    decode_timestamp(
+                        request
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
+                )
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }))
+    }
+
+    async fn get_portfolio(
+        &self,
+        request: Request<proto::GetPortfolioRequest>,
+    ) -> Result<Response<proto::GetPortfolioResponse>, Status> {
+        Ok(Response::new(proto::GetPortfolioResponse {
+            portfolio: Some(
+                self.broker
+                    .portfolio(account(&request)?)
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+
+    async fn get_market_data(
+        &self,
+        request: Request<proto::GetMarketDataRequest>,
+    ) -> Result<Response<proto::GetMarketDataResponse>, Status> {
+        Ok(Response::new(proto::GetMarketDataResponse {
+            market_data: Some(
+                self.market_data_provider
+                    .data(
+                        request
+                            .into_inner()
+                            .contract_id
+                            .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                            .into(),
+                    )
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+
+    async fn get_market_data_history(
+        &self,
+        request: Request<proto::GetMarketDataHistoryRequest>,
+    ) -> Result<Response<proto::GetMarketDataHistoryResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::GetMarketDataHistoryResponse {
+            history: Some(
+                self.market_data_provider
+                    .history(
+                        request
+                            .contract_id
+                            .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                            .into(),
+                        decode_timestamp(
+                            request
+                                .since
+                                .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                        )?,
+                        &request
+                            .price_tick_types
+                            .iter()
+                            .copied()
+                            .map(decode_tick_type)
+                            .collect::<Result<Vec<_>, _>>()?,
+                        &request
+                            .size_tick_types
+                            .iter()
+                            .copied()
+                            .map(decode_tick_type)
+                            .collect::<Result<Vec<_>, _>>()?,
+                    )
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+
+    async fn get_latest_bar(
+        &self,
+        request: Request<proto::GetLatestBarRequest>,
+    ) -> Result<Response<proto::GetLatestBarResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::GetLatestBarResponse {
+            bar: self
+                .market_data_provider
+                .latest_bar(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    request
+                        .interval
+                        .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
+                        .try_into()
+                        .map_err(DecodeError::from)?,
+                )
+                .await?
+                .map(TryInto::try_into)
+                .transpose()?,
+        }))
+    }
+
+    async fn list_bars(
+        &self,
+        request: Request<proto::ListBarsRequest>,
+    ) -> Result<Response<proto::ListBarsResponse>, Status> {
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::ListBarsResponse {
+            bars: self
+                .market_data_provider
+                .bars(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    request
+                        .interval
+                        .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
+                        .try_into()
+                        .map_err(DecodeError::from)?,
+                    decode_timestamp(
+                        request
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
+                )
+                .await?
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
+        }))
+    }
+
+    async fn get_market_depth(
+        &self,
+        request: Request<proto::GetMarketDepthRequest>,
+    ) -> Result<Response<proto::GetMarketDepthResponse>, Status> {
+        Ok(Response::new(proto::GetMarketDepthResponse {
+            depth: Some(
+                self.market_depth_provider
+                    .depth(
+                        request
+                            .into_inner()
+                            .contract_id
+                            .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                            .into(),
+                    )
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+
+    async fn submit_order(
+        &self,
+        request: Request<proto::SubmitOrderRequest>,
+    ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
+        let account = account(&request)?;
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::SubmitOrderResponse {
+            order: Some(
+                self.broker
+                    .submit_order(
+                        &OrderValue::try_from(
+                            request
+                                .order
+                                .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
+                        )?,
+                        &request.rationale,
+                        account,
+                    )
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+
+    async fn get_order_result(
+        &self,
+        request: Request<proto::GetOrderResultRequest>,
+    ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
+        let account = account(&request)?;
+
+        Ok(Response::new(proto::GetOrderResultResponse {
+            result: self
+                .broker
+                .order_result(
+                    request
+                        .into_inner()
+                        .order_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
+                        .try_into()?,
+                    account,
+                )
+                .await?
+                .map(|(order, result)| encode_order_result(order, result))
+                .transpose()?,
+        }))
+    }
+
+    async fn list_order_results(
+        &self,
+        request: Request<proto::ListOrderResultsRequest>,
+    ) -> Result<Response<proto::ListOrderResultsResponse>, Status> {
+        let account = account(&request)?;
+        let request = request.into_inner();
+
+        Ok(Response::new(proto::ListOrderResultsResponse {
+            results: self
+                .broker
+                .order_results(
+                    decode_timestamp(
+                        request
+                            .from
+                            .ok_or_else(|| Status::invalid_argument("missing field: from"))?,
+                    )?,
+                    decode_timestamp(
+                        request
+                            .to
+                            .ok_or_else(|| Status::invalid_argument("missing field: to"))?,
+                    )?,
+                    account,
+                )
+                .await?
+                .into_iter()
+                .map(|(order, result)| encode_order_result(order, Some(result)))
+                .collect::<Result<_, _>>()?,
+        }))
+    }
+
+    async fn cancel_order(
+        &self,
+        request: Request<proto::CancelOrderRequest>,
+    ) -> Result<Response<proto::CancelOrderResponse>, Status> {
+        let account = account(&request)?;
+
+        self.broker
+            .cancel_order(
+                request
+                    .into_inner()
+                    .order_id
+                    .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
+                    .try_into()?,
+                account,
+            )
+            .await?;
+
+        Ok(Response::new(proto::CancelOrderResponse {}))
+    }
+
+    async fn analyze_order(
+        &self,
+        request: Request<proto::AnalyzeOrderRequest>,
+    ) -> Result<Response<proto::AnalyzeOrderResponse>, Status> {
+        let account = account(&request)?;
+
+        Ok(Response::new(proto::AnalyzeOrderResponse {
+            analysis: Some(
+                self.broker
+                    .analyze_order(
+                        &OrderValue::try_from(
+                            request
+                                .into_inner()
+                                .order
+                                .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
+                        )?,
+                        account,
+                    )
+                    .await?
+                    .try_into()?,
+            ),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        conversion::encode_timestamp, external_broker_client::StubExternalBrokerClient,
+        proto::broker_service_server::BrokerService as _, test::*, trade_store::TradeStore,
+    };
+    use alloc::sync::Arc;
+    use chrono::Utc;
+    use piccat_core::{
+        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
+    };
+    use rust_decimal::Decimal;
+    use uuid::Uuid;
+
+    const TEST_ACCOUNT: Uuid = LIVE_ACCOUNT;
+
+    fn account_request<T>(message: T) -> Request<T> {
+        request_for_account(TEST_ACCOUNT, message)
+    }
+
+    fn request_for_account<T>(account: Uuid, message: T) -> Request<T> {
+        let mut request = Request::new(message);
+
+        request
+            .metadata_mut()
+            .insert(ACCOUNT_KEY, account.to_string().parse().unwrap());
+
+        request
+    }
+
+    mod account {
+        use super::*;
+
+        #[test]
+        fn parse_account() {
+            assert_eq!(
+                account(&account_request(proto::IsPaperRequest {})).unwrap(),
+                TEST_ACCOUNT,
+            );
+        }
+
+        #[test]
+        fn reject_missing_account() {
+            assert_eq!(
+                account(&Request::new(proto::IsPaperRequest {}))
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[test]
+        fn reject_malformed_account() {
+            let mut request = Request::new(proto::IsPaperRequest {});
+
+            request
+                .metadata_mut()
+                .insert(ACCOUNT_KEY, "not-a-uuid".parse().unwrap());
+
+            assert_eq!(
+                account(&request).unwrap_err().code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod paper {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_true_for_paper_account() {
+            let (service, _) = create_service(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_paper_account(TEST_ACCOUNT),
+            ))
+            .await;
+
+            assert!(
+                service
+                    .is_paper(account_request(proto::IsPaperRequest {}))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .paper,
+            );
+        }
+    }
+
+    mod get_contract {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_seeded_contract() {
+            let service = create_default_service().await;
+
+            let contract = service
+                .get_contract(Request::new(proto::GetContractRequest {
+                    id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .contract
+                .unwrap();
+
+            assert_eq!(contract.symbol, SAMPLE_SYMBOL);
+            assert_eq!(contract.currency, proto::Currency::Usd as i32);
+        }
+
+        #[tokio::test]
+        async fn surface_unknown_contract_as_internal_error() {
+            let service = create_default_service().await;
+
+            let status = service
+                .get_contract(Request::new(proto::GetContractRequest {
+                    id: Some(proto::ContractId { value: 999 }),
+                }))
+                .await
+                .unwrap_err();
+
+            assert_eq!(status.code(), tonic::Code::Internal);
+        }
+    }
+
+    mod list_contracts {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_seeded_contracts() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_contracts(Request::new(proto::ListContractsRequest {
+                        ids: vec![sample_contract_id()],
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_for_no_ids() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .list_contracts(Request::new(proto::ListContractsRequest { ids: vec![] }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .is_empty(),
+            );
+        }
+    }
+
+    mod contracts {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_contract_from_client() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                        symbol: SAMPLE_SYMBOL.into(),
+                        currency: proto::Currency::Usd as i32,
+                        exchange: Some(SAMPLE_EXCHANGE.into()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unspecified_currency() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                        symbol: SAMPLE_SYMBOL.into(),
+                        currency: 0,
+                        exchange: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod subscription_lifecycle {
+        use super::*;
+
+        #[tokio::test]
+        async fn report_unsubscribed_before_subscription() {
+            let service = create_default_service().await;
+
+            assert!(
+                !service
+                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn report_subscribed_after_subscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                service
+                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn list_market_data_subscriptions() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_market_data_subscriptions(Request::new(
+                        proto::ListMarketDataSubscriptionsRequest {}
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn report_unsubscribed_after_unsubscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+            service
+                .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                !service
+                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_unsubscribe_without_subscribe() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unsubscription_with_missing_contract_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                        contract_id: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod market_depth {
+        use super::*;
+
+        #[tokio::test]
+        async fn subscribe_then_unsubscribe() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            service
+                .unsubscribe_market_depth(Request::new(proto::UnsubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn report_unsubscribed_before_subscription() {
+            let service = create_default_service().await;
+
+            assert!(
+                !service
+                    .is_market_depth_subscribed(Request::new(
+                        proto::IsMarketDepthSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn report_subscribed_after_subscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                service
+                    .is_market_depth_subscribed(Request::new(
+                        proto::IsMarketDepthSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn list_market_depth_subscriptions() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_market_depth_subscriptions(Request::new(
+                        proto::ListMarketDepthSubscriptionsRequest {}
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_unsubscribe_without_subscribe() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_market_depth(Request::new(proto::UnsubscribeMarketDepthRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_query_before_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .get_market_depth(Request::new(proto::GetMarketDepthRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+    }
+
+    mod market_data {
+        use super::*;
+
+        #[tokio::test]
+        async fn fail_query_before_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .get_market_data(Request::new(proto::GetMarketDataRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_history_request_with_missing_since() {
+            let service = create_default_service().await;
+
+            let status = service
+                .get_market_data_history(Request::new(proto::GetMarketDataHistoryRequest {
+                    contract_id: Some(sample_contract_id()),
+                    since: None,
+                    price_tick_types: vec![],
+                    size_tick_types: vec![],
+                }))
+                .await
+                .unwrap_err();
+
+            assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        }
+
+        #[tokio::test]
+        async fn fail_history_query_before_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .get_market_data_history(Request::new(proto::GetMarketDataHistoryRequest {
+                        contract_id: Some(sample_contract_id()),
+                        since: Some(encode_timestamp(sample_time())),
+                        price_tick_types: vec![],
+                        size_tick_types: vec![],
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+    }
+
+    mod bars {
+        use super::*;
+        use core::time::Duration;
+
+        async fn create_subscribed_service() -> BrokerService {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            service
+        }
+
+        #[tokio::test]
+        async fn return_no_latest_bar_after_subscription() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .bar,
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_latest_bar_query_before_subscription() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_missing_contract_id() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: None,
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_missing_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_latest_bar_request_with_negative_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(prost_types::Duration {
+                            seconds: -60,
+                            nanos: 0,
+                        }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_no_bars_after_subscription() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .bars,
+                [],
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_bar_list_query_before_subscription() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_missing_since() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                        since: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_missing_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: None,
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_negative_interval() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(prost_types::Duration {
+                            seconds: -60,
+                            nanos: 0,
+                        }),
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_bar_list_request_with_invalid_since() {
+            assert_eq!(
+                create_subscribed_service()
+                    .await
+                    .list_bars(Request::new(proto::ListBarsRequest {
+                        contract_id: Some(sample_contract_id()),
+                        interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                        since: Some(prost_types::Timestamp {
+                            seconds: 1,
+                            nanos: -1,
+                        }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod news {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_empty_for_new_broker() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .list_news_articles(Request::new(proto::ListNewsArticlesRequest {
+                        since: Some(encode_timestamp(sample_time())),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .articles
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_news_request_with_missing_since() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_news_articles(Request::new(proto::ListNewsArticlesRequest {
+                        since: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_contract_news_before_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_contract_news_articles(Request::new(
+                        proto::ListContractNewsArticlesRequest {
+                            contract_id: Some(sample_contract_id()),
+                            since: Some(encode_timestamp(sample_time())),
+                        }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_empty_contract_news_after_subscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_contract_news(Request::new(proto::SubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert!(
+                service
+                    .list_contract_news_articles(Request::new(
+                        proto::ListContractNewsArticlesRequest {
+                            contract_id: Some(sample_contract_id()),
+                            since: Some(encode_timestamp(sample_time())),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .articles
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_contract_news_after_unsubscription() {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_contract_news(Request::new(proto::SubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+            service
+                .unsubscribe_contract_news(Request::new(proto::UnsubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_contract_news_articles(Request::new(
+                        proto::ListContractNewsArticlesRequest {
+                            contract_id: Some(sample_contract_id()),
+                            since: Some(encode_timestamp(sample_time())),
+                        }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_contract_news_unsubscription_without_subscription() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_contract_news(Request::new(
+                        proto::UnsubscribeContractNewsRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_contract_news_unsubscription_with_missing_contract_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .unsubscribe_contract_news(Request::new(
+                        proto::UnsubscribeContractNewsRequest { contract_id: None }
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod portfolio {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_cash_balances() {
+            let (service, _) = create_service(Arc::new(StubExternalBrokerClient::new(
+                [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+
+            let portfolio = service
+                .get_portfolio(account_request(proto::GetPortfolioRequest {}))
+                .await
+                .unwrap()
+                .into_inner()
+                .portfolio
+                .unwrap();
+
+            assert_eq!(portfolio.cash.len(), 1);
+            assert_eq!(portfolio.cash[0].currency, proto::Currency::Usd as i32);
+        }
+
+        #[tokio::test]
+        async fn return_positions() {
+            let (service, _) = create_service(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                [(
+                    ContractValue::new(SAMPLE_SYMBOL.into(), Currency::Usd, SAMPLE_EXCHANGE.into()),
+                    Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+                )]
+                .into(),
+                vec![],
+            )))
+            .await;
+
+            assert_eq!(
+                service
+                    .get_portfolio(account_request(proto::GetPortfolioRequest {}))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .portfolio
+                    .unwrap()
+                    .positions
+                    .len(),
+                1,
+            );
+        }
+    }
+
+    mod orders {
+        use super::*;
+
+        #[tokio::test]
+        async fn submit_order() {
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+
+            let response = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting a sample order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner();
+
+            assert_eq!(stub.submitted_orders().await.len(), 1);
+            assert!(response.order.is_some());
+        }
+
+        #[tokio::test]
+        async fn fail_cancel_for_unknown_order() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .cancel_order(account_request(proto::CancelOrderRequest {
+                        order_id: Some(Uuid::now_v7().into()),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_cancel_for_other_account() {
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting before cancellation".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .cancel_order(request_for_account(
+                        PAPER_ACCOUNT,
+                        proto::CancelOrderRequest { order_id: order.id },
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::NotFound,
+            );
+            assert!(stub.cancelled_orders().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn propagate_cancellation_to_client() {
+            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting before cancellation".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            service
+                .cancel_order(account_request(proto::CancelOrderRequest {
+                    order_id: order.id,
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(stub.cancelled_orders().await, vec!["stub-1".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn analyze_order() {
+            let (service, _) = create_service(Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd))),
+            ))
+            .await;
+
+            let analysis = service
+                .analyze_order(account_request(proto::AnalyzeOrderRequest {
+                    order: Some(proto::OrderValue {
+                        contract_id: Some(sample_contract_id()),
+                        side: proto::OrderSide::Buy as i32,
+                        r#type: Some(OrderType::Market.try_into().unwrap()),
+                        quantity: Some(Decimal::ONE.try_into().unwrap()),
+                        time_in_force: proto::TimeInForce::Day as i32,
+                    }),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .analysis
+                .unwrap();
+
+            assert_eq!(
+                analysis.commission.unwrap().currency,
+                proto::Currency::Usd as i32,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_analysis_with_unspecified_side() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .analyze_order(account_request(proto::AnalyzeOrderRequest {
+                        order: Some(proto::OrderValue {
+                            contract_id: Some(sample_contract_id()),
+                            side: 0,
+                            r#type: Some(OrderType::Market.try_into().unwrap()),
+                            quantity: Some(Decimal::ONE.try_into().unwrap()),
+                            time_in_force: proto::TimeInForce::Day as i32,
+                        }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod order_results {
+        use super::*;
+
+        fn sample_fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
+                Decimal::new(15000, 2),
+                Decimal::new(10, 0),
+                Decimal::new(125, 2),
+                Currency::Usd,
+            )
+        }
+
+        #[tokio::test]
+        async fn return_pending_result_for_submitted_order() {
+            let service = create_default_service().await;
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            let result = service
+                .get_order_result(account_request(proto::GetOrderResultRequest {
+                    order_id: order.id.clone(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .result
+                .unwrap();
+
+            assert_eq!(result.order.unwrap().id, order.id);
+            assert!(result.result.is_none());
+        }
+
+        #[tokio::test]
+        async fn return_absent_result_for_unknown_order() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                        order_id: Some(Uuid::now_v7().into()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_absent_result_for_other_account() {
+            let service = create_default_service().await;
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            assert!(
+                service
+                    .get_order_result(request_for_account(
+                        PAPER_ACCOUNT,
+                        proto::GetOrderResultRequest { order_id: order.id },
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .is_none(),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_get_with_missing_order_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                        order_id: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn return_fulfilled_result() {
+            let (
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                trade_store,
+            ) = create_broker(Arc::new(StubExternalBrokerClient::new(
+                Default::default(),
+                Default::default(),
+                vec![],
+            )))
+            .await;
+            let service = BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            );
+            let order = service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                }))
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            trade_store
+                .update_order_result(
+                    order.id.clone().unwrap().try_into().unwrap(),
+                    &Ok(sample_fulfillment()),
+                )
+                .await
+                .unwrap();
+
+            assert!(matches!(
+                service
+                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                        order_id: order.id,
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .result
+                    .unwrap()
+                    .result,
+                Some(proto::order_result::Result::Fulfillment(_)),
+            ));
+        }
+
+        #[tokio::test]
+        async fn return_empty_list_without_completed_orders() {
+            let service = create_default_service().await;
+
+            assert!(
+                service
+                    .list_order_results(account_request(proto::ListOrderResultsRequest {
+                        from: Some(encode_timestamp(sample_time())),
+                        to: Some(encode_timestamp(Utc::now())),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .results
+                    .is_empty(),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_list_with_missing_from() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_order_results(account_request(proto::ListOrderResultsRequest {
+                        from: None,
+                        to: Some(encode_timestamp(Utc::now())),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+}

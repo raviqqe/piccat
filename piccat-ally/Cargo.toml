@@ -1,0 +1,36 @@
+[package]
+name = "piccat-ally"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = []
+otel = ["piccat-core/otel"]
+
+[dependencies]
+any-fn = "0.6.3"
+chrono = "0.4.45"
+clap = { version = "4.5.60", features = ["derive", "env"] }
+duration-string = "0.5.3"
+opentelemetry = "0.33.0"
+piccat = { path = "../piccat" }
+piccat-core = { path = "../piccat-core" }
+rust_decimal = "1.42.0"
+stak = "0.12.34"
+thiserror = "2.0.21"
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "time"] }
+tonic = { version = "0.14.6", default-features = false }
+tracing = { version = "0.1.44", features = ["valuable"] }
+uuid = "1.23.3"
+
+[dev-dependencies]
+piccat = { path = "../piccat", features = ["test"] }
+piccat-core = { path = "../piccat-core", features = ["test"] }
+pretty_assertions = "1.4.1"
+
+[build-dependencies]
+stak-build = "0.12.34"
+
+[lints]
+workspace = true
