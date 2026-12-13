@@ -1,4 +1,4 @@
-//! Pickat agent.
+//! The agent for Pickat.
 
 extern crate alloc;
 
