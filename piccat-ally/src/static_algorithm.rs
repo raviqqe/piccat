@@ -72,12 +72,12 @@ mod tests {
     mod moving_average_crossover {
         use super::*;
 
-        fn run(closes: impl IntoIterator<Item = i64>) -> AlgorithmOutput {
+        fn run(closes: impl IntoIterator<Item = impl Into<Decimal>>) -> AlgorithmOutput {
             run_bars(
                 closes
                     .into_iter()
                     .zip(0..)
-                    .map(|(close, minute)| bar(minute, Decimal::new(close, 0)))
+                    .map(|(close, minute)| bar(minute, close.into()))
                     .collect(),
             )
         }
@@ -121,6 +121,44 @@ mod tests {
             assert_eq!(
                 run([100; 30]).target_position().unwrap().quantity(),
                 Decimal::ZERO,
+            );
+        }
+
+        #[test]
+        fn sell_in_flat_market_with_fractional_prices() {
+            assert_eq!(
+                run([Decimal::new(12_345, 2); 30])
+                    .target_position()
+                    .unwrap()
+                    .quantity(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[test]
+        fn sell_with_equal_moving_averages() {
+            assert_eq!(
+                run([Decimal::new(10_002, 2); 20]
+                    .into_iter()
+                    .chain([Decimal::new(10_003, 2); 5])
+                    .chain([Decimal::new(10_001, 2); 5]))
+                .target_position()
+                .unwrap()
+                .quantity(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[test]
+        fn buy_after_one_cent_rise() {
+            assert_eq!(
+                run([Decimal::new(10_002, 2); 29]
+                    .into_iter()
+                    .chain([Decimal::new(10_003, 2)]))
+                .target_position()
+                .unwrap()
+                .quantity(),
+                Decimal::ONE,
             );
         }
 
