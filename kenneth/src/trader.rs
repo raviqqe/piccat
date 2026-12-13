@@ -186,7 +186,6 @@ impl Trader {
                 .collect(),
             bar.close(),
             target,
-            now,
         )
         .await
     }
@@ -328,7 +327,6 @@ impl Trader {
         currencies: &HashMap<ContractId, Currency>,
         price: Decimal,
         target: &TargetPosition,
-        now: DateTime<Utc>,
     ) -> Result<(), Error> {
         let contract_id = self.contract.id();
         let quantity = target.quantity();
@@ -392,6 +390,7 @@ impl Trader {
                 &format!("{}: {}", self.algorithm.name(), target.rationale()),
             )
             .await;
+        let now = self.timer.now().await;
 
         self.submission_failure = result.is_err().then(|| SubmissionFailure {
             count: self
@@ -1048,7 +1047,7 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(299)]),
+                StubTimer::new(vec![time(0), time(0), time(299)]),
             );
 
             trader.trade().await.unwrap();
@@ -1057,6 +1056,23 @@ mod tests {
 
             assert_eq!(algorithm.inputs().len(), 1);
             assert!(requests.lock().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn record_submission_time() {
+            let mut trader = create_trader_with_timer(
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                StubTimer::new(vec![time(0), time(30)]),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                trader.pending_order.map(|order| order.submitted_at),
+                Some(time(30))
+            );
         }
 
         #[tokio::test]
@@ -1117,7 +1133,7 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(300)]),
+                StubTimer::new(vec![time(0), time(0), time(300)]),
             );
 
             trader.trade().await.unwrap();
@@ -1138,7 +1154,7 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(300)]),
+                StubTimer::new(vec![time(0), time(0), time(300)]),
             );
 
             trader.trade().await.unwrap();
@@ -1180,7 +1196,7 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(30), time(60)]),
+                StubTimer::new(vec![time(0), time(0), time(30), time(60)]),
             );
 
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
@@ -1202,7 +1218,14 @@ mod tests {
                 default_stub(),
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(60), time(120), time(180)]),
+                StubTimer::new(vec![
+                    time(0),
+                    time(0),
+                    time(60),
+                    time(60),
+                    time(120),
+                    time(180),
+                ]),
             );
 
             assert!(trader.trade().await.is_err());
@@ -1216,6 +1239,23 @@ mod tests {
             assert!(trader.trade().await.is_err());
 
             assert_eq!(algorithm.inputs().len(), 3);
+        }
+
+        #[tokio::test]
+        async fn record_failure_time() {
+            let mut trader = create_trader_with_timer(
+                default_stub(),
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                StubTimer::new(vec![time(0), time(30)]),
+            );
+
+            assert!(trader.trade().await.is_err());
+
+            assert_eq!(
+                trader.submission_failure.map(|failure| failure.failed_at),
+                Some(time(30))
+            );
         }
 
         #[test]
