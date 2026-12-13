@@ -1,0 +1,28 @@
+---
+source: pickat-agent/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A chat message list input.",
+  "properties": {
+    "group_id": {
+      "description": "A UUID of a chat group.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "limit": {
+      "description": "A maximum number of messages to return.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "group_id",
+    "limit"
+  ],
+  "title": "ChatMessageListInput",
+  "type": "object"
+}

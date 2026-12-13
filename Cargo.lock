@@ -2040,46 +2040,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hathaway"
-version = "0.2.1"
-dependencies = [
- "async-openai",
- "async-trait",
- "aws-config",
- "aws-sdk-sesv2",
- "aws-smithy-http-client",
- "chrono",
- "clap",
- "comrak",
- "deadpool-postgres",
- "duration-string",
- "futures",
- "insta",
- "jsonschema",
- "opentelemetry",
- "opentelemetry_sdk",
- "pickat",
- "pickat-core",
- "pretty_assertions",
- "refinery",
- "regex",
- "reqwest 0.12.28",
- "rust_decimal",
- "rustls",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "toml",
- "tonic",
- "tracing",
- "turso",
- "uuid",
-]
-
-[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3396,6 +3356,46 @@ dependencies = [
  "tonic-prost-build",
  "tower-layer",
  "tower-service",
+ "tracing",
+ "turso",
+ "uuid",
+]
+
+[[package]]
+name = "pickat-agent"
+version = "0.2.1"
+dependencies = [
+ "async-openai",
+ "async-trait",
+ "aws-config",
+ "aws-sdk-sesv2",
+ "aws-smithy-http-client",
+ "chrono",
+ "clap",
+ "comrak",
+ "deadpool-postgres",
+ "duration-string",
+ "futures",
+ "insta",
+ "jsonschema",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "pickat",
+ "pickat-core",
+ "pretty_assertions",
+ "refinery",
+ "regex",
+ "reqwest 0.12.28",
+ "rust_decimal",
+ "rustls",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "toml",
+ "tonic",
  "tracing",
  "turso",
  "uuid",

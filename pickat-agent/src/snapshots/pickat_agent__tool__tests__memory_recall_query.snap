@@ -1,0 +1,20 @@
+---
+source: pickat-agent/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A memory recall input.",
+  "properties": {
+    "key": {
+      "description": "The key of the memory to recall.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "title": "MemoryRecallInput",
+  "type": "object"
+}
