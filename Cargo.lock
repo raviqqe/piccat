@@ -3906,11 +3906,10 @@ dependencies = [
 
 [[package]]
 name = "refinery-core"
-version = "0.10.1"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07f0a6b2d031aec7903f7ce81c723bbe7d3d8667441012b2a4388af0f3a70ef3"
+checksum = "e6dcd7d13128daa119ee10014e286bc6face531eee4d5cb9d2e2c0e791ea63ce"
 dependencies = [
- "cfg-if",
  "log",
  "regex",
  "siphasher",
@@ -3918,7 +3917,6 @@ dependencies = [
  "time",
  "tokio",
  "tokio-postgres",
- "url",
  "walkdir",
 ]
 
@@ -5477,7 +5475,7 @@ version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 dependencies = [
- "rand 0.10.4",
+ "rand 0.9.5",
 ]
 
 [[package]]
