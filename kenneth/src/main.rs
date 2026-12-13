@@ -48,7 +48,7 @@ struct Arguments {
     /// A polling interval of bars.
     #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
     poll_interval: DurationString,
-    /// A minimum cash reserve as a ratio of cash balance in [0, 1].
+    /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
     #[arg(
         long,
         env,
