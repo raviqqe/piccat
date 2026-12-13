@@ -2010,6 +2010,7 @@ dependencies = [
  "chrono",
  "clap",
  "deadpool-postgres",
+ "duration-string",
  "futures",
  "glob",
  "http",
@@ -2758,7 +2759,6 @@ dependencies = [
  "stak-build",
  "thiserror 2.0.21",
  "tokio",
- "tonic",
  "tracing",
  "uuid",
 ]

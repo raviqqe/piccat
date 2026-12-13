@@ -6,16 +6,13 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32};
 use duration_string::DurationString;
-use gigi::{BrokerClient, GrpcBrokerClient};
+use gigi::{BrokerClient, GrpcBrokerClientArguments};
 use kenneth::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use mafty::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
 use rust_decimal::Decimal;
 use tokio::select;
-use tonic::transport::Endpoint;
 use tracing::{error, info};
-use uuid::Uuid;
 
-const DEFAULT_GIGI_ENDPOINT: &str = "http://localhost:50051";
 const DEFAULT_BAR_INTERVAL: &str = "1m";
 const DEFAULT_BAR_COUNT: &str = "100";
 const DEFAULT_POLL_INTERVAL: &str = "10s";
@@ -27,12 +24,8 @@ const SCOPE_NAME: &str = "kenneth";
 #[derive(clap::Parser)]
 #[command(about = "The algorithmic trading service", version)]
 struct Arguments {
-    /// The Gigi endpoint.
-    #[arg(long, env, default_value = DEFAULT_GIGI_ENDPOINT)]
-    gigi_endpoint: String,
-    /// The Gigi account.
-    #[arg(long, env)]
-    gigi_account: Uuid,
+    #[command(flatten)]
+    gigi: GrpcBrokerClientArguments,
     /// An algorithm.
     #[arg(long, env, value_parser = PossibleValuesParser::new(static_algorithm_names()))]
     algorithm: String,
@@ -101,17 +94,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     info!(
-        endpoint = arguments.gigi_endpoint.as_str(),
+        endpoint = arguments.gigi.endpoint(),
         algorithm = arguments.algorithm.as_str(),
         "initializing trader",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
-        Endpoint::from_shared(arguments.gigi_endpoint)?
-            .connect()
-            .await?,
-        arguments.gigi_account,
-    )?);
+    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.gigi.connect().await?);
 
     let mut trader = Trader::new(
         broker.clone(),

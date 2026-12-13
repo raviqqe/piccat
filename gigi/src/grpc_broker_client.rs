@@ -1,5 +1,8 @@
 //! A gRPC broker client.
 
+mod arguments;
+
+pub use self::arguments::GrpcBrokerClientArguments;
 use crate::{
     BrokerClient, ClientError,
     conversion::{
