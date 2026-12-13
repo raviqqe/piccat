@@ -11,12 +11,16 @@ jobs:
   goreleaser:
     permissions:
       contents: write
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - uses: $/.github/actions/setup
+      - uses: homebrew/actions/setup-homebrew@2026.12.07.1
+      - run: brew install zig
+      # spell-checker: ignore zigbuild
+      - run: cargo install --locked cargo-zigbuild
       - id: version
         run: echo version=v$(yq .workspace.package.version Cargo.toml) > $GITHUB_OUTPUT
       - uses: raviqqe/goreleaser-action@v1.0.2

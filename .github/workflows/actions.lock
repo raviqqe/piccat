@@ -24,6 +24,7 @@ workflows:
         - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/metadata-action@v6.2.0'
+        - 'homebrew/actions@2026.12.07.1'
         - 'raviqqe/goreleaser-action@v1.0.2'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/security.yaml':
@@ -133,6 +134,11 @@ dependencies:
         commit: 'sha1-e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
         owner_id: 24697112
         repo_id: 209873006
+    'homebrew/actions@2026.12.07.1':
+        ref: '2026.12.07.1'
+        commit: 'sha1-b5774e604ae5b43db5b6eb59a831cb604f1ce660'
+        owner_id: 1503512
+        repo_id: 202511568
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
         ref: 'v1.11.9'
         commit: 'sha1-5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
