@@ -89,8 +89,8 @@ If a program does not set any target position, Kenneth keeps a current position.
 After a run, Kenneth:
 
 1. Rejects negative or fractional target positions.
-2. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
-3. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Hathaway. Kenneth values a security at its latest closing price and the other positions at their cost bases.
+2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Hathaway. Kenneth values a security at its latest closing price and the other positions at their cost bases.
+3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
 Kenneth does not run an algorithm while its last order is pending.
 
