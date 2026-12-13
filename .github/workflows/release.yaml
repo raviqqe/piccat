@@ -39,9 +39,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: pickat
+          - name: piccat
             build-args: FEATURES=aws,otel,postgres,valkey
-          - name: pickat-agent
+          - name: piccat-agent
             build-args: FEATURES=aws,otel,postgres
     steps:
       - uses: actions/checkout@v7.0.1

@@ -1,0 +1,181 @@
+---
+source: piccat-agent/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$defs": {
+    "ContractId": {
+      "description": "A contract ID.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Duration": {
+      "additionalProperties": false,
+      "properties": {
+        "nanos": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "secs",
+        "nanos"
+      ],
+      "type": "object"
+    },
+    "TickType": {
+      "description": "A tick type.",
+      "oneOf": [
+        {
+          "const": "ask",
+          "description": "An ask price or size.",
+          "type": "string"
+        },
+        {
+          "const": "average_volume",
+          "description": "An average daily volume.",
+          "type": "string"
+        },
+        {
+          "const": "bid",
+          "description": "A bid price or size.",
+          "type": "string"
+        },
+        {
+          "const": "close",
+          "description": "A closing price.",
+          "type": "string"
+        },
+        {
+          "const": "fifty_two_week_high",
+          "description": "A 52-week high.",
+          "type": "string"
+        },
+        {
+          "const": "fifty_two_week_low",
+          "description": "A 52-week low.",
+          "type": "string"
+        },
+        {
+          "const": "five_minute_volume",
+          "description": "A 5-minute volume.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "A session high.",
+          "type": "string"
+        },
+        {
+          "const": "historical_volatility",
+          "description": "A 30-day historical volatility.",
+          "type": "string"
+        },
+        {
+          "const": "implied_volatility",
+          "description": "A 30-day implied volatility.",
+          "type": "string"
+        },
+        {
+          "const": "last",
+          "description": "A last traded price.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "A session low.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "An opening price.",
+          "type": "string"
+        },
+        {
+          "const": "ten_minute_volume",
+          "description": "A 10-minute volume.",
+          "type": "string"
+        },
+        {
+          "const": "thirteen_week_high",
+          "description": "A 13-week high.",
+          "type": "string"
+        },
+        {
+          "const": "thirteen_week_low",
+          "description": "A 13-week low.",
+          "type": "string"
+        },
+        {
+          "const": "three_minute_volume",
+          "description": "A 3-minute volume.",
+          "type": "string"
+        },
+        {
+          "const": "twenty_six_week_high",
+          "description": "A 26-week high.",
+          "type": "string"
+        },
+        {
+          "const": "twenty_six_week_low",
+          "description": "A 26-week low.",
+          "type": "string"
+        },
+        {
+          "const": "volume",
+          "description": "A trading volume.",
+          "type": "string"
+        },
+        {
+          "const": "vwap",
+          "description": "A volume-weighted average price.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A market data history input.",
+  "properties": {
+    "contract_id": {
+      "$ref": "#/$defs/ContractId",
+      "description": "A contract ID to fetch market data history for."
+    },
+    "duration": {
+      "$ref": "#/$defs/Duration",
+      "description": "A look-back window measured from the current time."
+    },
+    "price_tick_types": {
+      "description": "Tick types to include as price ticks in the output.",
+      "items": {
+        "$ref": "#/$defs/TickType"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "size_tick_types": {
+      "description": "Tick types to include as size ticks in the output.",
+      "items": {
+        "$ref": "#/$defs/TickType"
+      },
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "contract_id",
+    "duration",
+    "price_tick_types",
+    "size_tick_types"
+  ],
+  "title": "MarketDataHistoryInput",
+  "type": "object"
+}
