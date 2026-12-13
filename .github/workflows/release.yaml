@@ -1,0 +1,82 @@
+name: release
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  goreleaser:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: $/.github/actions/setup
+      - uses: homebrew/actions/setup-homebrew@2026.12.07.1
+      - run: brew install zig
+      # spell-checker: ignore zigbuild
+      - run: cargo install --locked cargo-zigbuild
+      - id: version
+        run: echo version=v$(yq .workspace.package.version Cargo.toml) > $GITHUB_OUTPUT
+      - uses: raviqqe/goreleaser-action@v1.0.2
+        with:
+          version: ${{ steps.version.outputs.version }}
+          snapshot: ${{ github.ref != 'refs/heads/main' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  docker:
+    needs:
+      - goreleaser
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        include:
+          - name: pickat
+            build-args: FEATURES=aws,otel,postgres,valkey
+          - name: pickat-agent
+            build-args: FEATURES=aws,otel,postgres
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: version
+        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        if: github.ref == 'refs/heads/main'
+      - id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          tags: |
+            type=sha
+            type=ref,event=pr
+            type=raw,value=${{ steps.version.outputs.version }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.name }}/Dockerfile
+          build-args: ${{ matrix.build-args }}
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+        if: github.ref == 'refs/heads/main'
+  release:
+    needs:
+      - goreleaser
+      - docker
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: for result in ${{ join(needs.*.result, ' ') }}; do [ $result = success ]; done
