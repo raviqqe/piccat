@@ -3,7 +3,7 @@
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
 use core::cell::RefCell;
-use mafty::Bar;
+use pickat_core::Bar;
 use rust_decimal::Decimal;
 use stak::{engine::Engine, module::UniversalModule};
 
@@ -159,7 +159,7 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
     use core::time::Duration;
-    use mafty::Position;
+    use pickat_core::Position;
     use pretty_assertions::assert_eq;
     use stak::include_module;
 

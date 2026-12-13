@@ -6,16 +6,16 @@ publish.workspace = true
 
 [features]
 default = []
-otel = ["mafty/otel"]
+otel = ["pickat-core/otel"]
 
 [dependencies]
 any-fn = "0.6.3"
 chrono = "0.4.45"
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
-gigi = { path = "../gigi" }
-mafty = { path = "../mafty" }
 opentelemetry = "0.33.0"
+pickat = { path = "../pickat" }
+pickat-core = { path = "../pickat-core" }
 rust_decimal = "1.42.0"
 stak = "0.12.34"
 thiserror = "2.0.21"
@@ -25,8 +25,8 @@ tracing = { version = "0.1.44", features = ["valuable"] }
 uuid = "1.23.3"
 
 [dev-dependencies]
-gigi = { path = "../gigi", features = ["test"] }
-mafty = { path = "../mafty", features = ["test"] }
+pickat = { path = "../pickat", features = ["test"] }
+pickat-core = { path = "../pickat-core", features = ["test"] }
 pretty_assertions = "1.4.1"
 
 [build-dependencies]

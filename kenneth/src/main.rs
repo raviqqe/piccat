@@ -6,9 +6,9 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32};
 use duration_string::DurationString;
-use gigi::{BrokerClient, GrpcBrokerClientArguments};
 use kenneth::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
-use mafty::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
+use pickat::{BrokerClient, GrpcBrokerClientArguments};
+use pickat_core::{ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
 use rust_decimal::Decimal;
 use tokio::select;
 use tracing::{error, info};
@@ -28,7 +28,7 @@ const SCOPE_NAME: &str = "kenneth";
 #[command(about = "The algorithmic trading service", version)]
 struct Arguments {
     #[command(flatten)]
-    gigi: GrpcBrokerClientArguments,
+    pickat: GrpcBrokerClientArguments,
     /// An algorithm.
     #[arg(long, env, value_parser = PossibleValuesParser::new(static_algorithm_names()))]
     algorithm: String,
@@ -90,10 +90,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    mafty::initialize_tracing();
+    pickat_core::initialize_tracing();
 
     #[cfg(feature = "otel")]
-    let _meter_provider = mafty::initialize_opentelemetry()?;
+    let _meter_provider = pickat_core::initialize_opentelemetry()?;
 
     let result = run(arguments).await;
 
@@ -106,12 +106,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     info!(
-        endpoint = arguments.gigi.endpoint(),
+        endpoint = arguments.pickat.endpoint(),
         algorithm = arguments.algorithm.as_str(),
         "initializing trader",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.gigi.connect().await?);
+    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.pickat.connect().await?);
 
     let mut trader = Trader::new(
         broker.clone(),
@@ -149,7 +149,7 @@ mod tests {
     use clap::CommandFactory;
 
     const REQUIRED_ARGUMENTS: [&str; 3] = [
-        "--gigi-account=00000000-0000-0000-0000-000000000000",
+        "--pickat-account=00000000-0000-0000-0000-000000000000",
         "--algorithm=moving_average_crossover",
         "--contract-id=42",
     ];

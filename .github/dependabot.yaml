@@ -14,9 +14,9 @@ updates:
       interval: daily
   - package-ecosystem: docker
     directories:
-      - /gigi
-      - /hathaway
       - /kenneth
+      - /pickat
+      - /pickat-agent
     schedule:
       interval: daily
   - package-ecosystem: github-actions

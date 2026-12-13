@@ -1,8 +1,8 @@
 //! Errors.
 
 use crate::AlgorithmError;
-use gigi::ClientError;
-use mafty::RiskLimitError;
+use pickat::ClientError;
+use pickat_core::RiskLimitError;
 use rust_decimal::Decimal;
 use tokio::task::JoinError;
 use uuid::Uuid;

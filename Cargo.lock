@@ -2001,45 +2001,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gigi"
-version = "0.2.1"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "chrono",
- "clap",
- "deadpool-postgres",
- "duration-string",
- "futures",
- "glob",
- "http",
- "ibapi",
- "mafty",
- "opentelemetry",
- "opentelemetry_sdk",
- "pdf-extract",
- "prost",
- "prost-types",
- "refinery",
- "rust_decimal",
- "rustls",
- "scc",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
- "tower-layer",
- "tower-service",
- "tracing",
- "turso",
- "uuid",
-]
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2091,45 +2052,6 @@ dependencies = [
  "allocator-api2 0.2.22",
  "equivalent",
  "foldhash 0.2.0",
-]
-
-[[package]]
-name = "hathaway"
-version = "0.2.1"
-dependencies = [
- "async-openai",
- "async-trait",
- "aws-config",
- "aws-sdk-sesv2",
- "aws-smithy-http-client",
- "chrono",
- "clap",
- "comrak",
- "deadpool-postgres",
- "duration-string",
- "futures",
- "gigi",
- "insta",
- "jsonschema",
- "mafty",
- "opentelemetry",
- "opentelemetry_sdk",
- "pretty_assertions",
- "refinery",
- "regex",
- "reqwest 0.12.28",
- "rust_decimal",
- "rustls",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "toml",
- "tracing",
- "turso",
- "uuid",
 ]
 
 [[package]]
@@ -2749,9 +2671,9 @@ dependencies = [
  "chrono",
  "clap",
  "duration-string",
- "gigi",
- "mafty",
  "opentelemetry",
+ "pickat",
+ "pickat-core",
  "pretty_assertions",
  "rust_decimal",
  "stak",
@@ -2897,39 +2819,6 @@ dependencies = [
  "thiserror 2.0.21",
  "ttf-parser",
  "weezl",
-]
-
-[[package]]
-name = "mafty"
-version = "0.2.1"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-secretsmanager",
- "aws-smithy-http-client",
- "chrono",
- "deadpool-postgres",
- "futures",
- "moka",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "pretty_assertions",
- "redis",
- "refinery",
- "rust_decimal",
- "rustls",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
- "tracing",
- "tracing-subscriber",
- "turso",
- "uuid",
 ]
 
 [[package]]
@@ -3497,6 +3386,117 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "pickat"
+version = "0.2.1"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "deadpool-postgres",
+ "duration-string",
+ "futures",
+ "glob",
+ "http",
+ "ibapi",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "pdf-extract",
+ "pickat-core",
+ "prost",
+ "prost-types",
+ "refinery",
+ "rust_decimal",
+ "rustls",
+ "scc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "turso",
+ "uuid",
+]
+
+[[package]]
+name = "pickat-agent"
+version = "0.2.1"
+dependencies = [
+ "async-openai",
+ "async-trait",
+ "aws-config",
+ "aws-sdk-sesv2",
+ "aws-smithy-http-client",
+ "chrono",
+ "clap",
+ "comrak",
+ "deadpool-postgres",
+ "duration-string",
+ "futures",
+ "insta",
+ "jsonschema",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "pickat",
+ "pickat-core",
+ "pretty_assertions",
+ "refinery",
+ "regex",
+ "reqwest 0.12.28",
+ "rust_decimal",
+ "rustls",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "toml",
+ "tracing",
+ "turso",
+ "uuid",
+]
+
+[[package]]
+name = "pickat-core"
+version = "0.2.1"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-secretsmanager",
+ "aws-smithy-http-client",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "moka",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "pretty_assertions",
+ "redis",
+ "refinery",
+ "rust_decimal",
+ "rustls",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "turso",
+ "uuid",
 ]
 
 [[package]]
@@ -4196,7 +4196,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6287,6 +6287,15 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

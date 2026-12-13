@@ -37,7 +37,7 @@ jobs:
       - run: docker compose up -d --wait postgres
       - run: cargo test --features postgres-test
         env:
-          POSTGRES_URL: postgres://postgres@localhost/hathaway
+          POSTGRES_URL: postgres://postgres@localhost/pickat_agent
   coverage:
     permissions:
       actions: write

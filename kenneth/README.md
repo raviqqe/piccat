@@ -4,7 +4,7 @@
 
 ## Overview
 
-Kenneth is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Gigi.
+Kenneth is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Pickat.
 
 ## Constraints
 
@@ -21,12 +21,12 @@ graph TD
   trader["Trader<br/>(polling, execution & risk limits)"]
   algorithm["SchemeAlgorithm<br/>(Stak Scheme engine)"]
   program["Algorithm programs<br/>(src/static_algorithm/*.scm)"]
-  gigi[Gigi]
+  pickat[Pickat]
 
   main --> trader
   trader --> algorithm
   algorithm --> program
-  trader --> gigi
+  trader --> pickat
 ```
 
 The design follows the separation in [the algorithm framework of LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/algorithm-framework/overview): algorithms only decide target positions, and Kenneth executes orders to reach them under risk limits.
@@ -43,11 +43,11 @@ Trading frameworks run algorithms on different triggers.
 
 Kenneth runs an algorithm once on every newly completed bar.
 
-- Gigi does not stream bars yet. So Kenneth polls the latest bar at a polling interval and runs an algorithm when it finds a new one.
-- Gigi aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
+- Pickat does not stream bars yet. So Kenneth polls the latest bar at a polling interval and runs an algorithm when it finds a new one.
+- Pickat aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
-- Gigi completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
-- When Gigi completes a bar after a gap, such as one while markets are closed, it also completes carry-forward bars for the empty buckets in between. They have no trades, and their prices are the last closing price. Kenneth does not run algorithms on carry-forward bars, but algorithms still receive them as recent bars.
+- Pickat completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
+- When Pickat completes a bar after a gap, such as one while markets are closed, it also completes carry-forward bars for the empty buckets in between. They have no trades, and their prices are the last closing price. Kenneth does not run algorithms on carry-forward bars, but algorithms still receive them as recent bars.
 - After a gap, Kenneth runs an algorithm only on the latest bar rather than replaying missed bars.
 
 Grids and market making need resting limit orders, fill events, and states per price level. They are out of scope for now.
@@ -91,18 +91,18 @@ If a program does not set any target position, Kenneth keeps a current position.
 After a run, Kenneth:
 
 1. Rejects negative or fractional target positions.
-2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Hathaway. Kenneth values a security at its latest closing price and the other positions at their cost bases.
+2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with the Pickat agent. Kenneth values a security at its latest closing price and the other positions at their cost bases.
 3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Kenneth does not run an algorithm while its last order is pending, which includes an order that Gigi does not find. If an order is pending for `--order-timeout`, Kenneth cancels it and keeps it pending until Gigi reports its result or another `--order-timeout` passes. While cancelling an order, Kenneth retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
+Kenneth does not run an algorithm while its last order is pending, which includes an order that Pickat does not find. If an order is pending for `--order-timeout`, Kenneth cancels it and keeps it pending until Pickat reports its result or another `--order-timeout` passes. While cancelling an order, Kenneth retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Kenneth does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
 
 ## Configuration
 
-Run `kenneth --help` for the options. Every option can also be set by an environment variable, such as `GIGI_ENDPOINT` for `--gigi-endpoint`. The required ones are:
+Run `kenneth --help` for the options. Every option can also be set by an environment variable, such as `PICKAT_ENDPOINT` for `--pickat-endpoint`. The required ones are:
 
-- `--gigi-account`: Gigi account
+- `--pickat-account`: Pickat account
 - `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
 - `--contract-id`: contract ID of a security
 
@@ -114,7 +114,7 @@ Run `kenneth --help` for the options. Every option can also be set by an environ
 - Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Kenneth only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
 - Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
 
-Missing inputs from Gigi are listed as TODO comments in [`broker.proto`](../gigi/proto/gigi/v1/broker.proto).
+Missing inputs from Pickat are listed as TODO comments in [`broker.proto`](../pickat/proto/pickat/v1/broker.proto).
 
 ## Future work
 

@@ -29,7 +29,7 @@ mod tests {
         test::{bar, carry_forward_bar},
     };
     use core::time::Duration;
-    use mafty::{Bar, Position};
+    use pickat_core::{Bar, Position};
     use rust_decimal::Decimal;
 
     fn input(bars: Vec<Bar>) -> AlgorithmInput {

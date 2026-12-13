@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package pickat.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "pickat/v1/common.proto";
+
+message PriceTick {
+  TickType type = 1;
+  Decimal value = 2;
+  google.protobuf.Timestamp time = 3;
+}
+
+message SizeTick {
+  TickType type = 1;
+  sint64 value = 2;
+  google.protobuf.Timestamp time = 3;
+}
+
+message MarketData {
+  ContractId contract_id = 1;
+  google.protobuf.Timestamp timestamp = 2;
+  Decimal open = 3;
+  Decimal high = 4;
+  Decimal low = 5;
+  Decimal close = 6;
+  Decimal last = 7;
+  optional uint64 last_size = 8;
+  optional uint64 volume = 9;
+  Decimal bid = 10;
+  Decimal ask = 11;
+  optional uint64 bid_size = 12;
+  optional uint64 ask_size = 13;
+  optional uint64 average_volume = 14;
+  Decimal historical_volatility = 15;
+  Decimal implied_volatility = 16;
+  optional uint64 three_minute_volume = 17;
+  optional uint64 five_minute_volume = 18;
+  optional uint64 ten_minute_volume = 19;
+  Decimal thirteen_week_high = 20;
+  Decimal thirteen_week_low = 21;
+  Decimal twenty_six_week_high = 22;
+  Decimal twenty_six_week_low = 23;
+  Decimal fifty_two_week_high = 24;
+  Decimal fifty_two_week_low = 25;
+  Decimal vwap = 26;
+}
+
+message MarketDataHistory {
+  ContractId contract_id = 1;
+  google.protobuf.Timestamp since = 2;
+  repeated PriceTick price_ticks = 3;
+  repeated SizeTick size_ticks = 4;
+}
+
+message Bar {
+  google.protobuf.Duration interval = 1;
+  google.protobuf.Timestamp opened_at = 2;
+  Decimal open = 3;
+  Decimal high = 4;
+  Decimal low = 5;
+  Decimal close = 6;
+  uint64 volume = 7;
+  uint32 trade_count = 8;
+}
+
+message MarketDepthLevel {
+  Decimal price = 1;
+  uint64 size = 2;
+  optional string market_maker = 3;
+}
+
+message MarketDepth {
+  repeated MarketDepthLevel bids = 1;
+  repeated MarketDepthLevel asks = 2;
+  google.protobuf.Timestamp time = 3;
+}

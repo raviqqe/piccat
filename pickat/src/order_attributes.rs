@@ -1,0 +1,50 @@
+use opentelemetry::KeyValue;
+use pickat_core::{Contract, Order};
+use uuid::Uuid;
+
+pub fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [KeyValue; 4] {
+    [
+        KeyValue::new("symbol", contract.symbol().to_owned()),
+        KeyValue::new("exchange", contract.exchange().to_owned()),
+        KeyValue::new("side", order.side().to_string()),
+        KeyValue::new("account", account.to_string()),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use pickat_core::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn describe_order() {
+        let contract = Contract::restore(
+            ContractId::new(1),
+            "AAPL".into(),
+            Currency::Usd,
+            "SMART".into(),
+        );
+        let account = Uuid::from_u128(7);
+        let order = Order::restore(
+            Uuid::nil(),
+            ContractId::new(1),
+            OrderSide::Buy,
+            OrderType::Market,
+            Decimal::new(1, 0),
+            TimeInForce::Day,
+            Utc::now(),
+        );
+
+        assert_eq!(
+            order_attributes(&contract, &order, account),
+            [
+                KeyValue::new("symbol", "AAPL"),
+                KeyValue::new("exchange", "SMART"),
+                KeyValue::new("side", "buy"),
+                KeyValue::new("account", account.to_string()),
+            ],
+        );
+    }
+}

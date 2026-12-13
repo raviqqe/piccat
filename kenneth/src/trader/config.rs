@@ -1,7 +1,7 @@
 //! A trader configuration.
 
 use core::{num::NonZeroU32, time::Duration};
-use mafty::RiskLimit;
+use pickat_core::RiskLimit;
 
 /// A trader configuration.
 #[derive(Clone, Copy, Debug)]

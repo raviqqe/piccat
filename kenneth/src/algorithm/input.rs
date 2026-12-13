@@ -1,7 +1,7 @@
 //! An algorithm input.
 
 use core::time::Duration;
-use mafty::{Bar, Position};
+use pickat_core::{Bar, Position};
 use rust_decimal::Decimal;
 
 /// An algorithm input.

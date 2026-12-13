@@ -1,0 +1,5 @@
+---
+source: pickat-agent/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+

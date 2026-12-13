@@ -7,14 +7,14 @@ use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, Error, TargetPosition};
 use alloc::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
 use core::time::Duration;
-use gigi::{BrokerClient, ClientError};
-use mafty::{
-    Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
-    TimeInForce, Timer,
-};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Gauge, Histogram, Meter},
+};
+use pickat::{BrokerClient, ClientError};
+use pickat_core::{
+    Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
+    TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
@@ -482,8 +482,8 @@ mod tests {
     use alloc::collections::BTreeMap;
     use chrono::TimeZone;
     use core::num::NonZeroU32;
-    use gigi::StubBrokerClient;
-    use mafty::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
+    use pickat::StubBrokerClient;
+    use pickat_core::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
     use tonic::Status;

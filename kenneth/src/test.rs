@@ -1,6 +1,6 @@
 use chrono::{TimeZone, Utc};
 use core::time::Duration;
-use mafty::Bar;
+use pickat_core::Bar;
 use rust_decimal::Decimal;
 
 pub fn bar(minute: u64, close: Decimal) -> Bar {
