@@ -2,7 +2,10 @@
 name = "piccat-core"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
+description = "The core library for Piccat"
+readme.workspace = true
+repository.workspace = true
+license.workspace = true
 
 [features]
 default = []
