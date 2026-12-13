@@ -1,8 +1,9 @@
-# Mafty
+# Pickat
 
-- [Documentation](https://raviqqe.com/mafty/mafty/)
+```python
+pick + cat = pickat
+```
 
-## References
+## License
 
-- [IB TWS API](https://www.interactivebrokers.com/docs/tws-api/doc/introduction)
-- [`gnzsnz/ib-gateway-docker`](https://github.com/gnzsnz/ib-gateway-docker)
+[The Unlicense](UNLICENSE)
