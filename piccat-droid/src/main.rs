@@ -1,4 +1,4 @@
-//! The ally for Piccat.
+//! The droid for Piccat.
 
 extern crate alloc;
 
@@ -7,8 +7,8 @@ use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
 use piccat::{BrokerClient, GrpcBrokerClientArguments};
-use piccat_ally::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
+use piccat_droid::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use rust_decimal::Decimal;
 use tokio::select;
 use tracing::{error, info};
@@ -22,7 +22,7 @@ const DEFAULT_MAX_SUBMISSION_COOLDOWN: &str = "1h";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
-const SCOPE_NAME: &str = "piccat-ally";
+const SCOPE_NAME: &str = "piccat-droid";
 
 #[derive(clap::Parser)]
 #[command(about = "The algorithmic trading service", version)]
@@ -169,7 +169,7 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<Arguments, clap::Error> {
         Arguments::try_parse_from(
-            ["piccat-ally"]
+            ["piccat-droid"]
                 .into_iter()
                 .chain(REQUIRED_ARGUMENTS)
                 .chain(arguments.iter().copied()),

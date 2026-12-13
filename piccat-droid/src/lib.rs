@@ -1,4 +1,4 @@
-//! The ally for Piccat.
+//! The droid for Piccat.
 
 extern crate alloc;
 

@@ -1,5 +1,5 @@
 [package]
-name = "piccat-ally"
+name = "piccat-droid"
 version.workspace = true
 edition.workspace = true
 publish = false

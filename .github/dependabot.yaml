@@ -16,7 +16,7 @@ updates:
     directories:
       - /piccat
       - /piccat-agent
-      - /piccat-ally
+      - /piccat-droid
     schedule:
       interval: daily
   - package-ecosystem: github-actions

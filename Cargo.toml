@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["piccat", "piccat-agent", "piccat-ally", "piccat-core"]
+members = ["piccat", "piccat-agent", "piccat-core", "piccat-droid"]
 
 [workspace.package]
 version = "0.2.3"

@@ -639,7 +639,7 @@ mod tests {
             Arc::new(timer),
             aapl_contract(),
             config,
-            &opentelemetry::global::meter("piccat-ally"),
+            &opentelemetry::global::meter("piccat-droid"),
         )
     }
 

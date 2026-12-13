@@ -1,15 +1,15 @@
-# Piccat ally
+# Piccat droid
 
 <!-- cspell: ignore backtrader freqtrade hummingbot zipline -->
 
 ## Overview
 
-Piccat ally is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Piccat.
+Piccat droid is an algorithmic trading service. It trades a security with an algorithm written in [Stak Scheme](https://github.com/raviqqe/stak) through Piccat.
 
 ## Constraints
 
 - One security per service instance
-- One service instance per security in an account, and no other client trading the security in the account, since Piccat ally treats the whole position of the security in the account as its own
+- One service instance per security in an account, and no other client trading the security in the account, since Piccat droid treats the whole position of the security in the account as its own
 - Static algorithms built into the binary, which never change after deployment
 - Cash account only: whole shares, no short selling, and market orders
 
@@ -29,7 +29,7 @@ graph TD
   trader --> piccat
 ```
 
-The design follows the separation in [the algorithm framework of LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/algorithm-framework/overview): algorithms only decide target positions, and Piccat ally executes orders to reach them under risk limits.
+The design follows the separation in [the algorithm framework of LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/algorithm-framework/overview): algorithms only decide target positions, and Piccat droid executes orders to reach them under risk limits.
 
 ## Execution model
 
@@ -41,14 +41,14 @@ Trading frameworks run algorithms on different triggers.
 | Calendar and clock schedules | [LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/scheduled-events) (scheduled events) and Zipline (`schedule_function`)                                                                                                                                               | Periodic rebalancing    |
 | Clock ticks and order fills  | [Hummingbot](https://hummingbot.org/blog/strategy-guide-grid-strike/) (grid executors and market making)                                                                                                                                                                            | Grids and market making |
 
-Piccat ally runs an algorithm at most once for the latest completed bar with trades. It skips the algorithm while an order is pending or the service is cooling down.
+Piccat droid runs an algorithm at most once for the latest completed bar with trades. It skips the algorithm while an order is pending or the service is cooling down.
 
-- Piccat ally checks its pending order on every poll, even when no new bar is available. Piccat does not stream bars yet, so Piccat ally polls for the latest bar when it can run the algorithm.
+- Piccat droid checks its pending order on every poll, even when no new bar is available. Piccat does not stream bars yet, so Piccat droid polls for the latest bar when it can run the algorithm.
 - Piccat aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
 - Piccat completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
-- When Piccat completes a bar after a gap, such as one while markets are closed, it also completes carry-forward bars for the empty buckets in between. They have no trades, and their prices are the last closing price. Piccat ally does not run algorithms on carry-forward bars, but algorithms still receive them as recent bars.
-- After a gap, Piccat ally runs an algorithm only on the latest bar rather than replaying missed bars.
+- When Piccat completes a bar after a gap, such as one while markets are closed, it also completes carry-forward bars for the empty buckets in between. They have no trades, and their prices are the last closing price. Piccat droid does not run algorithms on carry-forward bars, but algorithms still receive them as recent bars.
+- After a gap, Piccat droid runs an algorithm only on the latest bar rather than replaying missed bars.
 
 Grids and market making need resting limit orders, fill events, and states per price level. They are out of scope for now.
 
@@ -82,25 +82,25 @@ Bars are indexed from `0` for the oldest one to `(- (bar-count) 1)` for the late
 | `(set-target-position! quantity rationale)` | Sets a target position in shares with a rationale |
 | `(log! message)`                            | Logs a message                                    |
 
-The procedures only record outputs, and Piccat ally applies them after a run succeeds. So a failed run has no effect, and the same program can run against historical bars.
+The procedures only record outputs, and Piccat droid applies them after a run succeeds. So a failed run has no effect, and the same program can run against historical bars.
 
-If a program does not set any target position, Piccat ally keeps a current position. If it sets target positions more than once, the last one wins.
+If a program does not set any target position, Piccat droid keeps a current position. If it sets target positions more than once, the last one wins.
 
 ### Execution
 
-After a run, Piccat ally:
+After a run, Piccat droid:
 
 1. Rejects negative or fractional target positions and any order for a fractional number of shares.
-2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with the Piccat agent. Piccat ally values a security at its latest closing price and the other positions at their cost bases.
+2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with the Piccat agent. Piccat droid values a security at its latest closing price and the other positions at their cost bases.
 3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Piccat ally does not run an algorithm while its last order is pending, which includes an order that Piccat does not find. If an order is pending for `--order-timeout`, Piccat ally cancels it and keeps it pending until Piccat reports its result or another `--order-timeout` passes. While cancelling an order, Piccat ally retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Piccat ally does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
+Piccat droid does not run an algorithm while its last order is pending, which includes an order that Piccat does not find. If an order is pending for `--order-timeout`, Piccat droid cancels it and keeps it pending until Piccat reports its result or another `--order-timeout` passes. While cancelling an order, Piccat droid retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Piccat droid does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
 
 ## Configuration
 
-Run `piccat-ally --help` for the options. Every option can also be set by an environment variable, such as `PICCAT_ENDPOINT` for `--piccat-endpoint`. The required ones are:
+Run `piccat-droid --help` for the options. Every option can also be set by an environment variable, such as `PICCAT_ENDPOINT` for `--piccat-endpoint`. The required ones are:
 
 - `--piccat-account`: Piccat account
 - `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
@@ -111,15 +111,15 @@ Piccat supports bar intervals of `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, and `1d`.
 ## Limitations
 
 - Bars are available only since market data subscriptions. So algorithms need to warm up for as many bars as they need.
-- Piccat ally keeps its pending order only in memory. A pending order at a restart can lead to a duplicate order.
-- Interactive Brokers holds market orders submitted outside regular trading hours until markets open. Piccat ally cancels them after `--order-timeout` instead.
-- Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Piccat ally only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
+- Piccat droid keeps its pending order only in memory. A pending order at a restart can lead to a duplicate order.
+- Interactive Brokers holds market orders submitted outside regular trading hours until markets open. Piccat droid cancels them after `--order-timeout` instead.
+- Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Piccat droid only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
 - Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
 
 Missing inputs from Piccat are listed as TODO comments in [`broker.proto`](../piccat/proto/piccat/v1/broker.proto).
 
 ## Future work
 
-- Dynamic algorithms: AI agents write algorithms in Scheme, Piccat ally compiles them at runtime, and they are backtested against historical bars before deployment.
+- Dynamic algorithms: AI agents write algorithms in Scheme, Piccat droid compiles them at runtime, and they are backtested against historical bars before deployment.
 - Grid trading: outputs of limit orders and cancellations, and runs on order fills.
 - Deployment: release workflows and infrastructure.

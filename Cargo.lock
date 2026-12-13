@@ -3479,28 +3479,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "piccat-ally"
-version = "0.2.3"
-dependencies = [
- "any-fn",
- "clap",
- "duration-string",
- "jiff",
- "opentelemetry",
- "piccat",
- "piccat-core",
- "pretty_assertions",
- "rust_decimal",
- "stak",
- "stak-build",
- "thiserror 2.0.21",
- "tokio",
- "tonic",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "piccat-core"
 version = "0.2.3"
 dependencies = [
@@ -3530,6 +3508,28 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "turso",
+ "uuid",
+]
+
+[[package]]
+name = "piccat-droid"
+version = "0.2.3"
+dependencies = [
+ "any-fn",
+ "clap",
+ "duration-string",
+ "jiff",
+ "opentelemetry",
+ "piccat",
+ "piccat-core",
+ "pretty_assertions",
+ "rust_decimal",
+ "stak",
+ "stak-build",
+ "thiserror 2.0.21",
+ "tokio",
+ "tonic",
+ "tracing",
  "uuid",
 ]
 
