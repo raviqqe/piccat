@@ -41,9 +41,9 @@ Trading frameworks run algorithms on different triggers.
 | Calendar and clock schedules | [LEAN](https://www.quantconnect.com/docs/v2/writing-algorithms/scheduled-events) (scheduled events) and Zipline (`schedule_function`)                                                                                                                                               | Periodic rebalancing    |
 | Clock ticks and order fills  | [Hummingbot](https://hummingbot.org/blog/strategy-guide-grid-strike/) (grid executors and market making)                                                                                                                                                                            | Grids and market making |
 
-Piccat ally runs an algorithm once on every newly completed bar.
+Piccat ally runs an algorithm at most once for the latest completed bar with trades. It skips the algorithm while an order is pending or the service is cooling down.
 
-- Piccat does not stream bars yet. So Piccat ally polls the latest bar at a polling interval and runs an algorithm when it finds a new one.
+- Piccat ally checks its pending order on every poll, even when no new bar is available. Piccat does not stream bars yet, so Piccat ally polls for the latest bar when it can run the algorithm.
 - Piccat aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
 - Piccat completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.

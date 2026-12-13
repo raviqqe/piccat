@@ -71,8 +71,9 @@ struct SubmissionFailure {
 
 /// A trader that trades a security with an algorithm.
 ///
-/// A trader polls bars of a security and runs an algorithm on every new bar. Then, it submits a
-/// market order to reach a target position decided by the algorithm.
+/// A trader checks its pending order on every poll. While an order is pending or the trader is
+/// cooling down, it skips the algorithm. Otherwise, it runs the algorithm at most once for the
+/// latest completed bar with trades and submits a market order to reach the target position.
 pub struct Trader {
     broker: Arc<dyn BrokerClient + Send + Sync>,
     algorithm: Arc<dyn Algorithm + Send + Sync>,
@@ -132,21 +133,21 @@ impl Trader {
         let contract_id = self.contract.id();
         let interval = self.config.bar_interval();
 
+        self.update_pending_order(now).await?;
+
         self.broker
             .subscribe_market_data(&[contract_id].into())
             .await?;
+
+        if self.pending_order.is_some() || self.is_cooling_down(now) {
+            return Ok(());
+        }
 
         let Some(bar) = self.broker.latest_bar(contract_id, interval).await? else {
             return Ok(());
         };
 
         if self.bar_time == Some(bar.opened_at()) || bar.trade_count() == 0 {
-            return Ok(());
-        }
-
-        self.update_pending_order(now).await?;
-
-        if self.pending_order.is_some() || self.is_cooling_down(now) {
             return Ok(());
         }
 
@@ -592,6 +593,10 @@ mod tests {
             .with_contracts(vec![aapl_contract()])
             .with_bars(AAPL_ID, bars())
             .with_portfolio(cash())
+    }
+
+    fn stub_with_bar(minute: u64) -> StubBrokerClient {
+        default_stub().with_bars(AAPL_ID, vec![bar(minute, Decimal::new(100, 0))])
     }
 
     fn time(seconds: u64) -> DateTime<Utc> {
@@ -1089,20 +1094,18 @@ mod tests {
         #[tokio::test]
         async fn wait() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
-            let stub = default_stub()
-                .with_pending_orders(vec![order.clone()])
-                .with_submitted_order(order);
+            let stub = stub_with_bar(5).with_pending_orders(vec![order.clone()]);
             let requests = stub.cancel_order_requests();
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
             let mut trader = create_trader_with_timer(
-                stub,
+                default_stub().with_submitted_order(order),
                 algorithm.clone(),
                 default_config(),
                 StubTimer::new(vec![time(0), time(0), time(299)]),
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
+            trader.broker = Arc::new(stub);
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
@@ -1131,9 +1134,16 @@ mod tests {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
             let mut trader = create_trader(
-                default_stub()
+                default_stub().with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            trader.broker = Arc::new(
+                stub_with_bar(5)
                     .with_order_results(vec![(
-                        order.clone(),
+                        order,
                         Ok(OrderFulfillment::new(
                             Decimal::new(100, 0),
                             Decimal::new(10, 0),
@@ -1141,13 +1151,8 @@ mod tests {
                             Currency::Usd,
                         )),
                     )])
-                    .with_submitted_order(order),
-                algorithm.clone(),
-                default_config(),
+                    .with_portfolio(position(Decimal::new(10, 0))),
             );
-
-            trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1158,15 +1163,17 @@ mod tests {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
             let mut trader = create_trader(
-                default_stub()
-                    .with_order_results(vec![(order.clone(), Err("rejected".into()))])
-                    .with_submitted_order(order),
+                default_stub().with_submitted_order(order.clone()),
                 algorithm.clone(),
                 default_config(),
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
+            trader.broker = Arc::new(
+                stub_with_bar(5)
+                    .with_order_results(vec![(order.clone(), Err("rejected".into()))])
+                    .with_submitted_order(order),
+            );
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1179,6 +1186,7 @@ mod tests {
                 .with_pending_orders(vec![order.clone()])
                 .with_submitted_order(order.clone());
             let requests = stub.cancel_order_requests();
+            let subscriptions = stub.subscribe_market_data_requests();
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
             let mut trader = create_trader_with_timer(
                 stub,
@@ -1188,11 +1196,36 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
             assert_eq!(*requests.lock().await, [order.id()]);
+            assert_eq!(subscriptions.lock().await.len(), 2);
+        }
+
+        #[tokio::test]
+        async fn cancel_without_trades() {
+            for bars in [vec![], vec![carry_forward_bar(5, Decimal::new(100, 0))]] {
+                let order = order(OrderSide::Buy, Decimal::new(10, 0));
+                let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+                let mut trader = create_trader_with_timer(
+                    default_stub().with_submitted_order(order.clone()),
+                    algorithm.clone(),
+                    default_config(),
+                    StubTimer::new(vec![time(0), time(0), time(300)]),
+                );
+                let stub = default_stub()
+                    .with_bars(AAPL_ID, bars)
+                    .with_pending_orders(vec![order.clone()]);
+                let requests = stub.cancel_order_requests();
+
+                trader.trade().await.unwrap();
+                trader.broker = Arc::new(stub);
+                trader.trade().await.unwrap();
+
+                assert_eq!(algorithm.inputs().len(), 1);
+                assert_eq!(*requests.lock().await, [order.id()]);
+            }
         }
 
         #[tokio::test]
@@ -1209,14 +1242,13 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
 
             trader.broker = Arc::new(
-                default_stub()
+                stub_with_bar(5)
                     .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
                     .with_submitted_order(order),
             );
@@ -1241,12 +1273,16 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
 
+            trader.broker = Arc::new(
+                stub_with_bar(5)
+                    .with_pending_orders(vec![order.clone()])
+                    .with_submitted_order(order.clone()),
+            );
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1270,7 +1306,6 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
 
@@ -1295,7 +1330,6 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
 
@@ -1317,12 +1351,12 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
             assert_eq!(algorithm.inputs().len(), 1);
 
+            trader.broker = Arc::new(stub_with_bar(5).with_submitted_order(order.clone()));
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1339,7 +1373,6 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
 
             assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
             assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
@@ -1353,18 +1386,18 @@ mod tests {
 
         #[tokio::test]
         async fn cool_down_after_failure() {
-            let stub = default_stub();
+            let stub = stub_with_bar(5);
             let requests = stub.submit_order_requests();
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
             let mut trader = create_trader_with_timer(
-                stub,
+                default_stub(),
                 algorithm.clone(),
                 default_config(),
                 StubTimer::new(vec![time(0), time(0), time(30), time(60)]),
             );
 
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
-            trader.bar_time = None;
+            trader.broker = Arc::new(stub);
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
@@ -1372,7 +1405,7 @@ mod tests {
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
 
             assert_eq!(algorithm.inputs().len(), 2);
-            assert_eq!(requests.lock().await.len(), 2);
+            assert_eq!(requests.lock().await.len(), 1);
         }
 
         #[tokio::test]
@@ -1393,9 +1426,9 @@ mod tests {
             );
 
             assert!(trader.trade().await.is_err());
-            trader.bar_time = None;
+            trader.broker = Arc::new(stub_with_bar(5));
             assert!(trader.trade().await.is_err());
-            trader.bar_time = None;
+            trader.broker = Arc::new(stub_with_bar(6));
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1436,10 +1469,9 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
             trader.broker = Arc::new(
-                default_stub()
+                stub_with_bar(5)
                     .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
                     .with_submitted_order(order),
             );
@@ -1470,7 +1502,6 @@ mod tests {
             });
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert_eq!(
@@ -1516,7 +1547,6 @@ mod tests {
             });
 
             trader.trade().await.unwrap();
-            trader.bar_time = None;
             trader.trade().await.unwrap();
 
             assert!(trader.submission_failure.is_none());
