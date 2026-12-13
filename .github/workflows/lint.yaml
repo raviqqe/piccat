@@ -45,8 +45,8 @@ jobs:
     strategy:
       matrix:
         crate:
-          - hathaway
           - pickat
+          - pickat-agent
         directory:
           - postgres
           - turso

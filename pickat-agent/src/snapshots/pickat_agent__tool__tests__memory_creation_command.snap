@@ -1,0 +1,25 @@
+---
+source: pickat-agent/src/tool.rs
+expression: "tool.parameters().map(|parameters|\nserde_json::to_string_pretty(parameters).unwrap()).unwrap_or_default()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A memory creation input.",
+  "properties": {
+    "key": {
+      "description": "The key that identifies the memory.",
+      "type": "string"
+    },
+    "value": {
+      "description": "The value of the memory.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "title": "MemoryCreationInput",
+  "type": "object"
+}
