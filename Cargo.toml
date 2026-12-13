@@ -5,7 +5,11 @@ members = ["piccat", "piccat-agent", "piccat-core"]
 [workspace.package]
 version = "0.2.1"
 edition = "2024"
-publish = false
+readme = "README.md"
+repository = "https://github.com/raviqqe/piccat"
+license = "Unlicense"
+keywords = ["trading"]
+categories = ["finance"]
 
 [workspace.lints.cargo]
 unused_dependencies = "deny"

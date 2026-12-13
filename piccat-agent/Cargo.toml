@@ -2,7 +2,12 @@
 name = "piccat-agent"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
+description = "The agent for Piccat"
+readme = "README.md"
+repository.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = []
@@ -58,8 +63,8 @@ deadpool-postgres = { version = "0.15.0", optional = true }
 duration-string = "0.5.3"
 futures = "0.3.32"
 opentelemetry = "0.33.0"
-piccat = { path = "../piccat" }
-piccat-core = { path = "../piccat-core" }
+piccat = { path = "../piccat", version = "0.2.1" }
+piccat-core = { path = "../piccat-core", version = "0.2.1" }
 refinery = { version = "0.10.0", default-features = false, features = ["int8-versions"], optional = true }
 reqwest = {
   version = "0.12.28",
