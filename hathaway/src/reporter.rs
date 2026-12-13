@@ -23,7 +23,7 @@ use comrak::{
     parse_document,
 };
 use core::{cell::RefCell, time::Duration};
-use gigi::BrokerClient;
+use pickat::BrokerClient;
 use pickat_core::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -510,7 +510,7 @@ mod tests {
         TursoChatStore, TursoMemoryStore, report_client::StubReportClient,
         store::turso::create_test_database,
     };
-    use gigi::StubBrokerClient;
+    use pickat::StubBrokerClient;
     use pickat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
 
     const AAPL_ID: ContractId = ContractId::new(1);

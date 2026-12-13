@@ -45,8 +45,8 @@ jobs:
     strategy:
       matrix:
         crate:
-          - gigi
           - hathaway
+          - pickat
         directory:
           - postgres
           - turso

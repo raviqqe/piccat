@@ -22,11 +22,11 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, stream};
-use gigi::BrokerClient;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
 };
+use pickat::BrokerClient;
 use pickat_core::{
     Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
     OrderAnalysis, OrderSide, OrderValue, Portfolio, Position, Timer,
@@ -744,7 +744,7 @@ mod tests {
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
     use core::time::Duration;
-    use gigi::StubBrokerClient;
+    use pickat::StubBrokerClient;
     use pickat_core::{
         ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, RiskLimit, StubTimer,
         Tick, TickType, TimeInForce,
@@ -2406,7 +2406,7 @@ mod tests {
 
     // Dropped: skip_persistence_for_order_analysis_query. The check inspected
     // the broker-side trade store to confirm `analyze_order` doesn't persist
-    // an order. That store moved to gigi and the assertion is no longer
+    // an order. That store moved to pickat and the assertion is no longer
     // expressible from hathaway. Order analysis success is still covered by
     // analyze_order above.
 

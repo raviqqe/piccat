@@ -1,11 +1,11 @@
-//! Gigi.
+//! Pickat.
 
 extern crate alloc;
 
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
-use gigi::{
+use pickat::{
     BarCalculator, BroadNewsSubscriber, Broker, BrokerService, BrokerServiceServer,
     ContractNewsProvider, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, MetricsLayer, OrderResultProcessor, SubscriptionMonitor,
@@ -21,17 +21,17 @@ use tracing::{error, info};
 
 cfg_select! {
     feature = "postgres" => {
-        use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore, run_postgres_migrations};
+        use pickat::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore, run_postgres_migrations};
         use pickat_core::store::postgres::create_pool;
         use std::path::PathBuf;
         use tokio_postgres::Config;
     }
     _ => {
-        use gigi::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, run_turso_migrations};
+        use pickat::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, run_turso_migrations};
     }
 }
 
-const SCOPE_NAME: &str = "gigi";
+const SCOPE_NAME: &str = "pickat";
 const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
@@ -42,16 +42,16 @@ const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 
 cfg_select! {
     feature = "postgres" => {
-        const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/gigi";
+        const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/pickat";
         const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
     }
     _ => {
-        const DEFAULT_TURSO_DATABASE_PATH: &str = "gigi.db";
+        const DEFAULT_TURSO_DATABASE_PATH: &str = "pickat.db";
     }
 }
 
 #[derive(clap::Parser)]
-#[command(about = "Gigi, the broker", version)]
+#[command(about = "Pickat, the broker", version)]
 struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]

@@ -199,7 +199,7 @@ mod tests {
     fn served(path: &str, status_code: Option<i64>) -> InMemoryMetricExporter {
         let (provider, exporter) = meter_provider();
         let mut service =
-            MetricsLayer::new(&provider.meter("gigi")).layer(StubService { status_code });
+            MetricsLayer::new(&provider.meter("pickat")).layer(StubService { status_code });
 
         block_on(async {
             service.call(request(path)).await.unwrap();
@@ -247,10 +247,10 @@ mod tests {
         #[test]
         fn extract_method() {
             assert_eq!(
-                request_attributes("/gigi.v1.BrokerService/SubmitOrder"),
+                request_attributes("/pickat.v1.BrokerService/SubmitOrder"),
                 vec![
                     KeyValue::new("rpc.system.name", "grpc"),
-                    KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder"),
+                    KeyValue::new("rpc.method", "pickat.v1.BrokerService/SubmitOrder"),
                 ],
             );
         }
@@ -316,7 +316,7 @@ mod tests {
         #[test]
         fn record_success() {
             let point =
-                duration_point(&served("/gigi.v1.BrokerService/SubmitOrder", None)).unwrap();
+                duration_point(&served("/pickat.v1.BrokerService/SubmitOrder", None)).unwrap();
 
             assert_eq!(point.count(), 1);
             assert!(
@@ -325,7 +325,7 @@ mod tests {
                     .any(|attribute| attribute == &KeyValue::new("rpc.system.name", "grpc")),
             );
             assert!(point.attributes().any(|attribute| attribute
-                == &KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder")));
+                == &KeyValue::new("rpc.method", "pickat.v1.BrokerService/SubmitOrder")));
             assert!(
                 point
                     .attributes()
@@ -341,7 +341,7 @@ mod tests {
         #[test]
         fn record_error() {
             let point =
-                duration_point(&served("/gigi.v1.BrokerService/SubmitOrder", Some(14))).unwrap();
+                duration_point(&served("/pickat.v1.BrokerService/SubmitOrder", Some(14))).unwrap();
 
             assert!(
                 point.attributes().any(|attribute| attribute
@@ -356,11 +356,11 @@ mod tests {
 
         #[test]
         fn count_calls() {
-            let point = call_point(&served("/gigi.v1.BrokerService/SubmitOrder", None));
+            let point = call_point(&served("/pickat.v1.BrokerService/SubmitOrder", None));
 
             assert_eq!(point.value(), 1);
             assert!(point.attributes().any(|attribute| attribute
-                == &KeyValue::new("rpc.method", "gigi.v1.BrokerService/SubmitOrder")));
+                == &KeyValue::new("rpc.method", "pickat.v1.BrokerService/SubmitOrder")));
         }
     }
 }

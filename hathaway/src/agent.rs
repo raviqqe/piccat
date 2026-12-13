@@ -93,7 +93,7 @@ mod tests {
     };
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
-    use gigi::{BrokerClient, StubBrokerClient};
+    use pickat::{BrokerClient, StubBrokerClient};
     use pickat_core::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
         Portfolio, Position, RiskLimit, StubTimer, TimeInForce,

@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package gigi.v1;
+package pickat.v1;
 
 message Decimal {
   sint64 mantissa = 1;

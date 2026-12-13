@@ -199,7 +199,7 @@ mod tests {
 
     async fn record(ticks: &TickSet) -> Vec<Bar> {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("pickat"));
 
         calculator.update(ContractId::new(1), ticks).await.unwrap();
 
@@ -249,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn record_bars_across_updates() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("pickat"));
 
         calculator
             .update(
@@ -278,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn record_bars_independently_per_contract() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("pickat"));
         let ticks = TickSet::new(
             vec![
                 last_price(100, time(14, 59, 0)),
@@ -300,7 +300,7 @@ mod tests {
     #[tokio::test]
     async fn reset_bar_states_of_contract() {
         let store = Arc::new(RecordingBarStore::default());
-        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("gigi"));
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("pickat"));
 
         calculator
             .update(
@@ -361,7 +361,7 @@ mod tests {
     async fn reject_out_of_order_trade() {
         let calculator = BarCalculator::new(
             Arc::new(RecordingBarStore::default()),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         );
 
         assert_eq!(
@@ -391,7 +391,7 @@ mod tests {
 
             BarCalculator::new(
                 Arc::new(RecordingBarStore::default()),
-                &provider.meter("gigi"),
+                &provider.meter("pickat"),
             )
             .update(
                 ContractId::new(1),
@@ -433,7 +433,7 @@ mod tests {
             let (provider, exporter) = meter_provider();
             let calculator = BarCalculator::new(
                 Arc::new(RecordingBarStore::default()),
-                &provider.meter("gigi"),
+                &provider.meter("pickat"),
             );
 
             calculator

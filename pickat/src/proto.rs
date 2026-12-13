@@ -11,4 +11,4 @@
     clippy::use_self
 )]
 
-include!(concat!(env!("OUT_DIR"), "/gigi.v1.rs"));
+include!(concat!(env!("OUT_DIR"), "/pickat.v1.rs"));

@@ -393,7 +393,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer)),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             ),
             client,
             trade_store,
@@ -436,7 +436,7 @@ mod tests {
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             (broker, trade_store, external_order_store)
@@ -608,7 +608,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             assert_eq!(
@@ -639,7 +639,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             assert!(matches!(
@@ -683,7 +683,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             (broker, trade_store)
@@ -838,7 +838,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )
         }
 
@@ -1120,7 +1120,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
@@ -1163,7 +1163,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             assert!(
@@ -1239,7 +1239,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             let contracts = broker

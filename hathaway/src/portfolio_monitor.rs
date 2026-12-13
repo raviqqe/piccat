@@ -3,11 +3,11 @@
 use crate::{Error, TotalValueCalculator};
 use alloc::sync::Arc;
 use core::time::Duration;
-use gigi::BrokerClient;
 use opentelemetry::{
     KeyValue,
     metrics::{Gauge, Meter},
 };
+use pickat::BrokerClient;
 use pickat_core::{StoreError, Timer};
 use std::collections::HashMap;
 use tracing::info;
@@ -104,7 +104,7 @@ mod tests {
     use super::*;
     use alloc::collections::BTreeMap;
     use chrono::Utc;
-    use gigi::StubBrokerClient;
+    use pickat::StubBrokerClient;
     use pickat_core::{Contract, ContractId, Currency, MarketData, Portfolio, Position, StubTimer};
     use rust_decimal::Decimal;
 

@@ -556,13 +556,13 @@ mod tests {
             Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )),
             Arc::new(TursoSubscriptionStore::new(database.clone())),
             subscription_limit,
             transient_job_processor,
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         )
     }
 
@@ -589,13 +589,13 @@ mod tests {
             Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         );
 
         (provider, client, price_tick_store, size_tick_store)
@@ -618,13 +618,13 @@ mod tests {
             bar_store.clone(),
             Arc::new(BarCalculator::new(
                 bar_store.clone(),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         );
         (provider, bar_store)
     }
@@ -900,13 +900,13 @@ mod tests {
                 Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(BarCalculator::new(
                     Arc::new(TursoBarStore::new(database.clone())),
-                    &opentelemetry::global::meter("gigi"),
+                    &opentelemetry::global::meter("pickat"),
                 )),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             provider
@@ -1524,13 +1524,13 @@ mod tests {
             Arc::new(TursoBarStore::new(database.clone())),
             Arc::new(BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             )),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
             Arc::new(TransientJobProcessor::new()),
             Arc::new(ClockTimer::new()),
-            &opentelemetry::global::meter("gigi"),
+            &opentelemetry::global::meter("pickat"),
         );
 
         provider
@@ -1703,13 +1703,13 @@ mod tests {
                         Arc::new(TursoBarStore::new(database.clone())),
                         Arc::new(BarCalculator::new(
                             Arc::new(TursoBarStore::new(database)),
-                            &opentelemetry::global::meter("gigi"),
+                            &opentelemetry::global::meter("pickat"),
                         )),
                         store.clone(),
                         None,
                         Arc::new(TransientJobProcessor::new()),
                         Arc::new(ClockTimer::new()),
-                        &opentelemetry::global::meter("gigi"),
+                        &opentelemetry::global::meter("pickat"),
                     )),
                     store,
                 )
@@ -2236,13 +2236,13 @@ mod tests {
                 bar_store.clone(),
                 Arc::new(BarCalculator::new(
                     bar_store.clone(),
-                    &opentelemetry::global::meter("gigi"),
+                    &opentelemetry::global::meter("pickat"),
                 )),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
-                &opentelemetry::global::meter("gigi"),
+                &opentelemetry::global::meter("pickat"),
             );
 
             provider
@@ -2593,13 +2593,13 @@ mod tests {
                 Arc::new(TursoBarStore::new(database.clone())),
                 Arc::new(BarCalculator::new(
                     Arc::new(TursoBarStore::new(database.clone())),
-                    &meter_provider.meter("gigi"),
+                    &meter_provider.meter("pickat"),
                 )),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
                 Arc::new(TransientJobProcessor::new()),
                 Arc::new(ClockTimer::new()),
-                &meter_provider.meter("gigi"),
+                &meter_provider.meter("pickat"),
             );
 
             provider

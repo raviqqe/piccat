@@ -1,4 +1,4 @@
-//! Gigi.
+//! Pickat.
 
 extern crate alloc;
 
