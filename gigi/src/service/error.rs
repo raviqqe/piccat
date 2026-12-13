@@ -74,7 +74,7 @@ mod tests {
         external_broker_client::ExternalBrokerClientError,
     };
     use chrono::TimeZone;
-    use mafty::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
+    use pickat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
 
     #[test]

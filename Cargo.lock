@@ -2007,10 +2007,10 @@ dependencies = [
  "glob",
  "http",
  "ibapi",
- "mafty",
  "opentelemetry",
  "opentelemetry_sdk",
  "pdf-extract",
+ "pickat-core",
  "prost",
  "prost-types",
  "refinery",
@@ -2095,9 +2095,9 @@ dependencies = [
  "gigi",
  "insta",
  "jsonschema",
- "mafty",
  "opentelemetry",
  "opentelemetry_sdk",
+ "pickat-core",
  "pretty_assertions",
  "refinery",
  "regex",
@@ -2853,39 +2853,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mafty"
-version = "0.2.1"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-secretsmanager",
- "aws-smithy-http-client",
- "chrono",
- "deadpool-postgres",
- "futures",
- "moka",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "pretty_assertions",
- "redis",
- "refinery",
- "rust_decimal",
- "rustls",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
- "tracing",
- "tracing-subscriber",
- "turso",
- "uuid",
-]
-
-[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3432,6 +3399,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "pickat-core"
+version = "0.2.1"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-secretsmanager",
+ "aws-smithy-http-client",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "moka",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "pretty_assertions",
+ "redis",
+ "refinery",
+ "rust_decimal",
+ "rustls",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "turso",
+ "uuid",
 ]
 
 [[package]]

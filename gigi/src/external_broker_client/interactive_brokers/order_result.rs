@@ -10,7 +10,7 @@ use ibapi::{
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use mafty::{Cache, Currency, OrderFulfillment};
+use pickat_core::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -428,7 +428,7 @@ mod tests {
         CommissionAndFeesReport, Execution, ExecutionData, Order, OrderBound, OrderData,
         OrderState, OrderStatus,
     };
-    use mafty::MemoryCache;
+    use pickat_core::MemoryCache;
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_NAMESPACE: &str = "live";

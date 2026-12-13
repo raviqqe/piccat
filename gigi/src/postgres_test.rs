@@ -2,7 +2,7 @@
 
 use crate::run_postgres_migrations;
 use deadpool_postgres::Pool;
-use mafty::store::postgres::create_test_pool;
+use pickat_core::store::postgres::create_test_pool;
 
 /// Creates a test pool.
 pub async fn create_pool() -> Pool {

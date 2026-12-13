@@ -1,5 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use mafty::StoreError;
+use pickat_core::StoreError;
 use thiserror::Error;
 
 /// A broad news subscription error.

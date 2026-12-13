@@ -4,7 +4,7 @@ mod kind;
 
 pub use self::kind::{SubscriptionKind, SubscriptionKindError};
 use chrono::{DateTime, Utc};
-use mafty::ContractId;
+use pickat_core::ContractId;
 
 /// A broker subscription.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

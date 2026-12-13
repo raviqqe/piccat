@@ -3,7 +3,7 @@ use super::{
     common::{decode_currency, decode_timestamp, encode_timestamp},
 };
 use crate::proto;
-use mafty::{
+use pickat_core::{
     Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };
 use rust_decimal::Decimal;
@@ -326,7 +326,7 @@ pub fn decode_completed_order_result(
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use mafty::ContractId;
+    use pickat_core::ContractId;
 
     mod order_side {
         use super::*;

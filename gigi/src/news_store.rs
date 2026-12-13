@@ -11,7 +11,7 @@ pub use self::postgres::PostgresNewsStore;
 pub use self::turso::TursoNewsStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{ContractId, NewsArticle, store::StoreError};
+use pickat_core::{ContractId, NewsArticle, store::StoreError};
 
 /// A news store.
 #[async_trait]

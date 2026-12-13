@@ -3,7 +3,7 @@
 use super::ContractStore;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use mafty::{Contract, ContractId, ContractValue, store::StoreError};
+use pickat_core::{Contract, ContractId, ContractValue, store::StoreError};
 
 /// A contract store by PostgreSQL.
 pub struct PostgresContractStore {

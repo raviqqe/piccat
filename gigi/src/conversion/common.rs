@@ -1,7 +1,7 @@
 use super::{DecodeError, EncodeError};
 use crate::proto;
 use chrono::{DateTime, Datelike, Utc};
-use mafty::{ContractId, Currency, TickType};
+use pickat_core::{ContractId, Currency, TickType};
 use prost_types::Timestamp;
 use rust_decimal::Decimal;
 use uuid::Uuid;

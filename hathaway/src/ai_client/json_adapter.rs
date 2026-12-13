@@ -217,7 +217,7 @@ mod tests {
     use alloc::sync::Arc;
     use chrono::DateTime;
     use core::time::Duration;
-    use mafty::{Bar, BarInterval, ContractId, Currency, TickType};
+    use pickat_core::{Bar, BarInterval, ContractId, Currency, TickType};
     use rust_decimal::Decimal;
 
     struct FakeJsonAiClient {

@@ -4,7 +4,7 @@ use super::SubscriptionStore;
 use crate::subscription::{Subscription, SubscriptionKind};
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use mafty::{ContractId, store::StoreError};
+use pickat_core::{ContractId, store::StoreError};
 
 /// A subscription store by PostgreSQL.
 pub struct PostgresSubscriptionStore {

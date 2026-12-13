@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["gigi", "hathaway", "mafty"]
+members = ["gigi", "hathaway", "pickat-core"]
 
 [workspace.package]
 version = "0.2.1"

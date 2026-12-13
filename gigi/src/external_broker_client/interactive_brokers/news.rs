@@ -10,7 +10,7 @@ use ibapi::{
     news::{ArticleType, NewsArticleBody, NewsHeadline},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use mafty::NewsArticle;
+use pickat_core::NewsArticle;
 use tokio::task::spawn_blocking;
 use tracing::debug;
 

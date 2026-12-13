@@ -12,7 +12,7 @@ pub use self::turso::TursoChatStore;
 use crate::ChatMessage;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::store::StoreError;
+use pickat_core::store::StoreError;
 use uuid::Uuid;
 
 /// A chat store.

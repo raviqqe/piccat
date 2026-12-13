@@ -10,7 +10,7 @@ mod turso;
 pub use self::postgres::PostgresContractStore;
 pub use self::turso::TursoContractStore;
 use async_trait::async_trait;
-use mafty::{Contract, ContractId, ContractValue, store::StoreError};
+use pickat_core::{Contract, ContractId, ContractValue, store::StoreError};
 
 /// A store for tradeable contracts.
 #[async_trait]

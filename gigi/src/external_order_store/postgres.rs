@@ -5,7 +5,7 @@ use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use mafty::{Timer, store::StoreError};
+use pickat_core::{Timer, store::StoreError};
 use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
@@ -118,7 +118,7 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
 mod tests {
     use super::{super::test::external_order_store_tests, *};
     use crate::{PostgresContractStore, PostgresTradeStore, postgres_test::create_pool};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     external_order_store_tests!({
         let pool = create_pool().await;

@@ -6,7 +6,7 @@ macro_rules! subscription_store_tests {
             subscription_store::SubscriptionStore,
         };
         use chrono::{DateTime, Duration, Utc};
-        use mafty::{ContractId, ContractValue, Currency};
+        use pickat_core::{ContractId, ContractValue, Currency};
 
         fn sample_time() -> DateTime<Utc> {
             DateTime::parse_from_rfc3339("2025-01-15T16:00:00Z")

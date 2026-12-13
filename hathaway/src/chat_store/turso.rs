@@ -5,7 +5,7 @@ use crate::ChatMessage;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{
+use pickat_core::{
     Timer,
     store::{
         StoreError,
@@ -183,7 +183,7 @@ fn parse_uuid(value: &str) -> Result<Uuid, StoreError> {
 mod tests {
     use super::{super::test::chat_store_tests, *};
     use crate::store::turso::create_test_database;
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     chat_store_tests!(TursoChatStore::new(
         create_test_database().await,

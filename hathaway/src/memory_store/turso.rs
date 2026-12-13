@@ -5,7 +5,7 @@ use crate::{Memory, MemoryKey};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{
+use pickat_core::{
     Timer,
     store::{
         StoreError,
@@ -174,7 +174,7 @@ impl TryFrom<Row> for MemoryKey {
 mod tests {
     use super::{super::test::memory_store_tests, *};
     use crate::store::turso::create_test_database;
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     memory_store_tests!(
         TursoMemoryStore::new(create_test_database().await, Arc::new(ClockTimer::new())),

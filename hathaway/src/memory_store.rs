@@ -12,7 +12,7 @@ pub use self::turso::TursoMemoryStore;
 use crate::{Memory, MemoryKey};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::store::StoreError;
+use pickat_core::store::StoreError;
 
 /// A memory store.
 #[async_trait]

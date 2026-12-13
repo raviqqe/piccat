@@ -2,7 +2,7 @@ macro_rules! size_tick_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, size_tick_store::SizeTickStore};
         use chrono::{DateTime, Utc};
-        use mafty::{ContractValue, Currency, Tick, TickType};
+        use pickat_core::{ContractValue, Currency, Tick, TickType};
 
         const fn time(seconds: i64) -> DateTime<Utc> {
             DateTime::from_timestamp(seconds, 0).unwrap()

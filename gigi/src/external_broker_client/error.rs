@@ -5,8 +5,8 @@ use core::{
     fmt::Display,
     num::{ParseIntError, TryFromIntError},
 };
-use mafty::{CacheError, CurrencyError, JobError, store::StoreError};
 use pdf_extract::OutputError;
+use pickat_core::{CacheError, CurrencyError, JobError, store::StoreError};
 use rust_decimal::Error as DecimalError;
 use thiserror::Error;
 use tokio::{task::JoinError, time::error::Elapsed};

@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
-use mafty::{
+use pickat_core::{
     ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
@@ -396,7 +396,7 @@ fn decode_order(row: &Row) -> Result<Order, StoreError> {
 mod tests {
     use super::{super::test::trade_store_tests, *};
     use crate::{PostgresContractStore, postgres_test::create_pool};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     trade_store_tests!({
         let pool = create_pool().await;

@@ -1,6 +1,6 @@
 //! An order result entry.
 
-use mafty::OrderFulfillment;
+use pickat_core::OrderFulfillment;
 use uuid::Uuid;
 
 /// An order result entry.

@@ -23,13 +23,13 @@ use chrono::{DateTime, Utc};
 use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, stream};
 use gigi::BrokerClient;
-use mafty::{
-    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    OrderAnalysis, OrderSide, OrderValue, Portfolio, Position, Timer,
-};
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
+};
+use pickat_core::{
+    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    OrderAnalysis, OrderSide, OrderValue, Portfolio, Position, Timer,
 };
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
@@ -745,7 +745,7 @@ mod tests {
     use chrono::Utc;
     use core::time::Duration;
     use gigi::StubBrokerClient;
-    use mafty::{
+    use pickat_core::{
         ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, RiskLimit, StubTimer,
         Tick, TickType, TimeInForce,
     };
@@ -1373,7 +1373,7 @@ mod tests {
 
     mod bar {
         use super::*;
-        use mafty::BarInterval;
+        use pickat_core::BarInterval;
 
         fn aapl_bar(interval: Duration, opened_at: DateTime<Utc>) -> Bar {
             Bar::new(

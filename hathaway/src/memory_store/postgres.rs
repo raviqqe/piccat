@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
-use mafty::{Timer, store::StoreError};
+use pickat_core::{Timer, store::StoreError};
 use tracing::debug;
 use uuid::Uuid;
 
@@ -175,7 +175,7 @@ impl MemoryStore for PostgresMemoryStore {
 mod tests {
     use super::{super::test::memory_store_tests, *};
     use crate::postgres_test::create_pool;
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     memory_store_tests!(
         PostgresMemoryStore::new(create_pool().await, Arc::new(ClockTimer::new())),

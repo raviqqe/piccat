@@ -47,7 +47,7 @@ mod tests {
     };
     use chrono::{DateTime, Utc};
     use core::time::Duration;
-    use mafty::{ClockTimer, NewsArticle};
+    use pickat_core::{ClockTimer, NewsArticle};
     use tokio::time::timeout;
 
     fn sample_time() -> DateTime<Utc> {

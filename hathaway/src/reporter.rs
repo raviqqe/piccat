@@ -24,7 +24,7 @@ use comrak::{
 };
 use core::{cell::RefCell, time::Duration};
 use gigi::BrokerClient;
-use mafty::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
+use pickat_core::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
@@ -511,7 +511,7 @@ mod tests {
         store::turso::create_test_database,
     };
     use gigi::StubBrokerClient;
-    use mafty::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
+    use pickat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const MSFT_ID: ContractId = ContractId::new(2);
@@ -886,7 +886,7 @@ mod tests {
         use super::*;
         use chrono::DateTime;
         use insta::assert_snapshot;
-        use mafty::Contract;
+        use pickat_core::Contract;
         use uuid::Uuid;
 
         const AAPL: ContractId = ContractId::new(1);

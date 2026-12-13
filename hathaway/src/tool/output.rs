@@ -3,7 +3,7 @@
 use super::{ToolError, ToolInput};
 use crate::{ChatMessage, Memory, MemoryKey};
 use alloc::collections::BTreeMap;
-use mafty::{
+use pickat_core::{
     Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderFulfillment, Portfolio,
 };
@@ -263,7 +263,7 @@ mod tests {
     };
     use alloc::collections::BTreeSet;
     use core::time::Duration;
-    use mafty::{BarInterval, ContractId, OrderSide, OrderType, OrderValue, TimeInForce};
+    use pickat_core::{BarInterval, ContractId, OrderSide, OrderType, OrderValue, TimeInForce};
     use uuid::Uuid;
 
     fn sample_order() -> OrderValue {

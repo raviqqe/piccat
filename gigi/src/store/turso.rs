@@ -1,6 +1,6 @@
 //! Turso migrations.
 
-use mafty::StoreError;
+use pickat_core::StoreError;
 #[cfg(test)]
 use turso::Builder;
 use turso::Database;

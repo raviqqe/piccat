@@ -6,7 +6,7 @@ use ibapi::{
     market_data::realtime::{DepthOperation, DepthSide, MarketDepth, MarketDepthL2, MarketDepths},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use mafty::{MarketDepthEvent, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
+use pickat_core::{MarketDepthEvent, MarketDepthOperation, MarketDepthSide, MarketDepthUpdate};
 use rust_decimal::Decimal;
 
 pub fn market_depth_stream(subscription: Subscription<MarketDepths>) -> MarketDepthStream {

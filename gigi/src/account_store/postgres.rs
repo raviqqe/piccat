@@ -4,7 +4,7 @@ use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use mafty::{BrokerKind, Timer, store::StoreError};
+use pickat_core::{BrokerKind, Timer, store::StoreError};
 use uuid::Uuid;
 
 /// An account store by PostgreSQL.
@@ -50,7 +50,7 @@ impl AccountStore for PostgresAccountStore {
 mod tests {
     use super::{super::test::account_store_tests, *};
     use crate::postgres_test::create_pool;
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     account_store_tests!({
         let pool = create_pool().await;

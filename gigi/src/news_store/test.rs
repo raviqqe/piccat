@@ -2,7 +2,7 @@ macro_rules! news_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, news_store::NewsStore};
         use chrono::{DateTime, TimeZone, Utc};
-        use mafty::{ContractId, ContractValue, Currency, NewsArticle};
+        use pickat_core::{ContractId, ContractValue, Currency, NewsArticle};
 
         fn sample_time() -> DateTime<Utc> {
             Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap()

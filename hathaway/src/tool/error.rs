@@ -2,7 +2,7 @@
 
 use crate::TotalValueError;
 use gigi::ClientError;
-use mafty::{JobError, RiskLimitError, store::StoreError};
+use pickat_core::{JobError, RiskLimitError, store::StoreError};
 use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;

@@ -16,7 +16,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use futures::{Stream, StreamExt, stream};
-use mafty::{
+use pickat_core::{
     BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate,
     NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
 };

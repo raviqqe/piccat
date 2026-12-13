@@ -10,7 +10,7 @@ use crate::{
     metadata::ACCOUNT_KEY,
     proto,
 };
-use mafty::OrderValue;
+use pickat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
 
@@ -622,7 +622,9 @@ mod tests {
     };
     use alloc::sync::Arc;
     use chrono::Utc;
-    use mafty::{ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position};
+    use pickat_core::{
+        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
+    };
     use rust_decimal::Decimal;
     use uuid::Uuid;
 

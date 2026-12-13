@@ -1,6 +1,6 @@
 use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::proto;
-use mafty::{Portfolio, Position};
+use pickat_core::{Portfolio, Position};
 use rust_decimal::Decimal;
 
 impl TryFrom<Position> for proto::Position {
@@ -104,7 +104,7 @@ impl TryFrom<proto::Portfolio> for Portfolio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mafty::{ContractId, Currency};
+    use pickat_core::{ContractId, Currency};
 
     mod position {
         use super::*;

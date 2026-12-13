@@ -3,7 +3,7 @@
 use super::{SubscriptionStore, TursoSubscriptionStore};
 use crate::subscription::{Subscription, SubscriptionKind};
 use async_trait::async_trait;
-use mafty::{ContractId, store::StoreError};
+use pickat_core::{ContractId, store::StoreError};
 use tokio::sync::Notify;
 
 /// A subscription store operation.

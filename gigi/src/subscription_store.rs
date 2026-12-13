@@ -15,7 +15,7 @@ pub use self::postgres::PostgresSubscriptionStore;
 pub use self::turso::TursoSubscriptionStore;
 use crate::subscription::{Subscription, SubscriptionKind, SubscriptionKindError};
 use async_trait::async_trait;
-use mafty::{ContractId, store::StoreError};
+use pickat_core::{ContractId, store::StoreError};
 
 impl From<SubscriptionKindError> for StoreError {
     fn from(error: SubscriptionKindError) -> Self {

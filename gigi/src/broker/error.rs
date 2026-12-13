@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use mafty::{ContractValue, JobError, PortfolioError, StoreError};
+use pickat_core::{ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
@@ -70,7 +70,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mafty::{ContractId, Currency};
+    use pickat_core::{ContractId, Currency};
 
     #[test]
     fn display_bar_builder() {

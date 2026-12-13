@@ -159,7 +159,7 @@ mod tests {
         store::turso::create_test_database,
         test::LIVE_ACCOUNT,
     };
-    use mafty::{
+    use pickat_core::{
         BrokerKind, ClockTimer, Contract, ContractId, ContractValue, Currency, OrderFulfillment,
         OrderSide, OrderType, OrderValue, TimeInForce,
     };

@@ -134,8 +134,8 @@ macro_rules! memory_store_tests {
             let later: DateTime<Utc> = DateTime::parse_from_rfc3339("2026-05-15T12:00:00Z")
                 .unwrap()
                 .into();
-            let timer: alloc::sync::Arc<dyn mafty::Timer + Send + Sync> =
-                alloc::sync::Arc::new(mafty::StubTimer::new(vec![earlier, later]));
+            let timer: alloc::sync::Arc<dyn pickat_core::Timer + Send + Sync> =
+                alloc::sync::Arc::new(pickat_core::StubTimer::new(vec![earlier, later]));
             let store = ($build_store)(timer).await;
 
             store

@@ -4,7 +4,7 @@ use super::TradeStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{
+use pickat_core::{
     ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
     store::{
         StoreError,
@@ -380,7 +380,7 @@ fn order_result_from_row(
 mod tests {
     use super::{super::test::trade_store_tests, *};
     use crate::{TursoContractStore, store::turso::create_test_database};
-    use mafty::ClockTimer;
+    use pickat_core::ClockTimer;
 
     trade_store_tests!({
         let database = create_test_database().await;

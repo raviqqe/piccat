@@ -2,7 +2,7 @@
 
 use crate::{ReportClientError, TotalValueError};
 use gigi::ClientError;
-use mafty::{ContractId, PortfolioError, StoreError};
+use pickat_core::{ContractId, PortfolioError, StoreError};
 use thiserror::Error;
 
 /// A report error.

@@ -3,7 +3,7 @@
 use super::SubscriptionStore;
 use crate::subscription::{Subscription, SubscriptionKind};
 use async_trait::async_trait;
-use mafty::{
+use pickat_core::{
     ContractId,
     store::{
         StoreError,

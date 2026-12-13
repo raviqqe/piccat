@@ -11,7 +11,7 @@ pub use self::postgres::PostgresPriceTickStore;
 pub use self::turso::TursoPriceTickStore;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use mafty::{ContractId, Tick, TickType, store::StoreError};
+use pickat_core::{ContractId, Tick, TickType, store::StoreError};
 use rust_decimal::Decimal;
 
 /// A price tick store.

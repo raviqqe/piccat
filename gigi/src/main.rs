@@ -10,7 +10,7 @@ use gigi::{
     ContractNewsProvider, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, MetricsLayer, OrderResultProcessor, SubscriptionMonitor,
 };
-use mafty::{
+use pickat_core::{
     Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
     health_check,
 };
@@ -22,7 +22,7 @@ use tracing::{error, info};
 cfg_select! {
     feature = "postgres" => {
         use gigi::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore, run_postgres_migrations};
-        use mafty::store::postgres::create_pool;
+        use pickat_core::store::postgres::create_pool;
         use std::path::PathBuf;
         use tokio_postgres::Config;
     }
@@ -132,10 +132,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(health_check::probe(arguments.health_check_port).await?);
     }
 
-    mafty::initialize_tracing();
+    pickat_core::initialize_tracing();
 
     #[cfg(feature = "otel")]
-    let _meter_provider = mafty::initialize_opentelemetry()?;
+    let _meter_provider = pickat_core::initialize_opentelemetry()?;
 
     let result = run(arguments).await;
 
@@ -148,8 +148,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let secret_store = cfg_select! {
-        feature = "aws" => { mafty::AwsSecretStore::try_new().await? }
-        _ => { mafty::EnvironmentSecretStore::new() }
+        feature = "aws" => { pickat_core::AwsSecretStore::try_new().await? }
+        _ => { pickat_core::EnvironmentSecretStore::new() }
     };
 
     let timer = Arc::new(ClockTimer::new());
@@ -218,8 +218,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
-        feature = "valkey" => { Arc::new(mafty::ValkeyCache::try_new(&arguments.valkey_url).await?) }
-        _ => { Arc::new(mafty::MemoryCache::new()) }
+        feature = "valkey" => { Arc::new(pickat_core::ValkeyCache::try_new(&arguments.valkey_url).await?) }
+        _ => { Arc::new(pickat_core::MemoryCache::new()) }
     };
 
     let transient_job_processor = Arc::new(TransientJobProcessor::new());

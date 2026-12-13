@@ -18,7 +18,7 @@ use alloc::collections::BTreeMap;
 use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
-use mafty::{
+use pickat_core::{
     Contract, ContractValue, Currency, MarketDepthEvent, NewsArticle, Order, OrderAnalysis,
     OrderValue, Position, TickSet,
 };

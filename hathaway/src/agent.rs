@@ -94,7 +94,7 @@ mod tests {
     use alloc::collections::{BTreeMap, BTreeSet};
     use chrono::Utc;
     use gigi::{BrokerClient, StubBrokerClient};
-    use mafty::{
+    use pickat_core::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
         Portfolio, Position, RiskLimit, StubTimer, TimeInForce,
     };

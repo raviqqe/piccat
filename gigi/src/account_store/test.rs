@@ -1,7 +1,7 @@
 macro_rules! account_store_tests {
     ($create_store:expr) => {
         use crate::account_store::AccountStore;
-        use mafty::BrokerKind;
+        use pickat_core::BrokerKind;
 
         #[tokio::test]
         async fn create_mapping() {

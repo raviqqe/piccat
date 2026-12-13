@@ -3,7 +3,7 @@ macro_rules! bar_store_tests {
         use crate::{bar_store::BarStore, contract_store::ContractStore};
         use chrono::{DateTime, Utc};
         use core::time::Duration;
-        use mafty::{Bar, ContractId, ContractValue, Currency};
+        use pickat_core::{Bar, ContractId, ContractValue, Currency};
         use rust_decimal::Decimal;
 
         const fn time(seconds: i64) -> DateTime<Utc> {

@@ -1,7 +1,7 @@
 //! A contract news provider error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
-use mafty::{ContractId, JobError, StoreError};
+use pickat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 
