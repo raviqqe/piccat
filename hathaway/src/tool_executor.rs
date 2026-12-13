@@ -1310,9 +1310,6 @@ mod tests {
         assert!(error.to_string().contains("not subscribed"));
     }
 
-    // Dropped: previously verified depth lookup error after unsubscription via
-    // broker-side state. The new stub does not track depth across unsubscribe.
-
     #[tokio::test]
     async fn query_market_data_history() {
         let history = MarketDataHistory::new(
@@ -2403,12 +2400,6 @@ mod tests {
             OrderAnalysis::new(Decimal::new(1_25, 2), Currency::Usd),
         );
     }
-
-    // Dropped: skip_persistence_for_order_analysis_query. The check inspected
-    // the broker-side trade store to confirm `analyze_order` doesn't persist
-    // an order. That store moved to pickat and the assertion is no longer
-    // expressible from hathaway. Order analysis success is still covered by
-    // analyze_order above.
 
     #[tokio::test]
     async fn reject_order_analysis_query_with_short_rationale() {
