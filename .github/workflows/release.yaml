@@ -68,7 +68,7 @@ jobs:
       runner: |
         default=ubuntu-latest
         linux/arm64=ubuntu-26.04-arm
-      platforms: ${{ github.ref == 'refs/heads/main' && 'linux/amd64,linux/arm64' || '' }}
+      platforms: linux/amd64,linux/arm64
       file: ${{ matrix.name }}/Dockerfile
       build-args: ${{ matrix.build-args }}
       output: image
