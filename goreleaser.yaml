@@ -5,10 +5,12 @@ builds:
     builder: rust
     flags: --release -p=piccat
     targets:
+      - x86_64-unknown-linux-gnu
       - aarch64-unknown-linux-gnu
   - id: piccat-agent
     binary: piccat-agent
     builder: rust
     flags: --release -p=piccat-agent
     targets:
+      - x86_64-unknown-linux-gnu
       - aarch64-unknown-linux-gnu
