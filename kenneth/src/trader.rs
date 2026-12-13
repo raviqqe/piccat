@@ -19,26 +19,26 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 struct Metrics {
-    algorithm_runs: Counter<u64>,
-    algorithm_failures: Counter<u64>,
+    algorithms: Counter<u64>,
+    algorithms_failed: Counter<u64>,
     algorithm_duration: Histogram<f64>,
     orders: Counter<u64>,
     target_position: Gauge<f64>,
-    trade_failures: Counter<u64>,
+    trades_failed: Counter<u64>,
 }
 
 impl Metrics {
     fn new(meter: &Meter) -> Self {
         Self {
-            algorithm_runs: meter.u64_counter("algorithm.runs").build(),
-            algorithm_failures: meter.u64_counter("algorithm.failures").build(),
+            algorithms: meter.u64_counter("algorithms").build(),
+            algorithms_failed: meter.u64_counter("algorithms.failed").build(),
             algorithm_duration: meter
                 .f64_histogram("algorithm.duration")
                 .with_unit("s")
                 .build(),
             orders: meter.u64_counter("orders").build(),
             target_position: meter.f64_gauge("target_position").build(),
-            trade_failures: meter.u64_counter("trade.failures").build(),
+            trades_failed: meter.u64_counter("trades.failed").build(),
         }
     }
 }
@@ -91,7 +91,7 @@ impl Trader {
 
         loop {
             if let Err(error) = self.trade().await {
-                self.metrics.trade_failures.add(1, &[]);
+                self.metrics.trades_failed.add(1, &[]);
                 error!(%error, "trade failed");
             }
 
@@ -180,12 +180,12 @@ impl Trader {
 
         let result = spawn_blocking(move || algorithm.run(&input)).await?;
 
-        self.metrics.algorithm_runs.add(1, &attributes);
+        self.metrics.algorithms.add(1, &attributes);
         self.metrics
             .algorithm_duration
             .record(start_time.elapsed().as_secs_f64(), &attributes);
 
-        let output = result.inspect_err(|_| self.metrics.algorithm_failures.add(1, &attributes))?;
+        let output = result.inspect_err(|_| self.metrics.algorithms_failed.add(1, &attributes))?;
 
         for log in output.logs() {
             info!(algorithm = self.algorithm.name(), log, "algorithm log");
