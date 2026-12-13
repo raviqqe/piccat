@@ -36,7 +36,7 @@ mod tests {
     }
 
     #[test]
-    fn display_engine_error() {
+    fn display_engine() {
         assert_eq!(
             AlgorithmError::Engine("halt 1".into()).to_string(),
             "engine: halt 1"

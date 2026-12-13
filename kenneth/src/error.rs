@@ -4,11 +4,10 @@ use crate::AlgorithmError;
 use gigi::ClientError;
 use mafty::RiskLimitError;
 use rust_decimal::Decimal;
-use thiserror::Error;
 use tokio::task::JoinError;
 
 /// An error.
-#[derive(Debug, Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// An algorithm error.
     #[error("algorithm: {0}")]
@@ -52,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn display_risk_limit_error() {
+    fn display_risk_limit() {
         assert_eq!(
             Error::RiskLimit(RiskLimitError::UnhealthyPortfolio).to_string(),
             "risk limit: unhealthy portfolio state",
