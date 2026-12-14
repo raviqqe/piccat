@@ -4941,9 +4941,9 @@ dependencies = [
 
 [[package]]
 name = "stak-util"
-version = "0.12.34"
+version = "0.12.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5fd556af552d6e54b8ce6487bbe69fbb460aba431be70b0a9d491c30a5ea565"
+checksum = "cb4624a845be52394f5d76886960f4316374ef89c7a82e6556fb364dbd42f493"
 dependencies = [
  "noop-executor",
 ]
