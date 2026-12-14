@@ -23,7 +23,6 @@ jobs:
       - id: version
         run: |
           version=$(yq -e .workspace.package.version Cargo.toml)
-          [[ $version =~ ^[0-9A-Za-z.+-]+$ ]] || exit 1
 
           if [ "$GITHUB_REF" = refs/heads/main ]; then
             if ! git tag -l | grep -q "v$version" || [ -n "$(git tag --points-at HEAD "v$version")" ]; then
@@ -36,7 +35,7 @@ jobs:
             fi
           fi
 
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          printf 'version=%q\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           args: check
