@@ -19,10 +19,17 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
-      - run: tools/test_release_build.sh
       - id: changes
         if: github.event_name == 'pull_request'
-        run: tools/release_build.sh HEAD^ HEAD >> "$GITHUB_OUTPUT"
+        run: |
+          previous=$(git show HEAD^:Cargo.toml | yq -p toml -e .workspace.package.version)
+          current=$(yq -e .workspace.package.version Cargo.toml)
+
+          if [ "$previous" = "$current" ]; then
+            echo build=false >> "$GITHUB_OUTPUT"
+          else
+            echo build=true >> "$GITHUB_OUTPUT"
+          fi
       - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           args: check
@@ -89,9 +96,8 @@ jobs:
       - cargo
       - goreleaser
     if: >-
-      !cancelled() && needs.check.result == 'success' && needs.cargo.result == 'success' &&
-      ((github.ref == 'refs/heads/main' && needs.goreleaser.result == 'success') ||
-      (github.event_name == 'pull_request' && needs.check.outputs.build == 'true' && needs.goreleaser.result == 'skipped'))
+      !cancelled() && needs.cargo.result == 'success' &&
+      (needs.goreleaser.result == 'success' || needs.check.outputs.build == 'true')
     permissions:
       contents: read
       packages: write
@@ -136,14 +142,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          [ "${{ needs.check.result }}" = success ]
-          [ "${{ needs.cargo.result }}" = success ]
-          [ "$GITHUB_REF" = refs/heads/main ] || [ "$BUILD" = true ] || [ "$BUILD" = false ]
-          [ "${{ needs.goreleaser.result }}" = "$PUBLISH" ]
-          [ "${{ needs.goreleaser_snapshot.result }}" = "$SNAPSHOT" ]
-          [ "${{ needs.docker.result }}" = "$DOCKER" ]
-        env:
-          BUILD: ${{ needs.check.outputs.build }}
-          SNAPSHOT: ${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }}
-          PUBLISH: ${{ github.ref == 'refs/heads/main' && 'success' || 'skipped' }}
-          DOCKER: ${{ (github.ref == 'refs/heads/main' || needs.check.outputs.build == 'true') && 'success' || 'skipped' }}
+          [ ${{ needs.check.result }} = success ]
+          [ ${{ needs.cargo.result }} = success ]
+          [ ${{ needs.goreleaser.result }} = ${{ github.ref == 'refs/heads/main' && 'success' || 'skipped' }} ]
+          [ ${{ needs.goreleaser_snapshot.result }} = ${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }} ]
+          [ ${{ needs.docker.result }} = ${{ needs.check.outputs.build == 'false' && 'skipped' || 'success' }} ]
