@@ -4771,9 +4771,9 @@ dependencies = [
 
 [[package]]
 name = "stak-configuration"
-version = "0.12.34"
+version = "0.12.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07a24e7dc468076e4076e40fda942d5a4861054a5afc6b27fb02abca8f96822f"
+checksum = "d605b50623e988710ad25b34e831f5de6617cdbf072528184e4b03ab2a515c3b"
 
 [[package]]
 name = "stak-device"
