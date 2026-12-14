@@ -8,11 +8,11 @@ updates:
       opentelemetry:
         patterns:
           - "*-opentelemetry"
-          - "opentelemetry*"
+          - opentelemetry*
       stak:
         patterns:
-          - "stak"
-          - "stak-*"
+          - stak
+          - stak-*
     open-pull-requests-limit: 10
     schedule:
       interval: daily
