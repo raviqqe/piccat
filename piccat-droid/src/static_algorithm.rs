@@ -163,6 +163,55 @@ mod tests {
         }
 
         #[test]
+        fn sell_after_one_cent_drop() {
+            assert_eq!(
+                run([Decimal::new(10_002, 2); 29]
+                    .into_iter()
+                    .chain([Decimal::new(10_001, 2)]))
+                .target_position()
+                .unwrap()
+                .quantity(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[test]
+        fn compare_before_rounding_moving_averages() {
+            let step = Decimal::new(1, 28);
+
+            for price in [Decimal::ONE, Decimal::new(1, 1)] {
+                for (last, quantity) in
+                    [(price + step, Decimal::ONE), (price - step, Decimal::ZERO)]
+                {
+                    let output = run([price; 29].into_iter().chain([last]));
+
+                    assert_eq!(output.target_position().unwrap().quantity(), quantity);
+                    assert_eq!(
+                        output.logs(),
+                        [format!(
+                            "fast moving average: {price}, slow moving average: {price}"
+                        )],
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn sell_with_equal_averages_of_high_precision_prices() {
+            let step = Decimal::new(1, 28);
+
+            assert_eq!(
+                run([Decimal::ONE; 28]
+                    .into_iter()
+                    .chain([Decimal::ONE + step, Decimal::ONE - step]))
+                .target_position()
+                .unwrap()
+                .quantity(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[test]
         fn use_latest_bars() {
             assert_eq!(
                 run((100..130).rev().chain(100..130))

@@ -8,34 +8,27 @@
 (define fast-period 10)
 (define slow-period 30)
 (define quantity 1)
-(define epsilon (expt 2 -52))
 
 (define (traded-closes)
-  (let loop ((index (- (bar-count) 1)) (closes '()))
+  (let loop ((index (- (bar-count) 1)) (remaining slow-period) (closes '()))
     (cond
-      ((negative? index)
+      ((or (zero? remaining) (negative? index))
         closes)
       ((zero? (bar-trade-count index))
-        (loop (- index 1) closes))
+        (loop (- index 1) remaining closes))
       (else
-        (loop (- index 1) (cons (bar-close index) closes))))))
-
-(define (moving-average closes period)
-  (let* ((window (list-tail closes (- (length closes) period)))
-         (base (car window)))
-    (+ base (/ (apply + (map (lambda (close) (- close base)) window)) period))))
+        (loop (- index 1) (- remaining 1) (cons (bar-close-decimal index) closes))))))
 
 (let ((closes (traded-closes)))
-  (when (>= (length closes) slow-period)
-    (let ((fast (moving-average closes fast-period))
-          (slow (moving-average closes slow-period)))
+  (when (= (length closes) slow-period)
+    (let ((fast (decimal-mean (list-tail closes (- slow-period fast-period))))
+          (slow (decimal-mean closes)))
       (log!
         (string-append
           "fast moving average: "
-          (number->string fast)
+          (decimal->string fast)
           ", slow moving average: "
-          (number->string slow)))
-      ; Equal averages can differ by a rounding error in double precision.
-      (if (> (- fast slow) (* epsilon (max (abs fast) (abs slow))))
+          (decimal->string slow)))
+      (if (decimal>? fast slow)
         (set-target-position! quantity "fast moving average above slow one")
         (set-target-position! 0 "fast moving average not above slow one")))))
