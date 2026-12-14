@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["piccat", "piccat-agent", "piccat-core"]
+members = ["piccat", "piccat-agent", "piccat-core", "piccat-droid"]
 
 [workspace.package]
 version = "0.2.3"
@@ -46,5 +46,21 @@ use_self = "deny"
 missing_docs = "deny"
 warnings = "deny"
 
+[profile.dev.package.stak-build]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.stak-vm]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
 [profile.release]
 lto = "thin"
+
+[profile.release.package.stak-build]
+opt-level = 3
+
+[profile.release.package.stak-vm]
+opt-level = 3

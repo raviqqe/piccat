@@ -29,6 +29,7 @@ pub struct StubBrokerClient {
     analysis_error: Option<String>,
     pending_orders: Vec<Order>,
     order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
+    cancel_order_error: Option<Status>,
     news_articles: Vec<NewsArticle>,
     contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
     market_data: BTreeMap<ContractId, MarketData>,
@@ -37,6 +38,8 @@ pub struct StubBrokerClient {
     market_depth: BTreeMap<ContractId, MarketDepth>,
     submitted_order: Option<Order>,
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
+    submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
+    cancel_order_requests: Arc<Mutex<Vec<Uuid>>>,
 }
 
 impl StubBrokerClient {
@@ -108,6 +111,12 @@ impl StubBrokerClient {
         self
     }
 
+    /// Sets an order cancellation error.
+    pub fn with_cancel_order_error(mut self, status: Status) -> Self {
+        self.cancel_order_error = Some(status);
+        self
+    }
+
     /// Sets news articles.
     pub fn with_news_articles(mut self, news_articles: Vec<NewsArticle>) -> Self {
         self.news_articles = news_articles;
@@ -161,6 +170,16 @@ impl StubBrokerClient {
     /// Returns market data subscription requests.
     pub fn subscribe_market_data_requests(&self) -> Arc<Mutex<Vec<BTreeSet<ContractId>>>> {
         self.subscribe_market_data_requests.clone()
+    }
+
+    /// Returns order submission requests with their rationales.
+    pub fn submit_order_requests(&self) -> Arc<Mutex<Vec<(OrderValue, String)>>> {
+        self.submit_order_requests.clone()
+    }
+
+    /// Returns order cancellation requests.
+    pub fn cancel_order_requests(&self) -> Arc<Mutex<Vec<Uuid>>> {
+        self.cancel_order_requests.clone()
     }
 }
 
@@ -394,9 +413,14 @@ impl BrokerClient for StubBrokerClient {
 
     async fn submit_order(
         &self,
-        _order: &OrderValue,
-        _rationale: &str,
+        order: &OrderValue,
+        rationale: &str,
     ) -> Result<Order, ClientError> {
+        self.submit_order_requests
+            .lock()
+            .await
+            .push((order.clone(), rationale.into()));
+
         self.submitted_order
             .clone()
             .ok_or_else(|| not_configured("order submission"))
@@ -438,7 +462,11 @@ impl BrokerClient for StubBrokerClient {
     }
 
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
-        if self
+        self.cancel_order_requests.lock().await.push(order_id);
+
+        if let Some(status) = &self.cancel_order_error {
+            return Err(ClientError::Status(status.clone()));
+        } else if self
             .pending_orders
             .iter()
             .any(|order| order.id() == order_id)

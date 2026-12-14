@@ -60,7 +60,7 @@ pub use self::{
     conversion::{DecodeError, EncodeError},
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
-    grpc_broker_client::GrpcBrokerClient,
+    grpc_broker_client::{GrpcBrokerClient, GrpcBrokerClientArguments},
     market_data_provider::{MarketDataError, MarketDataProvider},
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
     metrics::MetricsLayer,

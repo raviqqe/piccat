@@ -8,6 +8,9 @@ import "piccat/v1/response.proto";
 service BrokerService {
   // Contracts
 
+  // TODO Return security types, minimum price increments for limit prices, and lot sizes for
+  // markets trading in board lots, such as the Tokyo Stock Exchange.
+  // TODO Return trading sessions with regular trading hours, early closes, and holidays.
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
   rpc SearchContracts(SearchContractsRequest) returns (SearchContractsResponse);
@@ -21,7 +24,11 @@ service BrokerService {
   rpc GetMarketData(GetMarketDataRequest) returns (GetMarketDataResponse);
   rpc GetMarketDataHistory(GetMarketDataHistoryRequest) returns (GetMarketDataHistoryResponse);
   rpc GetLatestBar(GetLatestBarRequest) returns (GetLatestBarResponse);
+  // TODO Return bars before subscriptions from historical data of brokers, adjusted for splits
+  // and dividends, so that algorithms can warm up their indicators and be backtested.
+  // TODO Add volume-weighted average prices to bars.
   rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
+  // TODO Stream bars so that clients do not poll the bar RPCs.
 
   // Market depths
 
@@ -41,13 +48,20 @@ service BrokerService {
   // Orders
 
   rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
+  // TODO Tag orders with their clients, such as algorithms and agents, so that clients sharing
+  // an account can attribute orders and positions to themselves.
+  // TODO Accept order IDs from clients so that clients can retry submissions idempotently after
+  // ambiguous failures, such as timeouts and connection resets.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
   rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
+  // TODO List pending orders so that clients can find their working orders after restarts.
   rpc ListOrderResults(ListOrderResultsRequest) returns (ListOrderResultsResponse);
+  // TODO Stream order results so that clients can react to fills, such as in grid trading.
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
 
   // Profile
 
+  // TODO Return settled cash and buying power as cash balances include unsettled trades.
   rpc GetPortfolio(GetPortfolioRequest) returns (GetPortfolioResponse);
   rpc IsPaper(IsPaperRequest) returns (IsPaperResponse);
 }

@@ -11,7 +11,7 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use piccat::{BrokerClient, GrpcBrokerClient};
+use piccat::{BrokerClient, GrpcBrokerClientArguments};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
@@ -38,7 +38,6 @@ use std::path::PathBuf;
 use tokio::select;
 #[cfg(feature = "postgres")]
 use tokio_postgres::Config;
-use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use tracing::{error, info};
 use uuid::Uuid;
 
@@ -48,11 +47,6 @@ const DEFAULT_OPENAI_MODEL: &str = "gpt-5";
 const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
-const DEFAULT_PICCAT_ENDPOINT: &str = "http://localhost:50051";
-const DEFAULT_PICCAT_CONNECT_TIMEOUT: &str = "10s";
-const DEFAULT_PICCAT_REQUEST_TIMEOUT: &str = "30s";
-const DEFAULT_PICCAT_KEEP_ALIVE_INTERVAL: &str = "30s";
-const DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT: &str = "10s";
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/piccat_agent";
 #[cfg(feature = "postgres")]
@@ -95,27 +89,8 @@ struct Arguments {
     #[cfg(feature = "claude")]
     #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
     claude_max_tokens: u32,
-    /// The Piccat endpoint.
-    #[arg(long, env, default_value = DEFAULT_PICCAT_ENDPOINT)]
-    piccat_endpoint: String,
-    /// A CA certificate for Piccat.
-    #[arg(long, env)]
-    piccat_tls_ca: Option<String>,
-    /// A TLS domain of Piccat.
-    #[arg(long, env)]
-    piccat_tls_domain: Option<String>,
-    /// A timeout for connecting to Piccat.
-    #[arg(long, env, default_value = DEFAULT_PICCAT_CONNECT_TIMEOUT)]
-    piccat_connect_timeout: DurationString,
-    /// A timeout for each request to Piccat.
-    #[arg(long, env, default_value = DEFAULT_PICCAT_REQUEST_TIMEOUT)]
-    piccat_request_timeout: DurationString,
-    /// An HTTP/2 keep-alive interval for Piccat.
-    #[arg(long, env, default_value = DEFAULT_PICCAT_KEEP_ALIVE_INTERVAL)]
-    piccat_keep_alive_interval: DurationString,
-    /// An HTTP/2 keep-alive timeout for Piccat.
-    #[arg(long, env, default_value = DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT)]
-    piccat_keep_alive_timeout: DurationString,
+    #[command(flatten)]
+    piccat: GrpcBrokerClientArguments,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
@@ -132,7 +107,7 @@ struct Arguments {
     #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
-    /// A minimum cash reserve as a ratio of cash balance in [0, 1].
+    /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
     #[arg(
         long,
         env,
@@ -148,9 +123,6 @@ struct Arguments {
         value_parser = parse_ratio,
     )]
     max_position_size: Decimal,
-    /// The Piccat account.
-    #[arg(long, env)]
-    piccat_account: Uuid,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
     portfolio_monitor_interval: DurationString,
@@ -189,38 +161,6 @@ struct Arguments {
 enum Command {
     /// Probes a health check server.
     HealthCheck,
-}
-
-fn piccat_tls_config(arguments: &Arguments) -> Option<ClientTlsConfig> {
-    let config = ClientTlsConfig::new()
-        .ca_certificate(Certificate::from_pem(arguments.piccat_tls_ca.as_deref()?));
-
-    Some(
-        if let Some(domain) = arguments.piccat_tls_domain.as_deref() {
-            config.domain_name(domain)
-        } else {
-            config
-        },
-    )
-}
-
-fn piccat_endpoint(arguments: &Arguments) -> Result<Endpoint, Box<dyn Error>> {
-    let endpoint = Endpoint::from_shared(arguments.piccat_endpoint.clone())?
-        .connect_timeout(arguments.piccat_connect_timeout.into())
-        .timeout(arguments.piccat_request_timeout.into())
-        .http2_keep_alive_interval(arguments.piccat_keep_alive_interval.into())
-        .keep_alive_timeout(arguments.piccat_keep_alive_timeout.into())
-        .keep_alive_while_idle(true);
-
-    let Some(tls_config) = piccat_tls_config(arguments) else {
-        return Ok(endpoint);
-    };
-
-    if endpoint.uri().scheme_str() != Some("https") {
-        return Err("TLS configured with HTTP endpoint".into());
-    }
-
-    Ok(endpoint.tls_config(tls_config)?)
 }
 
 // TODO Define the `openai` feature.
@@ -304,7 +244,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     };
 
     info!(
-        endpoint = arguments.piccat_endpoint.as_str(),
+        endpoint = arguments.piccat.endpoint(),
         model = cfg_select! {
             feature = "claude" => { arguments.claude_model.as_str() }
             _ => { arguments.openai_model.as_str() }
@@ -312,10 +252,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(GrpcBrokerClient::new(
-        piccat_endpoint(&arguments)?.connect().await?,
-        arguments.piccat_account,
-    )?);
+    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.piccat.connect().await?);
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -475,7 +412,7 @@ fn build_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::iter::once;
+    use clap::CommandFactory;
 
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Arguments {
         let mut arguments = vec![
@@ -493,6 +430,21 @@ mod tests {
         ]);
 
         Arguments::parse_from(arguments)
+    }
+
+    #[test]
+    fn verify_arguments() {
+        Arguments::command().debug_assert();
+    }
+
+    #[test]
+    fn parse_piccat_arguments() {
+        assert_eq!(
+            parse_arguments(["--piccat-endpoint=http://piccat:50051".to_owned()])
+                .piccat
+                .endpoint(),
+            "http://piccat:50051"
+        );
     }
 
     #[cfg(not(feature = "claude"))]
@@ -527,157 +479,6 @@ mod tests {
         #[test]
         fn reject_empty() {
             assert!(parse_effort("").is_err());
-        }
-    }
-
-    mod tls {
-        use super::*;
-
-        fn arguments(
-            piccat_endpoint: &str,
-            piccat_tls_ca: Option<&str>,
-            piccat_tls_domain: Option<&str>,
-        ) -> Arguments {
-            parse_arguments(
-                once(format!("--piccat-endpoint={piccat_endpoint}"))
-                    .chain(
-                        piccat_tls_ca.map(|certificate| format!("--piccat-tls-ca={certificate}")),
-                    )
-                    .chain(piccat_tls_domain.map(|domain| format!("--piccat-tls-domain={domain}"))),
-            )
-        }
-
-        #[test]
-        fn enable_with_ca_certificate() {
-            assert!(
-                piccat_tls_config(&arguments(
-                    "https://piccat:50051",
-                    Some("certificate"),
-                    Some("piccat"),
-                ))
-                .is_some()
-            );
-        }
-
-        #[test]
-        fn enable_without_domain() {
-            assert!(
-                piccat_tls_config(&arguments(
-                    "https://piccat:50051",
-                    Some("certificate"),
-                    None
-                ))
-                .is_some()
-            );
-        }
-
-        #[test]
-        fn disable_without_ca_certificate() {
-            assert!(
-                piccat_tls_config(&arguments("https://piccat:50051", None, Some("piccat")))
-                    .is_none()
-            );
-        }
-
-        #[test]
-        fn build_plain_endpoint() {
-            assert!(piccat_endpoint(&arguments("http://piccat:50051", None, None)).is_ok());
-        }
-
-        #[test]
-        fn build_tls_endpoint() {
-            assert!(
-                piccat_endpoint(&arguments(
-                    "https://piccat:50051",
-                    Some("certificate"),
-                    None
-                ))
-                .is_ok()
-            );
-        }
-
-        #[test]
-        fn reject_tls_endpoint_without_https() {
-            assert!(
-                piccat_endpoint(&arguments("http://piccat:50051", Some("certificate"), None))
-                    .is_err()
-            );
-        }
-    }
-
-    mod connection {
-        use super::*;
-        use core::time::Duration;
-        use piccat::ClientError;
-        use tokio::{net::TcpListener, time::timeout};
-        use tonic::Code;
-
-        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-        // The listener never accepts connections, so the client gets no responses.
-        async fn create_client(
-            options: impl IntoIterator<Item = String>,
-        ) -> (GrpcBrokerClient, TcpListener) {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let arguments = parse_arguments(
-                once(format!(
-                    "--piccat-endpoint=http://{}",
-                    listener.local_addr().unwrap()
-                ))
-                .chain(options),
-            );
-
-            (
-                GrpcBrokerClient::new(
-                    piccat_endpoint(&arguments)
-                        .unwrap()
-                        .connect()
-                        .await
-                        .unwrap(),
-                    arguments.piccat_account,
-                )
-                .unwrap(),
-                listener,
-            )
-        }
-
-        #[test]
-        fn set_connect_timeout() {
-            assert_eq!(
-                piccat_endpoint(&parse_arguments([
-                    "--piccat-endpoint=http://piccat:50051".to_owned(),
-                    "--piccat-connect-timeout=42s".to_owned(),
-                ]))
-                .unwrap()
-                .get_connect_timeout(),
-                Some(Duration::from_secs(42)),
-            );
-        }
-
-        #[tokio::test]
-        async fn time_out_unanswered_request() {
-            let (client, _listener) =
-                create_client(["--piccat-request-timeout=10ms".to_owned()]).await;
-
-            assert!(matches!(
-                timeout(TEST_TIMEOUT, client.portfolio()).await.unwrap(),
-                Err(ClientError::Status(status)) if status.code() == Code::Cancelled,
-            ));
-        }
-
-        #[tokio::test]
-        async fn fail_request_on_unanswered_keep_alive() {
-            let (client, _listener) = create_client([
-                "--piccat-request-timeout=1h".to_owned(),
-                "--piccat-keep-alive-interval=10ms".to_owned(),
-                "--piccat-keep-alive-timeout=10ms".to_owned(),
-            ])
-            .await;
-
-            assert!(matches!(
-                timeout(TEST_TIMEOUT, client.portfolio()).await.unwrap(),
-                Err(ClientError::Status(status)) if status.code() == Code::Unavailable,
-            ));
         }
     }
 }

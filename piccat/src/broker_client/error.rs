@@ -15,4 +15,23 @@ pub enum ClientError {
     /// A gRPC status error.
     #[error(transparent)]
     Status(#[from] tonic::Status),
+    /// TLS configured for a non-HTTPS endpoint.
+    #[error("TLS configured with HTTP endpoint")]
+    TlsWithoutHttps,
+    /// A transport error.
+    #[error(transparent)]
+    Transport(#[from] tonic::transport::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_tls_without_https() {
+        assert_eq!(
+            ClientError::TlsWithoutHttps.to_string(),
+            "TLS configured with HTTP endpoint"
+        );
+    }
 }
