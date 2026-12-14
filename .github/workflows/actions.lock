@@ -4,6 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/dependabot.yaml': []
+    '.github/workflows/docker.yaml': []
     '.github/workflows/document.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/configure-pages@v6.0.0'
@@ -21,6 +22,7 @@ workflows:
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
+        - 'goreleaser/goreleaser-action@v7.3.0'
         - 'homebrew/actions@2026.12.07.1'
         - 'raviqqe/goreleaser-action@v1.0.2'
         - 'rust-lang/crates-io-auth-action@v1.0.6'
@@ -115,6 +117,11 @@ dependencies:
     'goreleaser/goreleaser-action@e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c':
         ref: 'v7.1.0'
         commit: 'sha1-e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
+        owner_id: 24697112
+        repo_id: 209873006
+    'goreleaser/goreleaser-action@v7.3.0':
+        ref: 'v7.3.0'
+        commit: 'sha1-a4f02ab5355a589de60d917a659ce617ed19b3de'
         owner_id: 24697112
         repo_id: 209873006
     'homebrew/actions@2026.12.07.1':
