@@ -130,4 +130,4 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: for result in ${{ join(needs.*.result, ' ') }}; do [ $result = success ] || [ $result = skipped ]; done
+      - run: for result in ${{ join(needs.*.result, ' ') }}; do [ $result = success -o $result = skipped ]; done
