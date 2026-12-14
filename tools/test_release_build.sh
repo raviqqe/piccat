@@ -7,35 +7,29 @@ directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 cd "$directory"
 
+manifest() {
+  printf '%s\n' "$@" >Cargo.toml
+  git add Cargo.toml
+  git write-tree
+}
+
 git init --quiet
 empty=$(git write-tree)
-mkdir -p piccat/src
-touch README.md piccat/src/lib.rs
-git add .
-ordinary=$(git write-tree)
-[ "$("$script" "$empty" "$ordinary")" = build=false ]
+base=$(manifest '[workspace.package]' 'version = "0.1.0"')
+release=$(manifest '[workspace.package]' 'version = "0.2.0"')
+[ "$("$script" "$base" "$release")" = build=true ]
 
-for file in .cargo/config.toml .github/actions/setup/action.yaml .github/workflows/actions.lock \
-  .github/workflows/docker.yaml .github/workflows/release.yaml \
-  .dockerignore Dockerfile piccat/Dockerfile piccat-agent/Dockerfile.dockerignore \
-  Cargo.toml Cargo.lock piccat-core/Cargo.toml piccat/Cargo.lock piccat/build.rs \
-  .config/goreleaser.yml .goreleaser.yaml goreleaser.yaml \
-  rust-toolchain rust-toolchain.toml tools/release_build.sh; do
-  git read-tree "$ordinary"
-  mkdir -p "$(dirname "$file")"
-  touch "$file"
-  git add "$file"
-  changed=$(git write-tree)
-  [ "$("$script" "$empty" "$changed")" = build=true ]
-  [ "$("$script" "$changed" "$ordinary")" = build=true ]
+touch Cargo.lock
+git add Cargo.lock
+dependencies=$(manifest '[workspace.package]' 'version="0.1.0" # unchanged' '[workspace.dependencies]' 'serde = { version = "1.0.0" }')
+[ "$("$script" "$base" "$dependencies")" = build=false ]
+
+for invalid in missing "$empty" \
+  "$(manifest 'bad toml')" \
+  "$(manifest '[workspace.package]')" \
+  "$(manifest 'workspace.package.version = 1')" \
+  "$(manifest 'workspace.package.version = ""')"; do
+  if "$script" "$base" "$invalid" 2>/dev/null || "$script" "$invalid" "$base" 2>/dev/null; then
+    exit 1
+  fi
 done
-
-touch goreleaser.yml
-git add goreleaser.*
-both=$(git write-tree)
-git mv goreleaser.yml previous.yml
-[ "$("$script" "$both" "$(git write-tree)")" = build=true ]
-
-if "$script" missing "$ordinary" 2>/dev/null; then
-  exit 1
-fi

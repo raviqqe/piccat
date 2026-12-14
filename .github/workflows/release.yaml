@@ -83,35 +83,54 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     steps: *goreleaser
-  docker_snapshot:
-    needs:
-      - check
-    if: needs.check.outputs.build == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker.yaml
   docker:
     needs:
+      - check
+      - cargo
       - goreleaser
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.cargo.result == 'success' &&
+      ((github.ref == 'refs/heads/main' && needs.goreleaser.result == 'success') ||
+      (github.event_name == 'pull_request' && needs.check.outputs.build == 'true' && needs.goreleaser.result == 'skipped'))
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/docker.yaml
+    strategy:
+      matrix:
+        include:
+          - name: piccat
+            build-args: FEATURES=aws,otel,postgres,valkey
+          - name: piccat-agent
+            build-args: FEATURES=aws,otel,postgres
+    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
     with:
-      version: ${{ needs.goreleaser.outputs.version }}
+      runner: |
+        default=ubuntu-latest
+        linux/arm64=ubuntu-26.04-arm
+      platforms: linux/amd64,linux/arm64
+      file: ${{ matrix.name }}/Dockerfile
+      build-args: ${{ matrix.build-args }}
+      output: image
+      push: ${{ github.ref == 'refs/heads/main' }}
+      sign: "false"
+      set-meta-labels: true
+      meta-images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+      meta-flavor: latest=${{ github.ref == 'refs/heads/main' }}
+      meta-tags: |
+        type=sha
+        type=ref,event=pr
+        type=raw,value=${{ needs.goreleaser.outputs.version }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.ref == 'refs/heads/main' && secrets.GITHUB_TOKEN || '' }}
   release:
     needs:
       - check
       - cargo
       - goreleaser
       - goreleaser_snapshot
-      - docker_snapshot
       - docker
     if: always()
     runs-on: ubuntu-latest
@@ -122,9 +141,9 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || [ "$BUILD" = true ] || [ "$BUILD" = false ]
           [ "${{ needs.goreleaser.result }}" = "$PUBLISH" ]
           [ "${{ needs.goreleaser_snapshot.result }}" = "$SNAPSHOT" ]
-          [ "${{ needs.docker_snapshot.result }}" = "$SNAPSHOT" ]
-          [ "${{ needs.docker.result }}" = "$PUBLISH" ]
+          [ "${{ needs.docker.result }}" = "$DOCKER" ]
         env:
           BUILD: ${{ needs.check.outputs.build }}
           SNAPSHOT: ${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }}
           PUBLISH: ${{ github.ref == 'refs/heads/main' && 'success' || 'skipped' }}
+          DOCKER: ${{ (github.ref == 'refs/heads/main' || needs.check.outputs.build == 'true') && 'success' || 'skipped' }}

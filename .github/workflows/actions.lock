@@ -4,7 +4,6 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/dependabot.yaml': []
-    '.github/workflows/docker.yaml': []
     '.github/workflows/document.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/configure-pages@v6.0.0'

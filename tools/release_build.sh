@@ -2,16 +2,15 @@
 
 set -e
 
-changes=$(git --glob-pathspecs diff --name-only --no-renames "$1" "$2" -- \
-  .cargo .github/actions/setup .github/workflows/actions.lock \
-  .github/workflows/docker.yaml .github/workflows/release.yaml \
-  .dockerignore '**/Dockerfile' '**/Dockerfile.dockerignore' \
-  '**/Cargo.toml' '**/Cargo.lock' '**/build.rs' \
-  '.config/goreleaser.y*ml' '.goreleaser.y*ml' 'goreleaser.y*ml' \
-  rust-toolchain rust-toolchain.toml tools/release_build.sh)
+version() {
+  git show "$1:Cargo.toml" | yq -p toml -e '.workspace.package.version | select(tag == "!!str" and test("[^[:space:]]"))'
+}
 
-if [ -n "$changes" ]; then
-  echo build=true
-else
+before=$(version "$1")
+after=$(version "$2")
+
+if [ "$before" = "$after" ]; then
   echo build=false
+else
+  echo build=true
 fi
