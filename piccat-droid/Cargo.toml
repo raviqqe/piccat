@@ -17,7 +17,7 @@ opentelemetry = "0.33.0"
 piccat = { path = "../piccat" }
 piccat-core = { path = "../piccat-core" }
 rust_decimal = "1.42.0"
-stak = "0.12.34"
+stak = "0.13.0"
 thiserror = "2.0.21"
 tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "time"] }
 tonic = { version = "0.14.6", default-features = false }
@@ -30,7 +30,7 @@ piccat-core = { path = "../piccat-core", features = ["test"] }
 pretty_assertions = "1.4.1"
 
 [build-dependencies]
-stak-build = "0.12.34"
+stak-build = "0.13.0"
 
 [lints]
 workspace = true
