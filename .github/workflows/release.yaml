@@ -13,23 +13,30 @@ jobs:
     permissions:
       contents: read
     outputs:
-      build: ${{ steps.changes.outputs.build }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
-      - id: changes
-        if: github.event_name == 'pull_request'
+          fetch-depth: 0
+      - id: version
         run: |
-          previous=$(git show HEAD^:Cargo.toml | yq -p toml -e .workspace.package.version)
-          current=$(yq -e .workspace.package.version Cargo.toml)
+          version=$(yq -e .workspace.package.version Cargo.toml)
+          [[ $version =~ ^[0-9A-Za-z.+-]+$ ]] || exit 1
 
-          if [ "$previous" = "$current" ]; then
-            echo build=false >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            if ! git tag -l | grep -q "v$version" || [ -n "$(git tag --points-at HEAD "v$version")" ]; then
+              echo "tag=$version" >> "$GITHUB_OUTPUT"
+            fi
           else
-            echo build=true >> "$GITHUB_OUTPUT"
+            previous=$(git show HEAD^:Cargo.toml | yq -p toml -e .workspace.package.version)
+            if [ "$previous" = "$version" ]; then
+              exit 0
+            fi
           fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           args: check
@@ -56,48 +63,31 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
   goreleaser:
     needs:
-      - cargo
-    if: github.ref == 'refs/heads/main'
+      - check
+    if: needs.check.outputs.version
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
-    steps: &goreleaser
+    steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: ${{ github.ref == 'refs/heads/main' }}
       - uses: $/.github/actions/setup
       - uses: homebrew/actions/setup-homebrew@2026.12.07.1
       - run: brew install zig
       # spell-checker: ignore zigbuild
       - run: cargo install --locked cargo-zigbuild
-      - id: version
-        run: echo version=v$(yq .workspace.package.version Cargo.toml) > $GITHUB_OUTPUT
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
-          version: ${{ steps.version.outputs.version }}
+          version: v${{ needs.check.outputs.version }}
           snapshot: ${{ github.ref != 'refs/heads/main' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - id: tag
-        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
-  goreleaser_snapshot:
-    needs:
-      - check
-    if: needs.check.outputs.build == 'true'
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    steps: *goreleaser
+          GITHUB_TOKEN: ${{ github.ref == 'refs/heads/main' && secrets.GITHUB_TOKEN || '' }}
   docker:
     needs:
       - check
-      - cargo
-      - goreleaser
-    if: >-
-      !cancelled() && needs.cargo.result == 'success' &&
-      (needs.goreleaser.result == 'success' || needs.check.outputs.build == 'true')
+    if: needs.check.outputs.version
     permissions:
       contents: read
       packages: write
@@ -125,7 +115,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ needs.goreleaser.outputs.version }}
+        type=raw,value=${{ needs.check.outputs.tag }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
@@ -136,14 +126,8 @@ jobs:
       - check
       - cargo
       - goreleaser
-      - goreleaser_snapshot
       - docker
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          [ ${{ needs.check.result }} = success ]
-          [ ${{ needs.cargo.result }} = success ]
-          [ ${{ needs.goreleaser.result }} = ${{ github.ref == 'refs/heads/main' && 'success' || 'skipped' }} ]
-          [ ${{ needs.goreleaser_snapshot.result }} = ${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }} ]
-          [ ${{ needs.docker.result }} = ${{ needs.check.outputs.build == 'false' && 'skipped' || 'success' }} ]
+      - run: for result in ${{ join(needs.*.result, ' ') }}; do [ $result = success ] || [ $result = skipped ]; done
