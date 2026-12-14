@@ -87,9 +87,12 @@ The price procedures above return Scheme numbers in double precision. Use the fo
 | `(decimal* x y)`            | Product of two decimals                        |
 | `(decimal/ x y)`            | Quotient of two decimals                       |
 | `(decimal>? x y)`           | Whether the first decimal exceeds the second   |
+| `(decimal-mean values)`     | Arithmetic mean of a nonempty list of decimals |
 | `(decimal->string value)`   | Decimal text without trailing fractional zeros |
 
 Decimals have a 96-bit coefficient and up to 28 fractional digits. Addition, subtraction and multiplication require an exact result. Division rounds to the available decimal precision. Invalid arguments, division by zero and results outside the supported range fail a run.
+
+The mean includes every value in the list. Comparisons use its exact sum and count, so two means can compare differently even when they print the same value. Formatting, arithmetic and nested means use the rounded decimal value of a mean.
 
 ### Outputs
 

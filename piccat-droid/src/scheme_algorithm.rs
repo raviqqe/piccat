@@ -2,7 +2,7 @@
 
 mod decimal;
 
-use self::decimal::SchemeDecimal;
+use self::decimal::{DecimalSum, SchemeDecimal};
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
 use core::cell::RefCell;
@@ -87,6 +87,12 @@ impl Algorithm for SchemeAlgorithm {
                 ("decimal/", r#fn(decimal::divide(&state))),
                 ("decimal>?", r#fn(SchemeDecimal::greater_than)),
                 ("decimal->string", r#fn(SchemeDecimal::format)),
+                ("droid-decimal-sum", r#fn(DecimalSum::default)),
+                ("droid-decimal-add", r#fn(DecimalSum::add)),
+                (
+                    "droid-decimal-mean",
+                    r#fn(|sum: DecimalSum| sum.mean(&state)),
+                ),
                 (
                     "set-target-position!",
                     r#fn(|quantity: f64, rationale: String| {
@@ -193,8 +199,14 @@ mod tests {
     static DECIMAL_MODULE: UniversalModule = include_module!("scheme_algorithm/test/decimal.scm");
     static DECIMAL_DIVIDE_MODULE: UniversalModule =
         include_module!("scheme_algorithm/test/decimal_divide.scm");
+    static DECIMAL_IMPROPER_LIST_MODULE: UniversalModule =
+        include_module!("scheme_algorithm/test/decimal_improper_list.scm");
     static DECIMAL_INDEX_MODULE: UniversalModule =
         include_module!("scheme_algorithm/test/decimal_index.scm");
+    static DECIMAL_INVALID_VALUE_MODULE: UniversalModule =
+        include_module!("scheme_algorithm/test/decimal_invalid_value.scm");
+    static DECIMAL_MEAN_MODULE: UniversalModule =
+        include_module!("scheme_algorithm/test/decimal_mean.scm");
     static EMPTY_MODULE: UniversalModule = include_module!("scheme_algorithm/test/empty.scm");
     static ERROR_MODULE: UniversalModule = include_module!("scheme_algorithm/test/error.scm");
     static INPUT_MODULE: UniversalModule = include_module!("scheme_algorithm/test/input.scm");
@@ -317,6 +329,63 @@ mod tests {
                     "not greater"
                 ],
             );
+        }
+
+        #[test]
+        fn preserve_a_single_close() {
+            assert_eq!(
+                run_prices(&DECIMAL_MEAN_MODULE, [Decimal::ONE + Decimal::new(1, 28)])
+                    .unwrap()
+                    .logs(),
+                ["1.0000000000000000000000000001", "not greater"],
+            );
+        }
+
+        #[test]
+        fn average_without_overflowing_the_sum() {
+            assert_eq!(
+                run_prices(&DECIMAL_MEAN_MODULE, [Decimal::MAX; 2])
+                    .unwrap()
+                    .logs(),
+                ["79228162514264337593543950335", "not greater"],
+            );
+        }
+
+        #[test]
+        fn compare_an_unrounded_mean() {
+            assert_eq!(
+                run_prices(
+                    &DECIMAL_MEAN_MODULE,
+                    [Decimal::ONE, Decimal::ONE + Decimal::new(1, 28)]
+                )
+                .unwrap()
+                .logs(),
+                ["1", "greater"],
+            );
+        }
+
+        #[test]
+        fn reject_empty_mean() {
+            assert!(matches!(
+                run_prices(&DECIMAL_MEAN_MODULE, []),
+                Err(AlgorithmError::Engine(_))
+            ));
+        }
+
+        #[test]
+        fn reject_improper_list() {
+            assert!(matches!(
+                run(&DECIMAL_IMPROPER_LIST_MODULE),
+                Err(AlgorithmError::Engine(_))
+            ));
+        }
+
+        #[test]
+        fn reject_non_decimal_element() {
+            assert!(matches!(
+                run(&DECIMAL_INVALID_VALUE_MODULE),
+                Err(AlgorithmError::Engine(_))
+            ));
         }
 
         #[test]

@@ -3514,6 +3514,7 @@ dependencies = [
  "jiff",
  "num-bigint",
  "num-integer",
+ "num-traits",
  "opentelemetry",
  "piccat",
  "piccat-core",

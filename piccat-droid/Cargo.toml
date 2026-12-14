@@ -15,6 +15,7 @@ duration-string = "0.5.3"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 num-bigint = "0.4.8"
 num-integer = "0.1.47"
+num-traits = "0.2.19"
 opentelemetry = "0.33.0"
 piccat = { path = "../piccat" }
 piccat-core = { path = "../piccat-core" }
