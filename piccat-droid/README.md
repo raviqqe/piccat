@@ -75,6 +75,22 @@ Algorithms are Scheme programs in [`src/static_algorithm`](src/static_algorithm)
 
 Bars are indexed from `0` for the oldest one to `(- (bar-count) 1)` for the latest one. An index out of range fails a run.
 
+### Decimals
+
+The price procedures above return Scheme numbers in double precision. Use the following procedures to calculate with decimal closing prices. Decimal values are opaque to Scheme.
+
+| Procedure                   | Description                                    |
+| --------------------------- | ---------------------------------------------- |
+| `(bar-close-decimal index)` | Original decimal closing price of a bar        |
+| `(decimal+ x y)`            | Sum of two decimals                            |
+| `(decimal- x y)`            | Difference of two decimals                     |
+| `(decimal* x y)`            | Product of two decimals                        |
+| `(decimal/ x y)`            | Quotient of two decimals                       |
+| `(decimal>? x y)`           | Whether the first decimal exceeds the second   |
+| `(decimal->string value)`   | Decimal text without trailing fractional zeros |
+
+Decimals have a 96-bit coefficient and up to 28 fractional digits. Addition, subtraction and multiplication require an exact result. Division rounds to the available decimal precision. Invalid arguments, division by zero and results outside the supported range fail a run.
+
 ### Outputs
 
 | Procedure                                   | Description                                       |

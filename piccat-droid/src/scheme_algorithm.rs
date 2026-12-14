@@ -1,5 +1,8 @@
 //! An algorithm in Scheme.
 
+mod decimal;
+
+use self::decimal::SchemeDecimal;
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
 use core::cell::RefCell;
@@ -55,6 +58,12 @@ impl Algorithm for SchemeAlgorithm {
                 ("bar-low", r#fn(bar_field(&bars, &state, |bar| bar.low))),
                 ("bar-close", r#fn(bar_field(&bars, &state, |bar| bar.close))),
                 (
+                    "droid-bar-close-decimal",
+                    r#fn(bar_field(input.bars(), &state, |bar| {
+                        SchemeDecimal::from(bar.close())
+                    })),
+                ),
+                (
                     "bar-volume",
                     r#fn(bar_field(&bars, &state, |bar| bar.volume)),
                 ),
@@ -66,6 +75,18 @@ impl Algorithm for SchemeAlgorithm {
                 ("position-quantity", r#fn(|| position_quantity)),
                 ("position-average-cost", r#fn(|| position_average_cost)),
                 ("cash", r#fn(|| cash)),
+                ("decimal+", r#fn(decimal::arithmetic(&state, decimal::add))),
+                (
+                    "decimal-",
+                    r#fn(decimal::arithmetic(&state, decimal::subtract)),
+                ),
+                (
+                    "decimal*",
+                    r#fn(decimal::arithmetic(&state, decimal::multiply)),
+                ),
+                ("decimal/", r#fn(decimal::divide(&state))),
+                ("decimal>?", r#fn(SchemeDecimal::greater_than)),
+                ("decimal->string", r#fn(SchemeDecimal::format)),
                 (
                     "set-target-position!",
                     r#fn(|quantity: f64, rationale: String| {
@@ -139,10 +160,10 @@ fn unix_seconds(time: Timestamp) -> i64 {
     time.as_second() - i64::from(time.subsec_nanosecond() < 0)
 }
 
-fn bar_field<'a, T: Default + 'a>(
-    bars: &'a [SchemeBar],
+fn bar_field<'a, B, T: Default + 'a>(
+    bars: &'a [B],
     state: &'a RefCell<State>,
-    field: fn(&SchemeBar) -> T,
+    field: fn(&B) -> T,
 ) -> impl FnMut(i64) -> T + 'a {
     move |index| {
         usize::try_from(index)
@@ -169,6 +190,11 @@ mod tests {
 
     static BAR_INDEX_MODULE: UniversalModule =
         include_module!("scheme_algorithm/test/bar_index.scm");
+    static DECIMAL_MODULE: UniversalModule = include_module!("scheme_algorithm/test/decimal.scm");
+    static DECIMAL_DIVIDE_MODULE: UniversalModule =
+        include_module!("scheme_algorithm/test/decimal_divide.scm");
+    static DECIMAL_INDEX_MODULE: UniversalModule =
+        include_module!("scheme_algorithm/test/decimal_index.scm");
     static EMPTY_MODULE: UniversalModule = include_module!("scheme_algorithm/test/empty.scm");
     static ERROR_MODULE: UniversalModule = include_module!("scheme_algorithm/test/error.scm");
     static INPUT_MODULE: UniversalModule = include_module!("scheme_algorithm/test/input.scm");
@@ -244,6 +270,112 @@ mod tests {
                 "5000",
             ],
         );
+    }
+
+    mod decimal {
+        use super::*;
+        use crate::test::bar;
+        use pretty_assertions::assert_eq;
+
+        fn run_prices(
+            module: &'static UniversalModule,
+            closes: impl IntoIterator<Item = Decimal>,
+        ) -> Result<AlgorithmOutput, AlgorithmError> {
+            SchemeAlgorithm::new("test".into(), module).run(&AlgorithmInput::new(
+                Duration::from_mins(1),
+                (0..)
+                    .zip(closes)
+                    .map(|(minute, close)| bar(minute, close))
+                    .collect(),
+                Position::new(Decimal::ZERO, Decimal::ZERO),
+                Decimal::ZERO,
+            ))
+        }
+
+        #[test]
+        fn calculate_with_decimal_prices() {
+            assert_eq!(
+                run_prices(&DECIMAL_MODULE, [Decimal::new(20, 2), Decimal::new(10, 2)])
+                    .unwrap()
+                    .logs(),
+                ["0.2", "0.3", "0.1", "0.02", "2", "greater"],
+            );
+        }
+
+        #[test]
+        fn round_repeating_quotient() {
+            assert_eq!(
+                run_prices(&DECIMAL_MODULE, [Decimal::ONE, Decimal::from(3)])
+                    .unwrap()
+                    .logs(),
+                [
+                    "1",
+                    "4",
+                    "-2",
+                    "3",
+                    "0.3333333333333333333333333333",
+                    "not greater"
+                ],
+            );
+        }
+
+        #[test]
+        fn fail_after_recording_outputs() {
+            assert!(matches!(
+                run_prices(&DECIMAL_MODULE, [Decimal::ONE, Decimal::ZERO]),
+                Err(AlgorithmError::DivisionByZero)
+            ));
+        }
+
+        #[test]
+        fn preserve_the_first_error() {
+            assert!(matches!(
+                run_prices(&DECIMAL_MODULE, [Decimal::ONE]),
+                Err(AlgorithmError::BarIndex(1))
+            ));
+        }
+
+        #[test]
+        fn reject_invalid_indices() {
+            for index in [Decimal::NEGATIVE_ONE, Decimal::ONE, Decimal::new(5, 1)] {
+                assert!(
+                    SchemeAlgorithm::new("test".into(), &DECIMAL_INDEX_MODULE)
+                        .run(&AlgorithmInput::new(
+                            Duration::from_mins(1),
+                            vec![bar(0, Decimal::ONE)],
+                            Position::new(index, Decimal::ZERO),
+                            Decimal::ZERO,
+                        ))
+                        .is_err()
+                );
+            }
+        }
+
+        #[test]
+        fn reject_division_overflow() {
+            assert!(matches!(
+                run_prices(
+                    &DECIMAL_DIVIDE_MODULE,
+                    [Decimal::from(8), Decimal::new(1, 28)]
+                ),
+                Err(AlgorithmError::DecimalOverflow)
+            ));
+        }
+
+        #[test]
+        fn reject_unrepresentable_results() {
+            for prices in [
+                [Decimal::MAX, Decimal::ONE],
+                [Decimal::MIN, Decimal::ONE],
+                [Decimal::MAX / Decimal::TWO, Decimal::from(3)],
+                [Decimal::new(1, 28), Decimal::new(1, 1)],
+            ] {
+                assert!(matches!(
+                    run_prices(&DECIMAL_MODULE, prices),
+                    Err(AlgorithmError::DecimalOverflow)
+                ));
+            }
+        }
     }
 
     #[test]
