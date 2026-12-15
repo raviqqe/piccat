@@ -8,8 +8,6 @@ version() (
 
 version=$(version HEAD)
 
-echo version=$version
-
 if [ $version != $(version HEAD^) ]; then
-  echo bump=true
+  echo version=$version
 fi
