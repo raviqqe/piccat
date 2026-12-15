@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
+      tag: v${{ steps.release.outputs.version }}
       version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     steps:
@@ -56,7 +56,7 @@ jobs:
       - run: cargo install --locked cargo-zigbuild
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
-          version: ${{ needs.check.outputs.tag }}
+          version: v${{ needs.check.outputs.version }}
           snapshot: ${{ github.ref != 'refs/heads/main' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
