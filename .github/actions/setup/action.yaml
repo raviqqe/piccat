@@ -4,7 +4,7 @@ outputs: {}
 runs:
   using: composite
   steps:
-    - uses: swatinem/rust-cache@v2.9.3
+    - uses: raviqqe/cargo-cache@v1.0.5
     - run: |
         sudo apt update
         sudo apt install protobuf-compiler
