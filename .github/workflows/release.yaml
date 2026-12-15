@@ -71,6 +71,8 @@ jobs:
             build-args: FEATURES=aws,otel,postgres,valkey
           - name: piccat-agent
             build-args: FEATURES=aws,otel,postgres
+          - name: piccat-droid
+            build-args: FEATURES=otel
     uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
     with:
       runner: |
