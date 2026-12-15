@@ -3,13 +3,13 @@
 set -e
 
 version() (
-  yq -p toml -e .workspace.package.version
+  git show $1:Cargo.toml | yq -p toml -e .workspace.package.version
 )
 
-version=$(cat Cargo.toml | version)
+version=$(version HEAD)
 
 echo version=$version
 
-if [ $version != $(git show HEAD^:Cargo.toml | version) ]; then
+if [ $version != $(version HEAD^) ]; then
   echo bump=true
 fi
