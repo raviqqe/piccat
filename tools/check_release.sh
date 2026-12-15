@@ -2,11 +2,12 @@
 
 set -e
 
-version=$(yq -e .workspace.package.version Cargo.toml)
-tag=v$version
+version() (
+  yq -p toml -e .workspace.package.version
+)
 
 echo version=$version
 
-if ! git tag --list | grep -q $tag || [ -n "$(git tag --points-at HEAD $tag)" ]; then
+if [ $version != $(git show HEAD^:Cargo.toml | get_version) ]; then
   echo bump=true
 fi
