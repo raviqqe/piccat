@@ -63,8 +63,8 @@ duration-string = "0.5.3"
 futures = "0.3.32"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 opentelemetry = "0.33.0"
-piccat = { path = "../piccat", version = "0.2.3" }
-piccat-core = { path = "../piccat-core", version = "0.2.3" }
+piccat = { path = "../piccat", version = "0.2.4" }
+piccat-core = { path = "../piccat-core", version = "0.2.4" }
 refinery = { version = "0.10.0", default-features = false, features = ["int8-versions"], optional = true }
 reqwest = {
   version = "0.12.28",
