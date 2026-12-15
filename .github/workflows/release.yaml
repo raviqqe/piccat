@@ -9,21 +9,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
   queue: ${{ github.ref == 'refs/heads/main' && 'max' || 'single' }}
 jobs:
-  check:
+  version:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.check.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - id: check
-        run: tools/check_release.sh >> $GITHUB_OUTPUT
+      - id: version
+        run: echo version=$(yq -p toml -e .workspace.package.version) >> $GITHUB_OUTPUT
   cargo:
-    needs:
-      - check
     permissions:
       id-token: write
     runs-on: ubuntu-latest
@@ -40,7 +38,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
   goreleaser:
     needs:
-      - check
+      - version
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -55,13 +53,13 @@ jobs:
       - run: cargo install --locked cargo-zigbuild
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
-          version: v${{ needs.check.outputs.version }}
+          version: v${{ needs.version.outputs.version }}
           snapshot: ${{ github.ref != 'refs/heads/main' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   docker:
     needs:
-      - check
+      - version
     permissions:
       contents: read
       packages: write
@@ -89,7 +87,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ needs.check.outputs.version }}
+        type=raw,value=${{ needs.version.outputs.version }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
@@ -97,7 +95,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
   release:
     needs:
-      - check
+      - version
       - cargo
       - goreleaser
       - docker
