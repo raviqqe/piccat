@@ -54,7 +54,7 @@ Grids and market making need resting limit orders, fill events, and states per p
 
 ## Algorithms
 
-Algorithms are Scheme programs in [`src/static_algorithm`](src/static_algorithm) compiled into bytecode at build time. A program imports the `(stak rust)` library to access the following procedures.
+Algorithms are Scheme programs in [`src/static_algorithm`](https://github.com/raviqqe/piccat/tree/main/piccat-droid/src/static_algorithm) compiled into bytecode at build time. A program imports the `(stak rust)` library to access the following procedures.
 
 ### Inputs
 
@@ -114,7 +114,7 @@ Run `piccat-droid --help` for the options. Every option can also be set by an en
 - Order submission failures are ambiguous, such as on timeouts and connection resets, since brokers might have accepted orders. Piccat droid only waits for a cooldown after a failure, so it can submit a duplicate order if a portfolio does not reflect an accepted order by then.
 - Uncaught errors in Scheme programs are printed to the standard error output by Stak, and runs fail with halts.
 
-Missing inputs from Piccat are listed as TODO comments in [`broker.proto`](../piccat/proto/piccat/v1/broker.proto).
+Missing inputs from Piccat are listed as TODO comments in [`broker.proto`](https://github.com/raviqqe/piccat/blob/main/piccat/proto/piccat/v1/broker.proto).
 
 ## Future work
 
