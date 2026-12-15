@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      bump: ${{ steps.release.outputs.bump }}
+      tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     steps:
@@ -50,24 +50,17 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: ${{ github.ref == 'refs/heads/main' && needs.check.outputs.bump == 'true' }}
       - uses: $/.github/actions/setup
       - uses: homebrew/actions/setup-homebrew@2026.12.07.1
       - run: brew install zig
       # spell-checker: ignore zigbuild
       - run: cargo install --locked cargo-zigbuild
-      - id: tag
-        if: github.ref == 'refs/heads/main' && needs.check.outputs.bump == 'true'
-        run: |
-          tools/tag_release.sh "$TAG"
-          echo "GORELEASER_CURRENT_TAG=$TAG" >> "$GITHUB_ENV"
-        env:
-          TAG: v${{ needs.check.outputs.version }}
-      - uses: goreleaser/goreleaser-action@v7.1.0
+      - uses: raviqqe/goreleaser-action@v1.0.2
         with:
-          args: ${{ steps.tag.outcome == 'success' && 'release' || 'release --snapshot' }}
+          version: ${{ needs.check.outputs.tag }}
+          snapshot: ${{ github.ref != 'refs/heads/main' }}
         env:
-          GITHUB_TOKEN: ${{ steps.tag.outcome == 'success' && secrets.GITHUB_TOKEN || '' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   docker:
     needs:
       - check
@@ -98,7 +91,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ github.ref == 'refs/heads/main' && needs.check.outputs.version || '' }}
+        type=raw,value=${{ needs.check.outputs.version }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
