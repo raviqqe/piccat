@@ -14,13 +14,22 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
       - id: version
-        run: echo version=$(yq .workspace.package.version Cargo.toml) >> $GITHUB_OUTPUT
+        run: |
+          version=$(yq -e .workspace.package.version Cargo.toml)
+          previous=$(git show HEAD^:Cargo.toml | yq -p toml -e .workspace.package.version)
+
+          echo version=$version >> $GITHUB_OUTPUT
+          if [ $version != $previous ]; then
+            echo tag=$version >> $GITHUB_OUTPUT
+          fi
+        shell: sh
   cargo:
     permissions:
       id-token: write
@@ -87,7 +96,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ needs.version.outputs.version }}
+        type=raw,value=${{ needs.version.outputs.tag }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
