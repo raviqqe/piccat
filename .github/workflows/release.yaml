@@ -9,6 +9,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
   queue: ${{ github.ref == 'refs/heads/main' && 'max' || 'single' }}
 jobs:
+  version:
+    permissions:
+      contents: read
+    outputs:
+      bump: ${{ steps.version.outputs.bump }}
+      version: ${{ steps.version.outputs.version }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: version
+        run: tools/check_release.sh >> $GITHUB_OUTPUT
   cargo:
     permissions:
       id-token: write
@@ -26,11 +39,9 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
   goreleaser:
     needs:
-      - cargo
+      - version
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -41,19 +52,15 @@ jobs:
       - run: brew install zig
       # spell-checker: ignore zigbuild
       - run: cargo install --locked cargo-zigbuild
-      - id: version
-        run: echo version=v$(yq .workspace.package.version Cargo.toml) > $GITHUB_OUTPUT
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
-          version: ${{ steps.version.outputs.version }}
-          snapshot: ${{ github.ref != 'refs/heads/main' }}
+          version: v${{ needs.version.outputs.version }}
+          snapshot: ${{ github.ref != 'refs/heads/main' || !needs.version.outputs.bump }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - id: tag
-        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
   docker:
     needs:
-      - goreleaser
+      - version
     permissions:
       contents: read
       packages: write
@@ -81,7 +88,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ needs.goreleaser.outputs.version }}
+        type=raw,value=${{ needs.version.outputs.bump && needs.version.outputs.version || '' }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
@@ -89,6 +96,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
   release:
     needs:
+      - version
       - cargo
       - goreleaser
       - docker
