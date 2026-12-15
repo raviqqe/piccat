@@ -9,7 +9,24 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
   queue: ${{ github.ref == 'refs/heads/main' && 'max' || 'single' }}
 jobs:
+  check:
+    permissions:
+      contents: read
+    outputs:
+      bump: ${{ steps.release.outputs.bump }}
+      version: ${{ steps.release.outputs.version }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: tools/test_release.sh
+      - id: release
+        run: tools/check_release.sh >> "$GITHUB_OUTPUT"
   cargo:
+    needs:
+      - check
     permissions:
       id-token: write
     runs-on: ubuntu-latest
@@ -26,34 +43,35 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
   goreleaser:
     needs:
-      - cargo
+      - check
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.tag.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: ${{ github.ref == 'refs/heads/main' && needs.check.outputs.bump == 'true' }}
       - uses: $/.github/actions/setup
       - uses: homebrew/actions/setup-homebrew@2026.12.07.1
       - run: brew install zig
       # spell-checker: ignore zigbuild
       - run: cargo install --locked cargo-zigbuild
-      - id: version
-        run: echo version=v$(yq .workspace.package.version Cargo.toml) > $GITHUB_OUTPUT
-      - uses: raviqqe/goreleaser-action@v1.0.2
-        with:
-          version: ${{ steps.version.outputs.version }}
-          snapshot: ${{ github.ref != 'refs/heads/main' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - id: tag
-        run: echo version=$(git tag --points-at | grep ^v | grep -o '[0-9.]*') > $GITHUB_OUTPUT
+        if: github.ref == 'refs/heads/main' && needs.check.outputs.bump == 'true'
+        run: |
+          tools/tag_release.sh "$TAG"
+          echo "GORELEASER_CURRENT_TAG=$TAG" >> "$GITHUB_ENV"
+        env:
+          TAG: v${{ needs.check.outputs.version }}
+      - uses: goreleaser/goreleaser-action@v7.1.0
+        with:
+          args: ${{ steps.tag.outcome == 'success' && 'release' || 'release --snapshot' }}
+        env:
+          GITHUB_TOKEN: ${{ steps.tag.outcome == 'success' && secrets.GITHUB_TOKEN || '' }}
   docker:
     needs:
-      - goreleaser
+      - check
     permissions:
       contents: read
       packages: write
@@ -81,7 +99,7 @@ jobs:
       meta-tags: |
         type=sha
         type=ref,event=pr
-        type=raw,value=${{ needs.goreleaser.outputs.version }}
+        type=raw,value=${{ github.ref == 'refs/heads/main' && needs.check.outputs.version || '' }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
@@ -89,6 +107,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
   release:
     needs:
+      - check
       - cargo
       - goreleaser
       - docker

@@ -21,8 +21,8 @@ workflows:
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
+        - 'goreleaser/goreleaser-action@v7.1.0'
         - 'homebrew/actions@2026.12.07.1'
-        - 'raviqqe/goreleaser-action@v1.0.2'
         - 'rust-lang/crates-io-auth-action@v1.0.6'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/security.yaml':
@@ -112,7 +112,7 @@ dependencies:
         commit: 'sha1-bb119f768ea239e765aeaef5769558d4f21213aa'
         owner_id: 44887257
         repo_id: 228054692
-    'goreleaser/goreleaser-action@e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c':
+    'goreleaser/goreleaser-action@v7.1.0':
         ref: 'v7.1.0'
         commit: 'sha1-e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
         owner_id: 24697112
@@ -150,13 +150,6 @@ dependencies:
         commit: 'sha1-7805329baf7cf340e849e254cddc782f08f2d36c'
         owner_id: 150465085
         repo_id: 801139985
-    'raviqqe/goreleaser-action@v1.0.2':
-        ref: 'v1.0.2'
-        commit: 'sha1-2ec1f4c6dd2c754f5f9c7779e8de095c0cf64e62'
-        owner_id: 9584358
-        repo_id: 918199623
-        uses:
-            - 'goreleaser/goreleaser-action@e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
     'rust-lang/crates-io-auth-action@v1.0.6':
         ref: 'v1.0.6'
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
