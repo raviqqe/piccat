@@ -55,7 +55,7 @@ jobs:
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
           version: v${{ needs.version.outputs.version }}
-          snapshot: ${{ !needs.version.outputs.bump || github.ref != 'refs/heads/main' }}
+          snapshot: ${{ github.ref != 'refs/heads/main' || !needs.version.outputs.bump }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   docker:
@@ -80,7 +80,7 @@ jobs:
       file: ${{ matrix.name }}/Dockerfile
       build-args: ${{ matrix.build-args }}
       output: image
-      push: ${{ github.ref == 'refs/heads/main' }}
+      push: ${{ github.ref == 'refs/heads/main' && needs.version.outputs.bump }}
       sign: "false"
       set-meta-labels: true
       meta-images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
