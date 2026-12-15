@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: version
-        run: echo version=$(yq -p toml -e .workspace.package.version) >> $GITHUB_OUTPUT
+        run: echo version=$(yq .workspace.package.version Cargo.toml) >> $GITHUB_OUTPUT
   cargo:
     permissions:
       id-token: write
