@@ -7,10 +7,9 @@ version() (
 )
 
 version=$(cat Cargo.toml | version)
-old_version=$(git show HEAD^:Cargo.toml | version)
 
 echo version=$version
 
-if [ $version != $old_version ]; then
+if [ $version != $(git show HEAD^:Cargo.toml | version) ]; then
   echo bump=true
 fi
