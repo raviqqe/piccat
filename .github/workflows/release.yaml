@@ -13,14 +13,14 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.release.outputs.version }}
+      version: ${{ steps.check.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - id: release
-        run: tools/check_release.sh >> "$GITHUB_OUTPUT"
+      - id: check
+        run: tools/check_release.sh >> $GITHUB_OUTPUT
   cargo:
     needs:
       - check
