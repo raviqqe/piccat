@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      tag: v${{ steps.release.outputs.version }}
+      bump: ${{ steps.release.outputs.bump }}
       version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     steps:
