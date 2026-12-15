@@ -13,12 +13,13 @@ jobs:
     permissions:
       contents: read
     outputs:
+      bump: ${{ steps.version.outputs.bump }}
       version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - id: version
-        run: echo version=$(yq .workspace.package.version Cargo.toml) >> $GITHUB_OUTPUT
+        run: tools/check_release.sh >> $GITHUB_OUTPUT
   cargo:
     permissions:
       id-token: write
@@ -52,7 +53,7 @@ jobs:
       - uses: raviqqe/goreleaser-action@v1.0.2
         with:
           version: v${{ needs.version.outputs.version }}
-          snapshot: ${{ github.ref != 'refs/heads/main' }}
+          snapshot: ${{ !needs.version.outputs.bump || github.ref != 'refs/heads/main' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   docker:
