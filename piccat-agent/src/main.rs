@@ -159,7 +159,7 @@ struct Arguments {
 
 #[derive(clap::Subcommand)]
 enum Command {
-    /// Probes a health check server.
+    /// Checks a server health.
     HealthCheck,
 }
 
