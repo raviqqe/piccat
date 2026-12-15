@@ -10,4 +10,4 @@ pick + cat = piccat
 
 ## License
 
-[The Unlicense](https://github.com/raviqqe/piccat/blob/main/UNLICENSE)
+[The Unlicense](UNLICENSE)
