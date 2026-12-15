@@ -120,4 +120,3 @@ Missing inputs from Piccat are listed as TODO comments in [`broker.proto`](../pi
 
 - Dynamic algorithms: AI agents write algorithms in Scheme, Piccat droid compiles them at runtime, and they are backtested against historical bars before deployment.
 - Grid trading: outputs of limit orders and cancellations, and runs on order fills.
-- Deployment infrastructure.
