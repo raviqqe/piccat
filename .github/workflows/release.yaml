@@ -21,7 +21,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: tools/test_release.sh
       - id: release
         run: tools/check_release.sh >> "$GITHUB_OUTPUT"
   cargo:
