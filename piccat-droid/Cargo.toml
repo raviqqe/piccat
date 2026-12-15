@@ -2,7 +2,12 @@
 name = "piccat-droid"
 version.workspace = true
 edition.workspace = true
-publish = false
+description = "The droid for Piccat"
+readme = "README.md"
+repository.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = []
@@ -14,8 +19,8 @@ clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 opentelemetry = "0.33.0"
-piccat = { path = "../piccat" }
-piccat-core = { path = "../piccat-core" }
+piccat = { path = "../piccat", version = "0.2.3" }
+piccat-core = { path = "../piccat-core", version = "0.2.3" }
 rust_decimal = "1.42.0"
 stak = "0.13.0"
 thiserror = "2.0.21"
