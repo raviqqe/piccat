@@ -347,15 +347,17 @@ async fn shutdown_signal() {
         let _ = signal::ctrl_c().await;
     };
 
-    #[cfg(unix)]
-    let terminate = async {
-        if let Ok(mut signal) = signal::unix::signal(signal::unix::SignalKind::terminate()) {
-            signal.recv().await;
+    let terminate = cfg_select! {
+        unix => {
+            async {
+                if let Ok(mut signal) = signal::unix::signal(signal::unix::SignalKind::terminate())
+                {
+                    signal.recv().await;
+                }
+            }
         }
+        _ => { core::future::pending::<()>() }
     };
-
-    #[cfg(not(unix))]
-    let terminate = core::future::pending::<()>();
 
     select! {
         () = interrupt => info!("received SIGINT, shutting down"),
