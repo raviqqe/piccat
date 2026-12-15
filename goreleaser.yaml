@@ -5,19 +5,19 @@ builds:
     builder: rust
     flags: --release -p=piccat
     targets:
-      - x86_64-unknown-linux-gnu
-      - aarch64-unknown-linux-gnu
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
   - id: piccat-agent
     binary: piccat-agent
     builder: rust
     flags: --release -p=piccat-agent
     targets:
-      - x86_64-unknown-linux-gnu
-      - aarch64-unknown-linux-gnu
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
   - id: piccat-droid
     binary: piccat-droid
     builder: rust
     flags: --release -p=piccat-droid
     targets:
-      - x86_64-unknown-linux-gnu
-      - aarch64-unknown-linux-gnu
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
