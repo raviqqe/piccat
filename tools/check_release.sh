@@ -1,9 +1,8 @@
-#!/bin/bash
+#!/bin/sh
 
 set -e
 
-version=$(yq -e .workspace.package.version Cargo.toml)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?(\+[A-Za-z0-9.-]+)?$ ]]
+version=$(yq -e '.workspace.package.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9.-]+)?([+][A-Za-z0-9.-]+)?$"))' Cargo.toml)
 
 tag=$(git tag --list "v$version")
 if [ -z "$tag" ]; then
