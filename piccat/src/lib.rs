@@ -1,4 +1,4 @@
-//! Piccat.
+#![doc = include_str!(concat!("../", env!("CARGO_PKG_README")))]
 
 extern crate alloc;
 
