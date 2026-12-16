@@ -112,7 +112,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::SearchContractsResponse {
             contracts: self
                 .broker
-                .contracts(
+                .find_contracts(
                     &request.symbol,
                     decode_currency(request.currency)?,
                     request.exchange.as_deref(),
@@ -775,7 +775,7 @@ mod tests {
         }
     }
 
-    mod contracts {
+    mod search_contracts {
         use super::*;
 
         #[tokio::test]

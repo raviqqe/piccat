@@ -111,7 +111,7 @@ impl BrokerClient for GrpcBrokerClient {
             .collect::<Result<_, _>>()?)
     }
 
-    async fn contracts(
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,
@@ -637,11 +637,11 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn search_contracts() {
+        async fn find_contracts() {
             assert_eq!(
                 connect_default()
                     .await
-                    .contracts(SAMPLE_SYMBOL, Currency::Usd, Some(SAMPLE_EXCHANGE))
+                    .find_contracts(SAMPLE_SYMBOL, Currency::Usd, Some(SAMPLE_EXCHANGE))
                     .await
                     .unwrap()
                     .len(),

@@ -46,8 +46,8 @@ pub trait ExternalBrokerClient {
     /// Returns `true` if an account is configured.
     fn has_account(&self, account: Uuid) -> bool;
 
-    /// Returns contracts.
-    async fn contracts(
+    /// Finds contracts.
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,

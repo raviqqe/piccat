@@ -99,8 +99,8 @@ impl Broker {
         Ok(self.contract_store.list(ids).await?)
     }
 
-    /// Returns contracts.
-    pub async fn contracts(
+    /// Finds contracts.
+    pub async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,
@@ -121,7 +121,7 @@ impl Broker {
 
         try_join_all(
             self.client
-                .contracts(symbol, currency, exchange)
+                .find_contracts(symbol, currency, exchange)
                 .await?
                 .into_iter()
                 .map(|value| async move {
@@ -156,7 +156,7 @@ impl Broker {
                     .into_iter()
                     .map(|(contract, position)| async move {
                         Ok::<_, BrokerError>((
-                            self.contracts(
+                            self.find_contracts(
                                 contract.symbol(),
                                 contract.currency(),
                                 Some(contract.exchange()),
@@ -1198,7 +1198,7 @@ mod tests {
         }
     }
 
-    mod contracts {
+    mod find_contracts {
         use super::*;
 
         #[tokio::test]
@@ -1207,7 +1207,7 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .contracts("AAPL", Currency::Usd, Some("SMART"))
+                    .find_contracts("AAPL", Currency::Usd, Some("SMART"))
                     .await
                     .unwrap(),
                 vec![sample_contract()],
@@ -1241,7 +1241,7 @@ mod tests {
             );
 
             let contracts = broker
-                .contracts("MSFT", Currency::Usd, Some("SMART"))
+                .find_contracts("MSFT", Currency::Usd, Some("SMART"))
                 .await
                 .unwrap();
 

@@ -330,7 +330,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         self.accounts.contains(&account)
     }
 
-    async fn contracts(
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,

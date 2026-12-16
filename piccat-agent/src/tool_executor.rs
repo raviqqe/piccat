@@ -160,7 +160,7 @@ impl ToolExecutor {
                 )
             }
             ToolInput::ContractSearchQuery(value) => {
-                ToolOutput::ContractSearchQuery(self.contracts(value).await)
+                ToolOutput::ContractSearchQuery(self.find_contracts(value).await)
             }
             ToolInput::ContractResolutionQuery(value) => {
                 ToolOutput::ContractResolutionQuery(self.contract(value).await)
@@ -237,12 +237,15 @@ impl ToolExecutor {
         }
     }
 
-    async fn contracts(&self, input: &ContractSearchInput) -> Result<Vec<Contract>, ToolError> {
+    async fn find_contracts(
+        &self,
+        input: &ContractSearchInput,
+    ) -> Result<Vec<Contract>, ToolError> {
         info!(symbol = %input.symbol, currency = %input.currency, "querying contracts");
 
         Ok(self
             .broker
-            .contracts(&input.symbol, input.currency, None)
+            .find_contracts(&input.symbol, input.currency, None)
             .await?)
     }
 
