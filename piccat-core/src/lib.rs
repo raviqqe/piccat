@@ -26,12 +26,12 @@ mod ratio;
 mod risk_limit;
 mod secret_store;
 pub mod store;
+mod telemetry;
 mod tick;
 mod tick_set;
 mod tick_type;
 mod time_in_force;
 mod timer;
-mod utility;
 
 pub use self::{
     bar::Bar,
@@ -60,12 +60,12 @@ pub use self::{
     risk_limit::{RiskLimit, RiskLimitError},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     store::StoreError,
+    telemetry::initialize_tracing,
     tick::Tick,
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},
     time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
-    utility::initialize_tracing,
 };
 
 #[cfg(any(test, feature = "test"))]
@@ -74,7 +74,7 @@ pub use self::cache::StubCache;
 pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
 pub use self::secret_store::AwsSecretStore;
+#[cfg(feature = "otel")]
+pub use self::telemetry::initialize_opentelemetry;
 #[cfg(any(test, feature = "test"))]
 pub use self::timer::StubTimer;
-#[cfg(feature = "otel")]
-pub use self::utility::initialize_opentelemetry;
