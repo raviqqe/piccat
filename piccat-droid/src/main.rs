@@ -1,4 +1,4 @@
-//! The droid for Piccat.
+//! The algorithmic trader.
 
 extern crate alloc;
 
