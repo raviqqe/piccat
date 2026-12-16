@@ -55,6 +55,7 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
+branches = { version = "0.4.6", default-features = false, features = ["std"] }
 deadpool-postgres = { version = "0.15.0", optional = true }
 futures = "0.3.32"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }

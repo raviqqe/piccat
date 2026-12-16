@@ -3477,6 +3477,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-secretsmanager",
  "aws-smithy-http-client",
+ "branches",
  "deadpool-postgres",
  "futures",
  "jiff",
