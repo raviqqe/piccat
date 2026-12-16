@@ -1,11 +1,13 @@
 //! A broker kind.
 
+mod error;
+
+pub use self::error::BrokerKindError;
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// A broker kind.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -26,14 +28,6 @@ impl Display for BrokerKind {
             Self::Stub => "stub",
         })
     }
-}
-
-/// A broker kind error.
-#[derive(Debug, Eq, Error, PartialEq)]
-pub enum BrokerKindError {
-    /// A parse error.
-    #[error("unknown broker: {0}")]
-    Parse(String),
 }
 
 impl FromStr for BrokerKind {

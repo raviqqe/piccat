@@ -1,12 +1,14 @@
 //! A currency.
 
+mod error;
+
+pub use self::error::CurrencyError;
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// A currency.
 #[derive(
@@ -50,14 +52,6 @@ impl Display for Currency {
             Self::Usd => "USD",
         })
     }
-}
-
-/// A currency error.
-#[derive(Debug, Eq, Error, PartialEq)]
-pub enum CurrencyError {
-    /// A parse error.
-    #[error("unknown currency: {0}")]
-    Parse(String),
 }
 
 impl FromStr for Currency {

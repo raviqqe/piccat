@@ -12,7 +12,7 @@ use opentelemetry::{
     metrics::{Counter, Histogram, Meter},
 };
 use piccat_core::{ContractId, Tick, TickSet, TickType};
-use scc::HashMap;
+use scc::{HashMap, hash_map::Entry};
 use std::time::Instant;
 
 const INTERVALS: [Duration; 7] = [
@@ -81,15 +81,19 @@ impl BarCalculator {
             if tick.r#type() == TickType::Last
                 && let Some(&size) = last_sizes.get(&tick.time())
             {
-                let bars = self
-                    .builders
-                    .entry_async(contract_id)
-                    .await
-                    .or_insert_with(|| INTERVALS.into_iter().map(BarBuilder::new).collect())
-                    .get_mut()
-                    .iter_mut()
-                    .map(|builder| builder.update(tick.value(), size, tick.time()))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let bars = match self.builders.entry_async(contract_id).await {
+                    Entry::Occupied(entry) => entry,
+                    Entry::Vacant(entry) => entry.insert_entry(
+                        INTERVALS
+                            .into_iter()
+                            .map(BarBuilder::new)
+                            .collect::<Result<_, _>>()?,
+                    ),
+                }
+                .get_mut()
+                .iter_mut()
+                .map(|builder| builder.update(tick.value(), size, tick.time()))
+                .collect::<Result<Vec<_>, _>>()?;
 
                 for bar in bars.into_iter().flatten() {
                     self.bar_store.create(contract_id, &bar).await?;

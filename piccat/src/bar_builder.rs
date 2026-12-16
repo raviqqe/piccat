@@ -17,12 +17,16 @@ pub struct BarBuilder {
 
 impl BarBuilder {
     /// Creates a builder.
-    pub const fn new(interval: Duration) -> Self {
-        Self {
+    pub const fn new(interval: Duration) -> Result<Self, BarBuilderError> {
+        if interval.is_zero() || interval.as_nanos() > i64::MAX as u128 {
+            return Err(BarBuilderError::Interval(interval));
+        }
+
+        Ok(Self {
             interval,
             current: None,
             last_time: None,
-        }
+        })
     }
 
     /// Updates itself with a trade.
@@ -34,9 +38,6 @@ impl BarBuilder {
     ) -> Result<Vec<Bar>, BarBuilderError> {
         if self.last_time.is_some_and(|last| time < last) {
             return Err(BarBuilderError::OutOfOrder(time));
-        } else if self.interval.is_zero() || self.interval.as_nanos() > i64::MAX as u128 {
-            // TODO Move this check to the constructor.
-            return Err(BarBuilderError::Interval(self.interval));
         }
 
         let nanos = time.as_nanosecond();
@@ -135,12 +136,52 @@ mod tests {
         Decimal::new(value, 0)
     }
 
+    mod new {
+        use super::*;
+
+        #[test]
+        fn accept_minimum_interval() {
+            assert!(BarBuilder::new(Duration::from_nanos(1)).is_ok());
+        }
+
+        #[test]
+        fn accept_maximum_interval() {
+            assert!(BarBuilder::new(Duration::from_nanos(i64::MAX as u64)).is_ok());
+        }
+
+        #[test]
+        fn reject_zero_interval() {
+            assert_eq!(
+                BarBuilder::new(Duration::ZERO).err(),
+                Some(BarBuilderError::Interval(Duration::ZERO)),
+            );
+        }
+
+        #[test]
+        fn reject_interval_above_maximum() {
+            let interval = Duration::from_nanos(i64::MAX as u64 + 1);
+
+            assert_eq!(
+                BarBuilder::new(interval).err(),
+                Some(BarBuilderError::Interval(interval)),
+            );
+        }
+
+        #[test]
+        fn reject_maximum_duration() {
+            assert_eq!(
+                BarBuilder::new(Duration::MAX).err(),
+                Some(BarBuilderError::Interval(Duration::MAX)),
+            );
+        }
+    }
+
     mod update {
         use super::*;
 
         #[test]
         fn emit_nothing_on_first_trade() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             assert!(
                 builder
@@ -152,7 +193,7 @@ mod tests {
 
         #[test]
         fn emit_nothing_within_same_bucket() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 10, time(2026, 5, 21, 14, 37, 0))
@@ -168,7 +209,7 @@ mod tests {
 
         #[test]
         fn emit_previous_bar_on_bucket_rollover() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 10, time(2026, 5, 21, 14, 37, 0))
@@ -198,7 +239,7 @@ mod tests {
 
         #[test]
         fn record_open_high_low_close_extremes() {
-            let mut builder = BarBuilder::new(Duration::from_hours(1));
+            let mut builder = BarBuilder::new(Duration::from_hours(1)).unwrap();
             let prints = [
                 (price(100), time(2026, 5, 21, 14, 0, 0)),
                 (price(120), time(2026, 5, 21, 14, 10, 0)),
@@ -222,7 +263,7 @@ mod tests {
 
         #[test]
         fn align_bar_to_interval() {
-            let mut builder = BarBuilder::new(Duration::from_hours(4));
+            let mut builder = BarBuilder::new(Duration::from_hours(4)).unwrap();
 
             builder
                 .update(price(100), 1, time(2026, 5, 21, 14, 37, 0))
@@ -239,7 +280,7 @@ mod tests {
 
         #[test]
         fn align_bar_to_sub_minute_interval() {
-            let mut builder = BarBuilder::new(Duration::from_secs(15));
+            let mut builder = BarBuilder::new(Duration::from_secs(15)).unwrap();
 
             builder
                 .update(price(100), 1, time(2026, 5, 21, 14, 37, 42))
@@ -255,7 +296,7 @@ mod tests {
 
         #[test]
         fn align_bar_before_epoch() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 1, time(1969, 12, 31, 23, 59, 30))
@@ -271,7 +312,7 @@ mod tests {
 
         #[test]
         fn span_multiple_buckets_with_one_trade_each() {
-            let mut builder = BarBuilder::new(Duration::from_hours(24));
+            let mut builder = BarBuilder::new(Duration::from_hours(24)).unwrap();
 
             assert!(
                 builder
@@ -297,7 +338,7 @@ mod tests {
 
         #[test]
         fn reject_out_of_order_trade_within_bucket() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 10, time(2026, 5, 21, 14, 37, 30))
@@ -313,7 +354,7 @@ mod tests {
 
         #[test]
         fn reject_out_of_order_trade_from_earlier_bucket() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 10, time(2026, 5, 21, 14, 37, 0))
@@ -329,7 +370,7 @@ mod tests {
 
         #[test]
         fn round_down_before_epoch() {
-            let mut builder = BarBuilder::new(Duration::from_millis(250));
+            let mut builder = BarBuilder::new(Duration::from_millis(250)).unwrap();
 
             builder
                 .update(price(100), 1, Timestamp::constant(0, -1))
@@ -347,6 +388,7 @@ mod tests {
         fn reject_bucket_before_minimum() {
             assert!(matches!(
                 BarBuilder::new(Duration::from_hours(24))
+                    .unwrap()
                     .update(price(100), 1, Timestamp::MIN)
                     .unwrap_err(),
                 BarBuilderError::Rounding(_),
@@ -354,28 +396,8 @@ mod tests {
         }
 
         #[test]
-        fn reject_zero_interval() {
-            assert_eq!(
-                BarBuilder::new(Duration::ZERO)
-                    .update(price(100), 1, time(2026, 5, 21, 14, 37, 0))
-                    .unwrap_err(),
-                BarBuilderError::Interval(Duration::ZERO),
-            );
-        }
-
-        #[test]
-        fn reject_out_of_range_interval() {
-            assert!(matches!(
-                BarBuilder::new(Duration::MAX)
-                    .update(price(100), 1, time(2026, 5, 21, 14, 37, 0))
-                    .unwrap_err(),
-                BarBuilderError::Interval(_),
-            ));
-        }
-
-        #[test]
         fn accept_same_time_as_previous_trade() {
-            let mut builder = BarBuilder::new(Duration::from_mins(1));
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             builder
                 .update(price(100), 10, time(2026, 5, 21, 14, 37, 30))
@@ -391,7 +413,7 @@ mod tests {
 
         #[test]
         fn fill_gap_buckets_with_carry_forward() {
-            let mut builder = BarBuilder::new(Duration::from_hours(24));
+            let mut builder = BarBuilder::new(Duration::from_hours(24)).unwrap();
 
             builder
                 .update(price(100), 1, time(2026, 5, 19, 9, 30, 0))
@@ -421,7 +443,7 @@ mod tests {
 
         #[test]
         fn skip_carry_forward_when_buckets_are_adjacent() {
-            let mut builder = BarBuilder::new(Duration::from_hours(24));
+            let mut builder = BarBuilder::new(Duration::from_hours(24)).unwrap();
 
             builder
                 .update(price(100), 1, time(2026, 5, 19, 9, 30, 0))
