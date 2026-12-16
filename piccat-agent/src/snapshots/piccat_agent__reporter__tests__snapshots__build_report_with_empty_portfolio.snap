@@ -2,7 +2,7 @@
 source: piccat-agent/src/reporter.rs
 expression: "build_report(fixed_now(), INTERVAL, true,\n&Portfolio::new(Default::default(), Default::default()), &Default::default(),\n&Default::default(), &[], &BTreeMap::new(), &BTreeMap::new(),).unwrap()"
 ---
-# Piccat agent report
+# Piccat Agent report
 
 - Generated at: 2026-05-15T12:00:00+00:00
 - Account type: paper

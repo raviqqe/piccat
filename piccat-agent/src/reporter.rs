@@ -178,7 +178,7 @@ fn build_report(
     let document = node(&arena, NodeValue::Document);
 
     document.extend([
-        heading(&arena, 1, [text(&arena, "Piccat agent report")]),
+        heading(&arena, 1, [text(&arena, "Piccat Agent report")]),
         metadata_list(&arena, now, paper, interval),
         heading(&arena, 2, [text(&arena, "Cash balances")]),
         currency_list(&arena, portfolio.cash()),
