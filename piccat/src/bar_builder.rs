@@ -140,6 +140,11 @@ mod tests {
         use super::*;
 
         #[test]
+        fn accept_minimum_interval() {
+            assert!(BarBuilder::new(Duration::from_nanos(1)).is_ok());
+        }
+
+        #[test]
         fn accept_maximum_interval() {
             assert!(BarBuilder::new(Duration::from_nanos(i64::MAX as u64)).is_ok());
         }
@@ -163,7 +168,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_out_of_range_interval() {
+        fn reject_maximum_duration() {
             assert_eq!(
                 BarBuilder::new(Duration::MAX).err(),
                 Some(BarBuilderError::Interval(Duration::MAX)),
