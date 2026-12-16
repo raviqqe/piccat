@@ -1,5 +1,7 @@
 # Piccat Agent
 
+The trading agent.
+
 ## Overview
 
 Piccat Agent is an AI-powered stock and ETF trading agent that runs as a persistent server. It continuously analyzes market conditions using an AI model, executes trades through a brokerage, and persists all decisions and trade history to a database.
