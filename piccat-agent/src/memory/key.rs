@@ -8,13 +8,13 @@ use serde::Serialize;
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct MemoryKey {
     key: String,
-    time: Timestamp,
+    created_at: Timestamp,
 }
 
 impl MemoryKey {
     /// Creates a memory key.
-    pub const fn new(key: String, time: Timestamp) -> Self {
-        Self { key, time }
+    pub const fn new(key: String, created_at: Timestamp) -> Self {
+        Self { key, created_at }
     }
 
     /// Returns a key.
@@ -23,7 +23,7 @@ impl MemoryKey {
     }
 
     /// Returns a creation time.
-    pub const fn time(&self) -> Timestamp {
-        self.time
+    pub const fn created_at(&self) -> Timestamp {
+        self.created_at
     }
 }
