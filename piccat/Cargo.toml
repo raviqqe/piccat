@@ -2,7 +2,7 @@
 name = "piccat"
 version.workspace = true
 edition.workspace = true
-description = "Piccat, the broker"
+description = "The broker"
 readme = "README.md"
 repository.workspace = true
 license.workspace = true
