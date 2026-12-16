@@ -1,12 +1,14 @@
 //! A time in force.
 
+mod error;
+
+pub use self::error::TimeInForceError;
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// A time in force.
 ///
@@ -33,14 +35,6 @@ impl Display for TimeInForce {
             Self::ImmediateOrCancel => "immediate_or_cancel",
         })
     }
-}
-
-/// A time in force error.
-#[derive(Debug, Eq, Error, PartialEq)]
-pub enum TimeInForceError {
-    /// A parse error.
-    #[error("unknown time in force: {0}")]
-    Parse(String),
 }
 
 impl FromStr for TimeInForce {

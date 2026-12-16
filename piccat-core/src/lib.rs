@@ -18,20 +18,16 @@ mod news_article;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
-mod order_side;
-mod order_type;
 mod portfolio;
 mod position;
-mod ratio;
 mod risk_limit;
 mod secret_store;
 pub mod store;
+mod telemetry;
 mod tick;
 mod tick_set;
 mod tick_type;
-mod time_in_force;
 mod timer;
-mod utility;
 
 pub use self::{
     bar::Bar,
@@ -49,23 +45,19 @@ pub use self::{
         MarketDepthUpdate,
     },
     news_article::NewsArticle,
-    order::{Order, OrderValue},
+    order::{Order, OrderSide, OrderType, OrderValue, TimeInForce, TimeInForceError},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
-    order_side::OrderSide,
-    order_type::OrderType,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
-    ratio::parse_ratio,
     risk_limit::{RiskLimit, RiskLimitError},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     store::StoreError,
+    telemetry::initialize_tracing,
     tick::Tick,
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},
-    time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
-    utility::initialize_tracing,
 };
 
 #[cfg(any(test, feature = "test"))]
@@ -74,7 +66,7 @@ pub use self::cache::StubCache;
 pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
 pub use self::secret_store::AwsSecretStore;
+#[cfg(feature = "otel")]
+pub use self::telemetry::initialize_opentelemetry;
 #[cfg(any(test, feature = "test"))]
 pub use self::timer::StubTimer;
-#[cfg(feature = "otel")]
-pub use self::utility::initialize_opentelemetry;

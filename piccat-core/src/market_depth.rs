@@ -2,12 +2,13 @@
 
 mod event;
 mod level;
+mod operation;
+mod side;
 mod update;
 
 pub use self::{
-    event::MarketDepthEvent,
-    level::MarketDepthLevel,
-    update::{MarketDepthOperation, MarketDepthSide, MarketDepthUpdate},
+    event::MarketDepthEvent, level::MarketDepthLevel, operation::MarketDepthOperation,
+    side::MarketDepthSide, update::MarketDepthUpdate,
 };
 use alloc::sync::Arc;
 use jiff::Timestamp;

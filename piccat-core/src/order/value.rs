@@ -1,6 +1,7 @@
 //! An order.
 
-use crate::{ContractId, OrderSide, OrderType, TimeInForce};
+use super::{OrderSide, OrderType, TimeInForce};
+use crate::ContractId;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

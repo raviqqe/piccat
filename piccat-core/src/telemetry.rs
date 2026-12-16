@@ -1,3 +1,5 @@
+//! Telemetry.
+
 #[cfg(feature = "otel")]
 use core::error::Error;
 #[cfg(feature = "otel")]

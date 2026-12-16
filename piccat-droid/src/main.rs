@@ -7,7 +7,7 @@ use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
 use piccat::{BrokerClient, GrpcBrokerClientArguments};
-use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check, parse_ratio};
+use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check};
 use piccat_droid::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use rust_decimal::Decimal;
 use tokio::select;
@@ -54,20 +54,10 @@ struct Arguments {
     #[arg(long, env, default_value = DEFAULT_MAX_SUBMISSION_COOLDOWN)]
     max_submission_cooldown: DurationString,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_MIN_CASH_RESERVE,
-        value_parser = parse_ratio,
-    )]
+    #[arg(long, env, default_value = DEFAULT_MIN_CASH_RESERVE)]
     min_cash_reserve: Decimal,
     /// A maximum position size as a ratio of total portfolio value in [0, 1].
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_MAX_POSITION_SIZE,
-        value_parser = parse_ratio,
-    )]
+    #[arg(long, env, default_value = DEFAULT_MAX_POSITION_SIZE)]
     max_position_size: Decimal,
     /// A health check port.
     #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
@@ -118,6 +108,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
+    let risk_limit = RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve)?;
+
     info!(
         endpoint = arguments.piccat.endpoint(),
         algorithm = arguments.algorithm.as_str(),
@@ -143,7 +135,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.order_timeout.into(),
             arguments.submission_cooldown.into(),
             arguments.max_submission_cooldown.into(),
-            RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),
+            risk_limit,
         ),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
@@ -227,10 +219,5 @@ mod tests {
     #[test]
     fn reject_zero_bar_count() {
         assert!(parse(&["--bar-count=0"]).is_err());
-    }
-
-    #[test]
-    fn reject_ratio_out_of_range() {
-        assert!(parse(&["--max-position-size=1.5"]).is_err());
     }
 }

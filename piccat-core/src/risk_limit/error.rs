@@ -18,6 +18,12 @@ pub enum RiskLimitError {
     /// Missing market data for a contract.
     #[error("market data missing for {0}")]
     MarketDataMissing(ContractId),
+    /// An out-of-range maximum position ratio.
+    #[error("maximum position ratio {0} out of range [0, 1]")]
+    MaxPositionRatio(Decimal),
+    /// An out-of-range minimum cash reserve ratio.
+    #[error("minimum cash reserve ratio {0} out of range [0, 1]")]
+    MinCashReserveRatio(Decimal),
     /// A position size exceeding the maximum.
     #[error("position size exceeded: {ratio} > {max_ratio}")]
     PositionSizeExceeded {
@@ -52,6 +58,22 @@ mod tests {
         assert_eq!(
             RiskLimitError::MarketDataMissing(ContractId::new(42)).to_string(),
             "market data missing for 42",
+        );
+    }
+
+    #[test]
+    fn display_out_of_range_max_position_ratio() {
+        assert_eq!(
+            RiskLimitError::MaxPositionRatio(Decimal::new(15, 1)).to_string(),
+            "maximum position ratio 1.5 out of range [0, 1]",
+        );
+    }
+
+    #[test]
+    fn display_out_of_range_min_cash_reserve_ratio() {
+        assert_eq!(
+            RiskLimitError::MinCashReserveRatio(Decimal::new(-1, 1)).to_string(),
+            "minimum cash reserve ratio -0.1 out of range [0, 1]",
         );
     }
 

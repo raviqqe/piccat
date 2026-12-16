@@ -77,6 +77,7 @@ impl BarCalculator {
         let start = Instant::now();
         let last_sizes = last_sizes_by_time(ticks.sizes());
 
+        // TODO Build bars from every trade rather than sampled last trades.
         for tick in ticks.prices() {
             if tick.r#type() == TickType::Last
                 && let Some(&size) = last_sizes.get(&tick.time())
