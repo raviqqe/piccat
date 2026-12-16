@@ -1,5 +1,6 @@
 //! A market depth update.
 
+use super::{MarketDepthOperation, MarketDepthSide};
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 
@@ -77,26 +78,6 @@ impl MarketDepthUpdate {
     pub const fn time(&self) -> Timestamp {
         self.time
     }
-}
-
-/// A side of a market depth.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MarketDepthSide {
-    /// The bid side.
-    Bid,
-    /// The ask side.
-    Ask,
-}
-
-/// A market depth operation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MarketDepthOperation {
-    /// Inserts a new row.
-    Insert,
-    /// Replaces a row.
-    Update,
-    /// Removes a row.
-    Delete,
 }
 
 #[cfg(test)]
