@@ -855,7 +855,7 @@ mod tests {
         test_executor_config(
             [Currency::Usd].into(),
             50,
-            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
+            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)).unwrap(),
         )
     }
 
@@ -1773,10 +1773,9 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(RiskLimit::new(
-                Decimal::new(50, 2),
-                Decimal::new(50, 2),
-            )),
+            multi_currency_executor_config(
+                RiskLimit::new(Decimal::new(50, 2), Decimal::new(50, 2)).unwrap(),
+            ),
         )
         .await;
 
@@ -1807,10 +1806,9 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(RiskLimit::new(
-                Decimal::new(60, 2),
-                Decimal::new(60, 2),
-            )),
+            multi_currency_executor_config(
+                RiskLimit::new(Decimal::new(60, 2), Decimal::new(60, 2)).unwrap(),
+            ),
         )
         .await;
 
@@ -1837,10 +1835,9 @@ mod tests {
         );
         let executor = create_executor(
             stub,
-            multi_currency_executor_config(RiskLimit::new(
-                Decimal::new(60, 2),
-                Decimal::new(60, 2),
-            )),
+            multi_currency_executor_config(
+                RiskLimit::new(Decimal::new(60, 2), Decimal::new(60, 2)).unwrap(),
+            ),
         )
         .await;
 
@@ -2655,7 +2652,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)).unwrap(),
                 "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
@@ -2752,7 +2749,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)).unwrap(),
                 "test_agent".into(),
                 [group_id].into(),
                 all_tool_names(),
@@ -2834,7 +2831,7 @@ mod tests {
             ToolExecutorConfig::new(
                 [Currency::Usd].into(),
                 50,
-                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
+                RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)).unwrap(),
                 "test_agent".into(),
                 BTreeSet::new(),
                 BTreeSet::new(),
