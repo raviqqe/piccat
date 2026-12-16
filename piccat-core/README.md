@@ -1,3 +1,3 @@
-# Piccat core
+# Piccat Core
 
 The core library.
