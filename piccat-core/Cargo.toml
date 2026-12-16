@@ -55,8 +55,8 @@ aws-smithy-http-client = {
   ],
   optional = true
 }
-# Enable the `std` feature of Turso's copy for nightly builds such as docs.rs.
-# Keep the version within Turso's 0.4 requirement so that the features unify.
+# Enable the `std` feature of this crate for Turso on nightly Rust, which docs.rs uses.
+# Keep the version within Turso's 0.4 requirement so that Cargo unifies the features.
 # See https://github.com/tursodatabase/turso/issues/10218.
 branches = { version = "0.4.6", default-features = false, features = ["std"] }
 deadpool-postgres = { version = "0.15.0", optional = true }
