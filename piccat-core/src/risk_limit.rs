@@ -16,11 +16,20 @@ pub struct RiskLimit {
 
 impl RiskLimit {
     /// Creates a risk limit.
-    pub const fn new(max_position_ratio: Decimal, min_cash_reserve_ratio: Decimal) -> Self {
-        Self {
+    pub fn new(
+        max_position_ratio: Decimal,
+        min_cash_reserve_ratio: Decimal,
+    ) -> Result<Self, RiskLimitError> {
+        if max_position_ratio < Decimal::ZERO || max_position_ratio > Decimal::ONE {
+            return Err(RiskLimitError::MaxPositionRatio(max_position_ratio));
+        } else if min_cash_reserve_ratio < Decimal::ZERO || min_cash_reserve_ratio > Decimal::ONE {
+            return Err(RiskLimitError::MinCashReserveRatio(min_cash_reserve_ratio));
+        }
+
+        Ok(Self {
             max_position_ratio,
             min_cash_reserve_ratio,
-        }
+        })
     }
 
     /// Validates a buy order against a portfolio in the currency of the order.
@@ -130,10 +139,52 @@ mod tests {
     }
 
     #[test]
+    fn accept_minimum_ratios() {
+        assert!(RiskLimit::new(Decimal::ZERO, Decimal::ZERO).is_ok());
+    }
+
+    #[test]
+    fn accept_maximum_ratios() {
+        assert!(RiskLimit::new(Decimal::ONE, Decimal::ONE).is_ok());
+    }
+
+    #[test]
+    fn reject_negative_max_position_ratio() {
+        assert_eq!(
+            RiskLimit::new(Decimal::new(-1, 1), Decimal::ZERO),
+            Err(RiskLimitError::MaxPositionRatio(Decimal::new(-1, 1))),
+        );
+    }
+
+    #[test]
+    fn reject_max_position_ratio_above_one() {
+        assert_eq!(
+            RiskLimit::new(Decimal::new(11, 1), Decimal::ZERO),
+            Err(RiskLimitError::MaxPositionRatio(Decimal::new(11, 1))),
+        );
+    }
+
+    #[test]
+    fn reject_negative_min_cash_reserve_ratio() {
+        assert_eq!(
+            RiskLimit::new(Decimal::ONE, Decimal::new(-1, 1)),
+            Err(RiskLimitError::MinCashReserveRatio(Decimal::new(-1, 1))),
+        );
+    }
+
+    #[test]
+    fn reject_min_cash_reserve_ratio_above_one() {
+        assert_eq!(
+            RiskLimit::new(Decimal::ONE, Decimal::new(11, 1)),
+            Err(RiskLimitError::MinCashReserveRatio(Decimal::new(11, 1))),
+        );
+    }
+
+    #[test]
     fn accept_order_within_limit() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::new(1, 1)),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::new(1, 1)).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(2, 0)),
                 &portfolio(Decimal::new(1000, 0), Default::default()),
                 &[(AAPL_ID, Decimal::new(100, 0))].into(),
@@ -146,7 +197,7 @@ mod tests {
     fn accept_order_at_limit() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::ONE, Decimal::ZERO),
+                RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(10, 0)),
                 &portfolio(Decimal::new(1000, 0), Default::default()),
                 &[(AAPL_ID, Decimal::new(100, 0))].into(),
@@ -159,7 +210,7 @@ mod tests {
     fn use_limit_price_without_market_price() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
                 &buy_order(
                     OrderType::Limit {
                         price: Decimal::new(100, 0)
@@ -180,7 +231,7 @@ mod tests {
     fn reject_unhealthy_portfolio() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::ONE, Decimal::ZERO),
+                RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::ONE),
                 &portfolio(Decimal::ZERO, Default::default()),
                 &[(AAPL_ID, Decimal::new(100, 0))].into(),
@@ -193,7 +244,7 @@ mod tests {
     fn reject_market_order_without_price() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::ONE, Decimal::ZERO),
+                RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::ONE),
                 &portfolio(Decimal::new(1000, 0), Default::default()),
                 &Default::default(),
@@ -206,7 +257,7 @@ mod tests {
     fn reject_position_size_exceeding_limit() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(6, 0)),
                 &portfolio(Decimal::new(1000, 0), Default::default()),
                 &[(AAPL_ID, Decimal::new(100, 0))].into(),
@@ -222,7 +273,7 @@ mod tests {
     fn include_existing_position_in_position_size() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(2, 0)),
                 &portfolio(
                     Decimal::new(500, 0),
@@ -245,7 +296,7 @@ mod tests {
     fn reject_insufficient_cash_reserve() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::ONE, Decimal::new(5, 1)),
+                RiskLimit::new(Decimal::ONE, Decimal::new(5, 1)).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(6, 0)),
                 &portfolio(Decimal::new(1000, 0), Default::default()),
                 &[(AAPL_ID, Decimal::new(100, 0))].into(),
@@ -261,7 +312,7 @@ mod tests {
     fn value_position_without_price_at_cost_basis() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(5, 0)),
                 &portfolio(
                     Decimal::new(500, 0),
@@ -281,7 +332,7 @@ mod tests {
     fn exclude_positions_in_other_currencies() {
         assert_eq!(
             validate(
-                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO),
+                RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
                 &buy_order(OrderType::Market, Decimal::new(6, 0)),
                 &portfolio(
                     Decimal::new(1000, 0),

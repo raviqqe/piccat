@@ -616,7 +616,7 @@ mod tests {
     }
 
     fn default_config() -> TraderConfig {
-        test_config(3, RiskLimit::new(Decimal::ONE, Decimal::ZERO))
+        test_config(3, RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap())
     }
 
     fn create_trader(
@@ -1106,7 +1106,7 @@ mod tests {
             let mut trader = create_trader(
                 stub,
                 StubAlgorithm::new(target(Decimal::ZERO)),
-                test_config(3, RiskLimit::new(Decimal::ZERO, Decimal::ONE)),
+                test_config(3, RiskLimit::new(Decimal::ZERO, Decimal::ONE).unwrap()),
             );
 
             trader.trade().await.unwrap();
@@ -1122,7 +1122,10 @@ mod tests {
             let mut trader = create_trader(
                 stub,
                 StubAlgorithm::new(target(Decimal::new(60, 0))),
-                test_config(3, RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO)),
+                test_config(
+                    3,
+                    RiskLimit::new(Decimal::new(5, 1), Decimal::ZERO).unwrap(),
+                ),
             );
 
             assert!(matches!(
@@ -1150,7 +1153,10 @@ mod tests {
             let mut trader = create_trader(
                 stub,
                 StubAlgorithm::new(target(Decimal::new(60, 0))),
-                test_config(3, RiskLimit::new(Decimal::new(35, 2), Decimal::ZERO)),
+                test_config(
+                    3,
+                    RiskLimit::new(Decimal::new(35, 2), Decimal::ZERO).unwrap(),
+                ),
             );
 
             assert!(matches!(
@@ -1670,7 +1676,7 @@ mod tests {
         let mut trader = create_trader(
             stub,
             Arc::new(static_algorithm("moving_average_crossover").unwrap()),
-            test_config(30, RiskLimit::new(Decimal::ONE, Decimal::ZERO)),
+            test_config(30, RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap()),
         );
 
         trader.trade().await.unwrap();

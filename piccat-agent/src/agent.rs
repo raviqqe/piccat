@@ -178,7 +178,7 @@ mod tests {
     fn default_executor_config() -> ToolExecutorConfig {
         test_executor_config(
             [Currency::Usd].into(),
-            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)),
+            RiskLimit::new(Decimal::new(5, 2), Decimal::new(5, 2)).unwrap(),
         )
     }
 
@@ -391,7 +391,7 @@ mod tests {
             ),
             test_executor_config(
                 [Currency::Usd].into(),
-                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)),
+                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)).unwrap(),
             ),
         )
         .await;
@@ -436,7 +436,7 @@ mod tests {
             )),
             test_executor_config(
                 [Currency::Usd].into(),
-                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)),
+                RiskLimit::new(Decimal::new(10, 2), Decimal::new(5, 2)).unwrap(),
             ),
         )
         .await;
@@ -549,7 +549,7 @@ mod tests {
             ),
             test_executor_config(
                 [Currency::Usd].into(),
-                RiskLimit::new(Decimal::new(50, 2), Decimal::new(50, 2)),
+                RiskLimit::new(Decimal::new(50, 2), Decimal::new(50, 2)).unwrap(),
             ),
         )
         .await;

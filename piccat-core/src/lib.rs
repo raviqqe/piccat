@@ -22,7 +22,6 @@ mod order_side;
 mod order_type;
 mod portfolio;
 mod position;
-mod ratio;
 mod risk_limit;
 mod secret_store;
 pub mod store;
@@ -56,7 +55,6 @@ pub use self::{
     order_type::OrderType,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
-    ratio::parse_ratio,
     risk_limit::{RiskLimit, RiskLimitError},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
     store::StoreError,
