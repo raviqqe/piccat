@@ -36,7 +36,7 @@ ibapi = "6.1.0"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 opentelemetry = "0.33.0"
 pdf-extract = "0.12.0"
-piccat-core = { path = "../piccat-core", version = "0.2.4" }
+piccat-core = { path = "../piccat-core", version = "0.2.5" }
 prost = "0.14.4"
 prost-types = "0.14.4"
 refinery = { version = "0.10.0", default-features = false, features = ["int8-versions"], optional = true }
