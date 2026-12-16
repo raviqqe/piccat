@@ -35,6 +35,7 @@ impl BarBuilder {
         if self.last_time.is_some_and(|last| time < last) {
             return Err(BarBuilderError::OutOfOrder(time));
         } else if self.interval.is_zero() || self.interval.as_nanos() > i64::MAX as u128 {
+            // TODO Move this check to the constructor.
             return Err(BarBuilderError::Interval(self.interval));
         }
 
