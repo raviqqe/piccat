@@ -69,7 +69,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -4350,9 +4349,9 @@ dependencies = [
 
 [[package]]
 name = "scc"
-version = "3.9.4"
+version = "3.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7915b2ae216f8900eb3f74030f1806d48bbcbf24041534694b15e7c65accbe"
+checksum = "87b0f43e66c06c5d0ee152d0e7aac00dbfb925827042d22ef3cea7d9b08be208"
 dependencies = [
  "saa",
  "sdd",
@@ -5091,7 +5090,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
