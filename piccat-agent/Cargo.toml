@@ -9,6 +9,9 @@ license.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[package.metadata.docs.rs]
+features = ["aws", "claude", "otel", "postgres"]
+
 [features]
 default = []
 aws = [
