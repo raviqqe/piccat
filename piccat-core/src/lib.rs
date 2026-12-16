@@ -18,8 +18,6 @@ mod news_article;
 mod order;
 mod order_analysis;
 mod order_fulfillment;
-mod order_side;
-mod order_type;
 mod portfolio;
 mod position;
 mod ratio;
@@ -29,7 +27,6 @@ pub mod store;
 mod tick;
 mod tick_set;
 mod tick_type;
-mod time_in_force;
 mod timer;
 mod utility;
 
@@ -49,11 +46,9 @@ pub use self::{
         MarketDepthUpdate,
     },
     news_article::NewsArticle,
-    order::{Order, OrderValue},
+    order::{Order, OrderSide, OrderType, OrderValue, TimeInForce, TimeInForceError},
     order_analysis::OrderAnalysis,
     order_fulfillment::OrderFulfillment,
-    order_side::OrderSide,
-    order_type::OrderType,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
     ratio::parse_ratio,
@@ -63,7 +58,6 @@ pub use self::{
     tick::Tick,
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},
-    time_in_force::{TimeInForce, TimeInForceError},
     timer::{ClockTimer, Timer},
     utility::initialize_tracing,
 };
