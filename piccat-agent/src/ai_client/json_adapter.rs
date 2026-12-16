@@ -205,7 +205,7 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
 mod tests {
     use super::*;
     use crate::{
-        JsonToolInput,
+        JsonToolInput, MemoryKey,
         tool::{
             BarListInput, ContractResolutionInput, ContractSearchInput, LatestBarInput,
             MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
@@ -853,6 +853,18 @@ mod tests {
             )))
             .unwrap(),
             r#"{"Err":{"Execution":"creation failed"}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_memory_key_list_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::MemoryKeyListQuery(Ok(vec![MemoryKey::new(
+                "earnings_run".into(),
+                "2025-01-15T16:00:00Z".parse().unwrap(),
+            )])))
+            .unwrap(),
+            r#"{"Ok":[{"key":"earnings_run","created_at":"2025-01-15T16:00:00Z"}]}"#,
         );
     }
 
