@@ -95,7 +95,7 @@ impl Broker {
     }
 
     /// Returns contracts by IDs.
-    pub async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, BrokerError> {
+    pub async fn contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, BrokerError> {
         Ok(self.contract_store.list(ids).await?)
     }
 

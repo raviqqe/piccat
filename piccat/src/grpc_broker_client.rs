@@ -96,7 +96,7 @@ impl BrokerClient for GrpcBrokerClient {
             .try_into()?)
     }
 
-    async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
+    async fn contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .client
             .clone()
@@ -628,7 +628,7 @@ mod tests {
             assert_eq!(
                 connect_default()
                     .await
-                    .list_contracts(&[ContractId::new(1)])
+                    .contracts(&[ContractId::new(1)])
                     .await
                     .unwrap()
                     .len(),

@@ -116,7 +116,7 @@ impl Reporter {
 
         let contracts = self
             .broker
-            .list_contracts(&contract_ids)
+            .contracts(&contract_ids)
             .await?
             .into_iter()
             .map(|contract| (contract.id(), contract))

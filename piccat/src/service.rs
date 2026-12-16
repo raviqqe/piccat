@@ -88,7 +88,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::ListContractsResponse {
             contracts: self
                 .broker
-                .list_contracts(
+                .contracts(
                     &request
                         .into_inner()
                         .ids
