@@ -71,7 +71,3 @@ pub use self::secret_store::AwsSecretStore;
 pub use self::telemetry::initialize_opentelemetry;
 #[cfg(any(test, feature = "test"))]
 pub use self::timer::StubTimer;
-
-// A dependency of Turso needs its `std` feature to build on nightly Rust, which docs.rs uses.
-// See https://github.com/tursodatabase/turso/issues/10218.
-use branches as _;
