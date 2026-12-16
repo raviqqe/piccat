@@ -24,7 +24,7 @@ use piccat_agent::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 #[cfg(feature = "postgres")]
 use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check, parse_ratio,
+    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check,
 };
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
@@ -108,20 +108,10 @@ struct Arguments {
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_MIN_CASH_RESERVE,
-        value_parser = parse_ratio,
-    )]
+    #[arg(long, env, default_value = DEFAULT_MIN_CASH_RESERVE)]
     min_cash_reserve: Decimal,
     /// A maximum position size as a ratio of total portfolio value in [0, 1].
-    #[arg(
-        long,
-        env,
-        default_value = DEFAULT_MAX_POSITION_SIZE,
-        value_parser = parse_ratio,
-    )]
+    #[arg(long, env, default_value = DEFAULT_MAX_POSITION_SIZE)]
     max_position_size: Decimal,
     /// A portfolio monitoring interval.
     #[arg(long, env, default_value = DEFAULT_PORTFOLIO_MONITOR_INTERVAL)]
@@ -197,6 +187,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
+    let risk_limit = RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve)?;
+
     let secret_store = cfg_select! {
         feature = "aws" => { piccat_core::AwsSecretStore::try_new().await? }
         _ => { piccat_core::EnvironmentSecretStore::new() }
@@ -336,7 +328,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             ToolExecutorConfig::new(
                 currencies.clone(),
                 arguments.min_rationale_length,
-                RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve),
+                risk_limit,
                 name.clone(),
                 role.chat_groups()
                     .iter()
