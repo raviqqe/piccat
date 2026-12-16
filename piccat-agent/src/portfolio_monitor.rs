@@ -112,11 +112,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
     fn msft_contract() -> Contract {
-        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]

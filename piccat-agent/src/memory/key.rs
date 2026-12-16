@@ -12,8 +12,8 @@ pub struct MemoryKey {
 }
 
 impl MemoryKey {
-    /// Restores a memory key.
-    pub const fn restore(key: String, time: Timestamp) -> Self {
+    /// Creates a memory key.
+    pub const fn new(key: String, time: Timestamp) -> Self {
         Self { key, time }
     }
 

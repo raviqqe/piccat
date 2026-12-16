@@ -151,7 +151,7 @@ impl TryFrom<Row> for Memory {
     type Error = StoreError;
 
     fn try_from(row: Row) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
+        Ok(Self::new(
             text_column(&row, 0)?,
             text_column(&row, 1)?,
             parse_timestamp(&text_column(&row, 2)?)?,
@@ -163,7 +163,7 @@ impl TryFrom<Row> for MemoryKey {
     type Error = StoreError;
 
     fn try_from(row: Row) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
+        Ok(Self::new(
             text_column(&row, 0)?,
             parse_timestamp(&text_column(&row, 1)?)?,
         ))

@@ -1,6 +1,6 @@
 ---
 source: piccat-agent/src/reporter.rs
-expression: "build_report(fixed_now(), INTERVAL, false,\n&Portfolio::new([(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\nDefault::default(),), &contracts(),\n&[(Currency::Usd, Decimal::new(100_000_00, 2))].into(), &[],\n&BTreeMap::from([(\"alpha\".into(),\nvec![Memory::restore(\"earnings_run\".into(), \"fade by day three\".into(),\n\"2026-05-15T09:30:00Z\".parse().unwrap(),),\nMemory::restore(\"macro_outlook\".into(),\n\"- watch FOMC minutes\\n- copper rolling over\".into(),\n\"2026-05-14T18:00:00Z\".parse().unwrap(),),],),\n(\"beta\".into(),\nvec![Memory::restore(\"earnings_run\".into(), \"rotates into staples\".into(),\n\"2026-05-15T08:00:00Z\".parse().unwrap(),)],),]), &BTreeMap::new(),).unwrap()"
+expression: "build_report(fixed_now(), INTERVAL, false,\n&Portfolio::new([(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\nDefault::default(),), &contracts(),\n&[(Currency::Usd, Decimal::new(100_000_00, 2))].into(), &[],\n&BTreeMap::from([(\"alpha\".into(),\nvec![Memory::new(\"earnings_run\".into(), \"fade by day three\".into(),\n\"2026-05-15T09:30:00Z\".parse().unwrap(),),\nMemory::new(\"macro_outlook\".into(),\n\"- watch FOMC minutes\\n- copper rolling over\".into(),\n\"2026-05-14T18:00:00Z\".parse().unwrap(),),],),\n(\"beta\".into(),\nvec![Memory::new(\"earnings_run\".into(), \"rotates into staples\".into(),\n\"2026-05-15T08:00:00Z\".parse().unwrap(),)],),]), &BTreeMap::new(),).unwrap()"
 ---
 # Piccat Agent report
 

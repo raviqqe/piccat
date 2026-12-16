@@ -272,7 +272,7 @@ impl TradeStore for TursoTradeStore {
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
-        let order = Order::restore(
+        let order = Order::new(
             Uuid::now_v7(),
             order_value.contract_id(),
             order_value.side(),
@@ -325,7 +325,7 @@ impl TradeStore for TursoTradeStore {
 }
 
 fn order_from_row(row: &Row) -> Result<Order, StoreError> {
-    Ok(Order::restore(
+    Ok(Order::new(
         text_column(row, 0)?
             .parse()
             .map_err(|error| StoreError::new(format!("invalid order id: {error}")))?,

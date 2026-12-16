@@ -255,7 +255,7 @@ mod tests {
     use turso::Database;
 
     fn sample_contract() -> Contract {
-        Contract::restore(
+        Contract::new(
             ContractId::new(1),
             "AAPL".into(),
             Currency::Usd,

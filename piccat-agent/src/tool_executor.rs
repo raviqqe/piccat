@@ -754,11 +754,11 @@ mod tests {
     const JPY_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
     fn jpy_contract() -> Contract {
-        Contract::restore(JPY_ID, "1329".into(), Currency::Jpy, "SMART".into())
+        Contract::new(JPY_ID, "1329".into(), Currency::Jpy, "SMART".into())
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -783,7 +783,7 @@ mod tests {
     }
 
     fn canned_order(side: OrderSide, order_type: OrderType, quantity: Decimal) -> Order {
-        Order::restore(
+        Order::new(
             Uuid::nil(),
             AAPL_ID,
             side,
@@ -811,7 +811,7 @@ mod tests {
 
     #[expect(clippy::inconsistent_digit_grouping)]
     fn canned_jpy_order() -> Order {
-        Order::restore(
+        Order::new(
             Uuid::nil(),
             JPY_ID,
             OrderSide::Buy,
@@ -1030,7 +1030,7 @@ mod tests {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![
                 aapl_contract(),
-                Contract::restore(
+                Contract::new(
                     ContractId::new(3),
                     "MSFT".into(),
                     Currency::Usd,
@@ -1559,7 +1559,7 @@ mod tests {
     async fn skip_pending_order_in_result_list() {
         let completed_id = Uuid::from_u128(1);
         #[expect(clippy::inconsistent_digit_grouping)]
-        let completed = Order::restore(
+        let completed = Order::new(
             completed_id,
             AAPL_ID,
             OrderSide::Buy,
@@ -1645,7 +1645,7 @@ mod tests {
         let canned_id = canned.id();
         let contracts = (0..2 * MAX_CONCURRENT_QUERIES as u32)
             .map(|index| {
-                Contract::restore(
+                Contract::new(
                     ContractId::new(index + 100),
                     format!("SYM{index}"),
                     Currency::Usd,

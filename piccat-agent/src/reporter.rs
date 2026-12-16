@@ -533,11 +533,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
     fn msft_contract() -> Contract {
-        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -554,7 +554,7 @@ mod tests {
     }
 
     fn msft_order(side: OrderSide) -> Order {
-        Order::restore(
+        Order::new(
             uuid::Uuid::nil(),
             MSFT_ID,
             side,
@@ -927,7 +927,7 @@ mod tests {
         }
 
         fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
-            Contract::restore(id, symbol.into(), currency, exchange.into())
+            Contract::new(id, symbol.into(), currency, exchange.into())
         }
 
         fn contracts() -> HashMap<ContractId, Contract> {
@@ -948,7 +948,7 @@ mod tests {
             r#type: OrderType,
             quantity: Decimal,
         ) -> Order {
-            Order::restore(
+            Order::new(
                 fixed_uuid(uuid),
                 contract_id,
                 side,
@@ -1173,12 +1173,12 @@ mod tests {
                         (
                             "alpha".into(),
                             vec![
-                                Memory::restore(
+                                Memory::new(
                                     "earnings_run".into(),
                                     "fade by day three".into(),
                                     "2026-05-15T09:30:00Z".parse().unwrap(),
                                 ),
-                                Memory::restore(
+                                Memory::new(
                                     "macro_outlook".into(),
                                     "- watch FOMC minutes\n- copper rolling over".into(),
                                     "2026-05-14T18:00:00Z".parse().unwrap(),
@@ -1187,7 +1187,7 @@ mod tests {
                         ),
                         (
                             "beta".into(),
-                            vec![Memory::restore(
+                            vec![Memory::new(
                                 "earnings_run".into(),
                                 "rotates into staples".into(),
                                 "2026-05-15T08:00:00Z".parse().unwrap(),
@@ -1219,7 +1219,7 @@ mod tests {
                     &BTreeMap::from([
                         (
                             "analysts".into(),
-                            vec![ChatMessage::restore(
+                            vec![ChatMessage::new(
                                 fixed_uuid(0x0000_0000_0000_0010),
                                 "analyst_gamma".into(),
                                 "hello world".into(),
@@ -1229,13 +1229,13 @@ mod tests {
                         (
                             "traders".into(),
                             vec![
-                                ChatMessage::restore(
+                                ChatMessage::new(
                                     fixed_uuid(0x0000_0000_0000_0020),
                                     "trader_alpha".into(),
                                     "scaling into AAPL on the dip".into(),
                                     "2026-05-15T09:30:00Z".parse().unwrap(),
                                 ),
-                                ChatMessage::restore(
+                                ChatMessage::new(
                                     fixed_uuid(0x0000_0000_0000_0021),
                                     "trader_beta".into(),
                                     "- trimming MSFT\n- watching FOMC minutes".into(),

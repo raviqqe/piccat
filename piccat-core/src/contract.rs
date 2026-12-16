@@ -17,13 +17,8 @@ pub struct Contract {
 }
 
 impl Contract {
-    /// Restores a contract.
-    pub const fn restore(
-        id: ContractId,
-        symbol: String,
-        currency: Currency,
-        exchange: String,
-    ) -> Self {
+    /// Creates a contract.
+    pub const fn new(id: ContractId, symbol: String, currency: Currency, exchange: String) -> Self {
         Self {
             id,
             symbol,
@@ -58,9 +53,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn restore() {
+    fn create() {
         let id = ContractId::new(42);
-        let contract = Contract::restore(id, "AAPL".into(), Currency::Usd, "SMART".into());
+        let contract = Contract::new(id, "AAPL".into(), Currency::Usd, "SMART".into());
 
         assert_eq!(contract.id(), id);
         assert_eq!(contract.symbol(), "AAPL");
@@ -69,7 +64,7 @@ mod tests {
 
     #[test]
     fn round_trip_json() {
-        let contract = Contract::restore(
+        let contract = Contract::new(
             ContractId::new(1),
             "MSFT".into(),
             Currency::Usd,

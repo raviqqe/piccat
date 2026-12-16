@@ -38,7 +38,7 @@ impl ContractStore for PostgresContractStore {
             )
             .await?;
 
-        Ok(Contract::restore(
+        Ok(Contract::new(
             ContractId::new(row.try_get::<_, i32>("id")? as u32),
             value.symbol().into(),
             value.currency(),
@@ -60,7 +60,7 @@ impl ContractStore for PostgresContractStore {
             .await?
             .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
 
-        Ok(Contract::restore(
+        Ok(Contract::new(
             ContractId::new(row.try_get::<_, i32>("id")? as u32),
             row.try_get::<_, String>("symbol")?,
             row.try_get::<_, String>("currency")?.parse()?,
@@ -84,7 +84,7 @@ impl ContractStore for PostgresContractStore {
             .await?
             .iter()
             .map(|row| {
-                Ok(Contract::restore(
+                Ok(Contract::new(
                     ContractId::new(row.try_get::<_, i32>("id")? as u32),
                     row.try_get::<_, String>("symbol")?,
                     row.try_get::<_, String>("currency")?.parse()?,
@@ -113,7 +113,7 @@ impl ContractStore for PostgresContractStore {
             )
             .await?
             .map(|row| {
-                Ok(Contract::restore(
+                Ok(Contract::new(
                     ContractId::new(row.try_get::<_, i32>("id")? as u32),
                     row.try_get::<_, String>("symbol")?,
                     row.try_get::<_, String>("currency")?.parse()?,

@@ -87,7 +87,7 @@ impl MemoryStore for PostgresMemoryStore {
             .await?
             .into_iter()
             .map(|row| {
-                Ok(Memory::restore(
+                Ok(Memory::new(
                     row.try_get("key")?,
                     row.try_get("value")?,
                     row.try_get("created_at")?,
@@ -115,7 +115,7 @@ impl MemoryStore for PostgresMemoryStore {
             .await?
             .into_iter()
             .map(|row| {
-                Ok(MemoryKey::restore(
+                Ok(MemoryKey::new(
                     row.try_get("key")?,
                     row.try_get("created_at")?,
                 ))
@@ -141,7 +141,7 @@ impl MemoryStore for PostgresMemoryStore {
             )
             .await?
             .map(|row| {
-                Ok(Memory::restore(
+                Ok(Memory::new(
                     row.try_get("key")?,
                     row.try_get("value")?,
                     row.try_get("created_at")?,

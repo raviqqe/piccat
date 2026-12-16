@@ -897,7 +897,7 @@ mod tests {
     fn serialize_chat_message_list_query_success() {
         assert_eq!(
             serialize_output(&ToolOutput::ChatMessageListQuery(Ok(vec![
-                crate::ChatMessage::restore(
+                crate::ChatMessage::new(
                     uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
                     "trader_a".into(),
                     "hello".into(),
@@ -924,7 +924,7 @@ mod tests {
     fn serialize_chat_message_send_command_success() {
         assert_eq!(
             serialize_output(&ToolOutput::ChatMessageSendCommand(Ok(Box::new(
-                crate::ChatMessage::restore(
+                crate::ChatMessage::new(
                     uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
                     "trader_a".into(),
                     "hello".into(),

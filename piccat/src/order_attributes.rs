@@ -20,14 +20,14 @@ mod tests {
 
     #[test]
     fn describe_order() {
-        let contract = Contract::restore(
+        let contract = Contract::new(
             ContractId::new(1),
             "AAPL".into(),
             Currency::Usd,
             "SMART".into(),
         );
         let account = Uuid::from_u128(7);
-        let order = Order::restore(
+        let order = Order::new(
             Uuid::nil(),
             ContractId::new(1),
             OrderSide::Buy,

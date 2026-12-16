@@ -91,7 +91,7 @@ impl ChatStore for PostgresChatStore {
             return Err(StoreError::new(format!("chat group {group_id} not found")));
         }
 
-        Ok(ChatMessage::restore(
+        Ok(ChatMessage::new(
             group_id,
             sender.to_owned(),
             content.to_owned(),
@@ -122,7 +122,7 @@ impl ChatStore for PostgresChatStore {
             .await?
             .into_iter()
             .map(|row| {
-                Ok(ChatMessage::restore(
+                Ok(ChatMessage::new(
                     row.try_get("group_id")?,
                     row.try_get("sender")?,
                     row.try_get("content")?,
@@ -160,7 +160,7 @@ impl ChatStore for PostgresChatStore {
             .await?
             .into_iter()
             .map(|row| {
-                Ok(ChatMessage::restore(
+                Ok(ChatMessage::new(
                     row.try_get("group_id")?,
                     row.try_get("sender")?,
                     row.try_get("content")?,
