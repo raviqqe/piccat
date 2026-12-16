@@ -1,9 +1,17 @@
 //! A trade order.
 
+mod side;
+mod time_in_force;
+mod r#type;
 mod value;
 
-pub use self::value::OrderValue;
-use crate::{ContractId, OrderSide, OrderType, TimeInForce};
+pub use self::{
+    side::OrderSide,
+    time_in_force::{TimeInForce, TimeInForceError},
+    r#type::OrderType,
+    value::OrderValue,
+};
+use crate::ContractId;
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};

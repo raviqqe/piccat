@@ -1,8 +1,8 @@
 //! A store error.
 
 use crate::{
-    broker_kind::BrokerKindError, currency::CurrencyError, tick_type::TickTypeError,
-    time_in_force::TimeInForceError,
+    broker_kind::BrokerKindError, currency::CurrencyError, order::TimeInForceError,
+    tick_type::TickTypeError,
 };
 use core::{fmt::Display, num::TryFromIntError};
 use thiserror::Error;
