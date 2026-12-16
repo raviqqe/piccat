@@ -1,4 +1,4 @@
-//! The agent for Piccat.
+//! The trading agent.
 
 extern crate alloc;
 
@@ -63,7 +63,7 @@ const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "piccat-agent";
 
 #[derive(clap::Parser)]
-#[command(about = "The asset management agent", version)]
+#[command(about, version)]
 struct Arguments {
     /// The OpenAI model to use.
     #[cfg(not(feature = "claude"))]

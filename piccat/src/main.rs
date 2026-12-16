@@ -1,4 +1,4 @@
-//! Piccat.
+//! The broker.
 
 extern crate alloc;
 
@@ -51,7 +51,7 @@ cfg_select! {
 }
 
 #[derive(clap::Parser)]
-#[command(about = "Piccat, the broker", version)]
+#[command(about, version)]
 struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]

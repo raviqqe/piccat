@@ -2,7 +2,7 @@
 name = "piccat-droid"
 version.workspace = true
 edition.workspace = true
-description = "The droid for Piccat"
+description = "The algorithmic trader"
 readme = "README.md"
 repository.workspace = true
 license.workspace = true

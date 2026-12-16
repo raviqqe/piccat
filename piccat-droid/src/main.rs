@@ -1,4 +1,4 @@
-//! The droid for Piccat.
+//! The algorithmic trader.
 
 extern crate alloc;
 
@@ -25,7 +25,7 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const SCOPE_NAME: &str = "piccat-droid";
 
 #[derive(clap::Parser)]
-#[command(about = "The algorithmic trading service", version)]
+#[command(about, version)]
 struct Arguments {
     #[command(flatten)]
     piccat: GrpcBrokerClientArguments,

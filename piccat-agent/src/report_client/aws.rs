@@ -120,7 +120,7 @@ mod tests {
     #[tokio::test]
     async fn create_client() {
         AwsReportClient::try_new(
-            "Piccat agent".into(),
+            "Piccat Agent".into(),
             "ops@example.com".into(),
             "alice@example.com".into(),
         )
