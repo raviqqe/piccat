@@ -637,7 +637,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn find_contracts() {
+        async fn search_contracts() {
             assert_eq!(
                 connect_default()
                     .await

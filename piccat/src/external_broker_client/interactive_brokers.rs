@@ -364,7 +364,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError> {
-        debug!(symbol, %currency, exchange, "listing contracts");
+        debug!(symbol, %currency, exchange, "finding contracts");
 
         let mut builder = Contract::stock(symbol).in_currency(currency.to_string());
 
