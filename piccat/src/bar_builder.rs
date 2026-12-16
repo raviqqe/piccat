@@ -34,9 +34,8 @@ impl BarBuilder {
     ) -> Result<Vec<Bar>, BarBuilderError> {
         if self.last_time.is_some_and(|last| time < last) {
             return Err(BarBuilderError::OutOfOrder(time));
-        }
-
-        if self.interval.is_zero() || self.interval.as_nanos() > i64::MAX as u128 {
+        } else if self.interval.is_zero() || self.interval.as_nanos() > i64::MAX as u128 {
+            // TODO Move this check to the constructor.
             return Err(BarBuilderError::Interval(self.interval));
         }
 
