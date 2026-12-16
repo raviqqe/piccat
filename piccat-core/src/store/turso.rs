@@ -1,4 +1,4 @@
-//! Turso database helpers.
+//! Turso utilities.
 
 use super::StoreError;
 use jiff::{Timestamp, civil::DateTime, tz::Offset};
