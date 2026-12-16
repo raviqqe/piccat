@@ -17,7 +17,7 @@ impl TryFrom<proto::Contract> for Contract {
     type Error = DecodeError;
 
     fn try_from(message: proto::Contract) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
+        Ok(Self::new(
             message.id.ok_or(DecodeError::MissingField("id"))?.into(),
             message.symbol,
             decode_currency(message.currency)?,
@@ -32,7 +32,7 @@ mod tests {
     use piccat_core::{ContractId, Currency};
 
     fn sample() -> Contract {
-        Contract::restore(
+        Contract::new(
             ContractId::new(42),
             "AAPL".into(),
             Currency::Usd,

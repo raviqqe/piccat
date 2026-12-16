@@ -16,8 +16,8 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// Restores a memory.
-    pub const fn restore(key: String, value: String, created_at: Timestamp) -> Self {
+    /// Creates a memory.
+    pub const fn new(key: String, value: String, created_at: Timestamp) -> Self {
         Self {
             key,
             value,

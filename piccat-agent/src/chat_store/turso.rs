@@ -94,7 +94,7 @@ impl ChatStore for TursoChatStore {
             return Err(StoreError::new(format!("chat group {group_id} not found")));
         }
 
-        Ok(ChatMessage::restore(
+        Ok(ChatMessage::new(
             group_id,
             sender.to_owned(),
             content.to_owned(),
@@ -166,7 +166,7 @@ impl TryFrom<Row> for ChatMessage {
     type Error = StoreError;
 
     fn try_from(row: Row) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
+        Ok(Self::new(
             parse_uuid(&text_column(&row, 0)?)?,
             text_column(&row, 1)?,
             text_column(&row, 2)?,

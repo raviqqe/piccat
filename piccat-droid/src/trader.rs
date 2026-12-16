@@ -527,11 +527,11 @@ mod tests {
     }
 
     fn aapl_contract() -> Contract {
-        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
     fn aapl_nasdaq_contract() -> Contract {
-        Contract::restore(
+        Contract::new(
             AAPL_NASDAQ_ID,
             "AAPL".into(),
             Currency::Usd,
@@ -540,11 +540,11 @@ mod tests {
     }
 
     fn aapl_ibis_contract() -> Contract {
-        Contract::restore(AAPL_IBIS_ID, "AAPL".into(), Currency::Eur, "IBIS".into())
+        Contract::new(AAPL_IBIS_ID, "AAPL".into(), Currency::Eur, "IBIS".into())
     }
 
     fn msft_contract() -> Contract {
-        Contract::restore(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
     }
 
     fn bars() -> Vec<Bar> {
@@ -566,7 +566,7 @@ mod tests {
     }
 
     fn order(side: OrderSide, quantity: Decimal) -> Order {
-        Order::restore(
+        Order::new(
             Uuid::now_v7(),
             AAPL_ID,
             side,

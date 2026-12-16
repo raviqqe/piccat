@@ -1211,7 +1211,7 @@ mod tests {
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
         fn sample_contract() -> piccat_core::Contract {
-            piccat_core::Contract::restore(
+            piccat_core::Contract::new(
                 ContractId::new(0),
                 "AAPL".into(),
                 Currency::Usd,

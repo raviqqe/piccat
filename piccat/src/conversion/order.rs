@@ -116,7 +116,7 @@ impl TryFrom<proto::Order> for Order {
     type Error = DecodeError;
 
     fn try_from(message: proto::Order) -> Result<Self, Self::Error> {
-        Ok(Self::restore(
+        Ok(Self::new(
             Uuid::try_from(message.id.ok_or(DecodeError::MissingField("id"))?)?,
             message
                 .contract_id
@@ -435,7 +435,7 @@ mod tests {
         use super::*;
 
         fn sample() -> Order {
-            Order::restore(
+            Order::new(
                 Uuid::now_v7(),
                 ContractId::new(1),
                 OrderSide::Buy,
@@ -453,7 +453,7 @@ mod tests {
             let id = Uuid::now_v7();
             let created_at = sample_time();
             let build = || {
-                Order::restore(
+                Order::new(
                     id,
                     ContractId::new(1),
                     OrderSide::Buy,
@@ -626,7 +626,7 @@ mod tests {
         use super::*;
 
         fn sample_order() -> Order {
-            Order::restore(
+            Order::new(
                 Uuid::from_u128(1),
                 ContractId::new(1),
                 OrderSide::Buy,

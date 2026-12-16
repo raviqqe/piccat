@@ -31,8 +31,8 @@ pub struct Order {
 }
 
 impl Order {
-    /// Restores an order from persistent storage.
-    pub const fn restore(
+    /// Creates an order.
+    pub const fn new(
         id: Uuid,
         contract_id: ContractId,
         side: OrderSide,
@@ -93,10 +93,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn restore() {
+    fn create() {
         let id = Uuid::now_v7();
         let created_at = Timestamp::now();
-        let order = Order::restore(
+        let order = Order::new(
             id,
             ContractId::new(0),
             OrderSide::Buy,
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn round_trip_json() {
-        let order = Order::restore(
+        let order = Order::new(
             Uuid::now_v7(),
             ContractId::new(1),
             OrderSide::Buy,

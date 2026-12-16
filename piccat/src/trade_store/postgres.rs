@@ -302,7 +302,7 @@ impl TradeStore for PostgresTradeStore {
             )
             .await?;
 
-        let order = Order::restore(
+        let order = Order::new(
             order_row.try_get("id")?,
             order_value.contract_id(),
             order_value.side(),
@@ -373,7 +373,7 @@ fn order_result_from_row(
 }
 
 fn decode_order(row: &Row) -> Result<Order, StoreError> {
-    Ok(Order::restore(
+    Ok(Order::new(
         row.try_get("id")?,
         ContractId::new(row.try_get::<_, i32>("contract_id")? as u32),
         if row.try_get::<_, bool>("buy")? {

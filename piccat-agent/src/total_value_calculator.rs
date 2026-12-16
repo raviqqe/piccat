@@ -67,11 +67,11 @@ mod tests {
     const TOYOTA_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::restore(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
     }
 
     fn toyota_contract() -> Contract {
-        Contract::restore(TOYOTA_ID, "7203".into(), Currency::Jpy, "TEST".into())
+        Contract::new(TOYOTA_ID, "7203".into(), Currency::Jpy, "TEST".into())
     }
 
     #[tokio::test]

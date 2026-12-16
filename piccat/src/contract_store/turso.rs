@@ -47,7 +47,7 @@ impl ContractStore for TursoContractStore {
 
         transaction.commit().await?;
 
-        Ok(Contract::restore(
+        Ok(Contract::new(
             ContractId::new(id as u32),
             value.symbol().into(),
             value.currency(),
@@ -130,7 +130,7 @@ impl ContractStore for TursoContractStore {
 }
 
 fn contract_from_row(row: &Row) -> Result<Contract, StoreError> {
-    Ok(Contract::restore(
+    Ok(Contract::new(
         ContractId::new(integer_column(row, 0)? as u32),
         text_column(row, 1)?,
         text_column(row, 2)?.parse()?,

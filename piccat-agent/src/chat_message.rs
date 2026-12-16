@@ -15,8 +15,8 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
-    /// Restores a chat message.
-    pub const fn restore(
+    /// Creates a chat message.
+    pub const fn new(
         group_id: Uuid,
         sender: String,
         content: String,
