@@ -93,7 +93,7 @@ If a program does not set any target position, Piccat Droid keeps a current posi
 After a run, Piccat Droid:
 
 1. Rejects negative or fractional target positions and any order for a fractional number of shares.
-2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with the Piccat Agent. Piccat Droid values a security at its latest closing price and the other positions at their cost bases.
+2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Piccat Agent. Piccat Droid values a security at its latest closing price and the other positions at their cost bases.
 3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
