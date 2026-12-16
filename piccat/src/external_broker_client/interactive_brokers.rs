@@ -472,6 +472,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         let contract = build_contract(contract);
         let client = &self.connection(self.primary_account)?.client;
 
+        // TODO Subscribe to tick-by-tick trades to receive every trade.
         Ok(Box::pin(Self::tick_stream(
             client
                 .market_data(&contract)
