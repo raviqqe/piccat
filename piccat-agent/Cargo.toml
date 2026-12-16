@@ -2,7 +2,7 @@
 name = "piccat-agent"
 version.workspace = true
 edition.workspace = true
-description = "The agent for Piccat"
+description = "The trading agent"
 readme = "README.md"
 repository.workspace = true
 license.workspace = true

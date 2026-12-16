@@ -1,4 +1,4 @@
-//! The agent for Piccat.
+//! The trading agent.
 
 extern crate alloc;
 

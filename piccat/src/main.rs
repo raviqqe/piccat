@@ -1,4 +1,4 @@
-//! Piccat.
+//! The broker.
 
 extern crate alloc;
 
