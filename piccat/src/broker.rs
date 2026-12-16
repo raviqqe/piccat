@@ -90,7 +90,7 @@ impl Broker {
     }
 
     /// Returns a contract by ID.
-    pub async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
+    pub async fn contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
         Ok(self.contract_store.get(contract_id).await?)
     }
 
@@ -1041,7 +1041,7 @@ mod tests {
         }
     }
 
-    mod get_contract {
+    mod contract {
         use super::*;
 
         #[tokio::test]
@@ -1049,7 +1049,7 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             assert_eq!(
-                broker.get_contract(sample_contract().id()).await.unwrap(),
+                broker.contract(sample_contract().id()).await.unwrap(),
                 sample_contract(),
             );
         }
@@ -1058,7 +1058,7 @@ mod tests {
         async fn fail_for_unknown_id() {
             let (broker, ..) = create_broker().await;
 
-            assert!(broker.get_contract(ContractId::new(999)).await.is_err());
+            assert!(broker.contract(ContractId::new(999)).await.is_err());
         }
     }
 

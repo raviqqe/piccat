@@ -193,7 +193,7 @@ impl BrokerClient for StubBrokerClient {
         Ok(self.paper)
     }
 
-    async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
+    async fn contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
         self.contracts
             .iter()
             .find(|contract| contract.id() == contract_id)

@@ -126,7 +126,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         ),
         Arc::new(ClockTimer::new()),
         broker
-            .get_contract(ContractId::new(arguments.contract_id))
+            .contract(ContractId::new(arguments.contract_id))
             .await?,
         TraderConfig::new(
             arguments.bar_interval,

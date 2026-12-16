@@ -19,8 +19,8 @@ pub trait BrokerClient {
     /// Returns whether an account is a paper account.
     async fn paper(&self) -> Result<bool, ClientError>;
 
-    /// Gets a contract.
-    async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError>;
+    /// Returns a contract.
+    async fn contract(&self, contract_id: ContractId) -> Result<Contract, ClientError>;
 
     /// Lists contracts.
     async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError>;

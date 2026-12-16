@@ -82,7 +82,7 @@ impl BrokerClient for GrpcBrokerClient {
             .paper)
     }
 
-    async fn get_contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
+    async fn contract(&self, contract_id: ContractId) -> Result<Contract, ClientError> {
         Ok(self
             .client
             .clone()
@@ -601,7 +601,7 @@ mod tests {
         async fn get_seeded_contract() {
             let contract = connect_default()
                 .await
-                .get_contract(ContractId::new(1))
+                .contract(ContractId::new(1))
                 .await
                 .unwrap();
 
@@ -613,7 +613,7 @@ mod tests {
         async fn surface_unknown_contract_as_status_error() {
             let ClientError::Status(status) = connect_default()
                 .await
-                .get_contract(ContractId::new(999))
+                .contract(ContractId::new(999))
                 .await
                 .unwrap_err()
             else {

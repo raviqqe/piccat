@@ -252,7 +252,7 @@ impl ToolExecutor {
     async fn contract(&self, input: &ContractResolutionInput) -> Result<Box<Contract>, ToolError> {
         info!(contract_id = %input.contract_id, "resolving contract");
 
-        Ok(self.broker.get_contract(input.contract_id).await?.into())
+        Ok(self.broker.contract(input.contract_id).await?.into())
     }
 
     async fn subscribe_market_data(
@@ -661,11 +661,7 @@ impl ToolExecutor {
             )));
         }
 
-        let currency = self
-            .broker
-            .get_contract(order.contract_id())
-            .await?
-            .currency();
+        let currency = self.broker.contract(order.contract_id()).await?.currency();
 
         if !self.config.currencies().contains(&currency) {
             return Err(ToolError::Execution(format!(
