@@ -16,6 +16,8 @@ pub struct Bar {
     close: Decimal,
     volume: u64,
     trade_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vwap: Option<Decimal>,
 }
 
 impl Bar {
@@ -40,6 +42,7 @@ impl Bar {
             close,
             volume,
             trade_count,
+            vwap: None,
         }
     }
 
@@ -82,6 +85,17 @@ impl Bar {
     pub const fn trade_count(&self) -> u32 {
         self.trade_count
     }
+
+    /// Returns a volume-weighted average price.
+    pub const fn vwap(&self) -> Option<Decimal> {
+        self.vwap
+    }
+
+    /// Sets a volume-weighted average price.
+    pub const fn with_vwap(mut self, value: Option<Decimal>) -> Self {
+        self.vwap = value;
+        self
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +131,15 @@ mod tests {
         assert_eq!(bar.close(), Decimal::new(15100, 2));
         assert_eq!(bar.volume(), 1_000_000);
         assert_eq!(bar.trade_count(), 5_000);
+        assert_eq!(bar.vwap(), None);
+    }
+
+    #[test]
+    fn set_vwap() {
+        assert_eq!(
+            sample_bar().with_vwap(Some(Decimal::new(15050, 2))).vwap(),
+            Some(Decimal::new(15050, 2)),
+        );
     }
 
     #[test]
@@ -126,6 +149,25 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Bar>(&serde_json::to_string(&bar).unwrap()).unwrap(),
             bar,
+        );
+    }
+
+    #[test]
+    fn round_trip_json_with_vwap() {
+        let bar = sample_bar().with_vwap(Some(Decimal::new(15050, 2)));
+
+        assert_eq!(
+            serde_json::from_str::<Bar>(&serde_json::to_string(&bar).unwrap()).unwrap(),
+            bar,
+        );
+    }
+
+    #[test]
+    fn skip_missing_vwap_in_json() {
+        assert!(
+            !serde_json::to_string(&sample_bar())
+                .unwrap()
+                .contains("vwap")
         );
     }
 }
