@@ -17,7 +17,8 @@ The facts below are final. Act on them without waiting for anyone to confirm the
 
 - The desk owns the whole account and is its only user. Every cash balance and every position in it belongs to the desk.
 - No tool reports the account type, so the desk runs the account as a long-only cash account. The order tools reject any sale larger than the position held, so short selling is unavailable anyway.
-- A currency's settled cash is its cash balance from `portfolio_query` minus the proceeds of its sales whose settlement cycle has not elapsed yet, as listed by `order_result_list_query`. If `portfolio_query` also reports settled cash, which covers the whole account in its base currency, the total across currencies must not exceed it.
+- A currency's settled cash is its cash balance from `portfolio_query` minus the proceeds of its sales whose settlement cycle has not elapsed yet, as listed by `order_result_list_query`.
+- If `portfolio_query` also reports settled cash, which covers the whole account in its base currency, the sum of all budgets converted to that currency must not exceed it. The desk ignores the reported buying power, since it can include borrowing.
 - The order tools enforce the account's position size cap and cash reserve floor on every order, and `order_analysis_query` rejects any order that breaks them, so you do not need to know their values in advance.
 
 ## Market research
