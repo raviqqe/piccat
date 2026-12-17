@@ -65,7 +65,7 @@ pub(crate) fn tools() -> [Tool; 31] {
                           close prices, volume, and trade count, ordered from oldest to newest. \
                           The volume-weighted average price of each bar covers only the trades \
                           counted in its volume, unlike the session-wide one from \
-                          market_data_query, and may be missing, such as when the volume is zero. \
+                          market_data_query, and equals the close price when the volume is zero. \
                           Intervals are aligned to UTC. A bar is recorded only once a trade in a \
                           later interval closes it, and intervals without trades are recorded as \
                           flat bars with zero volume at the previous close. Only bars opened since \
@@ -130,7 +130,7 @@ pub(crate) fn tools() -> [Tool; 31] {
             description: "Query the latest closed OHLCV bar of a single contract at an interval. \
                           The volume-weighted average price of the bar covers only the trades \
                           counted in its volume, unlike the session-wide one from \
-                          market_data_query, and may be missing, such as when the volume is zero. \
+                          market_data_query, and equals the close price when the volume is zero. \
                           Returns null if no bar has been closed since the contract was last \
                           subscribed to market data. The bar in progress is not included, so use \
                           market_data_query for the latest price.",
