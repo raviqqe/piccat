@@ -19,7 +19,7 @@ jobs:
       - uses: actions/configure-pages@v6.0.0
       - uses: $/.github/actions/setup
       - run: cargo clean --doc
-      - run: cargo +nightly-2026-11-16 doc --no-deps
+      - run: cargo +nightly-2026-11-16 doc --no-deps --features aws,claude,otel,postgres,valkey
       - run: rm target/doc/.lock
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
