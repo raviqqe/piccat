@@ -1,6 +1,6 @@
 //! A broker client for the Interactive Brokers TWS API.
 
-mod cash;
+mod account_summary;
 mod gap;
 mod market_depth;
 mod news;
@@ -8,7 +8,7 @@ mod notice;
 mod order_result;
 
 use self::{
-    cash::{account_value, cash_balance, subscribe_account_summary},
+    account_summary::{account_value, cash_balance, subscribe_account_summary},
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
