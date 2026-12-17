@@ -321,6 +321,8 @@ async fn create_postgres_stores(
     secret_store: &(dyn SecretStore + Send + Sync),
     timer: Arc<dyn Timer + Send + Sync>,
 ) -> Result<Stores, Box<dyn Error>> {
+    info!("connecting to PostgreSQL database");
+
     let pool = create_pool(
         {
             let mut config = arguments.postgres_url.parse::<Config>()?;
@@ -358,6 +360,8 @@ async fn create_turso_stores(
     path: &str,
     timer: Arc<dyn Timer + Send + Sync>,
 ) -> Result<Stores, Box<dyn Error>> {
+    info!(path, "opening Turso database");
+
     let database = turso::Builder::new_local(path)
         .experimental_custom_types(true)
         .build()
