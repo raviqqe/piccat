@@ -126,8 +126,8 @@ fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
         row.get::<_, Decimal>("close"),
         u64::try_from(row.get::<_, i64>("volume"))?,
         u32::try_from(row.get::<_, i32>("trade_count"))?,
-    )
-    .with_vwap(row.try_get("vwap")?))
+        row.get::<_, Decimal>("vwap"),
+    ))
 }
 
 #[cfg(all(test, feature = "postgres-test"))]

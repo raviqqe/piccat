@@ -8,9 +8,7 @@ use piccat_core::{
     Bar, ContractId,
     store::{
         StoreError,
-        turso::{
-            format_timestamp, integer_column, optional_text_column, parse_timestamp, text_column,
-        },
+        turso::{format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
 use turso::{Database, Row, Value};
@@ -47,7 +45,7 @@ impl BarStore for TursoBarStore {
                     bar.close().to_string(),
                     i64::try_from(bar.volume())?,
                     i64::from(bar.trade_count()),
-                    bar.vwap().map(|price| price.to_string()),
+                    bar.vwap().to_string(),
                 ),
             )
             .await?;
@@ -128,11 +126,7 @@ fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
         text_column(row, 4)?.parse()?,
         u64::try_from(integer_column(row, 5)?)?,
         u32::try_from(integer_column(row, 6)?)?,
-    )
-    .with_vwap(
-        optional_text_column(row, 7)?
-            .map(|price| price.parse())
-            .transpose()?,
+        text_column(row, 7)?.parse()?,
     ))
 }
 

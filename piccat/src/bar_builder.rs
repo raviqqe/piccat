@@ -73,12 +73,10 @@ impl BarBuilder {
                         partial.close,
                         partial.volume,
                         partial.trade_count,
-                    )
-                    .with_vwap(
                         partial
                             .turnover
                             .checked_div(partial.volume.into())
-                            .map(|price| price.round_dp(VWAP_SCALE)),
+                            .map_or(partial.close, |price| price.round_dp(VWAP_SCALE)),
                     );
                     let close = bar.close();
                     let mut next_time = bar.opened_at() + self.interval;
@@ -94,6 +92,7 @@ impl BarBuilder {
                             close,
                             0,
                             0,
+                            close,
                         ));
                         next_time += self.interval;
                     }
@@ -450,7 +449,7 @@ mod tests {
                 assert_eq!(bar.close(), price(100));
                 assert_eq!(bar.volume(), 0);
                 assert_eq!(bar.trade_count(), 0);
-                assert_eq!(bar.vwap(), None);
+                assert_eq!(bar.vwap(), price(100));
             }
         }
 
@@ -474,7 +473,7 @@ mod tests {
     mod vwap {
         use super::*;
 
-        fn calculate(trades: &[(Decimal, u64)]) -> Option<Decimal> {
+        fn calculate(trades: &[(Decimal, u64)]) -> Decimal {
             let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
 
             for &(price, size) in trades {
@@ -491,14 +490,14 @@ mod tests {
 
         #[test]
         fn average_single_trade() {
-            assert_eq!(calculate(&[(price(100), 10)]), Some(price(100)));
+            assert_eq!(calculate(&[(price(100), 10)]), price(100));
         }
 
         #[test]
         fn weight_trades_by_size() {
             assert_eq!(
                 calculate(&[(price(100), 1), (price(110), 3)]),
-                Some(Decimal::new(1075, 1)),
+                Decimal::new(1075, 1),
             );
         }
 
@@ -506,7 +505,7 @@ mod tests {
         fn round_repeating_quotient() {
             assert_eq!(
                 calculate(&[(price(100), 1), (price(101), 2)]),
-                Some(Decimal::new(10_066_666_667, 8)),
+                Decimal::new(10_066_666_667, 8),
             );
         }
 
@@ -526,13 +525,38 @@ mod tests {
                     .update(price(300), 1, time(2026, 5, 21, 14, 39, 0))
                     .unwrap()[0]
                     .vwap(),
-                Some(price(200)),
+                price(200),
             );
         }
 
         #[test]
-        fn return_none_for_zero_size_trades() {
-            assert_eq!(calculate(&[(price(100), 0), (price(110), 0)]), None);
+        fn use_close_price_for_zero_size_trades() {
+            assert_eq!(
+                calculate(&[(price(100), 0), (price(120), 0), (price(115), 0)]),
+                price(115),
+            );
+        }
+
+        #[test]
+        fn use_close_price_for_carry_forward_bar() {
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
+
+            builder
+                .update(price(100), 1, time(2026, 5, 21, 14, 37, 0))
+                .unwrap();
+            builder
+                .update(price(110), 1, time(2026, 5, 21, 14, 37, 30))
+                .unwrap();
+
+            assert_eq!(
+                builder
+                    .update(price(120), 1, time(2026, 5, 21, 14, 39, 0))
+                    .unwrap()
+                    .iter()
+                    .map(Bar::vwap)
+                    .collect::<Vec<_>>(),
+                [price(105), price(110)],
+            );
         }
     }
 }

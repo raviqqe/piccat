@@ -202,7 +202,7 @@ impl TryFrom<Bar> for proto::Bar {
             close: Some(bar.close().try_into()?),
             volume: bar.volume(),
             trade_count: bar.trade_count(),
-            vwap: encode_optional_decimal(bar.vwap())?,
+            vwap: Some(bar.vwap().try_into()?),
         })
     }
 }
@@ -239,8 +239,11 @@ impl TryFrom<proto::Bar> for Bar {
                 .try_into()?,
             message.volume,
             message.trade_count,
-        )
-        .with_vwap(decode_optional_decimal(message.vwap)?))
+            message
+                .vwap
+                .ok_or(DecodeError::MissingField("vwap"))?
+                .try_into()?,
+        ))
     }
 }
 
@@ -541,8 +544,8 @@ mod tests {
                 Decimal::new(15100, 2),
                 1_000_000,
                 5_000,
+                Decimal::new(15050, 2),
             )
-            .with_vwap(Some(Decimal::new(15050, 2)))
         }
 
         #[test]
@@ -550,16 +553,6 @@ mod tests {
             assert_eq!(
                 Bar::try_from(proto::Bar::try_from(sample()).unwrap()).unwrap(),
                 sample(),
-            );
-        }
-
-        #[test]
-        fn round_trip_without_vwap() {
-            let bar = sample().with_vwap(None);
-
-            assert_eq!(
-                Bar::try_from(proto::Bar::try_from(bar).unwrap()).unwrap(),
-                bar,
             );
         }
 
@@ -636,6 +629,18 @@ mod tests {
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("close"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_vwap() {
+            assert_eq!(
+                Bar::try_from(proto::Bar {
+                    vwap: None,
+                    ..proto::Bar::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("vwap"),
             );
         }
     }
