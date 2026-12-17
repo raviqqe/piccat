@@ -5,8 +5,7 @@ mod error;
 pub use self::error::OrderResultProcessorError;
 use crate::{
     contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, order_attributes::order_attributes,
-    trade_store::TradeStore,
+    external_order_store::ExternalOrderStore, telemetry::order_attributes, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use core::time::Duration;

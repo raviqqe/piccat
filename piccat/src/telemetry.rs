@@ -1,3 +1,5 @@
+//! Telemetry.
+
 use opentelemetry::KeyValue;
 use piccat_core::{Contract, Order};
 use uuid::Uuid;
