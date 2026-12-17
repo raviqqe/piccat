@@ -76,7 +76,6 @@ impl<S> Layer<S> for MetricsLayer {
 }
 
 /// A gRPC metrics service.
-#[derive(Clone)]
 pub struct MetricsService<S> {
     inner: S,
     metrics: Metrics,
