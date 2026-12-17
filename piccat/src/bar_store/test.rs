@@ -264,7 +264,8 @@ macro_rules! bar_store_tests {
                 Decimal::new(12400, 2),
                 987_654_321,
                 4_321,
-            );
+            )
+            .with_vwap(Some(Decimal::new(12_345_678_901, 8)));
             store.create(contract_id, &original).await.unwrap();
 
             let restored = store
