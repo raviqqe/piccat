@@ -274,6 +274,12 @@ macro_rules! bar_store_tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(restored, original);
+
+            let history = store
+                .history(contract_id, Duration::from_mins(5), time(0))
+                .await
+                .unwrap();
+            assert_eq!(history, [original]);
         }
 
         #[tokio::test]
