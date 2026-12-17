@@ -2,5 +2,5 @@
 
 ## Backward compatibility
 
-- Piccat is under active development. You do not need to care about backward compatibility.
-  - You can make any changes that you consider the best in the long term.
+- Piccat is under active development. You do not need to maintain backward compatibility.
+  - Prefer the best design in the long term even if it requires breaking changes.
