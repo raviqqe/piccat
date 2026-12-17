@@ -6,12 +6,12 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
-    AccountStore, BarCalculator, BarStore, BroadNewsSubscriber, Broker, ContractNewsProvider,
-    ContractStore, ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, NewsStore, OrderResultProcessor, PriceTickStore, SizeTickStore,
-    SubscriptionMonitor, SubscriptionStore, TradeStore, TursoAccountStore, TursoBarStore,
-    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
+    ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
+    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore, TursoAccountStore,
+    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
+    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
     run_turso_migrations,
 };
@@ -283,7 +283,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    let broad_news_subscriber = BroadNewsSubscriber::new(client, news_store);
+    let news_subscriber = NewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
 
@@ -307,7 +307,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = transient_job_processor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,
-        result = broad_news_subscriber.run() => result?,
+        result = news_subscriber.run() => result?,
         result = subscription_monitor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }

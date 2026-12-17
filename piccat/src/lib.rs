@@ -7,7 +7,6 @@ mod account_store;
 mod bar_builder;
 mod bar_calculator;
 mod bar_store;
-mod broad_news_subscriber;
 mod broker;
 mod broker_client;
 mod contract_news_provider;
@@ -18,7 +17,7 @@ pub mod grpc;
 mod market_data_provider;
 mod market_depth_provider;
 mod news_store;
-mod order_attributes;
+mod news_subscriber;
 mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -30,6 +29,7 @@ mod stub_broker_client;
 mod subscription;
 mod subscription_monitor;
 mod subscription_store;
+mod telemetry;
 #[cfg(test)]
 mod test;
 mod trade_store;
@@ -48,7 +48,6 @@ pub use self::{
     account_store::{AccountStore, TursoAccountStore},
     bar_calculator::BarCalculator,
     bar_store::{BarStore, TursoBarStore},
-    broad_news_subscriber::{BroadNewsSubscriber, BroadNewsSubscriptionError},
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},
     contract_news_provider::{ContractNewsError, ContractNewsProvider},
@@ -58,6 +57,7 @@ pub use self::{
     market_data_provider::{MarketDataError, MarketDataProvider},
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
     news_store::{NewsStore, TursoNewsStore},
+    news_subscriber::{NewsSubscriber, NewsSubscriptionError},
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::{PriceTickStore, TursoPriceTickStore},
     size_tick_store::{SizeTickStore, TursoSizeTickStore},

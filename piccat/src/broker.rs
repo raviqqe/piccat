@@ -5,8 +5,8 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, news_store::NewsStore,
-    order_attributes::order_attributes, trade_store::TradeStore,
+    external_order_store::ExternalOrderStore, news_store::NewsStore, telemetry::order_attributes,
+    trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
