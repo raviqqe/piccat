@@ -16,6 +16,7 @@ pub struct Bar {
     close: Decimal,
     volume: u64,
     trade_count: u32,
+    vwap: Decimal,
 }
 
 impl Bar {
@@ -30,6 +31,7 @@ impl Bar {
         close: Decimal,
         volume: u64,
         trade_count: u32,
+        vwap: Decimal,
     ) -> Self {
         Self {
             interval,
@@ -40,6 +42,7 @@ impl Bar {
             close,
             volume,
             trade_count,
+            vwap,
         }
     }
 
@@ -82,6 +85,11 @@ impl Bar {
     pub const fn trade_count(&self) -> u32 {
         self.trade_count
     }
+
+    /// Returns a volume-weighted average price.
+    pub const fn vwap(&self) -> Decimal {
+        self.vwap
+    }
 }
 
 #[cfg(test)]
@@ -102,6 +110,7 @@ mod tests {
             Decimal::new(15100, 2),
             1_000_000,
             5_000,
+            Decimal::new(15050, 2),
         )
     }
 
@@ -117,6 +126,7 @@ mod tests {
         assert_eq!(bar.close(), Decimal::new(15100, 2));
         assert_eq!(bar.volume(), 1_000_000);
         assert_eq!(bar.trade_count(), 5_000);
+        assert_eq!(bar.vwap(), Decimal::new(15050, 2));
     }
 
     #[test]

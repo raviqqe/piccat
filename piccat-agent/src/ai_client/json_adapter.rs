@@ -607,9 +607,10 @@ mod tests {
                 Decimal::new(15100, 2),
                 1_000,
                 10,
+                Decimal::new(15050, 2),
             ))))))
             .unwrap(),
-            r#"{"Ok":{"interval":{"secs":60,"nanos":0},"opened_at":"2026-05-21T14:37:00Z","open":"150.00","high":"152.00","low":"149.00","close":"151.00","volume":1000,"trade_count":10}}"#,
+            r#"{"Ok":{"interval":{"secs":60,"nanos":0},"opened_at":"2026-05-21T14:37:00Z","open":"150.00","high":"152.00","low":"149.00","close":"151.00","volume":1000,"trade_count":10,"vwap":"150.50"}}"#,
         );
     }
 

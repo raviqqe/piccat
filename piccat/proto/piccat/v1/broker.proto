@@ -27,7 +27,6 @@ service BrokerService {
   rpc GetLatestBar(GetLatestBarRequest) returns (GetLatestBarResponse);
   // TODO Return bars before subscriptions from historical data of brokers, adjusted for splits
   // and dividends, so that algorithms can warm up their indicators and be backtested.
-  // TODO Add volume-weighted average prices to bars.
   rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
   // TODO Stream bars so that clients do not poll the bar RPCs.
 

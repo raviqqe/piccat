@@ -20,6 +20,7 @@ macro_rules! bar_store_tests {
                 Decimal::new(close, 0),
                 1_000,
                 10,
+                Decimal::new(105, 0),
             )
         }
 
@@ -207,6 +208,7 @@ macro_rules! bar_store_tests {
                         Decimal::new(105, 0),
                         500,
                         5,
+                        Decimal::new(102, 0),
                     ),
                 )
                 .await
@@ -264,6 +266,7 @@ macro_rules! bar_store_tests {
                 Decimal::new(12400, 2),
                 987_654_321,
                 4_321,
+                Decimal::new(12_345_678_901, 8),
             );
             store.create(contract_id, &original).await.unwrap();
 
@@ -273,6 +276,12 @@ macro_rules! bar_store_tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(restored, original);
+
+            let history = store
+                .history(contract_id, Duration::from_mins(5), time(0))
+                .await
+                .unwrap();
+            assert_eq!(history, [original]);
         }
 
         #[tokio::test]
@@ -295,6 +304,7 @@ macro_rules! bar_store_tests {
                     Decimal::new(105, 0),
                     1_000,
                     10,
+                    Decimal::new(102, 0),
                 );
                 store.create(contract_id, &original).await.unwrap();
 
