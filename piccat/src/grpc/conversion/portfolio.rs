@@ -59,6 +59,14 @@ impl TryFrom<Portfolio> for proto::Portfolio {
                     })
                 })
                 .collect::<Result<_, EncodeError>>()?,
+            settled_cash: portfolio
+                .settled_cash()
+                .map(TryInto::try_into)
+                .transpose()?,
+            buying_power: portfolio
+                .buying_power()
+                .map(TryInto::try_into)
+                .transpose()?,
         })
     }
 }
@@ -97,14 +105,16 @@ impl TryFrom<proto::Portfolio> for Portfolio {
                     ))
                 })
                 .collect::<Result<_, DecodeError>>()?,
-        ))
+        )
+        .with_settled_cash(message.settled_cash.map(TryInto::try_into).transpose()?)
+        .with_buying_power(message.buying_power.map(TryInto::try_into).transpose()?))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::{ContractId, Currency};
+    use piccat_core::{ContractId, Currency, Money};
 
     mod position {
         use super::*;
@@ -167,6 +177,19 @@ mod tests {
         }
 
         #[test]
+        fn round_trip_with_settled_cash_and_buying_power() {
+            let portfolio = sample()
+                .with_settled_cash(Some(Money::new(Decimal::new(4_000_000, 2), Currency::Usd)))
+                .with_buying_power(Some(Money::new(Decimal::new(16_000_000, 2), Currency::Usd)));
+
+            assert_eq!(
+                Portfolio::try_from(proto::Portfolio::try_from(portfolio.clone()).unwrap())
+                    .unwrap(),
+                portfolio,
+            );
+        }
+
+        #[test]
         fn round_trip_empty() {
             assert_eq!(
                 Portfolio::try_from(
@@ -189,7 +212,7 @@ mod tests {
                         currency: proto::Currency::Usd as i32,
                         amount: None,
                     }],
-                    positions: vec![],
+                    ..Default::default()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("amount"),
@@ -200,7 +223,6 @@ mod tests {
         fn reject_missing_position_contract_id() {
             assert_eq!(
                 Portfolio::try_from(proto::Portfolio {
-                    cash: vec![],
                     positions: vec![proto::PortfolioPosition {
                         contract_id: None,
                         position: Some(
@@ -209,6 +231,7 @@ mod tests {
                                 .unwrap()
                         ),
                     }],
+                    ..Default::default()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("contract_id"),
@@ -219,14 +242,44 @@ mod tests {
         fn reject_missing_position_value() {
             assert_eq!(
                 Portfolio::try_from(proto::Portfolio {
-                    cash: vec![],
                     positions: vec![proto::PortfolioPosition {
                         contract_id: Some(proto::ContractId { value: 1 }),
                         position: None,
                     }],
+                    ..Default::default()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("position"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_settled_cash_amount() {
+            assert_eq!(
+                Portfolio::try_from(proto::Portfolio {
+                    settled_cash: Some(proto::Money {
+                        currency: proto::Currency::Usd as i32,
+                        amount: None,
+                    }),
+                    ..Default::default()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("amount"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_buying_power_amount() {
+            assert_eq!(
+                Portfolio::try_from(proto::Portfolio {
+                    buying_power: Some(proto::Money {
+                        currency: proto::Currency::Usd as i32,
+                        amount: None,
+                    }),
+                    ..Default::default()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("amount"),
             );
         }
     }

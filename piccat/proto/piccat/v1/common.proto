@@ -23,6 +23,11 @@ enum Currency {
   CURRENCY_USD = 4;
 }
 
+message Money {
+  Currency currency = 1;
+  Decimal amount = 2;
+}
+
 enum TickType {
   TICK_TYPE_UNSPECIFIED = 0;
   TICK_TYPE_ASK = 1;

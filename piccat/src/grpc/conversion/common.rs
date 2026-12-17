@@ -1,7 +1,7 @@
 use super::{DecodeError, EncodeError};
 use crate::grpc::proto;
 use jiff::{Timestamp, tz::Offset};
-use piccat_core::{ContractId, Currency, TickType};
+use piccat_core::{ContractId, Currency, Money, TickType};
 use prost_types::Timestamp as ProtoTimestamp;
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -101,6 +101,31 @@ impl TryFrom<proto::Currency> for Currency {
 /// Decodes a currency from a raw tag.
 pub fn decode_currency(tag: i32) -> Result<Currency, DecodeError> {
     proto::Currency::try_from(tag)?.try_into()
+}
+
+impl TryFrom<&Money> for proto::Money {
+    type Error = EncodeError;
+
+    fn try_from(money: &Money) -> Result<Self, Self::Error> {
+        Ok(Self {
+            currency: proto::Currency::from(money.currency()) as i32,
+            amount: Some(money.amount().try_into()?),
+        })
+    }
+}
+
+impl TryFrom<proto::Money> for Money {
+    type Error = DecodeError;
+
+    fn try_from(message: proto::Money) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            message
+                .amount
+                .ok_or(DecodeError::MissingField("amount"))?
+                .try_into()?,
+            decode_currency(message.currency)?,
+        ))
+    }
 }
 
 impl From<TickType> for proto::TickType {
@@ -456,6 +481,46 @@ mod tests {
             assert_eq!(
                 decode_currency(99).unwrap_err(),
                 DecodeError::UnknownEnum(99),
+            );
+        }
+    }
+
+    mod money {
+        use super::*;
+
+        fn sample() -> Money {
+            Money::new(Decimal::new(5_000_000, 2), Currency::Usd)
+        }
+
+        #[test]
+        fn round_trip() {
+            assert_eq!(
+                Money::try_from(proto::Money::try_from(&sample()).unwrap()).unwrap(),
+                sample(),
+            );
+        }
+
+        #[test]
+        fn reject_missing_amount() {
+            assert_eq!(
+                Money::try_from(proto::Money {
+                    currency: proto::Currency::Usd as i32,
+                    amount: None,
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("amount"),
+            );
+        }
+
+        #[test]
+        fn reject_unspecified_currency() {
+            assert_eq!(
+                Money::try_from(proto::Money {
+                    currency: proto::Currency::Unspecified as i32,
+                    amount: Some(Decimal::ONE.try_into().unwrap()),
+                })
+                .unwrap_err(),
+                DecodeError::UnknownEnum(0),
             );
         }
     }

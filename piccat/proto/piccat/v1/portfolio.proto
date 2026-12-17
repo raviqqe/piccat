@@ -22,4 +22,8 @@ message PortfolioPosition {
 message Portfolio {
   repeated CashBalance cash = 1;
   repeated PortfolioPosition positions = 2;
+  // Settled cash of the whole account in its base currency if the broker reports it.
+  Money settled_cash = 3;
+  // Buying power of the whole account in its base currency if the broker reports it.
+  Money buying_power = 4;
 }
