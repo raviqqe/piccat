@@ -137,7 +137,8 @@ async fn write_account_value(
                 .set(&key, &serde_json::to_string(&money)?, Some(TTL))
                 .await?;
         }
-        // Do not end the subscription because of an unsupported base currency.
+        // Do not end the subscription because of a value that cannot be parsed, such as one in an
+        // unsupported base currency.
         Err(error) => {
             warn!(
                 account = %summary.account,
