@@ -20,7 +20,7 @@ pub struct Bar {
 
 impl Bar {
     /// Creates a bar.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub const fn new(
         interval: Duration,
         opened_at: Timestamp,

@@ -5,6 +5,7 @@ package piccat.v1;
 import "piccat/v1/request.proto";
 import "piccat/v1/response.proto";
 
+// A broker service.
 service BrokerService {
   // Contracts
 

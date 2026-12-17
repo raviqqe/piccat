@@ -56,7 +56,7 @@ pub struct Reporter {
 
 impl Reporter {
     /// Creates a reporter.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub const fn new(
         broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,

@@ -94,7 +94,7 @@ pub struct InteractiveBrokersExternalBrokerClient {
 
 impl InteractiveBrokersExternalBrokerClient {
     /// Creates a broker client.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub async fn try_new(
         live_address: &str,
         paper_address: Option<&str>,
