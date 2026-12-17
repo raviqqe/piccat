@@ -1,13 +1,3 @@
-#![expect(
-    clippy::alloc_instead_of_core,
-    clippy::all,
-    clippy::derive_partial_eq_without_eq,
-    clippy::missing_const_for_fn,
-    clippy::nursery,
-    clippy::pedantic,
-    clippy::std_instead_of_alloc,
-    clippy::std_instead_of_core,
-    clippy::use_self
-)]
+#![expect(clippy::nursery, clippy::pedantic, clippy::std_instead_of_core)]
 
 include!(concat!(env!("OUT_DIR"), "/piccat.v1.rs"));
