@@ -20,7 +20,7 @@ message ListContractsResponse {
   repeated Contract contracts = 1;
 }
 
-message SearchContractsResponse {
+message FindContractsResponse {
   repeated Contract contracts = 1;
 }
 

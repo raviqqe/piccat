@@ -103,13 +103,13 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         }))
     }
 
-    async fn search_contracts(
+    async fn find_contracts(
         &self,
-        request: Request<proto::SearchContractsRequest>,
-    ) -> Result<Response<proto::SearchContractsResponse>, Status> {
+        request: Request<proto::FindContractsRequest>,
+    ) -> Result<Response<proto::FindContractsResponse>, Status> {
         let request = request.into_inner();
 
-        Ok(Response::new(proto::SearchContractsResponse {
+        Ok(Response::new(proto::FindContractsResponse {
             contracts: self
                 .broker
                 .find_contracts(
@@ -775,7 +775,7 @@ mod tests {
         }
     }
 
-    mod search_contracts {
+    mod find_contracts {
         use super::*;
 
         #[tokio::test]
@@ -784,7 +784,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                    .find_contracts(Request::new(proto::FindContractsRequest {
                         symbol: SAMPLE_SYMBOL.into(),
                         currency: proto::Currency::Usd as i32,
                         exchange: Some(SAMPLE_EXCHANGE.into()),
@@ -804,7 +804,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .search_contracts(Request::new(proto::SearchContractsRequest {
+                    .find_contracts(Request::new(proto::FindContractsRequest {
                         symbol: SAMPLE_SYMBOL.into(),
                         currency: 0,
                         exchange: None,
