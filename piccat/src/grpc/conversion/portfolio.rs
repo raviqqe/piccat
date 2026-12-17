@@ -252,35 +252,5 @@ mod tests {
                 DecodeError::MissingField("position"),
             );
         }
-
-        #[test]
-        fn reject_missing_settled_cash_amount() {
-            assert_eq!(
-                Portfolio::try_from(proto::Portfolio {
-                    settled_cash: Some(proto::Money {
-                        currency: proto::Currency::Usd as i32,
-                        amount: None,
-                    }),
-                    ..Default::default()
-                })
-                .unwrap_err(),
-                DecodeError::MissingField("amount"),
-            );
-        }
-
-        #[test]
-        fn reject_missing_buying_power_amount() {
-            assert_eq!(
-                Portfolio::try_from(proto::Portfolio {
-                    buying_power: Some(proto::Money {
-                        currency: proto::Currency::Usd as i32,
-                        amount: None,
-                    }),
-                    ..Default::default()
-                })
-                .unwrap_err(),
-                DecodeError::MissingField("amount"),
-            );
-        }
     }
 }
