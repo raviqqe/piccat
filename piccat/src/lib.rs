@@ -18,7 +18,6 @@ pub mod grpc;
 mod market_data_provider;
 mod market_depth_provider;
 mod news_store;
-mod order_attributes;
 mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -30,6 +29,7 @@ mod stub_broker_client;
 mod subscription;
 mod subscription_monitor;
 mod subscription_store;
+mod telemetry;
 #[cfg(test)]
 mod test;
 mod trade_store;
