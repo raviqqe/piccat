@@ -202,6 +202,7 @@ impl TryFrom<Bar> for proto::Bar {
             close: Some(bar.close().try_into()?),
             volume: bar.volume(),
             trade_count: bar.trade_count(),
+            vwap: encode_optional_decimal(bar.vwap())?,
         })
     }
 }
@@ -238,7 +239,8 @@ impl TryFrom<proto::Bar> for Bar {
                 .try_into()?,
             message.volume,
             message.trade_count,
-        ))
+        )
+        .with_vwap(decode_optional_decimal(message.vwap)?))
     }
 }
 
@@ -526,6 +528,7 @@ mod tests {
 
     mod bar {
         use super::*;
+        use crate::bar_builder::BarBuilder;
         use core::time::Duration;
 
         fn sample() -> Bar {
@@ -539,6 +542,7 @@ mod tests {
                 1_000_000,
                 5_000,
             )
+            .with_vwap(Some(Decimal::new(15050, 2)))
         }
 
         #[test]
@@ -546,6 +550,41 @@ mod tests {
             assert_eq!(
                 Bar::try_from(proto::Bar::try_from(sample()).unwrap()).unwrap(),
                 sample(),
+            );
+        }
+
+        #[test]
+        fn round_trip_without_vwap() {
+            let bar = sample().with_vwap(None);
+
+            assert_eq!(
+                Bar::try_from(proto::Bar::try_from(bar).unwrap()).unwrap(),
+                bar,
+            );
+        }
+
+        #[test]
+        fn round_trip_repeating_vwap() {
+            let mut builder = BarBuilder::new(Duration::from_mins(1)).unwrap();
+
+            builder
+                .update(Decimal::new(100, 0), 1, sample_time())
+                .unwrap();
+            builder
+                .update(Decimal::new(101, 0), 2, sample_time())
+                .unwrap();
+
+            let bar = builder
+                .update(
+                    Decimal::new(102, 0),
+                    1,
+                    sample_time() + Duration::from_mins(1),
+                )
+                .unwrap()[0];
+
+            assert_eq!(
+                Bar::try_from(proto::Bar::try_from(bar).unwrap()).unwrap(),
+                bar,
             );
         }
 
