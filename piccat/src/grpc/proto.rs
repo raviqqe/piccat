@@ -1,5 +1,4 @@
-#![allow(
-    missing_docs,
+#![expect(
     clippy::alloc_instead_of_core,
     clippy::all,
     clippy::derive_partial_eq_without_eq,
