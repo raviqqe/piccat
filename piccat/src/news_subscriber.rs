@@ -1,21 +1,21 @@
-//! A broad news subscriber.
+//! A news subscriber.
 
 mod error;
 
-pub use self::error::BroadNewsSubscriptionError;
+pub use self::error::NewsSubscriptionError;
 use crate::{external_broker_client::ExternalBrokerClient, news_store::NewsStore};
 use alloc::sync::Arc;
 use core::future::pending;
 use futures::StreamExt;
 
-/// A broad news subscriber.
-pub struct BroadNewsSubscriber {
+/// A news subscriber.
+pub struct NewsSubscriber {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
 }
 
-impl BroadNewsSubscriber {
-    /// Creates a broad news subscriber.
+impl NewsSubscriber {
+    /// Creates a news subscriber.
     pub const fn new(
         client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         news_store: Arc<dyn NewsStore + Send + Sync>,
@@ -24,7 +24,7 @@ impl BroadNewsSubscriber {
     }
 
     /// Runs a loop.
-    pub async fn run(self) -> Result<(), BroadNewsSubscriptionError> {
+    pub async fn run(self) -> Result<(), NewsSubscriptionError> {
         let Some(mut stream) = self.client.subscribe_news().await? else {
             return pending().await;
         };
@@ -33,7 +33,7 @@ impl BroadNewsSubscriber {
             self.news_store.create(&article).await?;
         }
 
-        Err(BroadNewsSubscriptionError::StreamEnded)
+        Err(NewsSubscriptionError::StreamEnded)
     }
 }
 
@@ -61,16 +61,13 @@ mod tests {
 
     async fn create_subscriber(
         client: Arc<StubExternalBrokerClient>,
-    ) -> (BroadNewsSubscriber, Arc<TursoNewsStore>) {
+    ) -> (NewsSubscriber, Arc<TursoNewsStore>) {
         let news_store = Arc::new(TursoNewsStore::new(
             create_test_database().await,
             Arc::new(ClockTimer::new()),
         ));
 
-        (
-            BroadNewsSubscriber::new(client, news_store.clone()),
-            news_store,
-        )
+        (NewsSubscriber::new(client, news_store.clone()), news_store)
     }
 
     #[tokio::test]
@@ -84,7 +81,7 @@ mod tests {
 
         assert_eq!(
             subscriber.run().await,
-            Err(BroadNewsSubscriptionError::StreamEnded),
+            Err(NewsSubscriptionError::StreamEnded),
         );
 
         let articles = news_store.latest(Timestamp::MIN).await.unwrap();
@@ -101,7 +98,7 @@ mod tests {
 
         assert_eq!(
             subscriber.run().await,
-            Err(BroadNewsSubscriptionError::StreamEnded),
+            Err(NewsSubscriptionError::StreamEnded),
         );
         assert_eq!(client.news_subscription_count(), 1);
     }
@@ -115,7 +112,7 @@ mod tests {
 
         assert_eq!(
             subscriber.run().await,
-            Err(BroadNewsSubscriptionError::Client(
+            Err(NewsSubscriptionError::Client(
                 ExternalBrokerClientError::new("denied"),
             )),
         );
@@ -131,7 +128,7 @@ mod tests {
 
         assert_eq!(
             subscriber.run().await,
-            Err(BroadNewsSubscriptionError::Client(
+            Err(NewsSubscriptionError::Client(
                 ExternalBrokerClientError::new("stream broken"),
             )),
         );

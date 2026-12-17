@@ -2,9 +2,9 @@ use crate::external_broker_client::ExternalBrokerClientError;
 use piccat_core::StoreError;
 use thiserror::Error;
 
-/// A broad news subscription error.
+/// A news subscription error.
 #[derive(Debug, Eq, Error, PartialEq)]
-pub enum BroadNewsSubscriptionError {
+pub enum NewsSubscriptionError {
     /// An external broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
@@ -23,8 +23,7 @@ mod tests {
     #[test]
     fn display_client() {
         assert_eq!(
-            BroadNewsSubscriptionError::Client(ExternalBrokerClientError::new("refused"))
-                .to_string(),
+            NewsSubscriptionError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
         );
     }
@@ -32,7 +31,7 @@ mod tests {
     #[test]
     fn display_store() {
         assert_eq!(
-            BroadNewsSubscriptionError::Store(StoreError::new("connection lost")).to_string(),
+            NewsSubscriptionError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
         );
     }
@@ -40,7 +39,7 @@ mod tests {
     #[test]
     fn display_stream_ended() {
         assert_eq!(
-            BroadNewsSubscriptionError::StreamEnded.to_string(),
+            NewsSubscriptionError::StreamEnded.to_string(),
             "news stream ended",
         );
     }
