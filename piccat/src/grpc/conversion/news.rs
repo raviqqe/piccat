@@ -2,7 +2,7 @@ use super::{
     DecodeError,
     common::{decode_timestamp, encode_timestamp},
 };
-use crate::proto;
+use crate::grpc::proto;
 use piccat_core::NewsArticle;
 
 impl From<NewsArticle> for proto::NewsArticle {

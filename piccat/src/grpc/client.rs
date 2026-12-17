@@ -2,9 +2,8 @@
 
 mod arguments;
 
-pub use self::arguments::GrpcBrokerClientArguments;
-use crate::{
-    BrokerClient, ClientError,
+pub use self::arguments::BrokerClientArguments;
+use super::{
     conversion::{
         DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
         encode_timestamp,
@@ -12,6 +11,7 @@ use crate::{
     metadata::ACCOUNT_KEY,
     proto,
 };
+use crate::ClientError;
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;
@@ -46,13 +46,13 @@ impl Interceptor for AccountInterceptor {
 
 /// A gRPC broker client.
 #[derive(Debug)]
-pub struct GrpcBrokerClient {
+pub struct BrokerClient {
     client: proto::broker_service_client::BrokerServiceClient<
         InterceptedService<Channel, AccountInterceptor>,
     >,
 }
 
-impl GrpcBrokerClient {
+impl BrokerClient {
     /// Creates a gRPC broker client.
     pub fn new(channel: Channel, account: Uuid) -> Result<Self, ClientError> {
         Ok(Self {
@@ -71,7 +71,7 @@ impl GrpcBrokerClient {
 }
 
 #[async_trait]
-impl BrokerClient for GrpcBrokerClient {
+impl crate::BrokerClient for BrokerClient {
     async fn paper(&self) -> Result<bool, ClientError> {
         Ok(self
             .client
@@ -497,9 +497,9 @@ impl BrokerClient for GrpcBrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerService, BrokerServiceServer, ContractNewsProvider, MarketDataProvider,
-        MarketDepthProvider,
+        Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
         external_broker_client::StubExternalBrokerClient,
+        grpc::{BrokerService, BrokerServiceServer},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
             sample_time,
@@ -525,7 +525,7 @@ mod tests {
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
-    ) -> GrpcBrokerClient {
+    ) -> BrokerClient {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
@@ -542,7 +542,7 @@ mod tests {
                 .unwrap();
         });
 
-        GrpcBrokerClient::new(
+        BrokerClient::new(
             Channel::from_shared(format!("http://{address}"))
                 .unwrap()
                 .connect()
@@ -553,7 +553,7 @@ mod tests {
         .unwrap()
     }
 
-    async fn connect_default() -> GrpcBrokerClient {
+    async fn connect_default() -> BrokerClient {
         let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
             create_broker(Arc::new(StubExternalBrokerClient::new(
                 Default::default(),

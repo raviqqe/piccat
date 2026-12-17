@@ -2,14 +2,14 @@
 
 mod error;
 
-use crate::{
-    Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
+use super::{
     conversion::{
         DecodeError, decode_currency, decode_tick_type, decode_timestamp, encode_order_result,
     },
     metadata::ACCOUNT_KEY,
     proto,
 };
+use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
 use piccat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
@@ -617,8 +617,10 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        conversion::encode_timestamp, external_broker_client::StubExternalBrokerClient,
-        proto::broker_service_server::BrokerService as _, test::*, trade_store::TradeStore,
+        external_broker_client::StubExternalBrokerClient,
+        grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
+        test::*,
+        trade_store::TradeStore,
     };
     use alloc::sync::Arc;
     use jiff::Timestamp;

@@ -1,6 +1,6 @@
 //! A client error.
 
-use crate::conversion::{DecodeError, EncodeError};
+use crate::grpc::{DecodeError, EncodeError};
 use thiserror::Error;
 
 /// A client error.

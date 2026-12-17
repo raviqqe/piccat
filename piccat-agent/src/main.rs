@@ -11,7 +11,7 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use piccat::{BrokerClient, GrpcBrokerClientArguments};
+use piccat::{BrokerClient, grpc::BrokerClientArguments};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
@@ -90,7 +90,7 @@ struct Arguments {
     #[arg(long, env, default_value_t = DEFAULT_CLAUDE_MAX_TOKENS)]
     claude_max_tokens: u32,
     #[command(flatten)]
-    piccat: GrpcBrokerClientArguments,
+    piccat: BrokerClientArguments,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
     #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]

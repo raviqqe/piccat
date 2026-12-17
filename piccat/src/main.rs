@@ -6,9 +6,10 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
-    BarCalculator, BroadNewsSubscriber, Broker, BrokerService, BrokerServiceServer,
-    ContractNewsProvider, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, MetricsLayer, OrderResultProcessor, SubscriptionMonitor,
+    BarCalculator, BroadNewsSubscriber, Broker, ContractNewsProvider,
+    InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider,
+    OrderResultProcessor, SubscriptionMonitor,
+    grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
 };
 use piccat_core::{
     Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,

@@ -1,5 +1,5 @@
 use super::{DecodeError, EncodeError, common::decode_currency};
-use crate::proto;
+use crate::grpc::proto;
 use piccat_core::{Portfolio, Position};
 use rust_decimal::Decimal;
 

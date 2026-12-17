@@ -1,6 +1,7 @@
 //! gRPC broker client arguments.
 
-use crate::{ClientError, GrpcBrokerClient};
+use super::BrokerClient;
+use crate::ClientError;
 use duration_string::DurationString;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use uuid::Uuid;
@@ -13,7 +14,7 @@ const DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT: &str = "10s";
 
 /// Command line arguments of a gRPC broker client.
 #[derive(clap::Args)]
-pub struct GrpcBrokerClientArguments {
+pub struct BrokerClientArguments {
     /// The Piccat endpoint.
     #[arg(long, env, default_value = DEFAULT_PICCAT_ENDPOINT)]
     piccat_endpoint: String,
@@ -40,15 +41,15 @@ pub struct GrpcBrokerClientArguments {
     piccat_account: Uuid,
 }
 
-impl GrpcBrokerClientArguments {
+impl BrokerClientArguments {
     /// Returns an endpoint.
     pub const fn endpoint(&self) -> &str {
         self.piccat_endpoint.as_str()
     }
 
     /// Connects a client.
-    pub async fn connect(&self) -> Result<GrpcBrokerClient, ClientError> {
-        GrpcBrokerClient::new(
+    pub async fn connect(&self) -> Result<BrokerClient, ClientError> {
+        BrokerClient::new(
             self.create_endpoint()?.connect().await?,
             self.piccat_account,
         )
@@ -94,10 +95,10 @@ mod tests {
     #[derive(clap::Parser)]
     struct Arguments {
         #[command(flatten)]
-        piccat: GrpcBrokerClientArguments,
+        piccat: BrokerClientArguments,
     }
 
-    fn parse_arguments(options: impl IntoIterator<Item = String>) -> GrpcBrokerClientArguments {
+    fn parse_arguments(options: impl IntoIterator<Item = String>) -> BrokerClientArguments {
         Arguments::parse_from(
             [
                 "piccat".to_owned(),
@@ -129,7 +130,7 @@ mod tests {
             piccat_endpoint: &str,
             piccat_tls_ca: Option<&str>,
             piccat_tls_domain: Option<&str>,
-        ) -> GrpcBrokerClientArguments {
+        ) -> BrokerClientArguments {
             parse_arguments(
                 once(format!("--piccat-endpoint={piccat_endpoint}"))
                     .chain(
@@ -195,7 +196,7 @@ mod tests {
 
     mod connection {
         use super::*;
-        use crate::BrokerClient;
+        use crate::BrokerClient as _;
         use core::time::Duration;
         use tokio::{net::TcpListener, time::timeout};
         use tonic::Code;
@@ -205,7 +206,7 @@ mod tests {
         // The listener never accepts connections, so the client gets no responses.
         async fn create_client(
             options: impl IntoIterator<Item = String>,
-        ) -> (GrpcBrokerClient, TcpListener) {
+        ) -> (BrokerClient, TcpListener) {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 
             (
