@@ -95,7 +95,7 @@ pub struct MarketDataProvider {
 
 impl MarketDataProvider {
     /// Creates a market data provider.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,

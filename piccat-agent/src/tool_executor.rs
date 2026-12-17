@@ -70,7 +70,7 @@ pub struct ToolExecutor {
 
 impl ToolExecutor {
     /// Creates a tool executor.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         broker: Arc<dyn BrokerClient + Send + Sync>,
         total_value_calculator: Arc<TotalValueCalculator>,
