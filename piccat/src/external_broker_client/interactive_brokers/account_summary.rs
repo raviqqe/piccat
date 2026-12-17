@@ -13,8 +13,9 @@ use rust_decimal::Decimal;
 use std::sync::LazyLock;
 use tracing::{debug, warn};
 
-const CASH_BALANCE_KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
-const ACCOUNT_VALUE_KEY_NAMESPACE: &[&str] = &["interactive_brokers", "account_value"];
+const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
+const ACCOUNT_VALUE_KEY_KIND: &str = "account_value";
+const CASH_BALANCE_KEY_KIND: &str = "cash";
 const CASH_BALANCE_TAG: &str = "$LEDGER-CashBalance";
 const ACCOUNT_VALUE_TAGS: &[&str] = &[
     AccountSummaryTags::SETTLED_CASH,
@@ -157,16 +158,16 @@ fn parse_money(amount: &str, currency: &str) -> Result<Money, ExternalBrokerClie
     Ok(Money::new(amount.parse()?, currency.parse()?))
 }
 
+fn key(parts: &[&str]) -> String {
+    [KEY_NAMESPACE, parts].concat().join(":")
+}
+
 fn balance_key(account: &str, currency: &str) -> String {
-    [CASH_BALANCE_KEY_NAMESPACE, &[account, currency]]
-        .concat()
-        .join(":")
+    key(&[CASH_BALANCE_KEY_KIND, account, currency])
 }
 
 fn account_value_key(account: &str, tag: &str) -> String {
-    [ACCOUNT_VALUE_KEY_NAMESPACE, &[account, tag]]
-        .concat()
-        .join(":")
+    key(&[ACCOUNT_VALUE_KEY_KIND, account, tag])
 }
 
 #[cfg(test)]
