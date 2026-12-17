@@ -1,5 +1,5 @@
 use super::{DecodeError, EncodeError};
-use crate::proto;
+use crate::grpc::proto;
 use jiff::{Timestamp, tz::Offset};
 use piccat_core::{ContractId, Currency, TickType};
 use prost_types::Timestamp as ProtoTimestamp;

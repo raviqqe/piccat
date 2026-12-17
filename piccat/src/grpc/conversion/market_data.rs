@@ -2,7 +2,7 @@ use super::{
     DecodeError, EncodeError,
     common::{decode_tick_type, decode_timestamp, encode_timestamp},
 };
-use crate::proto;
+use crate::grpc::proto;
 use piccat_core::{Bar, MarketData, MarketDataHistory, MarketDepth, MarketDepthLevel, Tick};
 use rust_decimal::Decimal;
 

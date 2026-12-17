@@ -3,7 +3,7 @@ use crate::{
     MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
     TursoTradeStore, contract_store::ContractStore,
-    external_broker_client::StubExternalBrokerClient, proto, run_turso_migrations,
+    external_broker_client::StubExternalBrokerClient, grpc::proto, run_turso_migrations,
 };
 use alloc::sync::Arc;
 use jiff::Timestamp;

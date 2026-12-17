@@ -3,8 +3,7 @@
 mod arguments;
 
 pub use self::arguments::GrpcBrokerClientArguments;
-use crate::{
-    BrokerClient, ClientError,
+use super::{
     conversion::{
         DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
         encode_timestamp,
@@ -12,6 +11,7 @@ use crate::{
     metadata::ACCOUNT_KEY,
     proto,
 };
+use crate::{BrokerClient, ClientError};
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;

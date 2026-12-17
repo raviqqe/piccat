@@ -2,7 +2,7 @@ use super::{
     DecodeError, EncodeError,
     common::{decode_currency, decode_timestamp, encode_timestamp},
 };
-use crate::proto;
+use crate::grpc::proto;
 use piccat_core::{
     Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };

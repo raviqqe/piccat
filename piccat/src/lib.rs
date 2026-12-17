@@ -12,22 +12,17 @@ mod broker;
 mod broker_client;
 mod contract_news_provider;
 mod contract_store;
-mod conversion;
 mod external_broker_client;
 mod external_order_store;
-mod grpc_broker_client;
+mod grpc;
 mod market_data_provider;
 mod market_depth_provider;
-mod metadata;
-mod metrics;
 mod news_store;
 mod order_attributes;
 mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
 mod price_tick_store;
-mod proto;
-mod service;
 mod size_tick_store;
 mod store;
 #[cfg(any(test, feature = "test"))]
@@ -58,18 +53,17 @@ pub use self::{
     broker_client::{BrokerClient, ClientError},
     contract_news_provider::{ContractNewsError, ContractNewsProvider},
     contract_store::TursoContractStore,
-    conversion::{DecodeError, EncodeError},
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
-    grpc_broker_client::{GrpcBrokerClient, GrpcBrokerClientArguments},
+    grpc::{
+        BrokerService, BrokerServiceServer, DecodeError, EncodeError, GrpcBrokerClient,
+        GrpcBrokerClientArguments, MetricsLayer,
+    },
     market_data_provider::{MarketDataError, MarketDataProvider},
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
-    metrics::MetricsLayer,
     news_store::TursoNewsStore,
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::TursoPriceTickStore,
-    proto::broker_service_server::BrokerServiceServer,
-    service::BrokerService,
     size_tick_store::TursoSizeTickStore,
     store::turso::run_turso_migrations,
     subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},

@@ -1,5 +1,5 @@
 use super::{DecodeError, common::decode_currency};
-use crate::proto;
+use crate::grpc::proto;
 use piccat_core::Contract;
 
 impl From<Contract> for proto::Contract {
