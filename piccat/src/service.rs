@@ -68,7 +68,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::GetContractResponse {
             contract: Some(
                 self.broker
-                    .get_contract(
+                    .contract(
                         request
                             .into_inner()
                             .id
