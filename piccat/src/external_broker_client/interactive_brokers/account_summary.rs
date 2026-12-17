@@ -172,7 +172,6 @@ fn account_value_key(account: &str, tag: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibapi::accounts::AccountSummary;
     use piccat_core::{MemoryCache, StubCache};
 
     fn summary(account: &str, tag: &str, currency: &str, value: &str) -> AccountSummaryResult {
