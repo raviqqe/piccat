@@ -13,7 +13,7 @@ service BrokerService {
   // TODO Return trading sessions with regular trading hours, early closes, and holidays.
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
-  rpc SearchContracts(SearchContractsRequest) returns (SearchContractsResponse);
+  rpc FindContracts(FindContractsRequest) returns (FindContractsResponse);
 
   // Market data
 

@@ -17,7 +17,7 @@ message ListContractsRequest {
   repeated ContractId ids = 1;
 }
 
-message SearchContractsRequest {
+message FindContractsRequest {
   string symbol = 1;
   Currency currency = 2;
   optional string exchange = 3;

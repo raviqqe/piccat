@@ -120,7 +120,7 @@ impl BrokerClient for GrpcBrokerClient {
         Ok(self
             .client
             .clone()
-            .search_contracts(proto::SearchContractsRequest {
+            .find_contracts(proto::FindContractsRequest {
                 symbol: symbol.into(),
                 currency: proto::Currency::from(currency) as i32,
                 exchange: exchange.map(Into::into),
@@ -637,7 +637,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn search_contracts() {
+        async fn find_contracts() {
             assert_eq!(
                 connect_default()
                     .await
