@@ -49,8 +49,8 @@ impl Portfolio {
         self.positions.get(&contract_id)
     }
 
-    /// Returns settled cash of the whole account in its base currency, unlike
-    /// the cash balances by currency.
+    /// Returns settled cash of a whole account in its base currency if a broker
+    /// reports it.
     pub const fn settled_cash(&self) -> Option<Money> {
         self.settled_cash
     }
@@ -61,8 +61,8 @@ impl Portfolio {
         self
     }
 
-    /// Returns buying power of the whole account in its base currency, unlike
-    /// the cash balances by currency.
+    /// Returns buying power of a whole account in its base currency if a broker
+    /// reports it.
     pub const fn buying_power(&self) -> Option<Money> {
         self.buying_power
     }
