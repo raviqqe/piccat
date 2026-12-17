@@ -497,9 +497,9 @@ impl BrokerClient for GrpcBrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerService, BrokerServiceServer, ContractNewsProvider, MarketDataProvider,
-        MarketDepthProvider,
+        Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
         external_broker_client::StubExternalBrokerClient,
+        grpc::{BrokerService, BrokerServiceServer},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
             sample_time,

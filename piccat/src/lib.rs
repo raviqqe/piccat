@@ -14,7 +14,7 @@ mod contract_news_provider;
 mod contract_store;
 mod external_broker_client;
 mod external_order_store;
-mod grpc;
+pub mod grpc;
 mod market_data_provider;
 mod market_depth_provider;
 mod news_store;
@@ -55,10 +55,6 @@ pub use self::{
     contract_store::TursoContractStore,
     external_broker_client::InteractiveBrokersExternalBrokerClient,
     external_order_store::TursoExternalOrderStore,
-    grpc::{
-        BrokerService, BrokerServiceServer, DecodeError, EncodeError, GrpcBrokerClient,
-        GrpcBrokerClientArguments, MetricsLayer,
-    },
     market_data_provider::{MarketDataError, MarketDataProvider},
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
     news_store::TursoNewsStore,

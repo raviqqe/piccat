@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
-use piccat::{BrokerClient, GrpcBrokerClientArguments};
+use piccat::{BrokerClient, grpc::GrpcBrokerClientArguments};
 use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check};
 use piccat_droid::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use rust_decimal::Decimal;

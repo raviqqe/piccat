@@ -1,6 +1,7 @@
 //! gRPC broker client arguments.
 
-use crate::{ClientError, GrpcBrokerClient};
+use super::GrpcBrokerClient;
+use crate::ClientError;
 use duration_string::DurationString;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use uuid::Uuid;

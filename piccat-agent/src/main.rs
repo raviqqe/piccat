@@ -11,7 +11,7 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::Parser;
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use piccat::{BrokerClient, GrpcBrokerClientArguments};
+use piccat::{BrokerClient, grpc::GrpcBrokerClientArguments};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
     Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,

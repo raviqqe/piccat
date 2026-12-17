@@ -40,7 +40,7 @@ impl From<TotalValueError> for ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat::DecodeError;
+    use piccat::grpc::DecodeError;
 
     #[test]
     fn display_broker() {
