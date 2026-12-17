@@ -14,7 +14,7 @@ use piccat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
 
-/// A broker service.
+/// A gRPC broker service.
 pub struct BrokerService {
     broker: Broker,
     contract_news_provider: ContractNewsProvider,
