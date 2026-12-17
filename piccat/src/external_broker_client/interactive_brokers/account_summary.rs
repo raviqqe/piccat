@@ -400,7 +400,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn read_settled_cash() {
+        async fn read_settled_cash_and_buying_power() {
             let cache = MemoryCache::new();
 
             drive(
@@ -416,21 +416,6 @@ mod tests {
                 settled_cash(&cache, "U1").await.unwrap(),
                 Some(money("100", Currency::Usd)),
             );
-        }
-
-        #[tokio::test]
-        async fn read_buying_power() {
-            let cache = MemoryCache::new();
-
-            drive(
-                &cache,
-                [
-                    summary("U1", SETTLED_CASH, "USD", "100"),
-                    summary("U1", BUYING_POWER, "USD", "400"),
-                ],
-            )
-            .await;
-
             assert_eq!(
                 buying_power(&cache, "U1").await.unwrap(),
                 Some(money("400", Currency::Usd)),
@@ -518,7 +503,6 @@ mod tests {
                 &cache,
                 [
                     summary("U1", SETTLED_CASH, "USD", "100"),
-                    summary("U1", BUYING_POWER, "USD", "400"),
                     summary("U1", CASH_BALANCE_TAG, "USD", "300"),
                 ],
             )
