@@ -9,6 +9,7 @@ RUN cargo build --profile $PROFILE --locked --package piccat-agent --target $(un
 FROM scratch
 COPY --from=build /src/target/*-unknown-linux-musl/*/piccat-agent /piccat-agent
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /tmp /tmp
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-ca.pem
 RUN ["/piccat-agent", "--version"]
 ENTRYPOINT ["/piccat-agent"]
