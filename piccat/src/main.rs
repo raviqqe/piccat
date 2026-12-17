@@ -99,7 +99,7 @@ struct Arguments {
 #[derive(clap::Args)]
 #[group(requires = "postgres_url", conflicts_with = "turso_database_path")]
 struct PostgresArguments {
-    /// The PostgreSQL database URL.
+    /// The PostgreSQL database URL. PostgreSQL replaces Turso only if it is set.
     #[arg(long, env, required = false)]
     postgres_url: String,
     /// A maximum number of PostgreSQL connections in the pool.
