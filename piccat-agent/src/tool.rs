@@ -62,9 +62,9 @@ pub(crate) fn tools() -> [Tool; 31] {
             name: "bar_list_query",
             description: "Query the OHLCV bars of a single contract at an interval within a recent \
                           look-back window. Each bar includes its open time, open, high, low, and \
-                          close prices, volume, and trade count, ordered from oldest to newest. \
-                          The volume-weighted average price of each bar covers only the trades \
-                          counted in its volume, unlike the session-wide one from \
+                          close prices, volume, trade count, and volume-weighted average price, \
+                          ordered from oldest to newest. The average covers only the trades \
+                          counted in the volume, unlike the session-wide one from \
                           market_data_query, and equals the close price when the volume is zero. \
                           Intervals are aligned to UTC. A bar is recorded only once a trade in a \
                           later interval closes it, and intervals without trades are recorded as \
