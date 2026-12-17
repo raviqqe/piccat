@@ -8,7 +8,7 @@ pub(crate) mod proto;
 mod service;
 
 pub use self::{
-    client::{GrpcBrokerClient, GrpcBrokerClientArguments},
+    client::{BrokerClient, BrokerClientArguments},
     conversion::{DecodeError, EncodeError},
     metrics::MetricsLayer,
     proto::broker_service_server::BrokerServiceServer,
