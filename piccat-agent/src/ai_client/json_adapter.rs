@@ -216,7 +216,9 @@ mod tests {
     };
     use alloc::sync::Arc;
     use core::time::Duration;
-    use piccat_core::{Bar, BarInterval, ContractId, Currency, TickType};
+    use piccat_core::{
+        Bar, BarInterval, ContractId, Currency, Money, Portfolio, Position, TickType,
+    };
     use rust_decimal::Decimal;
 
     struct FakeJsonAiClient {
@@ -488,6 +490,26 @@ mod tests {
         assert_eq!(
             deserialize_input("portfolio_query", "{}").unwrap(),
             ToolInput::PortfolioQuery
+        );
+    }
+
+    #[test]
+    fn serialize_portfolio_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::PortfolioQuery(Ok(Box::new(
+                Portfolio::new(
+                    [(Currency::Usd, Decimal::new(100, 0))].into(),
+                    [(
+                        ContractId::new(1),
+                        Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+                    )]
+                    .into(),
+                )
+                .with_settled_cash(Some(Money::new(Decimal::new(80, 0), Currency::Usd)))
+                .with_buying_power(Some(Money::new(Decimal::new(320, 0), Currency::Usd))),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"cash":{"USD":"100"},"positions":{"1":{"quantity":"10","average_cost":"150.00"}},"settled_cash":{"amount":"80","currency":"USD"},"buying_power":{"amount":"320","currency":"USD"}}}"#,
         );
     }
 
