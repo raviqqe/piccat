@@ -276,9 +276,10 @@ pub(crate) fn tools() -> [Tool; 31] {
         },
         Tool {
             name: "portfolio_query",
-            description: "Query the current portfolio including cash balances by currency and \
-                          all positions with contract ID, symbol, quantity, average cost, and \
-                          current market value if available.",
+            description: "Query the current portfolio including cash balances by currency, \
+                          settled cash and buying power of the whole account in its base \
+                          currency if available, and all positions with contract ID, symbol, \
+                          quantity, average cost, and current market value if available.",
             parameters: None,
         },
         Tool {
