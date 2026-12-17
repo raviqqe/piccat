@@ -8,7 +8,7 @@ mod notice;
 mod order_result;
 
 use self::{
-    cash::{cash_balance, subscribe_cash_balance},
+    cash::{account_value, cash_balance, subscribe_account_summary},
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -29,7 +29,7 @@ use core::{iter::once, pin::Pin, time::Duration};
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client,
-    accounts::PositionUpdate,
+    accounts::{AccountSummaryTags, PositionUpdate},
     contracts::{Contract, SecurityType, tick_types::TickType},
     market_data::{
         SmartDepth,
@@ -43,8 +43,8 @@ use ibapi::{
 };
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
-    OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
+    BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis, OrderSide,
+    OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -141,7 +141,8 @@ impl InteractiveBrokersExternalBrokerClient {
             .ok_or_else(|| ExternalBrokerClientError::new("no managed account on gateways"))?;
 
         for client in once(&live_client).chain(&paper_client) {
-            permanent_job_processor.spawn(subscribe_cash_balance(client.clone(), cache.clone()))?;
+            permanent_job_processor
+                .spawn(subscribe_account_summary(client.clone(), cache.clone()))?;
         }
 
         Ok(Self {
@@ -405,6 +406,34 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         } else {
             Ok(balances)
         }
+    }
+
+    async fn settled_cash(
+        &self,
+        account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        debug!("reading settled cash");
+
+        account_value(
+            self.cache.as_ref(),
+            &self.connection(account)?.ib_account,
+            AccountSummaryTags::SETTLED_CASH,
+        )
+        .await
+    }
+
+    async fn buying_power(
+        &self,
+        account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        debug!("reading buying power");
+
+        account_value(
+            self.cache.as_ref(),
+            &self.connection(account)?.ib_account,
+            AccountSummaryTags::BUYING_POWER,
+        )
+        .await
     }
 
     async fn positions(
@@ -1263,6 +1292,25 @@ mod tests {
             .unwrap();
 
             assert!(cash.values().all(|&value| value >= Decimal::ZERO));
+        }
+
+        #[tokio::test]
+        async fn fetch_buying_power() {
+            let (client, account) = create_client(109).await;
+
+            let buying_power = timeout(Duration::from_secs(30), async {
+                loop {
+                    if let Some(buying_power) = client.buying_power(account).await.unwrap() {
+                        break buying_power;
+                    }
+
+                    sleep(Duration::from_millis(200)).await;
+                }
+            })
+            .await
+            .unwrap();
+
+            assert!(buying_power.amount() >= Decimal::ZERO);
         }
 
         #[tokio::test]

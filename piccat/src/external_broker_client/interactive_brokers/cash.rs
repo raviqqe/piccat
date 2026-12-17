@@ -3,20 +3,34 @@ use crate::external_broker_client::ExternalBrokerClientError;
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
 use futures::{StreamExt, future::try_join_all};
-use ibapi::{Client, accounts::AccountSummaryResult, subscriptions::SubscriptionItem};
-use piccat_core::{Cache, Currency};
+use ibapi::{
+    Client,
+    accounts::{AccountSummary, AccountSummaryResult, AccountSummaryTags},
+    subscriptions::SubscriptionItem,
+};
+use piccat_core::{Cache, Currency, Money};
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
-use tracing::debug;
+use tracing::{debug, warn};
 
-const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
+const CASH_BALANCE_KEY_NAMESPACE: &[&str] = &["interactive_brokers", "cash"];
+const ACCOUNT_VALUE_KEY_NAMESPACE: &[&str] = &["interactive_brokers", "account_value"];
 const CASH_BALANCE_TAG: &str = "$LEDGER-CashBalance";
-const CASH_BALANCE_TTL: Duration = Duration::from_hours(2 * 7 * 24);
+const ACCOUNT_VALUE_TAGS: &[&str] = &[
+    AccountSummaryTags::SETTLED_CASH,
+    AccountSummaryTags::BUYING_POWER,
+];
+const TTL: Duration = Duration::from_hours(2 * 7 * 24);
 
-static LEDGER_TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    Currency::ALL
+static TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    ACCOUNT_VALUE_TAGS
         .iter()
-        .map(|currency| &*format!("$LEDGER:{currency}").leak())
+        .copied()
+        .chain(
+            Currency::ALL
+                .iter()
+                .map(|currency| &*format!("$LEDGER:{currency}").leak()),
+        )
         .collect()
 });
 
@@ -42,15 +56,27 @@ pub(super) async fn cash_balance(
     )
 }
 
-pub(super) async fn subscribe_cash_balance(
+pub(super) async fn account_value(
+    cache: &(dyn Cache + Send + Sync),
+    account: &str,
+    tag: &str,
+) -> Result<Option<Money>, ExternalBrokerClientError> {
+    Ok(cache
+        .get(&account_value_key(account, tag))
+        .await?
+        .map(|value| serde_json::from_str(&value))
+        .transpose()?)
+}
+
+pub(super) async fn subscribe_account_summary(
     client: Arc<Client>,
     cache: Arc<dyn Cache + Send + Sync>,
 ) -> Result<(), ExternalBrokerClientError> {
-    let mut subscription = client.account_summary("All", &LEDGER_TAGS).await?;
+    let mut subscription = client.account_summary("All", &TAGS).await?;
 
     while let Some(item) = subscription.next().await.transpose()? {
         match item {
-            SubscriptionItem::Data(result) => write_cash_balance(cache.as_ref(), result).await?,
+            SubscriptionItem::Data(result) => write_account_summary(cache.as_ref(), result).await?,
             SubscriptionItem::Notice(notice) => process_notice(&notice, "account summary")?,
             SubscriptionItem::Gap(gap) => return Err(convert_gap(gap, "account summary")),
         }
@@ -59,7 +85,7 @@ pub(super) async fn subscribe_cash_balance(
     Ok(())
 }
 
-async fn write_cash_balance(
+async fn write_account_summary(
     cache: &(dyn Cache + Send + Sync),
     result: AccountSummaryResult,
 ) -> Result<(), ExternalBrokerClientError> {
@@ -70,9 +96,11 @@ async fn write_cash_balance(
                     .set(
                         &balance_key(&summary.account, &summary.currency),
                         &summary.value,
-                        Some(CASH_BALANCE_TTL),
+                        Some(TTL),
                     )
                     .await?;
+            } else if ACCOUNT_VALUE_TAGS.contains(&summary.tag.as_str()) {
+                write_account_value(cache, &summary).await?;
             } else {
                 debug!(tag = %summary.tag, "account summary result skipped");
             }
@@ -83,8 +111,47 @@ async fn write_cash_balance(
     Ok(())
 }
 
+async fn write_account_value(
+    cache: &(dyn Cache + Send + Sync),
+    summary: &AccountSummary,
+) -> Result<(), ExternalBrokerClientError> {
+    let key = account_value_key(&summary.account, &summary.tag);
+
+    match parse_money(&summary.value, &summary.currency) {
+        Ok(money) => {
+            cache
+                .set(&key, &serde_json::to_string(&money)?, Some(TTL))
+                .await?;
+        }
+        // Do not end the subscription because of an unsupported base currency.
+        Err(error) => {
+            warn!(
+                account = %summary.account,
+                tag = %summary.tag,
+                %error,
+                "account value skipped",
+            );
+            cache.remove(&key).await?;
+        }
+    }
+
+    Ok(())
+}
+
+fn parse_money(amount: &str, currency: &str) -> Result<Money, ExternalBrokerClientError> {
+    Ok(Money::new(amount.parse()?, currency.parse()?))
+}
+
 fn balance_key(account: &str, currency: &str) -> String {
-    [KEY_NAMESPACE, &[account, currency]].concat().join(":")
+    [CASH_BALANCE_KEY_NAMESPACE, &[account, currency]]
+        .concat()
+        .join(":")
+}
+
+fn account_value_key(account: &str, tag: &str) -> String {
+    [ACCOUNT_VALUE_KEY_NAMESPACE, &[account, tag]]
+        .concat()
+        .join(":")
 }
 
 #[cfg(test)]
@@ -114,7 +181,7 @@ mod tests {
         results: impl IntoIterator<Item = AccountSummaryResult>,
     ) {
         for result in results {
-            write_cash_balance(cache, result).await.unwrap();
+            write_account_summary(cache, result).await.unwrap();
         }
     }
 
@@ -155,10 +222,7 @@ mod tests {
 
         drive(&cache, [summary("U1", CASH_BALANCE_TAG, "USD", "100")]).await;
 
-        assert_eq!(
-            cache.ttl(&balance_key("U1", "USD")).await,
-            Some(Some(CASH_BALANCE_TTL)),
-        );
+        assert_eq!(cache.ttl(&balance_key("U1", "USD")).await, Some(Some(TTL)));
     }
 
     #[tokio::test]
@@ -293,5 +357,204 @@ mod tests {
         let cache = MemoryCache::new();
 
         assert_eq!(cash_balance(&cache, "U1").await.unwrap(), balances([]));
+    }
+
+    #[test]
+    fn request_account_values_and_ledgers() {
+        assert_eq!(
+            *TAGS,
+            [
+                "SettledCash",
+                "BuyingPower",
+                "$LEDGER:CAD",
+                "$LEDGER:EUR",
+                "$LEDGER:JPY",
+                "$LEDGER:USD",
+            ],
+        );
+    }
+
+    mod account_value {
+        use super::*;
+
+        const SETTLED_CASH: &str = AccountSummaryTags::SETTLED_CASH;
+        const BUYING_POWER: &str = AccountSummaryTags::BUYING_POWER;
+
+        fn money(amount: i64, currency: Currency) -> Money {
+            Money::new(amount.into(), currency)
+        }
+
+        #[tokio::test]
+        async fn cache_settled_cash_and_buying_power() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", BUYING_POWER, "USD", "400"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                Some(money(100, Currency::Usd)),
+            );
+            assert_eq!(
+                account_value(&cache, "U1", BUYING_POWER).await.unwrap(),
+                Some(money(400, Currency::Usd)),
+            );
+        }
+
+        #[tokio::test]
+        async fn cache_value_with_ttl() {
+            let cache = StubCache::default();
+
+            drive(&cache, [summary("U1", SETTLED_CASH, "USD", "100")]).await;
+
+            assert_eq!(
+                cache.ttl(&account_value_key("U1", SETTLED_CASH)).await,
+                Some(Some(TTL)),
+            );
+        }
+
+        #[tokio::test]
+        async fn update_value() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", SETTLED_CASH, "USD", "-200.5"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                Some(Money::new(Decimal::new(-2005, 1), Currency::Usd)),
+            );
+        }
+
+        #[tokio::test]
+        async fn replace_value_in_different_currency() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", SETTLED_CASH, "EUR", "90"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                Some(money(90, Currency::Eur)),
+            );
+        }
+
+        #[tokio::test]
+        async fn separate_values_by_account() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U2", SETTLED_CASH, "USD", "200"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                Some(money(100, Currency::Usd)),
+            );
+            assert_eq!(
+                account_value(&cache, "U2", SETTLED_CASH).await.unwrap(),
+                Some(money(200, Currency::Usd)),
+            );
+        }
+
+        #[tokio::test]
+        async fn separate_values_from_cash_balances() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", BUYING_POWER, "USD", "400"),
+                    summary("U1", CASH_BALANCE_TAG, "USD", "300"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                cash_balance(&cache, "U1").await.unwrap(),
+                balances([("USD", "300")]),
+            );
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                Some(money(100, Currency::Usd)),
+            );
+        }
+
+        #[tokio::test]
+        async fn read_missing_value_as_none() {
+            assert_eq!(
+                account_value(&MemoryCache::new(), "U1", SETTLED_CASH)
+                    .await
+                    .unwrap(),
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_value_in_unsupported_currency() {
+            let cache = MemoryCache::new();
+
+            drive(&cache, [summary("U1", SETTLED_CASH, "GBP", "100")]).await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn remove_value_on_change_to_unsupported_currency() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", SETTLED_CASH, "GBP", "80"),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                None,
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_value_with_empty_amount() {
+            let cache = MemoryCache::new();
+
+            drive(&cache, [summary("U1", SETTLED_CASH, "USD", "")]).await;
+
+            assert_eq!(
+                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
+                None,
+            );
+        }
     }
 }

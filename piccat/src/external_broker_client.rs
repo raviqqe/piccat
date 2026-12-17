@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    Contract, ContractValue, Currency, MarketDepthEvent, NewsArticle, Order, OrderAnalysis,
+    Contract, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
     OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
@@ -59,6 +59,16 @@ pub trait ExternalBrokerClient {
         &self,
         account: Uuid,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
+
+    /// Returns settled cash of a whole account in its base currency if a broker
+    /// reports it.
+    async fn settled_cash(&self, account: Uuid)
+    -> Result<Option<Money>, ExternalBrokerClientError>;
+
+    /// Returns buying power of a whole account in its base currency if a broker
+    /// reports it.
+    async fn buying_power(&self, account: Uuid)
+    -> Result<Option<Money>, ExternalBrokerClientError>;
 
     /// Returns positions.
     async fn positions(

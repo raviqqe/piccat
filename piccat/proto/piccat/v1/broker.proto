@@ -62,7 +62,6 @@ service BrokerService {
 
   // Profile
 
-  // TODO Return settled cash and buying power as cash balances include unsettled trades.
   rpc GetPortfolio(GetPortfolioRequest) returns (GetPortfolioResponse);
   rpc IsPaper(IsPaperRequest) returns (IsPaperResponse);
 }

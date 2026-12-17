@@ -17,7 +17,7 @@ use core::{
 use futures::{Stream, StreamExt, stream};
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate,
+    BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money,
     NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
@@ -30,6 +30,8 @@ pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
     cash: BTreeMap<Currency, Decimal>,
+    settled_cash: Option<Money>,
+    buying_power: Option<Money>,
     positions: BTreeMap<ContractValue, Position>,
     ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
     depth_events: Mutex<Vec<Result<MarketDepthEvent, ExternalBrokerClientError>>>,
@@ -65,6 +67,8 @@ impl StubExternalBrokerClient {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
             cash,
+            settled_cash: None,
+            buying_power: None,
             positions,
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
             depth_events: Default::default(),
@@ -101,6 +105,18 @@ impl StubExternalBrokerClient {
     pub fn with_paper_account(mut self, account: Uuid) -> Self {
         self.accounts.insert(account);
         self.paper_accounts.insert(account);
+        self
+    }
+
+    /// Sets settled cash.
+    pub fn with_settled_cash(mut self, value: Money) -> Self {
+        self.settled_cash = Some(value);
+        self
+    }
+
+    /// Sets buying power.
+    pub fn with_buying_power(mut self, value: Money) -> Self {
+        self.buying_power = Some(value);
         self
     }
 
@@ -348,6 +364,20 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         _account: Uuid,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         Ok(self.cash.clone())
+    }
+
+    async fn settled_cash(
+        &self,
+        _account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        Ok(self.settled_cash.clone())
+    }
+
+    async fn buying_power(
+        &self,
+        _account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        Ok(self.buying_power.clone())
     }
 
     async fn positions(
