@@ -694,7 +694,7 @@ impl ToolExecutor {
 
         let position_currencies = self
             .broker
-            .list_contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
+            .contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
             .await?
             .into_iter()
             .map(|contract| (contract.id(), contract.currency()))

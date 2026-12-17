@@ -201,7 +201,7 @@ impl BrokerClient for StubBrokerClient {
             .ok_or_else(|| not_configured("contract"))
     }
 
-    async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
+    async fn contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError> {
         Ok(self
             .contracts
             .iter()

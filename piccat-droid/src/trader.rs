@@ -158,7 +158,7 @@ impl Trader {
         )?;
         let contracts = self
             .broker
-            .list_contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
+            .contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
             .await?;
         let portfolio = self.combine_positions(&portfolio, &contracts);
 
