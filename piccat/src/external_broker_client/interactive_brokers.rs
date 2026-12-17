@@ -1258,6 +1258,22 @@ mod tests {
             (client, account)
         }
 
+        // The background account summary subscription populates the cache shortly after
+        // connecting, so wait for the first snapshot before reading.
+        async fn wait_for_account_summary<T>(read: impl AsyncFn() -> Option<T>) -> T {
+            timeout(Duration::from_secs(30), async {
+                loop {
+                    if let Some(value) = read().await {
+                        break value;
+                    }
+
+                    sleep(Duration::from_millis(200)).await;
+                }
+            })
+            .await
+            .unwrap()
+        }
+
         #[tokio::test]
         async fn connect() {
             create_client(100).await;
@@ -1267,40 +1283,24 @@ mod tests {
         async fn fetch_cash() {
             let (client, account) = create_client(101).await;
 
-            // The background account summary subscription populates the cache shortly after
-            // connecting, so wait for the first snapshot before reading.
-            let cash = timeout(Duration::from_secs(30), async {
-                loop {
-                    if let Ok(cash) = client.cash(account).await {
-                        break cash;
-                    }
-
-                    sleep(Duration::from_millis(200)).await;
-                }
-            })
-            .await
-            .unwrap();
-
-            assert!(cash.values().all(|&value| value >= Decimal::ZERO));
+            assert!(
+                wait_for_account_summary(async || client.cash(account).await.ok())
+                    .await
+                    .values()
+                    .all(|&value| value >= Decimal::ZERO)
+            );
         }
 
         #[tokio::test]
         async fn fetch_buying_power() {
             let (client, account) = create_client(109).await;
 
-            let buying_power = timeout(Duration::from_secs(30), async {
-                loop {
-                    if let Some(buying_power) = client.buying_power(account).await.unwrap() {
-                        break buying_power;
-                    }
-
-                    sleep(Duration::from_millis(200)).await;
-                }
-            })
-            .await
-            .unwrap();
-
-            assert!(buying_power.amount() >= Decimal::ZERO);
+            assert!(
+                wait_for_account_summary(async || client.buying_power(account).await.unwrap())
+                    .await
+                    .amount()
+                    >= Decimal::ZERO
+            );
         }
 
         #[tokio::test]
