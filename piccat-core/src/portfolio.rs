@@ -51,8 +51,8 @@ impl Portfolio {
 
     /// Returns settled cash of the whole account in its base currency, unlike
     /// the cash balances by currency.
-    pub const fn settled_cash(&self) -> Option<&Money> {
-        self.settled_cash.as_ref()
+    pub const fn settled_cash(&self) -> Option<Money> {
+        self.settled_cash
     }
 
     /// Sets settled cash.
@@ -63,8 +63,8 @@ impl Portfolio {
 
     /// Returns buying power of the whole account in its base currency, unlike
     /// the cash balances by currency.
-    pub const fn buying_power(&self) -> Option<&Money> {
-        self.buying_power.as_ref()
+    pub const fn buying_power(&self) -> Option<Money> {
+        self.buying_power
     }
 
     /// Sets buying power.
@@ -117,7 +117,7 @@ mod tests {
 
         assert_eq!(
             portfolio.settled_cash(),
-            Some(&Money::new(Decimal::new(40_000, 0), Currency::Usd)),
+            Some(Money::new(Decimal::new(40_000, 0), Currency::Usd)),
         );
         assert!(portfolio.buying_power().is_none());
     }
@@ -130,7 +130,7 @@ mod tests {
         assert!(portfolio.settled_cash().is_none());
         assert_eq!(
             portfolio.buying_power(),
-            Some(&Money::new(Decimal::new(160_000, 0), Currency::Usd)),
+            Some(Money::new(Decimal::new(160_000, 0), Currency::Usd)),
         );
     }
 

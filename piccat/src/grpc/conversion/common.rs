@@ -103,10 +103,10 @@ pub fn decode_currency(tag: i32) -> Result<Currency, DecodeError> {
     proto::Currency::try_from(tag)?.try_into()
 }
 
-impl TryFrom<&Money> for proto::Money {
+impl TryFrom<Money> for proto::Money {
     type Error = EncodeError;
 
-    fn try_from(money: &Money) -> Result<Self, Self::Error> {
+    fn try_from(money: Money) -> Result<Self, Self::Error> {
         Ok(Self {
             currency: proto::Currency::from(money.currency()) as i32,
             amount: Some(money.amount().try_into()?),
@@ -495,7 +495,7 @@ mod tests {
         #[test]
         fn round_trip() {
             assert_eq!(
-                Money::try_from(proto::Money::try_from(&sample()).unwrap()).unwrap(),
+                Money::try_from(proto::Money::try_from(sample()).unwrap()).unwrap(),
                 sample(),
             );
         }

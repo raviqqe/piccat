@@ -370,14 +370,14 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         &self,
         _account: Uuid,
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
-        Ok(self.settled_cash.clone())
+        Ok(self.settled_cash)
     }
 
     async fn buying_power(
         &self,
         _account: Uuid,
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
-        Ok(self.buying_power.clone())
+        Ok(self.buying_power)
     }
 
     async fn positions(

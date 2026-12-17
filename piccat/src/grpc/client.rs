@@ -983,11 +983,11 @@ mod tests {
 
             assert_eq!(
                 portfolio.settled_cash(),
-                Some(&Money::new(Decimal::new(80_000, 0), Currency::Usd)),
+                Some(Money::new(Decimal::new(80_000, 0), Currency::Usd)),
             );
             assert_eq!(
                 portfolio.buying_power(),
-                Some(&Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
             );
         }
     }
