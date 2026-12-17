@@ -8,7 +8,7 @@ mod notice;
 mod order_result;
 
 use self::{
-    account_summary::{account_value, cash_balance, subscribe_account_summary},
+    account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -29,7 +29,7 @@ use core::{iter::once, pin::Pin, time::Duration};
 use futures::{Stream, StreamExt, stream};
 use ibapi::{
     Client,
-    accounts::{AccountSummaryTags, PositionUpdate},
+    accounts::PositionUpdate,
     contracts::{Contract, SecurityType, tick_types::TickType},
     market_data::{
         SmartDepth,
@@ -414,12 +414,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
         debug!("reading settled cash");
 
-        account_value(
-            self.cache.as_ref(),
-            &self.connection(account)?.ib_account,
-            AccountSummaryTags::SETTLED_CASH,
-        )
-        .await
+        settled_cash(self.cache.as_ref(), &self.connection(account)?.ib_account).await
     }
 
     async fn buying_power(
@@ -428,12 +423,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
         debug!("reading buying power");
 
-        account_value(
-            self.cache.as_ref(),
-            &self.connection(account)?.ib_account,
-            AccountSummaryTags::BUYING_POWER,
-        )
-        .await
+        buying_power(self.cache.as_ref(), &self.connection(account)?.ib_account).await
     }
 
     async fn positions(

@@ -56,7 +56,21 @@ pub(super) async fn cash_balance(
     )
 }
 
-pub(super) async fn account_value(
+pub(super) async fn settled_cash(
+    cache: &(dyn Cache + Send + Sync),
+    account: &str,
+) -> Result<Option<Money>, ExternalBrokerClientError> {
+    account_value(cache, account, AccountSummaryTags::SETTLED_CASH).await
+}
+
+pub(super) async fn buying_power(
+    cache: &(dyn Cache + Send + Sync),
+    account: &str,
+) -> Result<Option<Money>, ExternalBrokerClientError> {
+    account_value(cache, account, AccountSummaryTags::BUYING_POWER).await
+}
+
+async fn account_value(
     cache: &(dyn Cache + Send + Sync),
     account: &str,
     tag: &str,
@@ -380,12 +394,12 @@ mod tests {
         const SETTLED_CASH: &str = AccountSummaryTags::SETTLED_CASH;
         const BUYING_POWER: &str = AccountSummaryTags::BUYING_POWER;
 
-        fn money(amount: i64, currency: Currency) -> Money {
-            Money::new(amount.into(), currency)
+        fn money(amount: &str, currency: Currency) -> Money {
+            Money::new(amount.parse().unwrap(), currency)
         }
 
         #[tokio::test]
-        async fn cache_settled_cash_and_buying_power() {
+        async fn read_settled_cash() {
             let cache = MemoryCache::new();
 
             drive(
@@ -398,12 +412,27 @@ mod tests {
             .await;
 
             assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                Some(money(100, Currency::Usd)),
+                settled_cash(&cache, "U1").await.unwrap(),
+                Some(money("100", Currency::Usd)),
             );
+        }
+
+        #[tokio::test]
+        async fn read_buying_power() {
+            let cache = MemoryCache::new();
+
+            drive(
+                &cache,
+                [
+                    summary("U1", SETTLED_CASH, "USD", "100"),
+                    summary("U1", BUYING_POWER, "USD", "400"),
+                ],
+            )
+            .await;
+
             assert_eq!(
-                account_value(&cache, "U1", BUYING_POWER).await.unwrap(),
-                Some(money(400, Currency::Usd)),
+                buying_power(&cache, "U1").await.unwrap(),
+                Some(money("400", Currency::Usd)),
             );
         }
 
@@ -433,8 +462,8 @@ mod tests {
             .await;
 
             assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                Some(Money::new(Decimal::new(-2005, 1), Currency::Usd)),
+                settled_cash(&cache, "U1").await.unwrap(),
+                Some(money("-200.5", Currency::Usd)),
             );
         }
 
@@ -452,8 +481,8 @@ mod tests {
             .await;
 
             assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                Some(money(90, Currency::Eur)),
+                settled_cash(&cache, "U1").await.unwrap(),
+                Some(money("90", Currency::Eur)),
             );
         }
 
@@ -471,12 +500,12 @@ mod tests {
             .await;
 
             assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                Some(money(100, Currency::Usd)),
+                settled_cash(&cache, "U1").await.unwrap(),
+                Some(money("100", Currency::Usd)),
             );
             assert_eq!(
-                account_value(&cache, "U2", SETTLED_CASH).await.unwrap(),
-                Some(money(200, Currency::Usd)),
+                settled_cash(&cache, "U2").await.unwrap(),
+                Some(money("200", Currency::Usd)),
             );
         }
 
@@ -499,18 +528,18 @@ mod tests {
                 balances([("USD", "300")]),
             );
             assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                Some(money(100, Currency::Usd)),
+                settled_cash(&cache, "U1").await.unwrap(),
+                Some(money("100", Currency::Usd)),
             );
         }
 
         #[tokio::test]
         async fn read_missing_value_as_none() {
-            assert_eq!(
-                account_value(&MemoryCache::new(), "U1", SETTLED_CASH)
+            assert!(
+                settled_cash(&MemoryCache::new(), "U1")
                     .await
-                    .unwrap(),
-                None,
+                    .unwrap()
+                    .is_none()
             );
         }
 
@@ -520,10 +549,7 @@ mod tests {
 
             drive(&cache, [summary("U1", SETTLED_CASH, "GBP", "100")]).await;
 
-            assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                None,
-            );
+            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
         }
 
         #[tokio::test]
@@ -539,10 +565,7 @@ mod tests {
             )
             .await;
 
-            assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                None,
-            );
+            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
         }
 
         #[tokio::test]
@@ -551,10 +574,7 @@ mod tests {
 
             drive(&cache, [summary("U1", SETTLED_CASH, "USD", "")]).await;
 
-            assert_eq!(
-                account_value(&cache, "U1", SETTLED_CASH).await.unwrap(),
-                None,
-            );
+            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
         }
     }
 }
