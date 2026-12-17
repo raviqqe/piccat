@@ -13,18 +13,16 @@ use core::{cfg_select, error::Error};
 use duration_string::DurationString;
 use piccat::{BrokerClient, grpc::BrokerClientArguments};
 use piccat_agent::{
-    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, PortfolioMonitor,
-    Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator, build_system_prompt,
-    default_topology,
+    Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, MemoryStore,
+    PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
+    TursoChatStore, TursoMemoryStore, build_system_prompt, default_topology, run_turso_migrations,
 };
 #[cfg(feature = "postgres")]
 use piccat_agent::{PostgresChatStore, PostgresMemoryStore, run_postgres_migrations};
-#[cfg(not(feature = "postgres"))]
-use piccat_agent::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 #[cfg(feature = "postgres")]
 use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check,
+    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, Timer, health_check,
 };
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
@@ -48,10 +46,7 @@ const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 #[cfg(feature = "claude")]
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 #[cfg(feature = "postgres")]
-const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/piccat_agent";
-#[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
-#[cfg(not(feature = "postgres"))]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat_agent.db";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
@@ -91,20 +86,10 @@ struct Arguments {
     claude_max_tokens: u32,
     #[command(flatten)]
     piccat: BrokerClientArguments,
-    /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
-    #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
-    postgres_url: String,
-    /// A maximum number of PostgreSQL connections in the pool.
-    #[cfg(feature = "postgres")]
-    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
-    postgres_max_connections: usize,
-    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
-    #[cfg(feature = "postgres")]
-    #[arg(long, env)]
-    postgres_tls_ca_path: Option<PathBuf>,
+    #[command(flatten)]
+    postgres: Option<PostgresArguments>,
     /// The Turso database path.
-    #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
@@ -147,10 +132,30 @@ struct Arguments {
     command: Option<Command>,
 }
 
+#[cfg(feature = "postgres")]
+#[derive(clap::Args)]
+#[group(requires = "postgres_url", conflicts_with = "turso_database_path")]
+struct PostgresArguments {
+    /// The PostgreSQL database URL.
+    #[arg(long, env, required = false)]
+    postgres_url: String,
+    /// A maximum number of PostgreSQL connections in the pool.
+    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
+    postgres_max_connections: usize,
+    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
+    #[arg(long, env)]
+    postgres_tls_ca_path: Option<PathBuf>,
+}
+
 #[derive(clap::Subcommand)]
 enum Command {
     /// Checks a server health.
     HealthCheck,
+}
+
+struct Stores {
+    memory_store: Arc<dyn MemoryStore + Send + Sync>,
+    chat_store: Arc<dyn ChatStore + Send + Sync>,
 }
 
 // TODO Define the `openai` feature.
@@ -196,43 +201,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let (memory_store, chat_store) = cfg_select! {
-        feature = "postgres" => {{
-            let pool = create_pool(
-                {
-                    let mut config = arguments.postgres_url.parse::<Config>()?;
-
-                    if let Ok(password) = secret_store.get("postgres_password").await {
-                        config.password(password);
-                    }
-
-                    config
-                },
-                arguments.postgres_max_connections,
-                arguments.postgres_tls_ca_path.as_deref(),
-            )
-            .await?;
-
-            run_postgres_migrations(&pool).await?;
-
-            (
-                Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresChatStore::new(pool, timer.clone())),
-            )
-        }}
-        _ => {{
-            let database = turso::Builder::new_local(&arguments.turso_database_path)
-                .experimental_custom_types(true)
-                .build()
-                .await?;
-
-            run_turso_migrations(&database).await?;
-
-            (
-                Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoChatStore::new(database, timer.clone())),
-            )
-        }}
+    let Stores {
+        memory_store,
+        chat_store,
+    } = cfg_select! {
+        feature = "postgres" => {
+            if let Some(arguments) = &arguments.postgres {
+                create_postgres_stores(arguments, &secret_store, timer.clone()).await?
+            } else {
+                create_turso_stores(&arguments.turso_database_path, timer.clone()).await?
+            }
+        }
+        _ => { create_turso_stores(&arguments.turso_database_path, timer.clone()).await? }
     };
 
     info!(
@@ -367,6 +347,52 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(feature = "postgres")]
+async fn create_postgres_stores(
+    arguments: &PostgresArguments,
+    secret_store: &(dyn SecretStore + Send + Sync),
+    timer: Arc<dyn Timer + Send + Sync>,
+) -> Result<Stores, Box<dyn Error>> {
+    let pool = create_pool(
+        {
+            let mut config = arguments.postgres_url.parse::<Config>()?;
+
+            if let Ok(password) = secret_store.get("postgres_password").await {
+                config.password(password);
+            }
+
+            config
+        },
+        arguments.postgres_max_connections,
+        arguments.postgres_tls_ca_path.as_deref(),
+    )
+    .await?;
+
+    run_postgres_migrations(&pool).await?;
+
+    Ok(Stores {
+        memory_store: Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
+        chat_store: Arc::new(PostgresChatStore::new(pool, timer)),
+    })
+}
+
+async fn create_turso_stores(
+    path: &str,
+    timer: Arc<dyn Timer + Send + Sync>,
+) -> Result<Stores, Box<dyn Error>> {
+    let database = turso::Builder::new_local(path)
+        .experimental_custom_types(true)
+        .build()
+        .await?;
+
+    run_turso_migrations(&database).await?;
+
+    Ok(Stores {
+        memory_store: Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
+        chat_store: Arc::new(TursoChatStore::new(database, timer)),
+    })
+}
+
 async fn resolve_chat_groups(
     chat_store: &(dyn ChatStore + Send + Sync),
     topology: &AgentTopology,
@@ -404,9 +430,10 @@ fn build_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
+    use clap::{CommandFactory, FromArgMatches, error::ErrorKind};
 
-    fn parse_arguments(options: impl IntoIterator<Item = String>) -> Arguments {
+    // Ignore environment variables so that ambient ones do not affect the tests.
+    fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
         let mut arguments = vec![
             "piccat-agent".to_owned(),
             "--piccat-account=00000000-0000-0000-0000-000000000000".to_owned(),
@@ -421,7 +448,11 @@ mod tests {
             "--report-recipient=recipient".to_owned(),
         ]);
 
-        Arguments::parse_from(arguments)
+        Arguments::command()
+            .mut_args(|argument| argument.env(None))
+            .try_get_matches_from(arguments)
+            .and_then(|matches| Arguments::from_arg_matches(&matches))
+            .map_err(|error| error.kind())
     }
 
     #[test]
@@ -433,10 +464,99 @@ mod tests {
     fn parse_piccat_arguments() {
         assert_eq!(
             parse_arguments(["--piccat-endpoint=http://piccat:50051".to_owned()])
+                .unwrap()
                 .piccat
                 .endpoint(),
             "http://piccat:50051"
         );
+    }
+
+    mod turso {
+        use super::*;
+
+        #[test]
+        fn use_by_default() {
+            let arguments = parse_arguments([]).unwrap();
+
+            assert_eq!(arguments.turso_database_path, DEFAULT_TURSO_DATABASE_PATH);
+            #[cfg(feature = "postgres")]
+            assert!(arguments.postgres.is_none());
+        }
+
+        #[test]
+        fn use_with_path() {
+            let arguments = parse_arguments(["--turso-database-path=foo.db".to_owned()]).unwrap();
+
+            assert_eq!(arguments.turso_database_path, "foo.db");
+            #[cfg(feature = "postgres")]
+            assert!(arguments.postgres.is_none());
+        }
+    }
+
+    #[cfg(feature = "postgres")]
+    mod postgres {
+        use super::*;
+
+        const URL: &str = "postgres://localhost/foo";
+
+        #[test]
+        fn use_with_url() {
+            let arguments = parse_arguments([format!("--postgres-url={URL}")])
+                .unwrap()
+                .postgres
+                .unwrap();
+
+            assert_eq!(arguments.postgres_url, URL);
+            assert_eq!(
+                arguments.postgres_max_connections,
+                DEFAULT_POSTGRES_MAX_CONNECTIONS
+            );
+            assert_eq!(arguments.postgres_tls_ca_path, None);
+        }
+
+        #[test]
+        fn use_with_all_arguments() {
+            let arguments = parse_arguments([
+                format!("--postgres-url={URL}"),
+                "--postgres-max-connections=42".to_owned(),
+                "--postgres-tls-ca-path=ca.pem".to_owned(),
+            ])
+            .unwrap()
+            .postgres
+            .unwrap();
+
+            assert_eq!(arguments.postgres_url, URL);
+            assert_eq!(arguments.postgres_max_connections, 42);
+            assert_eq!(arguments.postgres_tls_ca_path, Some("ca.pem".into()));
+        }
+
+        #[test]
+        fn reject_max_connections_without_url() {
+            assert_eq!(
+                parse_arguments(["--postgres-max-connections=42".to_owned()]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
+            );
+        }
+
+        #[test]
+        fn reject_tls_ca_path_without_url() {
+            assert_eq!(
+                parse_arguments(["--postgres-tls-ca-path=ca.pem".to_owned()]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
+            );
+        }
+
+        #[test]
+        fn reject_url_with_turso_database_path() {
+            assert_eq!(
+                parse_arguments([
+                    format!("--postgres-url={URL}"),
+                    "--turso-database-path=foo.db".to_owned(),
+                ])
+                .err(),
+                Some(ErrorKind::ArgumentConflict)
+            );
+        }
     }
 
     #[cfg(not(feature = "claude"))]
