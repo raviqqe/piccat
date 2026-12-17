@@ -952,6 +952,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "branches"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51c82644050cf88ebc2708889f6e609a908226d0d4d4684ca94c3cd60e62a57d"
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3474,7 +3480,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-secretsmanager",
  "aws-smithy-http-client",
- "branches",
+ "branches 0.5.2",
  "deadpool-postgres",
  "futures",
  "jiff",
@@ -5641,7 +5647,7 @@ dependencies = [
  "aristo",
  "bigdecimal",
  "bitflags",
- "branches",
+ "branches 0.4.6",
  "bumpalo",
  "bytemuck",
  "cfg_aliases",
