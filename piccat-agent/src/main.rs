@@ -153,7 +153,7 @@ enum Command {
     HealthCheck,
 }
 
-struct Stores {
+struct StoreSet {
     memory_store: Arc<dyn MemoryStore + Send + Sync>,
     chat_store: Arc<dyn ChatStore + Send + Sync>,
 }
@@ -201,18 +201,18 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let Stores {
+    let StoreSet {
         memory_store,
         chat_store,
     } = cfg_select! {
         feature = "postgres" => {
             if let Some(arguments) = &arguments.postgres {
-                create_postgres_stores(arguments, &secret_store, timer.clone()).await?
+                create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
             } else {
-                create_turso_stores(&arguments.turso_database_path, timer.clone()).await?
+                create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
             }
         }
-        _ => { create_turso_stores(&arguments.turso_database_path, timer.clone()).await? }
+        _ => { create_turso_store_set(&arguments.turso_database_path, timer.clone()).await? }
     };
 
     info!(
@@ -348,11 +348,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "postgres")]
-async fn create_postgres_stores(
+async fn create_postgres_store_set(
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
     timer: Arc<dyn Timer + Send + Sync>,
-) -> Result<Stores, Box<dyn Error>> {
+) -> Result<StoreSet, Box<dyn Error>> {
     info!("connecting to PostgreSQL database");
 
     let pool = create_pool(
@@ -372,16 +372,16 @@ async fn create_postgres_stores(
 
     run_postgres_migrations(&pool).await?;
 
-    Ok(Stores {
+    Ok(StoreSet {
         memory_store: Arc::new(PostgresMemoryStore::new(pool.clone(), timer.clone())),
         chat_store: Arc::new(PostgresChatStore::new(pool, timer)),
     })
 }
 
-async fn create_turso_stores(
+async fn create_turso_store_set(
     path: &str,
     timer: Arc<dyn Timer + Send + Sync>,
-) -> Result<Stores, Box<dyn Error>> {
+) -> Result<StoreSet, Box<dyn Error>> {
     info!(path, "opening Turso database");
 
     let database = turso::Builder::new_local(path)
@@ -391,7 +391,7 @@ async fn create_turso_stores(
 
     run_turso_migrations(&database).await?;
 
-    Ok(Stores {
+    Ok(StoreSet {
         memory_store: Arc::new(TursoMemoryStore::new(database.clone(), timer.clone())),
         chat_store: Arc::new(TursoChatStore::new(database, timer)),
     })

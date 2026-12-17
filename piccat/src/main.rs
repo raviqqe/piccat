@@ -116,7 +116,7 @@ enum Command {
     HealthCheck,
 }
 
-struct Stores {
+struct StoreSet {
     account_store: Arc<dyn AccountStore + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
@@ -169,7 +169,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let Stores {
+    let StoreSet {
         account_store,
         contract_store,
         price_tick_store,
@@ -182,12 +182,12 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     } = cfg_select! {
         feature = "postgres" => {
             if let Some(arguments) = &arguments.postgres {
-                create_postgres_stores(arguments, &secret_store, timer.clone()).await?
+                create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
             } else {
-                create_turso_stores(&arguments.turso_database_path, timer.clone()).await?
+                create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
             }
         }
-        _ => { create_turso_stores(&arguments.turso_database_path, timer.clone()).await? }
+        _ => { create_turso_store_set(&arguments.turso_database_path, timer.clone()).await? }
     };
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
@@ -316,11 +316,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "postgres")]
-async fn create_postgres_stores(
+async fn create_postgres_store_set(
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
     timer: Arc<dyn Timer + Send + Sync>,
-) -> Result<Stores, Box<dyn Error>> {
+) -> Result<StoreSet, Box<dyn Error>> {
     info!("connecting to PostgreSQL database");
 
     let pool = create_pool(
@@ -340,7 +340,7 @@ async fn create_postgres_stores(
 
     run_postgres_migrations(&pool).await?;
 
-    Ok(Stores {
+    Ok(StoreSet {
         account_store: Arc::new(PostgresAccountStore::new(pool.clone(), timer.clone())),
         contract_store: Arc::new(PostgresContractStore::new(pool.clone())),
         price_tick_store: Arc::new(PostgresPriceTickStore::new(pool.clone())),
@@ -356,10 +356,10 @@ async fn create_postgres_stores(
     })
 }
 
-async fn create_turso_stores(
+async fn create_turso_store_set(
     path: &str,
     timer: Arc<dyn Timer + Send + Sync>,
-) -> Result<Stores, Box<dyn Error>> {
+) -> Result<StoreSet, Box<dyn Error>> {
     info!(path, "opening Turso database");
 
     let database = turso::Builder::new_local(path)
@@ -369,7 +369,7 @@ async fn create_turso_stores(
 
     run_turso_migrations(&database).await?;
 
-    Ok(Stores {
+    Ok(StoreSet {
         account_store: Arc::new(TursoAccountStore::new(database.clone(), timer.clone())),
         contract_store: Arc::new(TursoContractStore::new(database.clone())),
         price_tick_store: Arc::new(TursoPriceTickStore::new(database.clone())),
