@@ -358,13 +358,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         self.connections.contains_key(&account)
     }
 
-    async fn contracts(
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError> {
-        debug!(symbol, %currency, exchange, "listing contracts");
+        debug!(symbol, %currency, exchange, "finding contracts");
 
         let mut builder = Contract::stock(symbol).in_currency(currency.to_string());
 
@@ -1317,10 +1317,10 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn list_contracts() {
+        async fn find_contracts() {
             let (client, _) = create_client(103).await;
             let contracts = client
-                .contracts("AAPL", Currency::Usd, Some("SMART"))
+                .find_contracts("AAPL", Currency::Usd, Some("SMART"))
                 .await
                 .unwrap();
 

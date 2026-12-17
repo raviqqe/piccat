@@ -25,8 +25,8 @@ pub trait BrokerClient {
     /// Lists contracts.
     async fn list_contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, ClientError>;
 
-    /// Searches contracts.
-    async fn contracts(
+    /// Finds contracts.
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,

@@ -210,7 +210,7 @@ impl BrokerClient for StubBrokerClient {
             .collect())
     }
 
-    async fn contracts(
+    async fn find_contracts(
         &self,
         symbol: &str,
         currency: Currency,
