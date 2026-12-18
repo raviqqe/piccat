@@ -228,7 +228,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 arguments
                     .postgres_url
                     .as_deref()
-                    .ok_or("PostgreSQL URL required: set --postgres-url or POSTGRES_URL")?,
+                    .ok_or("PostgreSQL URL required")?,
                 &arguments.postgres,
                 &secret_store,
                 timer.clone(),
@@ -624,7 +624,7 @@ mod tests {
                     .await
                     .unwrap_err()
                     .to_string(),
-                "PostgreSQL URL required: set --postgres-url or POSTGRES_URL"
+                "PostgreSQL URL required"
             );
         }
     }
