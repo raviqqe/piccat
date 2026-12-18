@@ -146,8 +146,12 @@ impl Broker {
     pub async fn portfolio(&self, account: Uuid) -> Result<Portfolio, BrokerError> {
         self.validate_account(account)?;
 
-        let (cash, positions) =
-            try_join!(self.client.cash(account), self.client.positions(account))?;
+        let (cash, settled_cash, buying_power, positions) = try_join!(
+            self.client.cash(account),
+            self.client.settled_cash(account),
+            self.client.buying_power(account),
+            self.client.positions(account),
+        )?;
 
         Ok(Portfolio::new(
             cash,
@@ -173,7 +177,9 @@ impl Broker {
             .buffer_unordered(MAX_CONCURRENT_QUERIES)
             .try_collect()
             .await?,
-        ))
+        )
+        .with_settled_cash(settled_cash)
+        .with_buying_power(buying_power))
     }
 
     /// Submits an order.
@@ -328,7 +334,7 @@ mod tests {
     use core::time::Duration;
     use opentelemetry::KeyValue;
     use piccat_core::{
-        ClockTimer, ContractValue, Currency, OrderSide, OrderType, OrderValue, Position,
+        ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
         TimeInForce,
     };
     use rust_decimal::Decimal;
@@ -1082,6 +1088,28 @@ mod tests {
                     .unwrap()
                     .quantity(),
                 Decimal::new(10, 0),
+            );
+            assert!(portfolio.settled_cash().is_none());
+            assert!(portfolio.buying_power().is_none());
+        }
+
+        #[tokio::test]
+        async fn return_settled_cash_and_buying_power() {
+            let (broker, ..) = crate::test::create_broker(Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_settled_cash(Money::new(Decimal::new(80_000, 0), Currency::Usd))
+                    .with_buying_power(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+            ))
+            .await;
+            let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
+
+            assert_eq!(
+                portfolio.settled_cash(),
+                Some(Money::new(Decimal::new(80_000, 0), Currency::Usd)),
+            );
+            assert_eq!(
+                portfolio.buying_power(),
+                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
             );
         }
 

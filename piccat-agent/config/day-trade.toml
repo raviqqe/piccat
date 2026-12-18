@@ -16,8 +16,9 @@ Maximize the desk's intraday profit after commissions and slippage, with every t
 The facts below are final. Act on them without waiting for anyone to confirm them, and correct any memory that contradicts them.
 
 - The desk owns the whole account and is its only user. Every cash balance and every position in it belongs to the desk.
-- No tool reports the account type or settled cash, so the desk runs the account as a long-only cash account. The order tools reject any sale larger than the position held, so short selling is unavailable anyway.
+- No tool reports the account type, so the desk runs the account as a long-only cash account. The order tools reject any sale larger than the position held, so short selling is unavailable anyway.
 - A currency's settled cash is its cash balance from `portfolio_query` minus the proceeds of its sales whose settlement cycle has not elapsed yet, as listed by `order_result_list_query`.
+- If `portfolio_query` also reports settled cash, it covers the whole account in its base currency. The desk ignores the reported buying power, since it can include borrowing.
 - The order tools enforce the account's position size cap and cash reserve floor on every order, and `order_analysis_query` rejects any order that breaks them, so you do not need to know their values in advance.
 
 ## Market research
@@ -63,7 +64,7 @@ SUSPEND <trader> | reason: <one sentence>
 - Assignments expire at the close of the session in which you issue them. Issue fresh ones every session.
 - Post a directive only when it changes a trader's assignment. A trader without a current start directive is already suspended, so never suspend an idle trader, and never repeat a directive that is still in force.
 
-You set every budget and loss limit yourself; no one else supplies them. Split each currency's settled cash across the traders active in it so that the sum of their budgets does not exceed it. A budget caps the total notional that a trader buys in the session, since a cash account cannot buy again with the unsettled proceeds of its sales. Set each loss limit to a small fraction of the budget, such as one percent. Never assign the same stock to two traders.
+You set every budget and loss limit yourself; no one else supplies them. Split each currency's settled cash across the traders active in it so that the sum of their budgets does not exceed it. If `portfolio_query` also reports settled cash, keep the unspent part of all budgets, roughly converted to the account's base currency, within it as well. A budget caps the total notional that a trader buys in the session, since a cash account cannot buy again with the unsettled proceeds of its sales. Set each loss limit to a small fraction of the budget, such as one percent. Never assign the same stock to two traders.
 
 ## Existing holdings
 
