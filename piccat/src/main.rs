@@ -89,6 +89,7 @@ struct Arguments {
         doc = "PostgreSQL replaces Turso only if it is set.",
         arg(conflicts_with = "turso_database_path")
     )]
+    #[cfg_attr(not(feature = "turso"), arg(required = true))]
     #[arg(long, env)]
     postgres_url: Option<String>,
     #[cfg(feature = "postgres")]
@@ -204,7 +205,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 arguments
                     .postgres_url
                     .as_deref()
-                    .ok_or("PostgreSQL URL required")?,
+                    .expect("validated at argument parsing"),
                 &arguments.postgres,
                 &secret_store,
                 timer.clone(),
@@ -588,15 +589,23 @@ mod tests {
         }
 
         #[cfg(not(feature = "turso"))]
-        #[tokio::test]
-        async fn fail_without_url() {
+        #[test]
+        fn require_url() {
             assert_eq!(
-                run(parse_arguments([]).unwrap())
-                    .await
-                    .unwrap_err()
-                    .to_string(),
-                "PostgreSQL URL required"
+                parse_arguments([]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
             );
+        }
+
+        #[cfg(not(feature = "turso"))]
+        #[test]
+        fn check_health_without_url() {
+            assert!(matches!(
+                parse_arguments(["health-check".to_owned()])
+                    .unwrap()
+                    .command,
+                Some(Command::HealthCheck)
+            ));
         }
     }
 
