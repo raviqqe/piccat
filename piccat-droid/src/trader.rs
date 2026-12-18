@@ -501,10 +501,11 @@ mod tests {
 
     impl StubAlgorithm {
         fn new(output: Option<AlgorithmOutput>) -> Arc<Self> {
-            Arc::new(Self {
+            Self {
                 output,
                 inputs: Default::default(),
-            })
+            }
+            .into()
         }
 
         fn inputs(&self) -> Vec<AlgorithmInput> {

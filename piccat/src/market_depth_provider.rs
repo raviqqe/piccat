@@ -55,7 +55,7 @@ impl MarketDepthProvider {
             contract_store,
             subscription_store,
             subscription_limit,
-            subscription_permits: Arc::new(Semaphore::new(subscription_limit)),
+            subscription_permits: Semaphore::new(subscription_limit).into(),
             transient_job_processor,
             timer,
             subscriptions: Default::default(),
@@ -264,11 +264,7 @@ mod tests {
     }
 
     fn stub_client() -> Arc<StubExternalBrokerClient> {
-        Arc::new(StubExternalBrokerClient::new(
-            Default::default(),
-            Default::default(),
-            vec![],
-        ))
+        StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]).into()
     }
 
     async fn create_database_with_sample_contract() -> Database {
@@ -323,7 +319,7 @@ mod tests {
             create_provider(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             ),
             client,
         )
@@ -374,13 +370,12 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
-                            "no entitlement",
-                        ))),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
+                        "no entitlement",
+                    )))
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             assert!(matches!(
@@ -442,14 +437,15 @@ mod tests {
                 ));
 
                 (
-                    Arc::new(MarketDepthProvider::new(
+                    MarketDepthProvider::new(
                         stub_client(),
                         Arc::new(TursoContractStore::new(database)),
                         store.clone(),
                         None,
-                        Arc::new(TransientJobProcessor::new()),
+                        TransientJobProcessor::new().into(),
                         Arc::new(ClockTimer::new()),
-                    )),
+                    )
+                    .into(),
                     store,
                 )
             }
@@ -550,7 +546,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -578,7 +574,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(0),
             );
 
@@ -595,7 +591,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -612,7 +608,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -629,13 +625,10 @@ mod tests {
             let other = create_contract(&database, "MSFT").await;
             let provider = create_provider_with_limit(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_depth_stream_error(ExternalBrokerClientError::new(
-                            "stream broken",
-                        )),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_depth_stream_error(ExternalBrokerClientError::new("stream broken"))
+                    .into(),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -656,13 +649,12 @@ mod tests {
             let other = create_contract(&database, "MSFT").await;
             let provider = create_provider_with_limit(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
-                            "no entitlement",
-                        ))),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_depth_subscription(Err(ExternalBrokerClientError::new(
+                        "no entitlement",
+                    )))
+                    .into(),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -683,7 +675,7 @@ mod tests {
             create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             )
             .subscribe(sample_contract().id())
             .await
@@ -692,7 +684,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
             provider.restore_subscriptions().await.unwrap();
@@ -877,40 +869,39 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_depth_updates(vec![
-                            MarketDepthUpdate::new(
-                                MarketDepthSide::Bid,
-                                MarketDepthOperation::Insert,
-                                0,
-                                Decimal::new(15010, 2),
-                                200,
-                                None,
-                                time,
-                            ),
-                            MarketDepthUpdate::new(
-                                MarketDepthSide::Ask,
-                                MarketDepthOperation::Insert,
-                                0,
-                                Decimal::new(15020, 2),
-                                150,
-                                None,
-                                time,
-                            ),
-                        ])
-                        .enqueue_depth_reset(later)
-                        .enqueue_depth_updates(vec![MarketDepthUpdate::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_depth_updates(vec![
+                        MarketDepthUpdate::new(
                             MarketDepthSide::Bid,
                             MarketDepthOperation::Insert,
                             0,
-                            Decimal::new(15005, 2),
-                            300,
+                            Decimal::new(15010, 2),
+                            200,
                             None,
-                            later,
-                        )]),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                            time,
+                        ),
+                        MarketDepthUpdate::new(
+                            MarketDepthSide::Ask,
+                            MarketDepthOperation::Insert,
+                            0,
+                            Decimal::new(15020, 2),
+                            150,
+                            None,
+                            time,
+                        ),
+                    ])
+                    .enqueue_depth_reset(later)
+                    .enqueue_depth_updates(vec![MarketDepthUpdate::new(
+                        MarketDepthSide::Bid,
+                        MarketDepthOperation::Insert,
+                        0,
+                        Decimal::new(15005, 2),
+                        300,
+                        None,
+                        later,
+                    )])
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();
@@ -999,11 +990,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .close_streams_after_items(),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .close_streams_after_items()
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();
@@ -1083,13 +1073,10 @@ mod tests {
                 .unwrap();
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_depth_stream_error(ExternalBrokerClientError::new(
-                            "stream broken",
-                        )),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_depth_stream_error(ExternalBrokerClientError::new("stream broken"))
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();
@@ -1192,7 +1179,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();
@@ -1214,7 +1201,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();
@@ -1235,7 +1222,7 @@ mod tests {
             create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             )
             .subscribe(sample_contract().id())
             .await
@@ -1244,7 +1231,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
             provider.restore_subscriptions().await.unwrap();
 
@@ -1284,7 +1271,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(2),
             );
             provider.restore_subscriptions().await.unwrap();
@@ -1325,7 +1312,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
             provider.restore_subscriptions().await.unwrap();
 
@@ -1347,7 +1334,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider.subscribe(sample_contract().id()).await.unwrap();

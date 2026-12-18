@@ -72,11 +72,12 @@ mod tests {
 
     #[tokio::test]
     async fn persist_received_articles() {
-        let (subscriber, news_store) = create_subscriber(Arc::new(
+        let (subscriber, news_store) = create_subscriber(
             stub_client()
                 .close_streams_after_items()
-                .enqueue_news_articles(vec![sample_article("1"), sample_article("2")]),
-        ))
+                .enqueue_news_articles(vec![sample_article("1"), sample_article("2")])
+                .into(),
+        )
         .await;
 
         assert_eq!(
@@ -105,9 +106,11 @@ mod tests {
 
     #[tokio::test]
     async fn surface_subscription_request_error() {
-        let (subscriber, _) = create_subscriber(Arc::new(
-            stub_client().enqueue_news_subscription(Err(ExternalBrokerClientError::new("denied"))),
-        ))
+        let (subscriber, _) = create_subscriber(
+            stub_client()
+                .enqueue_news_subscription(Err(ExternalBrokerClientError::new("denied")))
+                .into(),
+        )
         .await;
 
         assert_eq!(
@@ -120,10 +123,11 @@ mod tests {
 
     #[tokio::test]
     async fn surface_stream_error() {
-        let (subscriber, _) = create_subscriber(Arc::new(
+        let (subscriber, _) = create_subscriber(
             stub_client()
-                .enqueue_news_stream_error(ExternalBrokerClientError::new("stream broken")),
-        ))
+                .enqueue_news_stream_error(ExternalBrokerClientError::new("stream broken"))
+                .into(),
+        )
         .await;
 
         assert_eq!(

@@ -595,7 +595,7 @@ mod tests {
         Fixture {
             reporter: Reporter::new(
                 broker.clone(),
-                Arc::new(TotalValueCalculator::new(broker)),
+                TotalValueCalculator::new(broker).into(),
                 memory_store.clone(),
                 chat_store.clone(),
                 report_client.clone(),
