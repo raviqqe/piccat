@@ -496,10 +496,14 @@ mod tests {
     #[test]
     fn parse_piccat_arguments() {
         assert_eq!(
-            parse_arguments(["--piccat-endpoint=http://piccat:50051".to_owned()])
-                .unwrap()
-                .piccat
-                .endpoint(),
+            parse_arguments([
+                "--piccat-endpoint=http://piccat:50051".to_owned(),
+                #[cfg(all(feature = "postgres", not(feature = "turso")))]
+                "--postgres-url=postgres://localhost/foo".to_owned(),
+            ])
+            .unwrap()
+            .piccat
+            .endpoint(),
             "http://piccat:50051"
         );
     }
