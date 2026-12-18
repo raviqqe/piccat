@@ -156,6 +156,9 @@ struct PostgresArguments {
     /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
     #[arg(long, env)]
     postgres_tls_ca_path: Option<PathBuf>,
+    /// A PostgreSQL schema of ASCII lowercase letters, digits, and underscores, created if missing.
+    #[arg(long, env)]
+    postgres_schema: Option<String>,
 }
 
 #[derive(clap::Subcommand)]
@@ -395,6 +398,7 @@ async fn create_postgres_store_set(
         },
         arguments.postgres_max_connections,
         arguments.postgres_tls_ca_path.as_deref(),
+        arguments.postgres_schema.as_deref(),
     )
     .await?;
 
@@ -547,6 +551,7 @@ mod tests {
                 DEFAULT_POSTGRES_MAX_CONNECTIONS
             );
             assert_eq!(arguments.postgres.postgres_tls_ca_path, None);
+            assert_eq!(arguments.postgres.postgres_schema, None);
         }
 
         #[test]
@@ -555,6 +560,7 @@ mod tests {
                 format!("--postgres-url={URL}"),
                 "--postgres-max-connections=42".to_owned(),
                 "--postgres-tls-ca-path=ca.pem".to_owned(),
+                "--postgres-schema=foo".to_owned(),
             ])
             .unwrap();
 
@@ -564,6 +570,7 @@ mod tests {
                 arguments.postgres.postgres_tls_ca_path,
                 Some("ca.pem".into())
             );
+            assert_eq!(arguments.postgres.postgres_schema, Some("foo".into()));
         }
 
         #[test]
@@ -578,6 +585,14 @@ mod tests {
         fn reject_tls_ca_path_without_url() {
             assert_eq!(
                 parse_arguments(["--postgres-tls-ca-path=ca.pem".to_owned()]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
+            );
+        }
+
+        #[test]
+        fn reject_schema_without_url() {
+            assert_eq!(
+                parse_arguments(["--postgres-schema=foo".to_owned()]).err(),
                 Some(ErrorKind::MissingRequiredArgument)
             );
         }
