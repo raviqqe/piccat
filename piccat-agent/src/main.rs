@@ -587,6 +587,18 @@ mod tests {
                 Some(ErrorKind::ArgumentConflict)
             );
         }
+
+        #[cfg(not(feature = "turso"))]
+        #[tokio::test]
+        async fn fail_without_url() {
+            assert_eq!(
+                run(parse_arguments([]).unwrap())
+                    .await
+                    .unwrap_err()
+                    .to_string(),
+                "PostgreSQL URL required: set --postgres-url or POSTGRES_URL"
+            );
+        }
     }
 
     #[cfg(not(feature = "claude"))]
