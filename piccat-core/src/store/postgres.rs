@@ -24,14 +24,15 @@ const IDLE_TIMEOUT: Duration = Duration::from_mins(10);
 const MAX_LIFETIME: Duration = Duration::from_mins(30);
 const CLEANUP_INTERVAL: Duration = Duration::from_mins(1);
 const MIGRATION_LOCK_ID: i64 = 0x7265_6669_6e65_7279;
+const MAX_IDENTIFIER_LENGTH: usize = 63;
 #[cfg(any(test, feature = "test"))]
 const TEST_MAX_CONNECTIONS: usize = 10;
 
 /// Creates a connection pool.
 ///
 /// Connections use TLS only if a path to CA certificates is given, and verify servers with them.
-/// They use a schema only if its name is given. The name consists of ASCII lowercase letters,
-/// digits, and underscores. The schema is created if it does not exist.
+/// They use a schema only if its name is given. The name consists of at most 63 ASCII lowercase
+/// letters, digits, and underscores. The schema is created if it does not exist.
 pub async fn create_pool(
     mut config: Config,
     max_size: usize,
@@ -77,6 +78,7 @@ pub async fn create_pool(
 
 fn quote_schema(name: &str) -> Result<String, StoreError> {
     if name.is_empty()
+        || name.len() > MAX_IDENTIFIER_LENGTH
         || !name
             .chars()
             .all(|character| matches!(character, 'a'..='z' | '0'..='9' | '_'))
@@ -214,8 +216,18 @@ mod tests {
         }
 
         #[test]
+        fn quote_longest_name() {
+            assert!(quote_schema(&"a".repeat(MAX_IDENTIFIER_LENGTH)).is_ok());
+        }
+
+        #[test]
         fn reject_empty_name() {
             assert!(quote_schema("").is_err());
+        }
+
+        #[test]
+        fn reject_long_name() {
+            assert!(quote_schema(&"a".repeat(MAX_IDENTIFIER_LENGTH + 1)).is_err());
         }
 
         #[test]
