@@ -60,13 +60,11 @@ pub trait ExternalBrokerClient {
         account: Uuid,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
 
-    /// Returns settled cash of a whole account in its base currency if a broker
-    /// reports it.
+    /// Returns settled cash.
     async fn settled_cash(&self, account: Uuid)
     -> Result<Option<Money>, ExternalBrokerClientError>;
 
-    /// Returns buying power of a whole account in its base currency if a broker
-    /// reports it.
+    /// Returns buying power.
     async fn buying_power(&self, account: Uuid)
     -> Result<Option<Money>, ExternalBrokerClientError>;
 
