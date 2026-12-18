@@ -186,17 +186,20 @@ mod tests {
         #[cfg(feature = "postgres-test")]
         #[tokio::test]
         async fn create_pool_with_schema() {
-            let pool = create_test_pool().await;
+            let schema = format!("test_{}", Uuid::now_v7().simple());
+            let pool = create_test_pool_with_schema(&schema).await;
 
             for client in [pool.get().await.unwrap(), pool.get().await.unwrap()] {
-                assert!(
-                    client
-                        .query_one("select current_schema()", &[])
-                        .await
-                        .unwrap()
-                        .get::<_, &str>(0)
-                        .starts_with("test_")
-                );
+                let row = client
+                    .query_one(
+                        "select current_schema(), current_setting('search_path')",
+                        &[],
+                    )
+                    .await
+                    .unwrap();
+
+                assert_eq!(row.get::<_, &str>(0), schema);
+                assert_eq!(row.get::<_, &str>(1), format!(r#""{schema}""#));
             }
         }
 
@@ -488,14 +491,20 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn keep_migrations_across_pools() {
+        async fn apply_new_migrations_across_pools() {
             let schema = format!("test_{}", Uuid::now_v7().simple());
 
             run_migrations(&create_test_pool_with_schema(&schema).await, runner(&[FOO]))
                 .await
                 .unwrap();
 
-            assert!(table_exists(&create_test_pool_with_schema(&schema).await, "foo").await);
+            let pool = create_test_pool_with_schema(&schema).await;
+
+            assert!(table_exists(&pool, "foo").await);
+
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+
+            assert!(table_exists(&pool, "bar").await);
         }
 
         #[tokio::test]
