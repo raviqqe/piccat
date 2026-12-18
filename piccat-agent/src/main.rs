@@ -633,6 +633,19 @@ mod tests {
             ));
         }
 
+        #[test]
+        fn check_health_with_schema_without_url() {
+            assert!(matches!(
+                parse_arguments([
+                    "--postgres-schema=foo".to_owned(),
+                    "health-check".to_owned(),
+                ])
+                .unwrap()
+                .command,
+                Some(Command::HealthCheck)
+            ));
+        }
+
         #[cfg(feature = "turso")]
         #[test]
         fn reject_url_with_turso_database_path() {
