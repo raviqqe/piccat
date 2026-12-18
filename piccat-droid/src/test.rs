@@ -21,5 +21,6 @@ fn create_bar(minute: u64, close: Decimal, volume: u64, trade_count: u32) -> Bar
         close,
         volume,
         trade_count,
+        close,
     )
 }

@@ -1395,6 +1395,7 @@ mod tests {
                 Decimal::new(15100, 2),
                 1_000,
                 10,
+                Decimal::new(15050, 2),
             )
         }
 

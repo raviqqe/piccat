@@ -32,8 +32,9 @@ impl BarStore for TursoBarStore {
             .connect()?
             .execute(
                 "insert into bars \
-                 (contract_id, interval, opened_at, open, high, low, close, volume, trade_count) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 (contract_id, interval, opened_at, open, high, low, close, volume, \
+                  trade_count, vwap) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 (
                     i64::from(contract_id.value()),
                     format_interval(bar.interval())?,
@@ -44,6 +45,7 @@ impl BarStore for TursoBarStore {
                     bar.close().to_string(),
                     i64::try_from(bar.volume())?,
                     i64::from(bar.trade_count()),
+                    bar.vwap().to_string(),
                 ),
             )
             .await?;
@@ -61,7 +63,7 @@ impl BarStore for TursoBarStore {
             .database
             .connect()?
             .query(
-                "select opened_at, open, high, low, close, volume, trade_count \
+                "select opened_at, open, high, low, close, volume, trade_count, vwap \
                  from bars \
                  where contract_id = ?1 and interval = ?2 \
                    and (?3 is null or opened_at >= ?3) \
@@ -92,7 +94,7 @@ impl BarStore for TursoBarStore {
             .database
             .connect()?
             .query(
-                "select opened_at, open, high, low, close, volume, trade_count \
+                "select opened_at, open, high, low, close, volume, trade_count, vwap \
                  from bars \
                  where contract_id = ?1 and interval = ?2 and opened_at >= ?3 \
                  order by opened_at",
@@ -124,6 +126,7 @@ fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
         text_column(row, 4)?.parse()?,
         u64::try_from(integer_column(row, 5)?)?,
         u32::try_from(integer_column(row, 6)?)?,
+        text_column(row, 7)?.parse()?,
     ))
 }
 

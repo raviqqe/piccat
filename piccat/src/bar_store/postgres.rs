@@ -31,8 +31,9 @@ impl BarStore for PostgresBarStore {
                 &client
                     .prepare_cached(
                         "insert into bars \
-                         (contract_id, interval, opened_at, open, high, low, close, volume, trade_count) \
-                         values ($1, make_interval(secs => $2), $3, $4, $5, $6, $7, $8, $9)",
+                         (contract_id, interval, opened_at, open, high, low, close, volume, \
+                          trade_count, vwap) \
+                         values ($1, make_interval(secs => $2), $3, $4, $5, $6, $7, $8, $9, $10)",
                     )
                     .await?,
                 &[
@@ -45,6 +46,7 @@ impl BarStore for PostgresBarStore {
                     &bar.close(),
                     &i64::try_from(bar.volume())?,
                     &(bar.trade_count() as i32),
+                    &bar.vwap(),
                 ],
             )
             .await?;
@@ -64,7 +66,7 @@ impl BarStore for PostgresBarStore {
             .query_opt(
                 &client
                     .prepare_cached(
-                        "select opened_at, open, high, low, close, volume, trade_count \
+                        "select opened_at, open, high, low, close, volume, trade_count, vwap \
                          from bars \
                          where contract_id = $1 and interval = make_interval(secs => $2) \
                            and ($3::timestamptz is null or opened_at >= $3) \
@@ -94,7 +96,7 @@ impl BarStore for PostgresBarStore {
             .query(
                 &client
                     .prepare_cached(
-                        "select opened_at, open, high, low, close, volume, trade_count \
+                        "select opened_at, open, high, low, close, volume, trade_count, vwap \
                          from bars \
                          where contract_id = $1 and interval = make_interval(secs => $2) \
                            and opened_at >= $3 \
@@ -124,6 +126,7 @@ fn bar_from_row(row: &Row, interval: Duration) -> Result<Bar, StoreError> {
         row.get::<_, Decimal>("close"),
         u64::try_from(row.get::<_, i64>("volume"))?,
         u32::try_from(row.get::<_, i32>("trade_count"))?,
+        row.get::<_, Decimal>("vwap"),
     ))
 }
 

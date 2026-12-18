@@ -62,7 +62,10 @@ pub(crate) fn tools() -> [Tool; 31] {
             name: "bar_list_query",
             description: "Query the OHLCV bars of a single contract at an interval within a recent \
                           look-back window. Each bar includes its open time, open, high, low, and \
-                          close prices, volume, and trade count, ordered from oldest to newest. \
+                          close prices, volume, trade count, and volume-weighted average price, \
+                          ordered from oldest to newest. The average covers only the trades \
+                          counted in the volume, unlike the session-wide one from \
+                          market_data_query, and equals the close price when the volume is zero. \
                           Intervals are aligned to UTC. A bar is recorded only once a trade in a \
                           later interval closes it, and intervals without trades are recorded as \
                           flat bars with zero volume at the previous close. Only bars opened since \
@@ -125,6 +128,9 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "latest_bar_query",
             description: "Query the latest closed OHLCV bar of a single contract at an interval. \
+                          The volume-weighted average price of the bar covers only the trades \
+                          counted in its volume, unlike the session-wide one from \
+                          market_data_query, and equals the close price when the volume is zero. \
                           Returns null if no bar has been closed since the contract was last \
                           subscribed to market data. The bar in progress is not included, so use \
                           market_data_query for the latest price.",
