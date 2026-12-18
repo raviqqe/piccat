@@ -58,12 +58,12 @@ pub use self::{
     chat_store::PostgresChatStore, memory_store::PostgresMemoryStore,
     store::postgres::run_postgres_migrations,
 };
+#[cfg(any(test, feature = "turso"))]
+pub use self::{
+    chat_store::TursoChatStore, memory_store::TursoMemoryStore, store::turso::run_turso_migrations,
+};
 
 #[cfg(feature = "aws")]
 pub use self::report_client::AwsReportClient;
 #[cfg(feature = "claude")]
 pub use self::{ai_client::ClaudeClient, ai_client_factory::ClaudeAiClientFactory};
-#[cfg(any(test, feature = "turso"))]
-pub use self::{
-    chat_store::TursoChatStore, memory_store::TursoMemoryStore, store::turso::run_turso_migrations,
-};
