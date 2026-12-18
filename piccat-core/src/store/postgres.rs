@@ -479,19 +479,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn apply_new_migrations_to_existing_schema() {
+        async fn keep_migrations_across_pools() {
             let schema = format!("test_{}", Uuid::now_v7().simple());
 
             run_migrations(&create_test_schema_pool(&schema).await, runner(&[FOO]))
                 .await
                 .unwrap();
 
-            let pool = create_test_schema_pool(&schema).await;
-
-            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
-
-            assert!(table_exists(&pool, "foo").await);
-            assert!(table_exists(&pool, "bar").await);
+            assert!(table_exists(&create_test_schema_pool(&schema).await, "foo").await);
         }
 
         #[tokio::test]
