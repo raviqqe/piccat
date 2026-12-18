@@ -30,11 +30,20 @@ const TEST_MAX_CONNECTIONS: usize = 10;
 /// Creates a connection pool.
 ///
 /// Connections use TLS only if a path to CA certificates is given, and verify servers with them.
+/// They use a schema only if its name of ASCII lowercase letters, digits and underscores is given.
+/// The schema is created if it does not exist.
 pub async fn create_pool(
-    config: Config,
+    mut config: Config,
     max_size: usize,
     tls_ca_path: Option<&Path>,
+    schema: Option<&str>,
 ) -> Result<Pool, StoreError> {
+    let schema = schema.map(quote_schema).transpose()?;
+
+    if let Some(schema) = &schema {
+        config.options(format!("-c search_path={schema}"));
+    }
+
     let manager_config = ManagerConfig {
         recycling_method: RecyclingMethod::Verified,
     };
@@ -54,9 +63,28 @@ pub async fn create_pool(
     .recycle_timeout(Some(CONNECTION_TIMEOUT))
     .build()?;
 
+    if let Some(schema) = schema {
+        pool.get()
+            .await?
+            .batch_execute(&format!("create schema if not exists {schema}"))
+            .await?;
+    }
+
     spawn(close_stale_connections(pool.weak()));
 
     Ok(pool)
+}
+
+fn quote_schema(name: &str) -> Result<String, StoreError> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|character| matches!(character, 'a'..='z' | '0'..='9' | '_'))
+    {
+        return Err(StoreError::new("invalid schema name"));
+    }
+
+    Ok(format!(r#""{name}""#))
 }
 
 fn tls_config(certificates: &[u8]) -> Result<ClientConfig, StoreError> {
@@ -120,30 +148,21 @@ pub async fn run_migrations(pool: &Pool, runner: Runner) -> Result<(), StoreErro
 /// Panics if a database is unavailable.
 #[cfg(any(test, feature = "test"))]
 pub async fn create_test_pool() -> Pool {
-    let schema = format!("test_{}", Uuid::now_v7().simple());
-    let pool = create_pool(
-        std::env::var("POSTGRES_URL")
-            .unwrap()
-            .parse::<Config>()
-            .unwrap()
-            .options(format!("-c search_path={schema}"))
-            .clone(),
+    create_test_schema_pool(&format!("test_{}", Uuid::now_v7().simple())).await
+}
+
+#[cfg(any(test, feature = "test"))]
+async fn create_test_schema_pool(schema: &str) -> Pool {
+    create_pool(
+        std::env::var("POSTGRES_URL").unwrap().parse().unwrap(),
         TEST_MAX_CONNECTIONS,
         std::env::var_os("POSTGRES_TLS_CA_PATH")
             .as_deref()
             .map(Path::new),
+        Some(schema),
     )
     .await
-    .unwrap();
-
-    pool.get()
-        .await
-        .unwrap()
-        .batch_execute(&format!(r#"create schema "{schema}""#))
-        .await
-        .unwrap();
-
-    pool
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -153,10 +172,79 @@ mod tests {
 
     #[tokio::test]
     async fn create_pool_without_connection() {
-        let pool = create_pool(Config::new(), 1, None).await.unwrap();
+        let pool = create_pool(Config::new(), 1, None, None).await.unwrap();
 
         assert_eq!(pool.status().size, 0);
         assert_eq!(pool.status().max_size, 1);
+    }
+
+    mod schema {
+        use super::*;
+
+        #[cfg(feature = "postgres-test")]
+        #[tokio::test]
+        async fn create_pool_with_schema() {
+            let pool = create_test_pool().await;
+
+            for client in [pool.get().await.unwrap(), pool.get().await.unwrap()] {
+                assert!(
+                    client
+                        .query_one("select current_schema()", &[])
+                        .await
+                        .unwrap()
+                        .get::<_, &str>(0)
+                        .starts_with("test_")
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn fail_with_invalid_name() {
+            assert_eq!(
+                create_pool(Config::new(), 1, None, Some("foo bar"))
+                    .await
+                    .err(),
+                Some(StoreError::new("invalid schema name"))
+            );
+        }
+
+        #[test]
+        fn quote_name() {
+            assert_eq!(quote_schema("foo_1"), Ok(r#""foo_1""#.into()));
+        }
+
+        #[test]
+        fn reject_empty_name() {
+            assert_eq!(
+                quote_schema(""),
+                Err(StoreError::new("invalid schema name"))
+            );
+        }
+
+        #[test]
+        fn reject_uppercase_letter() {
+            assert!(quote_schema("Foo").is_err());
+        }
+
+        #[test]
+        fn reject_non_ascii_letter() {
+            assert!(quote_schema("fóo").is_err());
+        }
+
+        #[test]
+        fn reject_quote() {
+            assert!(quote_schema(r#"foo"bar"#).is_err());
+        }
+
+        #[test]
+        fn reject_space() {
+            assert!(quote_schema("foo bar").is_err());
+        }
+
+        #[test]
+        fn reject_backslash() {
+            assert!(quote_schema(r"foo\bar").is_err());
+        }
     }
 
     mod tls {
@@ -174,6 +262,7 @@ mod tests {
                         env!("CARGO_MANIFEST_DIR"),
                         "/src/store/postgres/ca.pem"
                     ))),
+                    None,
                 )
                 .await
                 .is_ok()
@@ -183,7 +272,7 @@ mod tests {
         #[tokio::test]
         async fn fail_to_read_certificates() {
             assert!(
-                create_pool(Config::new(), 1, Some(Path::new("missing.pem")))
+                create_pool(Config::new(), 1, Some(Path::new("missing.pem")), None)
                     .await
                     .is_err()
             );
@@ -374,6 +463,34 @@ mod tests {
                 .await
                 .unwrap();
 
+            assert!(table_exists(&pool, "bar").await);
+        }
+
+        #[tokio::test]
+        async fn apply_migrations_to_each_schema() {
+            let pool = create_test_pool().await;
+            let other_pool = create_test_pool().await;
+
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+            run_migrations(&other_pool, runner(&[FOO])).await.unwrap();
+
+            assert!(table_exists(&other_pool, "foo").await);
+            assert!(!table_exists(&other_pool, "bar").await);
+        }
+
+        #[tokio::test]
+        async fn apply_new_migrations_to_existing_schema() {
+            let schema = format!("test_{}", Uuid::now_v7().simple());
+
+            run_migrations(&create_test_schema_pool(&schema).await, runner(&[FOO]))
+                .await
+                .unwrap();
+
+            let pool = create_test_schema_pool(&schema).await;
+
+            run_migrations(&pool, runner(&[FOO, BAR])).await.unwrap();
+
+            assert!(table_exists(&pool, "foo").await);
             assert!(table_exists(&pool, "bar").await);
         }
 
