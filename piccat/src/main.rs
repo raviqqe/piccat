@@ -53,7 +53,7 @@ const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat.db";
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
 
 #[derive(clap::Parser)]
-#[command(about, version)]
+#[command(about, version, subcommand_negates_reqs = true)]
 struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]
@@ -82,9 +82,18 @@ struct Arguments {
     /// A maximum number of contract news subscriptions.
     #[arg(long, env)]
     contract_news_subscription_limit: Option<usize>,
+    /// The PostgreSQL database URL.
+    #[cfg(feature = "postgres")]
+    #[cfg_attr(
+        feature = "turso",
+        doc = "PostgreSQL replaces Turso only if it is set.",
+        arg(conflicts_with = "turso_database_path")
+    )]
+    #[arg(long, env)]
+    postgres_url: Option<String>,
     #[cfg(feature = "postgres")]
     #[command(flatten)]
-    postgres: Option<PostgresArguments>,
+    postgres: PostgresArguments,
     /// The Turso database path.
     #[cfg(feature = "turso")]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
@@ -103,15 +112,7 @@ struct Arguments {
 #[cfg(feature = "postgres")]
 #[derive(clap::Args)]
 #[group(requires = "postgres_url")]
-#[cfg_attr(feature = "turso", group(conflicts_with = "turso_database_path"))]
 struct PostgresArguments {
-    /// The PostgreSQL database URL.
-    #[cfg_attr(
-        feature = "turso",
-        doc = "PostgreSQL replaces Turso only if it is set."
-    )]
-    #[arg(long, env, required = false)]
-    postgres_url: String,
     /// A maximum number of PostgreSQL connections in the pool.
     #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
     postgres_max_connections: usize,
@@ -191,8 +192,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         subscription_store,
     } = cfg_select! {
         all(feature = "postgres", feature = "turso") => {
-            if let Some(arguments) = &arguments.postgres {
-                create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
+            if let Some(url) = &arguments.postgres_url {
+                create_postgres_store_set(url, &arguments.postgres, &secret_store, timer.clone())
+                    .await?
             } else {
                 create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
             }
@@ -200,9 +202,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         feature = "postgres" => {
             create_postgres_store_set(
                 arguments
-                    .postgres
-                    .as_ref()
+                    .postgres_url
+                    .as_deref()
                     .ok_or("PostgreSQL URL required: set --postgres-url or POSTGRES_URL")?,
+                &arguments.postgres,
                 &secret_store,
                 timer.clone(),
             )
@@ -341,6 +344,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
 #[cfg(feature = "postgres")]
 async fn create_postgres_store_set(
+    url: &str,
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
     timer: Arc<ClockTimer>,
@@ -349,7 +353,7 @@ async fn create_postgres_store_set(
 
     let pool = create_pool(
         {
-            let mut config = arguments.postgres_url.parse::<Config>()?;
+            let mut config = url.parse::<Config>()?;
 
             if let Ok(password) = secret_store.get("postgres_password").await {
                 config.password(password);
@@ -480,7 +484,7 @@ mod tests {
 
             assert_eq!(arguments.turso_database_path, DEFAULT_TURSO_DATABASE_PATH);
             #[cfg(feature = "postgres")]
-            assert!(arguments.postgres.is_none());
+            assert_eq!(arguments.postgres_url, None);
         }
 
         #[test]
@@ -489,7 +493,7 @@ mod tests {
 
             assert_eq!(arguments.turso_database_path, "foo.db");
             #[cfg(feature = "postgres")]
-            assert!(arguments.postgres.is_none());
+            assert_eq!(arguments.postgres_url, None);
         }
     }
 
@@ -501,17 +505,14 @@ mod tests {
 
         #[test]
         fn use_with_url() {
-            let arguments = parse_arguments([format!("--postgres-url={URL}")])
-                .unwrap()
-                .postgres
-                .unwrap();
+            let arguments = parse_arguments([format!("--postgres-url={URL}")]).unwrap();
 
-            assert_eq!(arguments.postgres_url, URL);
+            assert_eq!(arguments.postgres_url.as_deref(), Some(URL));
             assert_eq!(
-                arguments.postgres_max_connections,
+                arguments.postgres.postgres_max_connections,
                 DEFAULT_POSTGRES_MAX_CONNECTIONS
             );
-            assert_eq!(arguments.postgres_tls_ca_path, None);
+            assert_eq!(arguments.postgres.postgres_tls_ca_path, None);
         }
 
         #[test]
@@ -521,13 +522,14 @@ mod tests {
                 "--postgres-max-connections=42".to_owned(),
                 "--postgres-tls-ca-path=ca.pem".to_owned(),
             ])
-            .unwrap()
-            .postgres
             .unwrap();
 
-            assert_eq!(arguments.postgres_url, URL);
-            assert_eq!(arguments.postgres_max_connections, 42);
-            assert_eq!(arguments.postgres_tls_ca_path, Some("ca.pem".into()));
+            assert_eq!(arguments.postgres_url.as_deref(), Some(URL));
+            assert_eq!(arguments.postgres.postgres_max_connections, 42);
+            assert_eq!(
+                arguments.postgres.postgres_tls_ca_path,
+                Some("ca.pem".into())
+            );
         }
 
         #[test]
@@ -544,6 +546,32 @@ mod tests {
                 parse_arguments(["--postgres-tls-ca-path=ca.pem".to_owned()]).err(),
                 Some(ErrorKind::MissingRequiredArgument)
             );
+        }
+
+        #[test]
+        fn check_health_with_max_connections_without_url() {
+            assert!(matches!(
+                parse_arguments([
+                    "--postgres-max-connections=42".to_owned(),
+                    "health-check".to_owned(),
+                ])
+                .unwrap()
+                .command,
+                Some(Command::HealthCheck)
+            ));
+        }
+
+        #[test]
+        fn check_health_with_tls_ca_path_without_url() {
+            assert!(matches!(
+                parse_arguments([
+                    "--postgres-tls-ca-path=ca.pem".to_owned(),
+                    "health-check".to_owned(),
+                ])
+                .unwrap()
+                .command,
+                Some(Command::HealthCheck)
+            ));
         }
 
         #[cfg(feature = "turso")]
