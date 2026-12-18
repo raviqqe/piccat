@@ -14,7 +14,7 @@ jobs:
       matrix:
         features:
           -
-          - --features aws,postgres,valkey
+          - --no-default-features --features aws,postgres,valkey
           - --all-features
     runs-on: ubuntu-latest
     steps:
