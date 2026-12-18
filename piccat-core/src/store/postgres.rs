@@ -148,7 +148,7 @@ pub async fn run_migrations(pool: &Pool, runner: Runner) -> Result<(), StoreErro
 /// Panics if a database is unavailable.
 #[cfg(any(test, feature = "test"))]
 pub async fn create_test_pool() -> Pool {
-    create_test_pool_with_schema(&format!("test_{}", Uuid::now_v7().simple())).await
+    create_test_pool_with_schema(&test_schema()).await
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -163,6 +163,11 @@ async fn create_test_pool_with_schema(schema: &str) -> Pool {
     )
     .await
     .unwrap()
+}
+
+#[cfg(any(test, feature = "test"))]
+fn test_schema() -> String {
+    format!("test_{}", Uuid::now_v7().simple())
 }
 
 #[cfg(test)]
@@ -184,7 +189,7 @@ mod tests {
         #[cfg(feature = "postgres-test")]
         #[tokio::test]
         async fn create_pool_with_schema() {
-            let schema = format!("test_{}", Uuid::now_v7().simple());
+            let schema = test_schema();
             let pool = create_test_pool_with_schema(&schema).await;
 
             for client in [pool.get().await.unwrap(), pool.get().await.unwrap()] {
@@ -480,7 +485,7 @@ mod tests {
 
         #[tokio::test]
         async fn apply_new_migrations_across_pools() {
-            let schema = format!("test_{}", Uuid::now_v7().simple());
+            let schema = test_schema();
 
             run_migrations(&create_test_pool_with_schema(&schema).await, runner(&[FOO]))
                 .await
