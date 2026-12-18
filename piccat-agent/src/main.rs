@@ -583,6 +583,16 @@ mod tests {
         }
 
         #[test]
+        fn check_health_without_url() {
+            assert!(matches!(
+                parse_arguments(["health-check".to_owned()])
+                    .unwrap()
+                    .command,
+                Some(Command::HealthCheck)
+            ));
+        }
+
+        #[test]
         fn check_health_with_max_connections_without_url() {
             assert!(matches!(
                 parse_arguments([
@@ -628,17 +638,6 @@ mod tests {
                 parse_arguments([]).err(),
                 Some(ErrorKind::MissingRequiredArgument)
             );
-        }
-
-        #[cfg(not(feature = "turso"))]
-        #[test]
-        fn check_health_without_url() {
-            assert!(matches!(
-                parse_arguments(["health-check".to_owned()])
-                    .unwrap()
-                    .command,
-                Some(Command::HealthCheck)
-            ));
         }
     }
 
