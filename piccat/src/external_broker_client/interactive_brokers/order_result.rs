@@ -436,7 +436,7 @@ mod tests {
     const TEST_ACCOUNT: Uuid = Uuid::from_u128(1);
 
     fn test_accounts() -> Arc<BTreeMap<String, Uuid>> {
-        Arc::new(BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]))
+        BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
     }
 
     fn create_handler() -> OrderUpdateHandler {
@@ -1060,10 +1060,11 @@ mod tests {
             Arc::new(MemoryCache::new()),
             TEST_NAMESPACE.to_owned(),
             TEST_TTL,
-            Arc::new(BTreeMap::from([
+            BTreeMap::from([
                 ("DU111".to_owned(), account_a),
                 ("DU222".to_owned(), account_b),
-            ])),
+            ])
+            .into(),
         );
 
         handler

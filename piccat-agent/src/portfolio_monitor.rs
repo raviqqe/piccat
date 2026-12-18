@@ -149,7 +149,7 @@ mod tests {
         (
             PortfolioMonitor::new(
                 broker.clone(),
-                Arc::new(TotalValueCalculator::new(broker)),
+                TotalValueCalculator::new(broker).into(),
                 timer.clone(),
                 Duration::from_secs(60),
                 &opentelemetry::global::meter("piccat-agent"),

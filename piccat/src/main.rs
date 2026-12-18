@@ -253,10 +253,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         price_tick_store,
         size_tick_store,
         bar_store.clone(),
-        Arc::new(BarCalculator::new(
-            bar_store,
-            &opentelemetry::global::meter(SCOPE_NAME),
-        )),
+        BarCalculator::new(bar_store, &opentelemetry::global::meter(SCOPE_NAME)).into(),
         subscription_store.clone(),
         arguments.market_data_subscription_limit,
         transient_job_processor.clone(),

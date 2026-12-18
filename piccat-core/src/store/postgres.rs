@@ -1,7 +1,6 @@
 //! PostgreSQL utilities.
 
 use super::StoreError;
-use alloc::sync::Arc;
 use core::time::Duration;
 use deadpool_postgres::{
     Manager, ManagerConfig, Metrics, Object, Pool, RecyclingMethod, Runtime, WeakPool,
@@ -71,7 +70,7 @@ fn tls_config(certificates: &[u8]) -> Result<ClientConfig, StoreError> {
     }
 
     Ok(
-        ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        ClientConfig::builder_with_provider(aws_lc_rs::default_provider().into())
             .with_safe_default_protocol_versions()?
             .with_root_certificates(store)
             .with_no_client_auth(),

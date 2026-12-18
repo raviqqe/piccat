@@ -479,9 +479,9 @@ mod tests {
 
         #[tokio::test]
         async fn persist_external_order() {
-            let (broker, _, external_order_store) = create_broker_with_client(Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]),
-            ))
+            let (broker, _, external_order_store) = create_broker_with_client(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+            )
             .await;
 
             let order = broker
@@ -506,10 +506,11 @@ mod tests {
 
         #[tokio::test]
         async fn propagate_submission_failure() {
-            let (broker, ..) = create_broker_with_client(Arc::new(
+            let (broker, ..) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
-            ))
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
             .await;
 
             assert!(matches!(
@@ -522,10 +523,11 @@ mod tests {
 
         #[tokio::test]
         async fn record_failure_result_on_submission_failure() {
-            let (broker, trade_store, _) = create_broker_with_client(Arc::new(
+            let (broker, trade_store, _) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
-            ))
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
             .await;
 
             broker
@@ -783,10 +785,11 @@ mod tests {
 
         #[tokio::test]
         async fn propagate_client_failure() {
-            let (broker, _) = create_broker_with_client(Arc::new(
+            let (broker, _) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .enqueue_cancellation(Err(ExternalBrokerClientError::new("rejected"))),
-            ))
+                    .enqueue_cancellation(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
             .await;
             let order = broker
                 .submit_order(
@@ -919,7 +922,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_is_paper_for_unknown_account() {
-            let broker = create_broker_with_client(Arc::new(multi_account_client())).await;
+            let broker = create_broker_with_client(multi_account_client().into()).await;
             let account = Uuid::from_u128(99);
 
             assert_eq!(
@@ -930,7 +933,7 @@ mod tests {
 
         #[tokio::test]
         async fn tag_order_metrics_with_account() {
-            let broker = create_broker_with_client(Arc::new(multi_account_client())).await;
+            let broker = create_broker_with_client(multi_account_client().into()).await;
             let order = broker
                 .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
                 .await

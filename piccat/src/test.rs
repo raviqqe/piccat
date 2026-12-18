@@ -162,10 +162,11 @@ pub async fn create_broker(
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(
+            BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
                 &opentelemetry::global::meter("piccat"),
-            )),
+            )
+            .into(),
             subscription_store.clone(),
             None,
             transient_job_processor.clone(),
@@ -202,11 +203,9 @@ pub async fn create_service(
 }
 
 pub async fn create_default_service() -> BrokerService {
-    create_service(Arc::new(StubExternalBrokerClient::new(
-        Default::default(),
-        Default::default(),
-        vec![],
-    )))
+    create_service(
+        StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]).into(),
+    )
     .await
     .0
 }
