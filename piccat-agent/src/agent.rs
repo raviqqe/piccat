@@ -214,15 +214,16 @@ mod tests {
         let meter = opentelemetry::global::meter("piccat-agent");
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
-        Arc::new(ToolExecutor::new(
+        ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store,
             chat_store,
             executor_config,
             &meter,
-        ))
+        )
+        .into()
     }
 
     async fn create_agent(

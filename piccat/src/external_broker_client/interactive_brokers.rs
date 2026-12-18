@@ -107,7 +107,7 @@ impl InteractiveBrokersExternalBrokerClient {
     ) -> Result<Self, ExternalBrokerClientError> {
         let live_client = Arc::new(connect(live_address, client_id, nagle).await?);
         let paper_client = if let Some(address) = paper_address {
-            Some(Arc::new(connect(address, client_id, nagle).await?))
+            Some(connect(address, client_id, nagle).await?.into())
         } else {
             None
         };

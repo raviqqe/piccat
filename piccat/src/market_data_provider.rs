@@ -122,7 +122,7 @@ impl MarketDataProvider {
             bar_calculator,
             subscription_store,
             subscription_limit,
-            subscription_permits: Arc::new(Semaphore::new(subscription_limit)),
+            subscription_permits: Semaphore::new(subscription_limit).into(),
             transient_job_processor,
             timer,
             metrics: Metrics::new(meter),
@@ -509,11 +509,7 @@ mod tests {
     }
 
     fn stub_client() -> Arc<StubExternalBrokerClient> {
-        Arc::new(StubExternalBrokerClient::new(
-            Default::default(),
-            Default::default(),
-            vec![],
-        ))
+        StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]).into()
     }
 
     async fn create_database_with_sample_contract() -> Database {
@@ -551,10 +547,11 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(
+            BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
                 &opentelemetry::global::meter("piccat"),
-            )),
+            )
+            .into(),
             Arc::new(TursoSubscriptionStore::new(database.clone())),
             subscription_limit,
             transient_job_processor,
@@ -584,13 +581,14 @@ mod tests {
             price_tick_store.clone(),
             size_tick_store.clone(),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(
+            BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
                 &opentelemetry::global::meter("piccat"),
-            )),
+            )
+            .into(),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
-            Arc::new(TransientJobProcessor::new()),
+            TransientJobProcessor::new().into(),
             Arc::new(ClockTimer::new()),
             &opentelemetry::global::meter("piccat"),
         );
@@ -613,13 +611,10 @@ mod tests {
             Arc::new(TursoPriceTickStore::new(database.clone())),
             Arc::new(TursoSizeTickStore::new(database.clone())),
             bar_store.clone(),
-            Arc::new(BarCalculator::new(
-                bar_store.clone(),
-                &opentelemetry::global::meter("piccat"),
-            )),
+            BarCalculator::new(bar_store.clone(), &opentelemetry::global::meter("piccat")).into(),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
-            Arc::new(TransientJobProcessor::new()),
+            TransientJobProcessor::new().into(),
             Arc::new(ClockTimer::new()),
             &opentelemetry::global::meter("piccat"),
         );
@@ -823,11 +818,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .close_streams_after_items(),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .close_streams_after_items()
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -895,13 +889,14 @@ mod tests {
                 price_tick_store.clone(),
                 size_tick_store.clone(),
                 Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(BarCalculator::new(
+                BarCalculator::new(
                     Arc::new(TursoBarStore::new(database.clone())),
                     &opentelemetry::global::meter("piccat"),
-                )),
+                )
+                .into(),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("piccat"),
             );
@@ -987,11 +982,10 @@ mod tests {
                 .unwrap();
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken"))
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -1519,13 +1513,14 @@ mod tests {
             price_store.clone(),
             size_store.clone(),
             Arc::new(TursoBarStore::new(database.clone())),
-            Arc::new(BarCalculator::new(
+            BarCalculator::new(
                 Arc::new(TursoBarStore::new(database.clone())),
                 &opentelemetry::global::meter("piccat"),
-            )),
+            )
+            .into(),
             Arc::new(TursoSubscriptionStore::new(database)),
             None,
-            Arc::new(TransientJobProcessor::new()),
+            TransientJobProcessor::new().into(),
             Arc::new(ClockTimer::new()),
             &opentelemetry::global::meter("piccat"),
         );
@@ -1560,7 +1555,7 @@ mod tests {
         let provider = create_provider(
             &database,
             client.clone(),
-            Arc::new(TransientJobProcessor::new()),
+            TransientJobProcessor::new().into(),
         );
 
         let ids = [sample_contract().id()].into();
@@ -1645,11 +1640,10 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken"))
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -1686,22 +1680,24 @@ mod tests {
                 ));
 
                 (
-                    Arc::new(MarketDataProvider::new(
+                    MarketDataProvider::new(
                         stub_client(),
                         Arc::new(TursoContractStore::new(database.clone())),
                         Arc::new(TursoPriceTickStore::new(database.clone())),
                         Arc::new(TursoSizeTickStore::new(database.clone())),
                         Arc::new(TursoBarStore::new(database.clone())),
-                        Arc::new(BarCalculator::new(
+                        BarCalculator::new(
                             Arc::new(TursoBarStore::new(database)),
                             &opentelemetry::global::meter("piccat"),
-                        )),
+                        )
+                        .into(),
                         store.clone(),
                         None,
-                        Arc::new(TransientJobProcessor::new()),
+                        TransientJobProcessor::new().into(),
                         Arc::new(ClockTimer::new()),
                         &opentelemetry::global::meter("piccat"),
-                    )),
+                    )
+                    .into(),
                     store,
                 )
             }
@@ -1805,7 +1801,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -1836,7 +1832,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(0),
             );
 
@@ -1853,7 +1849,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -1876,7 +1872,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -1896,11 +1892,10 @@ mod tests {
             let other = create_contract(&database, "MSFT").await;
             let provider = create_provider_with_limit(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken")),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_tick_stream_error(ExternalBrokerClientError::new("stream broken"))
+                    .into(),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -1924,13 +1919,12 @@ mod tests {
             let other = create_contract(&database, "MSFT").await;
             let provider = create_provider_with_limit(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_market_data_subscription(Err(ExternalBrokerClientError::new(
-                            "no permission",
-                        ))),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_market_data_subscription(Err(ExternalBrokerClientError::new(
+                        "no permission",
+                    )))
+                    .into(),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
 
@@ -1951,7 +1945,7 @@ mod tests {
             create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             )
             .subscribe(&[sample_contract().id()].into())
             .await
@@ -1960,7 +1954,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(1),
             );
             provider.restore_subscriptions().await.unwrap();
@@ -2202,13 +2196,11 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 bar_store.clone(),
-                Arc::new(BarCalculator::new(
-                    bar_store.clone(),
-                    &opentelemetry::global::meter("piccat"),
-                )),
+                BarCalculator::new(bar_store.clone(), &opentelemetry::global::meter("piccat"))
+                    .into(),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Arc::new(ClockTimer::new()),
                 &opentelemetry::global::meter("piccat"),
             );
@@ -2261,7 +2253,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -2282,7 +2274,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -2315,7 +2307,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -2340,7 +2332,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             provider
@@ -2353,7 +2345,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
             provider.restore_subscriptions().await.unwrap();
 
@@ -2367,7 +2359,7 @@ mod tests {
             create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             )
             .subscribe(&[sample_contract().id()].into())
             .await
@@ -2376,7 +2368,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             assert!(!provider.is_subscribed(sample_contract().id()).await);
@@ -2401,7 +2393,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
             provider.restore_subscriptions().await.unwrap();
 
@@ -2444,7 +2436,7 @@ mod tests {
             let provider = create_provider_with_limit(
                 &database,
                 client.clone(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Some(2),
             );
             provider.restore_subscriptions().await.unwrap();
@@ -2484,13 +2476,12 @@ mod tests {
 
             let provider = create_provider(
                 &database,
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .enqueue_market_data_subscription(Err(ExternalBrokerClientError::new(
-                            "max number of tickers has been reached",
-                        ))),
-                ),
-                Arc::new(TransientJobProcessor::new()),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_market_data_subscription(Err(ExternalBrokerClientError::new(
+                        "max number of tickers has been reached",
+                    )))
+                    .into(),
+                TransientJobProcessor::new().into(),
             );
 
             assert!(provider.restore_subscriptions().await.is_err());
@@ -2519,7 +2510,7 @@ mod tests {
             let provider = create_provider(
                 &database,
                 stub_client(),
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
             );
 
             assert!(!provider.is_subscribed(sample_contract().id()).await);
@@ -2559,13 +2550,14 @@ mod tests {
                 Arc::new(TursoPriceTickStore::new(database.clone())),
                 Arc::new(TursoSizeTickStore::new(database.clone())),
                 Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(BarCalculator::new(
+                BarCalculator::new(
                     Arc::new(TursoBarStore::new(database.clone())),
                     &meter_provider.meter("piccat"),
-                )),
+                )
+                .into(),
                 Arc::new(TursoSubscriptionStore::new(database)),
                 None,
-                Arc::new(TransientJobProcessor::new()),
+                TransientJobProcessor::new().into(),
                 Arc::new(ClockTimer::new()),
                 &meter_provider.meter("piccat"),
             );

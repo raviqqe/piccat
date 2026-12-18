@@ -86,7 +86,7 @@ impl ToolExecutor {
             memory_store,
             chat_store,
             config,
-            metrics: Arc::new(Metrics::new(meter)),
+            metrics: Metrics::new(meter).into(),
         }
     }
 
@@ -861,7 +861,7 @@ mod tests {
         stub: StubBrokerClient,
         executor_config: ToolExecutorConfig,
     ) -> Arc<ToolExecutor> {
-        create_executor_with_timer(stub, executor_config, Arc::new(StubTimer::new(vec![]))).await
+        create_executor_with_timer(stub, executor_config, StubTimer::new(vec![]).into()).await
     }
 
     async fn create_executor_with_timer(
@@ -889,15 +889,16 @@ mod tests {
         let chat_store = Arc::new(TursoChatStore::new(database, timer.clone()));
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(stub);
 
-        Arc::new(ToolExecutor::new(
+        ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store,
             chat_store,
             executor_config,
             meter,
-        ))
+        )
+        .into()
     }
 
     fn long_rationale() -> String {
@@ -1347,7 +1348,7 @@ mod tests {
         let executor = create_executor_with_timer(
             default_stub(),
             default_executor_config(),
-            Arc::new(StubTimer::new(vec![Timestamp::MIN])),
+            StubTimer::new(vec![Timestamp::MIN]).into(),
         )
         .await;
 
@@ -1463,7 +1464,7 @@ mod tests {
                     ],
                 ),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![time])),
+                StubTimer::new(vec![time]).into(),
             )
             .await;
 
@@ -1493,7 +1494,7 @@ mod tests {
             let executor = create_executor_with_timer(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![Timestamp::now()])),
+                StubTimer::new(vec![Timestamp::now()]).into(),
             )
             .await;
 
@@ -2486,7 +2487,7 @@ mod tests {
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store.clone(),
             chat_store,
@@ -2643,7 +2644,7 @@ mod tests {
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store,
             chat_store.clone(),
@@ -2740,7 +2741,7 @@ mod tests {
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store,
             chat_store,
@@ -2822,7 +2823,7 @@ mod tests {
         let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(default_stub());
         let executor = Arc::new(ToolExecutor::new(
             broker.clone(),
-            Arc::new(TotalValueCalculator::new(broker)),
+            TotalValueCalculator::new(broker).into(),
             timer,
             memory_store,
             chat_store,
@@ -2907,7 +2908,7 @@ mod tests {
             let executor = create_executor_with_meter(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![])),
+                StubTimer::new(vec![]).into(),
                 &provider.meter("test"),
             )
             .await;
@@ -2934,7 +2935,7 @@ mod tests {
             let executor = create_executor_with_meter(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![])),
+                StubTimer::new(vec![]).into(),
                 &provider.meter("test"),
             )
             .await;
@@ -2960,7 +2961,7 @@ mod tests {
             let executor = create_executor_with_meter(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![])),
+                StubTimer::new(vec![]).into(),
                 &provider.meter("test"),
             )
             .await;
@@ -2992,7 +2993,7 @@ mod tests {
             let executor = create_executor_with_meter(
                 default_stub(),
                 default_executor_config(),
-                Arc::new(StubTimer::new(vec![])),
+                StubTimer::new(vec![]).into(),
                 &provider.meter("test"),
             )
             .await;

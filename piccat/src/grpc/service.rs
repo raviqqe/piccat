@@ -622,7 +622,6 @@ mod tests {
         test::*,
         trade_store::TradeStore,
     };
-    use alloc::sync::Arc;
     use jiff::Timestamp;
     use piccat_core::{
         ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
@@ -687,10 +686,11 @@ mod tests {
 
         #[tokio::test]
         async fn return_true_for_paper_account() {
-            let (service, _) = create_service(Arc::new(
+            let (service, _) = create_service(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_paper_account(TEST_ACCOUNT),
-            ))
+                    .with_paper_account(TEST_ACCOUNT)
+                    .into(),
+            )
             .await;
 
             assert!(
@@ -1492,11 +1492,14 @@ mod tests {
 
         #[tokio::test]
         async fn return_cash_balances() {
-            let (service, _) = create_service(Arc::new(StubExternalBrokerClient::new(
-                [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
-                Default::default(),
-                vec![],
-            )))
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(
+                    [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
+                    Default::default(),
+                    vec![],
+                )
+                .into(),
+            )
             .await;
 
             let portfolio = service
@@ -1513,15 +1516,22 @@ mod tests {
 
         #[tokio::test]
         async fn return_positions() {
-            let (service, _) = create_service(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                [(
-                    ContractValue::new(SAMPLE_SYMBOL.into(), Currency::Usd, SAMPLE_EXCHANGE.into()),
-                    Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
-                )]
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(
+                    Default::default(),
+                    [(
+                        ContractValue::new(
+                            SAMPLE_SYMBOL.into(),
+                            Currency::Usd,
+                            SAMPLE_EXCHANGE.into(),
+                        ),
+                        Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
+                    )]
+                    .into(),
+                    vec![],
+                )
                 .into(),
-                vec![],
-            )))
+            )
             .await;
 
             assert_eq!(
@@ -1544,11 +1554,10 @@ mod tests {
 
         #[tokio::test]
         async fn submit_order() {
-            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            let (service, stub) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
 
             let response = service
@@ -1582,11 +1591,10 @@ mod tests {
 
         #[tokio::test]
         async fn fail_cancel_for_other_account() {
-            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            let (service, stub) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
 
             let order = service
@@ -1616,11 +1624,10 @@ mod tests {
 
         #[tokio::test]
         async fn propagate_cancellation_to_client() {
-            let (service, stub) = create_service(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            let (service, stub) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
 
             let order = service
@@ -1646,10 +1653,11 @@ mod tests {
 
         #[tokio::test]
         async fn analyze_order() {
-            let (service, _) = create_service(Arc::new(
+            let (service, _) = create_service(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd))),
-            ))
+                    .enqueue_analysis(Ok(OrderAnalysis::new(Decimal::new(150, 2), Currency::Usd)))
+                    .into(),
+            )
             .await;
 
             let analysis = service
@@ -1806,11 +1814,10 @@ mod tests {
                 market_data_provider,
                 market_depth_provider,
                 trade_store,
-            ) = create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            ) = create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
             let service = BrokerService::new(
                 broker,
