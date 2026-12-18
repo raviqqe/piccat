@@ -108,7 +108,7 @@ struct PostgresArguments {
     /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
     #[arg(long, env)]
     postgres_tls_ca_path: Option<PathBuf>,
-    /// A PostgreSQL schema of ASCII lowercase letters, digits and underscores, created if missing.
+    /// A PostgreSQL schema of ASCII lowercase letters, digits, and underscores, created if missing.
     #[arg(long, env)]
     postgres_schema: Option<String>,
 }

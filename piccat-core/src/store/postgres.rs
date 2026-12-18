@@ -30,8 +30,8 @@ const TEST_MAX_CONNECTIONS: usize = 10;
 /// Creates a connection pool.
 ///
 /// Connections use TLS only if a path to CA certificates is given, and verify servers with them.
-/// They use a schema only if its name of ASCII lowercase letters, digits and underscores is given.
-/// The schema is created if it does not exist.
+/// They use a schema only if its name is given. The name consists of ASCII lowercase letters,
+/// digits, and underscores. The schema is created if it does not exist.
 pub async fn create_pool(
     mut config: Config,
     max_size: usize,
@@ -81,7 +81,7 @@ fn quote_schema(name: &str) -> Result<String, StoreError> {
             .chars()
             .all(|character| matches!(character, 'a'..='z' | '0'..='9' | '_'))
     {
-        return Err(StoreError::new("invalid schema name"));
+        return Err(StoreError::new(format!("invalid schema name: {name}")));
     }
 
     Ok(format!(r#""{name}""#))
@@ -148,11 +148,11 @@ pub async fn run_migrations(pool: &Pool, runner: Runner) -> Result<(), StoreErro
 /// Panics if a database is unavailable.
 #[cfg(any(test, feature = "test"))]
 pub async fn create_test_pool() -> Pool {
-    create_test_schema_pool(&format!("test_{}", Uuid::now_v7().simple())).await
+    create_test_pool_with_schema(&format!("test_{}", Uuid::now_v7().simple())).await
 }
 
 #[cfg(any(test, feature = "test"))]
-async fn create_test_schema_pool(schema: &str) -> Pool {
+async fn create_test_pool_with_schema(schema: &str) -> Pool {
     create_pool(
         std::env::var("POSTGRES_URL").unwrap().parse().unwrap(),
         TEST_MAX_CONNECTIONS,
@@ -204,7 +204,7 @@ mod tests {
                 create_pool(Config::new(), 1, None, Some("foo bar"))
                     .await
                     .err(),
-                Some(StoreError::new("invalid schema name"))
+                Some(StoreError::new("invalid schema name: foo bar"))
             );
         }
 
@@ -215,10 +215,7 @@ mod tests {
 
         #[test]
         fn reject_empty_name() {
-            assert_eq!(
-                quote_schema(""),
-                Err(StoreError::new("invalid schema name"))
-            );
+            assert!(quote_schema("").is_err());
         }
 
         #[test]
@@ -232,7 +229,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_quote() {
+        fn reject_double_quote() {
             assert!(quote_schema(r#"foo"bar"#).is_err());
         }
 
@@ -482,11 +479,11 @@ mod tests {
         async fn keep_migrations_across_pools() {
             let schema = format!("test_{}", Uuid::now_v7().simple());
 
-            run_migrations(&create_test_schema_pool(&schema).await, runner(&[FOO]))
+            run_migrations(&create_test_pool_with_schema(&schema).await, runner(&[FOO]))
                 .await
                 .unwrap();
 
-            assert!(table_exists(&create_test_schema_pool(&schema).await, "foo").await);
+            assert!(table_exists(&create_test_pool_with_schema(&schema).await, "foo").await);
         }
 
         #[tokio::test]
