@@ -6,31 +6,35 @@ use alloc::{collections::BTreeSet, sync::Arc};
 use clap::Parser;
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
-    BarCalculator, BroadNewsSubscriber, Broker, ContractNewsProvider,
-    InteractiveBrokersExternalBrokerClient, MarketDataProvider, MarketDepthProvider,
-    OrderResultProcessor, SubscriptionMonitor,
+    AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
+    ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
+    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore, TursoAccountStore,
+    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
+    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
+    run_turso_migrations,
 };
+#[cfg(feature = "postgres")]
+use piccat::{
+    PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore,
+    PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore,
+    PostgresTradeStore, run_postgres_migrations,
+};
+#[cfg(feature = "postgres")]
+use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
-    health_check,
+    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, Timer,
+    TransientJobProcessor, health_check,
 };
 use rustls::crypto::aws_lc_rs::default_provider;
+#[cfg(feature = "postgres")]
+use std::path::PathBuf;
 use tokio::{select, signal};
+#[cfg(feature = "postgres")]
+use tokio_postgres::Config;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tracing::{error, info};
-
-cfg_select! {
-    feature = "postgres" => {
-        use piccat::{PostgresAccountStore, PostgresBarStore, PostgresContractStore, PostgresExternalOrderStore, PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore, PostgresTradeStore, run_postgres_migrations};
-        use piccat_core::store::postgres::create_pool;
-        use std::path::PathBuf;
-        use tokio_postgres::Config;
-    }
-    _ => {
-        use piccat::{TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore, run_turso_migrations};
-    }
-}
 
 const SCOPE_NAME: &str = "piccat";
 const DEFAULT_PORT: u16 = 50051;
@@ -38,18 +42,11 @@ const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
 const SUBSCRIPTION_MONITOR_INTERVAL: Duration = Duration::from_secs(60);
+#[cfg(feature = "postgres")]
+const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
+const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat.db";
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
-
-cfg_select! {
-    feature = "postgres" => {
-        const DEFAULT_POSTGRES_URL: &str = "postgres://localhost/piccat";
-        const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
-    }
-    _ => {
-        const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat.db";
-    }
-}
 
 #[derive(clap::Parser)]
 #[command(about, version)]
@@ -81,20 +78,10 @@ struct Arguments {
     /// A maximum number of contract news subscriptions.
     #[arg(long, env)]
     contract_news_subscription_limit: Option<usize>,
-    /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
-    #[arg(long, env, default_value = DEFAULT_POSTGRES_URL)]
-    postgres_url: String,
-    /// A maximum number of PostgreSQL connections in the pool.
-    #[cfg(feature = "postgres")]
-    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
-    postgres_max_connections: usize,
-    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
-    #[cfg(feature = "postgres")]
-    #[arg(long, env)]
-    postgres_tls_ca_path: Option<PathBuf>,
+    #[command(flatten)]
+    postgres: Option<PostgresArguments>,
     /// The Turso database path.
-    #[cfg(not(feature = "postgres"))]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
     /// The Valkey URL.
@@ -108,10 +95,37 @@ struct Arguments {
     command: Option<Command>,
 }
 
+#[cfg(feature = "postgres")]
+#[derive(clap::Args)]
+#[group(requires = "postgres_url", conflicts_with = "turso_database_path")]
+struct PostgresArguments {
+    /// The PostgreSQL database URL. PostgreSQL replaces Turso only if it is set.
+    #[arg(long, env, required = false)]
+    postgres_url: String,
+    /// A maximum number of PostgreSQL connections in the pool.
+    #[arg(long, env, default_value_t = DEFAULT_POSTGRES_MAX_CONNECTIONS)]
+    postgres_max_connections: usize,
+    /// A path to CA certificates for PostgreSQL. Connections use TLS only if it is set.
+    #[arg(long, env)]
+    postgres_tls_ca_path: Option<PathBuf>,
+}
+
 #[derive(clap::Subcommand)]
 enum Command {
     /// Checks a server health.
     HealthCheck,
+}
+
+struct StoreSet {
+    account_store: Arc<dyn AccountStore + Send + Sync>,
+    contract_store: Arc<dyn ContractStore + Send + Sync>,
+    price_tick_store: Arc<dyn PriceTickStore + Send + Sync>,
+    size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
+    bar_store: Arc<dyn BarStore + Send + Sync>,
+    external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
+    trade_store: Arc<dyn TradeStore + Send + Sync>,
+    news_store: Arc<dyn NewsStore + Send + Sync>,
+    subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
 }
 
 fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
@@ -155,7 +169,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let timer = Arc::new(ClockTimer::new());
 
-    let (
+    let StoreSet {
         account_store,
         contract_store,
         price_tick_store,
@@ -165,57 +179,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         trade_store,
         news_store,
         subscription_store,
-    ) = cfg_select! {
-        feature = "postgres" => {{
-            let pool = create_pool(
-                {
-                    let mut config = arguments.postgres_url.parse::<Config>()?;
-
-                    if let Ok(password) = secret_store.get("postgres_password").await {
-                        config.password(password);
-                    }
-
-                    config
-                },
-                arguments.postgres_max_connections,
-                arguments.postgres_tls_ca_path.as_deref(),
-            )
-            .await?;
-
-            run_postgres_migrations(&pool).await?;
-
-            (
-                Arc::new(PostgresAccountStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresContractStore::new(pool.clone())),
-                Arc::new(PostgresPriceTickStore::new(pool.clone())),
-                Arc::new(PostgresSizeTickStore::new(pool.clone())),
-                Arc::new(PostgresBarStore::new(pool.clone())),
-                Arc::new(PostgresExternalOrderStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresNewsStore::new(pool.clone(), timer.clone())),
-                Arc::new(PostgresSubscriptionStore::new(pool)),
-            )
-        }}
-        _ => {{
-            let database = turso::Builder::new_local(&arguments.turso_database_path)
-                .experimental_custom_types(true)
-                .build()
-                .await?;
-
-            run_turso_migrations(&database).await?;
-
-            (
-                Arc::new(TursoAccountStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoContractStore::new(database.clone())),
-                Arc::new(TursoPriceTickStore::new(database.clone())),
-                Arc::new(TursoSizeTickStore::new(database.clone())),
-                Arc::new(TursoBarStore::new(database.clone())),
-                Arc::new(TursoExternalOrderStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                Arc::new(TursoSubscriptionStore::new(database)),
-            )
-        }}
+    } = cfg_select! {
+        feature = "postgres" => {
+            if let Some(arguments) = &arguments.postgres {
+                create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
+            } else {
+                create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
+            }
+        }
+        _ => { create_turso_store_set(&arguments.turso_database_path, timer.clone()).await? }
     };
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
@@ -311,7 +283,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    let broad_news_subscriber = BroadNewsSubscriber::new(client, news_store);
+    let news_subscriber = NewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
 
@@ -335,12 +307,82 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = transient_job_processor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,
-        result = broad_news_subscriber.run() => result?,
+        result = news_subscriber.run() => result?,
         result = subscription_monitor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,
     }
 
     Ok(())
+}
+
+#[cfg(feature = "postgres")]
+async fn create_postgres_store_set(
+    arguments: &PostgresArguments,
+    secret_store: &(dyn SecretStore + Send + Sync),
+    timer: Arc<dyn Timer + Send + Sync>,
+) -> Result<StoreSet, Box<dyn Error>> {
+    info!("connecting to PostgreSQL database");
+
+    let pool = create_pool(
+        {
+            let mut config = arguments.postgres_url.parse::<Config>()?;
+
+            if let Ok(password) = secret_store.get("postgres_password").await {
+                config.password(password);
+            }
+
+            config
+        },
+        arguments.postgres_max_connections,
+        arguments.postgres_tls_ca_path.as_deref(),
+    )
+    .await?;
+
+    run_postgres_migrations(&pool).await?;
+
+    Ok(StoreSet {
+        account_store: Arc::new(PostgresAccountStore::new(pool.clone(), timer.clone())),
+        contract_store: Arc::new(PostgresContractStore::new(pool.clone())),
+        price_tick_store: Arc::new(PostgresPriceTickStore::new(pool.clone())),
+        size_tick_store: Arc::new(PostgresSizeTickStore::new(pool.clone())),
+        bar_store: Arc::new(PostgresBarStore::new(pool.clone())),
+        external_order_store: Arc::new(PostgresExternalOrderStore::new(
+            pool.clone(),
+            timer.clone(),
+        )),
+        trade_store: Arc::new(PostgresTradeStore::new(pool.clone(), timer.clone())),
+        news_store: Arc::new(PostgresNewsStore::new(pool.clone(), timer)),
+        subscription_store: Arc::new(PostgresSubscriptionStore::new(pool)),
+    })
+}
+
+async fn create_turso_store_set(
+    path: &str,
+    timer: Arc<dyn Timer + Send + Sync>,
+) -> Result<StoreSet, Box<dyn Error>> {
+    info!(path, "opening Turso database");
+
+    let database = turso::Builder::new_local(path)
+        .experimental_custom_types(true)
+        .build()
+        .await?;
+
+    run_turso_migrations(&database).await?;
+
+    Ok(StoreSet {
+        account_store: Arc::new(TursoAccountStore::new(database.clone(), timer.clone())),
+        contract_store: Arc::new(TursoContractStore::new(database.clone())),
+        price_tick_store: Arc::new(TursoPriceTickStore::new(database.clone())),
+        size_tick_store: Arc::new(TursoSizeTickStore::new(database.clone())),
+        bar_store: Arc::new(TursoBarStore::new(database.clone())),
+        external_order_store: Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        )),
+        trade_store: Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
+        news_store: Arc::new(TursoNewsStore::new(database.clone(), timer)),
+        subscription_store: Arc::new(TursoSubscriptionStore::new(database)),
+    })
 }
 
 async fn shutdown_signal() {
@@ -386,6 +428,110 @@ async fn server_tls_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::{CommandFactory, FromArgMatches, error::ErrorKind};
+    use core::iter::once;
+
+    // Ignore environment variables so that ambient ones do not affect the tests.
+    fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
+        Arguments::command()
+            .mut_args(|argument| argument.env(None))
+            .try_get_matches_from(once("piccat".to_owned()).chain(options))
+            .and_then(|matches| Arguments::from_arg_matches(&matches))
+            .map_err(|error| error.kind())
+    }
+
+    #[test]
+    fn verify_arguments() {
+        Arguments::command().debug_assert();
+    }
+
+    mod turso {
+        use super::*;
+
+        #[test]
+        fn use_by_default() {
+            let arguments = parse_arguments([]).unwrap();
+
+            assert_eq!(arguments.turso_database_path, DEFAULT_TURSO_DATABASE_PATH);
+            #[cfg(feature = "postgres")]
+            assert!(arguments.postgres.is_none());
+        }
+
+        #[test]
+        fn use_with_path() {
+            let arguments = parse_arguments(["--turso-database-path=foo.db".to_owned()]).unwrap();
+
+            assert_eq!(arguments.turso_database_path, "foo.db");
+            #[cfg(feature = "postgres")]
+            assert!(arguments.postgres.is_none());
+        }
+    }
+
+    #[cfg(feature = "postgres")]
+    mod postgres {
+        use super::*;
+
+        const URL: &str = "postgres://localhost/foo";
+
+        #[test]
+        fn use_with_url() {
+            let arguments = parse_arguments([format!("--postgres-url={URL}")])
+                .unwrap()
+                .postgres
+                .unwrap();
+
+            assert_eq!(arguments.postgres_url, URL);
+            assert_eq!(
+                arguments.postgres_max_connections,
+                DEFAULT_POSTGRES_MAX_CONNECTIONS
+            );
+            assert_eq!(arguments.postgres_tls_ca_path, None);
+        }
+
+        #[test]
+        fn use_with_all_arguments() {
+            let arguments = parse_arguments([
+                format!("--postgres-url={URL}"),
+                "--postgres-max-connections=42".to_owned(),
+                "--postgres-tls-ca-path=ca.pem".to_owned(),
+            ])
+            .unwrap()
+            .postgres
+            .unwrap();
+
+            assert_eq!(arguments.postgres_url, URL);
+            assert_eq!(arguments.postgres_max_connections, 42);
+            assert_eq!(arguments.postgres_tls_ca_path, Some("ca.pem".into()));
+        }
+
+        #[test]
+        fn reject_max_connections_without_url() {
+            assert_eq!(
+                parse_arguments(["--postgres-max-connections=42".to_owned()]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
+            );
+        }
+
+        #[test]
+        fn reject_tls_ca_path_without_url() {
+            assert_eq!(
+                parse_arguments(["--postgres-tls-ca-path=ca.pem".to_owned()]).err(),
+                Some(ErrorKind::MissingRequiredArgument)
+            );
+        }
+
+        #[test]
+        fn reject_url_with_turso_database_path() {
+            assert_eq!(
+                parse_arguments([
+                    format!("--postgres-url={URL}"),
+                    "--turso-database-path=foo.db".to_owned(),
+                ])
+                .err(),
+                Some(ErrorKind::ArgumentConflict)
+            );
+        }
+    }
 
     mod news_providers {
         use super::*;

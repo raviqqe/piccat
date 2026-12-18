@@ -7,7 +7,6 @@ mod account_store;
 mod bar_builder;
 mod bar_calculator;
 mod bar_store;
-mod broad_news_subscriber;
 mod broker;
 mod broker_client;
 mod contract_news_provider;
@@ -18,6 +17,7 @@ pub mod grpc;
 mod market_data_provider;
 mod market_depth_provider;
 mod news_store;
+mod news_subscriber;
 mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -45,24 +45,24 @@ pub use self::{
     subscription_store::PostgresSubscriptionStore, trade_store::PostgresTradeStore,
 };
 pub use self::{
-    account_store::TursoAccountStore,
+    account_store::{AccountStore, TursoAccountStore},
     bar_calculator::BarCalculator,
-    bar_store::TursoBarStore,
-    broad_news_subscriber::{BroadNewsSubscriber, BroadNewsSubscriptionError},
+    bar_store::{BarStore, TursoBarStore},
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},
     contract_news_provider::{ContractNewsError, ContractNewsProvider},
-    contract_store::TursoContractStore,
+    contract_store::{ContractStore, TursoContractStore},
     external_broker_client::InteractiveBrokersExternalBrokerClient,
-    external_order_store::TursoExternalOrderStore,
+    external_order_store::{ExternalOrderStore, TursoExternalOrderStore},
     market_data_provider::{MarketDataError, MarketDataProvider},
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
-    news_store::TursoNewsStore,
+    news_store::{NewsStore, TursoNewsStore},
+    news_subscriber::{NewsSubscriber, NewsSubscriptionError},
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
-    price_tick_store::TursoPriceTickStore,
-    size_tick_store::TursoSizeTickStore,
+    price_tick_store::{PriceTickStore, TursoPriceTickStore},
+    size_tick_store::{SizeTickStore, TursoSizeTickStore},
     store::turso::run_turso_migrations,
     subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},
-    subscription_store::TursoSubscriptionStore,
-    trade_store::TursoTradeStore,
+    subscription_store::{SubscriptionStore, TursoSubscriptionStore},
+    trade_store::{TradeStore, TursoTradeStore},
 };
