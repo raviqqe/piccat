@@ -13,7 +13,7 @@ categories.workspace = true
 features = ["aws", "otel", "postgres", "valkey"]
 
 [features]
-default = []
+default = ["turso"]
 aws = ["piccat-core/aws"]
 interactive-brokers-test = []
 otel = ["piccat-core/otel"]
@@ -25,6 +25,7 @@ postgres = [
 ]
 postgres-test = ["postgres"]
 test = ["piccat-core/test"]
+turso = ["dep:turso", "piccat-core/turso"]
 valkey = ["piccat-core/valkey"]
 
 [dependencies]
@@ -76,14 +77,15 @@ tonic-prost = "0.14.6"
 tower-layer = "0.3.3"
 tower-service = "0.3.3"
 tracing = { version = "0.1.44", features = ["valuable"] }
-turso = { version = "0.8.0", default-features = false }
+turso = { version = "0.8.0", default-features = false, optional = true }
 uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
 async-trait = "0.1.89"
 opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
-piccat-core = { path = "../piccat-core", features = ["test"] }
+piccat-core = { path = "../piccat-core", features = ["test", "turso"] }
 tokio = { version = "1.52.3", features = ["test-util"] }
+turso = { version = "0.8.0", default-features = false }
 
 [build-dependencies]
 glob = "0.3.3"

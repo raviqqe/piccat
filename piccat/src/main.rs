@@ -9,11 +9,8 @@ use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
-    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore, TursoAccountStore,
-    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
-    run_turso_migrations,
 };
 #[cfg(feature = "postgres")]
 use piccat::{
@@ -21,11 +18,17 @@ use piccat::{
     PostgresNewsStore, PostgresPriceTickStore, PostgresSizeTickStore, PostgresSubscriptionStore,
     PostgresTradeStore, run_postgres_migrations,
 };
+#[cfg(feature = "turso")]
+use piccat::{
+    TursoAccountStore, TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
+    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    run_turso_migrations,
+};
 #[cfg(feature = "postgres")]
 use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, Timer,
-    TransientJobProcessor, health_check,
+    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
+    health_check,
 };
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
@@ -44,6 +47,7 @@ const DEFAULT_IB_CLIENT_ID: i32 = 1;
 const SUBSCRIPTION_MONITOR_INTERVAL: Duration = Duration::from_secs(60);
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
+#[cfg(feature = "turso")]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat.db";
 #[cfg(feature = "valkey")]
 const DEFAULT_VALKEY_URL: &str = "redis://localhost:6379";
@@ -82,6 +86,7 @@ struct Arguments {
     #[command(flatten)]
     postgres: Option<PostgresArguments>,
     /// The Turso database path.
+    #[cfg(feature = "turso")]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
     /// The Valkey URL.
@@ -97,9 +102,14 @@ struct Arguments {
 
 #[cfg(feature = "postgres")]
 #[derive(clap::Args)]
-#[group(requires = "postgres_url", conflicts_with = "turso_database_path")]
+#[group(requires = "postgres_url")]
+#[cfg_attr(feature = "turso", group(conflicts_with = "turso_database_path"))]
 struct PostgresArguments {
-    /// The PostgreSQL database URL. PostgreSQL replaces Turso only if it is set.
+    /// The PostgreSQL database URL.
+    #[cfg_attr(
+        feature = "turso",
+        doc = "PostgreSQL replaces Turso only if it is set."
+    )]
     #[arg(long, env, required = false)]
     postgres_url: String,
     /// A maximum number of PostgreSQL connections in the pool.
@@ -180,14 +190,28 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         news_store,
         subscription_store,
     } = cfg_select! {
-        feature = "postgres" => {
+        all(feature = "postgres", feature = "turso") => {
             if let Some(arguments) = &arguments.postgres {
                 create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
             } else {
                 create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
             }
         }
-        _ => { create_turso_store_set(&arguments.turso_database_path, timer.clone()).await? }
+        feature = "postgres" => {
+            create_postgres_store_set(
+                arguments
+                    .postgres
+                    .as_ref()
+                    .ok_or("PostgreSQL URL required: set --postgres-url or POSTGRES_URL")?,
+                &secret_store,
+                timer.clone(),
+            )
+            .await?
+        }
+        feature = "turso" => {
+            create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
+        }
+        _ => { compile_error!("either the `postgres` or `turso` feature required") }
     };
 
     let cache: Arc<dyn Cache + Send + Sync> = cfg_select! {
@@ -319,7 +343,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 async fn create_postgres_store_set(
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
-    timer: Arc<dyn Timer + Send + Sync>,
+    timer: Arc<ClockTimer>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!("connecting to PostgreSQL database");
 
@@ -356,9 +380,10 @@ async fn create_postgres_store_set(
     })
 }
 
+#[cfg(feature = "turso")]
 async fn create_turso_store_set(
     path: &str,
-    timer: Arc<dyn Timer + Send + Sync>,
+    timer: Arc<ClockTimer>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!(path, "opening Turso database");
 
@@ -445,6 +470,7 @@ mod tests {
         Arguments::command().debug_assert();
     }
 
+    #[cfg(feature = "turso")]
     mod turso {
         use super::*;
 
@@ -520,6 +546,7 @@ mod tests {
             );
         }
 
+        #[cfg(feature = "turso")]
         #[test]
         fn reject_url_with_turso_database_path() {
             assert_eq!(

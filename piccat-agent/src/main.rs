@@ -15,14 +15,16 @@ use piccat::{BrokerClient, grpc::BrokerClientArguments};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, MemoryStore,
     PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
-    TursoChatStore, TursoMemoryStore, build_system_prompt, default_topology, run_turso_migrations,
+    build_system_prompt, default_topology,
 };
 #[cfg(feature = "postgres")]
 use piccat_agent::{PostgresChatStore, PostgresMemoryStore, run_postgres_migrations};
+#[cfg(feature = "turso")]
+use piccat_agent::{TursoChatStore, TursoMemoryStore, run_turso_migrations};
 #[cfg(feature = "postgres")]
 use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, Timer, health_check,
+    ClockTimer, Currency, PermanentJobProcessor, RiskLimit, SecretStore, health_check,
 };
 use rust_decimal::Decimal;
 use rustls::crypto::aws_lc_rs::default_provider;
@@ -47,6 +49,7 @@ const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-4-7";
 const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
+#[cfg(feature = "turso")]
 const DEFAULT_TURSO_DATABASE_PATH: &str = "piccat_agent.db";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
@@ -90,6 +93,7 @@ struct Arguments {
     #[command(flatten)]
     postgres: Option<PostgresArguments>,
     /// The Turso database path.
+    #[cfg(feature = "turso")]
     #[arg(long, env, default_value = DEFAULT_TURSO_DATABASE_PATH)]
     turso_database_path: String,
     /// A minimum cash reserve as a ratio of total portfolio value in [0, 1].
@@ -134,9 +138,14 @@ struct Arguments {
 
 #[cfg(feature = "postgres")]
 #[derive(clap::Args)]
-#[group(requires = "postgres_url", conflicts_with = "turso_database_path")]
+#[group(requires = "postgres_url")]
+#[cfg_attr(feature = "turso", group(conflicts_with = "turso_database_path"))]
 struct PostgresArguments {
-    /// The PostgreSQL database URL. PostgreSQL replaces Turso only if it is set.
+    /// The PostgreSQL database URL.
+    #[cfg_attr(
+        feature = "turso",
+        doc = "PostgreSQL replaces Turso only if it is set."
+    )]
     #[arg(long, env, required = false)]
     postgres_url: String,
     /// A maximum number of PostgreSQL connections in the pool.
@@ -205,14 +214,28 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         memory_store,
         chat_store,
     } = cfg_select! {
-        feature = "postgres" => {
+        all(feature = "postgres", feature = "turso") => {
             if let Some(arguments) = &arguments.postgres {
                 create_postgres_store_set(arguments, &secret_store, timer.clone()).await?
             } else {
                 create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
             }
         }
-        _ => { create_turso_store_set(&arguments.turso_database_path, timer.clone()).await? }
+        feature = "postgres" => {
+            create_postgres_store_set(
+                arguments
+                    .postgres
+                    .as_ref()
+                    .ok_or("PostgreSQL URL required: set --postgres-url or POSTGRES_URL")?,
+                &secret_store,
+                timer.clone(),
+            )
+            .await?
+        }
+        feature = "turso" => {
+            create_turso_store_set(&arguments.turso_database_path, timer.clone()).await?
+        }
+        _ => { compile_error!("either the `postgres` or `turso` feature required") }
     };
 
     info!(
@@ -351,7 +374,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 async fn create_postgres_store_set(
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
-    timer: Arc<dyn Timer + Send + Sync>,
+    timer: Arc<ClockTimer>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!("connecting to PostgreSQL database");
 
@@ -378,9 +401,10 @@ async fn create_postgres_store_set(
     })
 }
 
+#[cfg(feature = "turso")]
 async fn create_turso_store_set(
     path: &str,
-    timer: Arc<dyn Timer + Send + Sync>,
+    timer: Arc<ClockTimer>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!(path, "opening Turso database");
 
@@ -475,6 +499,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "turso")]
     mod turso {
         use super::*;
 
@@ -550,6 +575,7 @@ mod tests {
             );
         }
 
+        #[cfg(feature = "turso")]
         #[test]
         fn reject_url_with_turso_database_path() {
             assert_eq!(

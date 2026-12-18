@@ -22,7 +22,7 @@ clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 opentelemetry = "0.33.0"
-piccat = { path = "../piccat", version = "0.2.6" }
+piccat = { path = "../piccat", version = "0.2.6", default-features = false }
 piccat-core = { path = "../piccat-core", version = "0.2.6" }
 rust_decimal = "1.42.0"
 stak = "0.13.0"
@@ -33,7 +33,7 @@ tracing = { version = "0.1.44", features = ["valuable"] }
 uuid = "1.23.3"
 
 [dev-dependencies]
-piccat = { path = "../piccat", features = ["test"] }
+piccat = { path = "../piccat", default-features = false, features = ["test"] }
 piccat-core = { path = "../piccat-core", features = ["test"] }
 pretty_assertions = "1.4.1"
 

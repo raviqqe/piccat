@@ -4,10 +4,12 @@
 mod postgres;
 #[cfg(test)]
 mod test;
+#[cfg(any(test, feature = "turso"))]
 mod turso;
 
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresAccountStore;
+#[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoAccountStore;
 use async_trait::async_trait;
 use piccat_core::{BrokerKind, store::StoreError};
