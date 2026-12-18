@@ -191,6 +191,7 @@ mod tests {
                     Decimal::new(10100, 2),
                     1_000,
                     42,
+                    Decimal::new(10075, 2),
                 ),
                 Bar::new(
                     Duration::from_mins(1),
@@ -201,6 +202,7 @@ mod tests {
                     Decimal::new(10175, 2),
                     2_000,
                     84,
+                    Decimal::new(10150, 2),
                 ),
             ],
             Position::new(Decimal::new(10, 0), Decimal::new(9550, 2)),

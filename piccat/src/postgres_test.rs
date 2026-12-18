@@ -28,8 +28,8 @@ async fn reject_market_data_beyond_maximum_timestamp() {
          values (1, 'last', 100, '9999-12-31 00:00:00+00'); \
          insert into size_ticks (contract_id, type, value, created_at) \
          values (1, 'last', 10, '9999-12-31 00:00:00+00'); \
-         insert into bars (contract_id, interval, opened_at, open, high, low, close, volume, trade_count) \
-         values (1, '1 minute', '9999-12-31 00:00:00+00', 100, 100, 100, 100, 10, 1);",
+         insert into bars (contract_id, interval, opened_at, open, high, low, close, volume, trade_count, vwap) \
+         values (1, '1 minute', '9999-12-31 00:00:00+00', 100, 100, 100, 100, 10, 1, 100);",
     ).await.unwrap();
 
     let contract_id = ContractId::new(1);

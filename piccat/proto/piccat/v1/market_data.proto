@@ -63,6 +63,7 @@ message Bar {
   Decimal close = 6;
   uint64 volume = 7;
   uint32 trade_count = 8;
+  Decimal vwap = 9;
 }
 
 message MarketDepthLevel {
