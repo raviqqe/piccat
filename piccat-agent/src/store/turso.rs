@@ -8,7 +8,6 @@ use turso::Database;
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260508000000_create_memories.sql"),
     include_str!("../../migrations/turso/20260520000000_create_chat_groups.sql"),
-    include_str!("../../migrations/turso/20260523000000_shard_memories_by_agent.sql"),
 ];
 
 /// Runs migrations.
@@ -40,12 +39,55 @@ pub async fn create_test_database() -> Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
+    use turso::Value;
 
     #[tokio::test]
     async fn run_migrations_on_fresh_database() {
         let database = builder(":memory:").build().await.unwrap();
 
         run_turso_migrations(&database).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_migrations_on_reopened_database() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("piccat_agent.db");
+        let path = path.to_str().unwrap();
+        let database = builder(path).build().await.unwrap();
+
+        run_turso_migrations(&database).await.unwrap();
+        database
+            .connect()
+            .unwrap()
+            .execute(
+                "insert into memories (id, agent, key, value, created_at) \
+                 values ('1', 'alpha', 'edge', 'note', '2026-01-01 00:00:00')",
+                (),
+            )
+            .await
+            .unwrap();
+        drop(database);
+
+        let database = builder(path).build().await.unwrap();
+
+        run_turso_migrations(&database).await.unwrap();
+
+        assert_eq!(
+            database
+                .connect()
+                .unwrap()
+                .query("select value from memories", ())
+                .await
+                .unwrap()
+                .next()
+                .await
+                .unwrap()
+                .unwrap()
+                .get_value(0)
+                .unwrap(),
+            Value::Text("note".into()),
+        );
     }
 
     #[tokio::test]
