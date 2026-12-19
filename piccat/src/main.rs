@@ -84,11 +84,7 @@ struct Arguments {
     contract_news_subscription_limit: Option<usize>,
     /// The PostgreSQL database URL.
     #[cfg(feature = "postgres")]
-    #[cfg_attr(
-        feature = "turso",
-        doc = "PostgreSQL replaces Turso only if it is set.",
-        arg(conflicts_with = "turso_database_path")
-    )]
+    #[cfg_attr(feature = "turso", arg(conflicts_with = "turso_database_path"))]
     #[cfg_attr(not(feature = "turso"), arg(required = true))]
     #[arg(long, env)]
     postgres_url: Option<String>,
