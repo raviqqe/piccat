@@ -38,11 +38,17 @@ jobs:
       - run: cargo test ${{ matrix.features }}
   integration_test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - --features postgres-test
+          - --no-default-features --features postgres-test
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup
       - run: docker compose up -d --wait postgres
-      - run: cargo test --features postgres-test
+      - run: cargo test ${{ matrix.features }}
         env:
           POSTGRES_URL: postgres://postgres@localhost/piccat_agent
   coverage:
