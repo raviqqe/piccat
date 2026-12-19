@@ -27,8 +27,8 @@ use piccat::{
 #[cfg(feature = "postgres")]
 use piccat_core::store::postgres::create_pool;
 use piccat_core::{
-    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, TransientJobProcessor,
-    health_check,
+    Cache, ClockTimer, PermanentJobProcessor, SecretError, SecretStore, Timer,
+    TransientJobProcessor, health_check,
 };
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
@@ -348,7 +348,7 @@ async fn create_postgres_store_set(
     url: &str,
     arguments: &PostgresArguments,
     secret_store: &(dyn SecretStore + Send + Sync),
-    timer: Arc<ClockTimer>,
+    timer: Arc<dyn Timer + Send + Sync>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!("connecting to PostgreSQL database");
 
@@ -389,7 +389,7 @@ async fn create_postgres_store_set(
 #[cfg(feature = "turso")]
 async fn create_turso_store_set(
     path: &str,
-    timer: Arc<ClockTimer>,
+    timer: Arc<dyn Timer + Send + Sync>,
 ) -> Result<StoreSet, Box<dyn Error>> {
     info!(path, "opening Turso database");
 
