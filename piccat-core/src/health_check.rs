@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn probe_server() {
+    async fn probe_open_port() {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .await
             .unwrap();
