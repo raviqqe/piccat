@@ -18,7 +18,7 @@ jobs:
           - --features aws
           - --features postgres
           - --features valkey
-          - --features aws,postgres
+          - --no-default-features --features aws,postgres
           - --all-features
     steps:
       - uses: actions/checkout@v7.0.1
@@ -26,10 +26,16 @@ jobs:
       - run: cargo build ${{ matrix.features }}
   unit_test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          -
+          - --no-default-features --features postgres
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup
-      - run: cargo test
+      - run: cargo test ${{ matrix.features }}
   integration_test:
     runs-on: ubuntu-latest
     steps:

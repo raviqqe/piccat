@@ -13,7 +13,7 @@ categories.workspace = true
 features = ["aws", "claude", "otel", "postgres"]
 
 [features]
-default = []
+default = ["turso"]
 aws = [
   "dep:aws-config",
   "dep:aws-sdk-sesv2",
@@ -29,6 +29,7 @@ postgres = [
   "piccat-core/postgres",
 ]
 postgres-test = ["postgres"]
+turso = ["dep:turso", "piccat-core/turso"]
 
 [dependencies]
 async-openai = {
@@ -66,7 +67,7 @@ duration-string = "0.5.3"
 futures = "0.3.32"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 opentelemetry = "0.33.0"
-piccat = { path = "../piccat", version = "0.2.6" }
+piccat = { path = "../piccat", version = "0.2.6", default-features = false }
 piccat-core = { path = "../piccat-core", version = "0.2.6" }
 refinery = { version = "0.10.0", default-features = false, features = ["int8-versions"], optional = true }
 reqwest = {
@@ -89,17 +90,18 @@ tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread", "s
 tokio-postgres = { version = "0.7.18", optional = true }
 toml = { version = "1.1.6", default-features = false, features = ["parse", "serde", "std"] }
 tracing = { version = "0.1.44", features = ["valuable"] }
-turso = { version = "0.8.0", default-features = false }
+turso = { version = "0.8.0", default-features = false, optional = true }
 uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
 insta = "1.47.2"
 jsonschema = "0.66.1"
 opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
-piccat = { path = "../piccat", features = ["test"] }
-piccat-core = { path = "../piccat-core", features = ["test"] }
+piccat = { path = "../piccat", default-features = false, features = ["test"] }
+piccat-core = { path = "../piccat-core", features = ["test", "turso"] }
 pretty_assertions = "1.4.1"
 regex = "1.12.4"
+turso = { version = "0.8.0", default-features = false }
 
 [lints]
 workspace = true
