@@ -16,6 +16,7 @@ jobs:
           -
           - --no-default-features --features aws,postgres,valkey
           - --all-features
+          - --package piccat-core --features aws,otel,postgres-test,test,valkey
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
