@@ -51,7 +51,6 @@ const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 16_000;
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
-const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const DEFAULT_PORTFOLIO_MONITOR_INTERVAL: &str = "1m";
 const DEFAULT_REPORT_INTERVAL: &str = "24h";
 const DEFAULT_MIN_RATIONALE_LENGTH: usize = 50;
@@ -59,12 +58,7 @@ const DEFAULT_CURRENCIES: &str = "EUR,JPY,USD";
 const SCOPE_NAME: &str = "piccat-agent";
 
 #[derive(clap::Parser)]
-#[command(
-    about,
-    version,
-    subcommand_negates_reqs = true,
-    group(ArgGroup::new("database").required(true))
-)]
+#[command(about, version, group(ArgGroup::new("database").required(true)))]
 struct Arguments {
     /// The OpenAI model to use.
     #[cfg(not(feature = "claude"))]
@@ -137,10 +131,8 @@ struct Arguments {
     #[arg(long, env)]
     agent_topology: Option<String>,
     /// A health check port.
-    #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
+    #[arg(long, env, default_value_t = health_check::DEFAULT_PORT)]
     health_check_port: u16,
-    #[command(subcommand)]
-    command: Option<Command>,
 }
 
 #[cfg(feature = "postgres")]
@@ -155,12 +147,6 @@ struct PostgresArguments {
     /// A PostgreSQL schema of ASCII lowercase letters, digits, and underscores, created if missing.
     #[arg(long, env)]
     postgres_schema: Option<String>,
-}
-
-#[derive(clap::Subcommand)]
-enum Command {
-    /// Checks a server health.
-    HealthCheck,
 }
 
 struct StoreSet {
@@ -182,10 +168,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .map_err(|_| "default crypto provider not available")?;
 
     let arguments = Arguments::parse();
-
-    if matches!(arguments.command, Some(Command::HealthCheck)) {
-        return Ok(health_check::probe(arguments.health_check_port).await?);
-    }
 
     piccat_core::initialize_tracing();
 
@@ -496,16 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn check_health_without_database() {
-        assert!(matches!(
-            parse_arguments(["health-check".to_owned()])
-                .unwrap()
-                .command,
-            Some(Command::HealthCheck)
-        ));
-    }
-
-    #[test]
     fn parse_piccat_arguments() {
         assert_eq!(
             parse_arguments([
@@ -596,45 +568,6 @@ mod tests {
                 parse_arguments(["--postgres-schema=foo".to_owned()]).err(),
                 Some(ErrorKind::MissingRequiredArgument)
             );
-        }
-
-        #[test]
-        fn check_health_with_max_connections_without_url() {
-            assert!(matches!(
-                parse_arguments([
-                    "--postgres-max-connections=42".to_owned(),
-                    "health-check".to_owned(),
-                ])
-                .unwrap()
-                .command,
-                Some(Command::HealthCheck)
-            ));
-        }
-
-        #[test]
-        fn check_health_with_tls_ca_path_without_url() {
-            assert!(matches!(
-                parse_arguments([
-                    "--postgres-tls-ca-path=ca.pem".to_owned(),
-                    "health-check".to_owned(),
-                ])
-                .unwrap()
-                .command,
-                Some(Command::HealthCheck)
-            ));
-        }
-
-        #[test]
-        fn check_health_with_schema_without_url() {
-            assert!(matches!(
-                parse_arguments([
-                    "--postgres-schema=foo".to_owned(),
-                    "health-check".to_owned(),
-                ])
-                .unwrap()
-                .command,
-                Some(Command::HealthCheck)
-            ));
         }
 
         #[cfg(feature = "turso")]

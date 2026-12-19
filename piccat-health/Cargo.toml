@@ -1,0 +1,17 @@
+[package]
+name = "piccat-health"
+version.workspace = true
+edition.workspace = true
+description = "The health checker"
+repository.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+clap = { version = "4.5.60", features = ["derive", "env"] }
+piccat-core = { path = "../piccat-core", version = "0.2.7" }
+tokio = { version = "1.52.3", features = ["macros", "rt"] }
+
+[lints]
+workspace = true

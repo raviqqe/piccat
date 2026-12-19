@@ -5,6 +5,9 @@ use std::io;
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{debug, warn};
 
+/// A default health check port.
+pub const DEFAULT_PORT: u16 = 8080;
+
 /// Runs a health check server.
 pub async fn serve(port: u16) -> io::Result<()> {
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
