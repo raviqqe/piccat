@@ -207,12 +207,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             return create_turso_store_set(path, timer.clone()).await;
         }
 
-        cfg_select! {
-            any(feature = "postgres", feature = "turso") => {
-                unreachable!("validated at argument parsing")
-            }
-            _ => { compile_error!("either the `postgres` or `turso` feature required") }
-        }
+        Err("database required".into())
     }
     .await?;
 
