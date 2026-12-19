@@ -21,7 +21,6 @@ const DEFAULT_SUBMISSION_COOLDOWN: &str = "1m";
 const DEFAULT_MAX_SUBMISSION_COOLDOWN: &str = "1h";
 const DEFAULT_MIN_CASH_RESERVE: &str = "0";
 const DEFAULT_MAX_POSITION_SIZE: &str = "1";
-const DEFAULT_HEALTH_CHECK_PORT: u16 = 8080;
 const SCOPE_NAME: &str = "piccat-droid";
 
 #[derive(clap::Parser)]
@@ -60,16 +59,8 @@ struct Arguments {
     #[arg(long, env, default_value = DEFAULT_MAX_POSITION_SIZE)]
     max_position_size: Decimal,
     /// A health check port.
-    #[arg(long, env, default_value_t = DEFAULT_HEALTH_CHECK_PORT)]
+    #[arg(long, env, default_value_t = health_check::DEFAULT_PORT)]
     health_check_port: u16,
-    #[command(subcommand)]
-    command: Option<Command>,
-}
-
-#[derive(clap::Subcommand)]
-enum Command {
-    /// Checks a server health.
-    HealthCheck,
 }
 
 fn parse_bar_interval(value: &str) -> Result<Duration, String> {
@@ -88,10 +79,6 @@ fn parse_bar_interval(value: &str) -> Result<Duration, String> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = Arguments::parse();
-
-    if matches!(arguments.command, Some(Command::HealthCheck)) {
-        return Ok(health_check::probe(arguments.health_check_port).await?);
-    }
 
     piccat_core::initialize_tracing();
 
