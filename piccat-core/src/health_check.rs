@@ -5,6 +5,9 @@ use std::io;
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{debug, warn};
 
+/// A default health check port.
+pub const DEFAULT_PORT: u16 = 8080;
+
 /// Runs a health check server.
 pub async fn serve(port: u16) -> io::Result<()> {
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
@@ -65,5 +68,20 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn probe_open_port() {
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .unwrap();
+
+        probe(listener.local_addr().unwrap().port()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fail_to_probe_closed_port() {
+        // Port 1 is outside the ephemeral range, so no other test listens on it.
+        assert!(probe(1).await.is_err());
     }
 }
