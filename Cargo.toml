@@ -3,7 +3,7 @@ resolver = "3"
 members = ["piccat", "piccat-agent", "piccat-core", "piccat-droid", "piccat-health"]
 
 [workspace.package]
-version = "0.2.7"
+version = "0.2.8"
 edition = "2024"
 repository = "https://github.com/raviqqe/piccat"
 license = "Unlicense"
