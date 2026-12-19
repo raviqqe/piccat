@@ -101,6 +101,7 @@ piccat = { path = "../piccat", default-features = false, features = ["test"] }
 piccat-core = { path = "../piccat-core", features = ["test", "turso"] }
 pretty_assertions = "1.4.1"
 regex = "1.12.4"
+tempfile = "3.27.0"
 turso = { version = "0.8.0", default-features = false }
 
 [lints]
