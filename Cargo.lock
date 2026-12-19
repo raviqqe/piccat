@@ -306,9 +306,9 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "aws-config"
-version = "1.13.4"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc9f8505240e2371ce912cb5b0c5f99754f32ba7187b77c6c6ba74b56f97f4fa"
+checksum = "9df454a9e18966698c6ec1900d4aba3aa43541c32f11ee88869f292b2b24218d"
 dependencies = [
  "aws-credential-types",
  "aws-runtime",
@@ -397,9 +397,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-secretsmanager"
-version = "1.132.0"
+version = "1.133.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9ae81b880e1f7199e61e1118ef9c4d1ff7a77a119bf8a421102f0c9b430cfe4"
+checksum = "2b32b4792f73fc433e1b363fc447bd4030464fbef4123ee82c449f5c20c913da"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -420,9 +420,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-sesv2"
-version = "1.152.1"
+version = "1.153.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f48e5af7fe85814eecdcfb58b74edc4b9ef82c903fe64812052c59c0316f401d"
+checksum = "85d45c068caedc71992ab358d32007538495ec4f725d5ac6e11f1cca5e1a5807"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -2129,9 +2129,9 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "httpdate"
-version = "1.0.3"
+version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
 name = "hybrid-array"
@@ -2549,32 +2549,31 @@ dependencies = [
 
 [[package]]
 name = "jni"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+checksum = "4248e6ad2d64f22d2571c2797765524dd5b54edb4fa77179bdee2130d85baf34"
 dependencies = [
+ "android_system_properties",
  "cfg-if",
- "combine",
  "jni-macros",
  "jni-sys",
  "log",
  "simd_cesu8",
  "thiserror 2.0.21",
- "walkdir",
- "windows-link 0.2.1",
+ "windows-link 0.100.0",
 ]
 
 [[package]]
 name = "jni-macros"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+checksum = "672258ce91341391d5c8d2cea722d54890592df5f63c388d8316d01814fb38f9"
 dependencies = [
  "proc-macro2",
  "quote",
  "rustc_version",
  "simd_cesu8",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4331,9 +4330,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saa"
-version = "5.6.5"
+version = "5.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50e6b0aa893a6b8f9706cf731a65c4400dd6e7362e3849579398d41b8cf32c32"
+checksum = "dccddaf2c6e900112434038ebc36130d4d8c03c1bc7ecab394f6912b6ef32940"
 
 [[package]]
 name = "same-file"
@@ -4404,9 +4403,9 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sdd"
-version = "4.10.3"
+version = "4.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10aff4a76629f4e3dddd3afc9a649b1a757e0bffdf0b45093e7dd676a15c1d5f"
+checksum = "a7be8d42faa815a856139cb8c0f636cfbf4ac19009e0e5da9a878f8c384848d1"
 
 [[package]]
 name = "secrecy"
@@ -4712,9 +4711,9 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stak"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec6d808c4d5deb7d7f04bb0910de76d91c39084c7466f60cd5c3d1518beb46da"
+checksum = "5e833f2231d68d8fde7def20e5c94fbdc69ba155c714c361951fc41cddca8c8c"
 dependencies = [
  "stak-build",
  "stak-device",
@@ -4731,9 +4730,9 @@ dependencies = [
 
 [[package]]
 name = "stak-build"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8ddf687a6b4abf0ae44c3f6b0af268c896e87575db1d2b2efa55375596a16f8"
+checksum = "b7193785b32717b6c730c2cab41cee317208ed5c47f2218dedcce131a41dbbcb"
 dependencies = [
  "glob",
  "stak-compiler",
@@ -4743,9 +4742,9 @@ dependencies = [
 
 [[package]]
 name = "stak-compiler"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "789ca79f698c9fc262a8ba1ab04aefcb62512e10d4450ead27e1a119e7b7eb5c"
+checksum = "d06a22a3d23fe76cd19c4df88bda7b423c9db0c3922754015123a41a964b020c"
 dependencies = [
  "stak-configuration",
  "stak-device",
@@ -4757,16 +4756,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "stak-configuration"
-version = "0.13.0"
+name = "stak-compress"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40adf93dba914ac558d83b9a3eb9c9d9085c2412fb4f329422ccd3bec2e25618"
+checksum = "28b36ba861ee866d5b3843c5d2764b7db7a7f4c1f712a3565fda9675860326ed"
+
+[[package]]
+name = "stak-configuration"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74fca633672caca435260b135e51c68e923d6030d15e0e7e118e186b23e4738f"
 
 [[package]]
 name = "stak-device"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7e67d2e9b8d872aa59f7fbdba15843f15a82076ffd281d91299108d60b47bed"
+checksum = "13d7f93675242f594208291239ea83d400c1e279cff6151e8a951cefbd93361a"
 dependencies = [
  "stak-vm",
  "winter-maybe-async",
@@ -4774,9 +4779,9 @@ dependencies = [
 
 [[package]]
 name = "stak-dynamic"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "006aaad2d679d906f279deade63f0129ef71f8fcc7667d70ba4766d8bbd4c480"
+checksum = "dd2eef65b96d66f57ff07264b42eefb38612803818ff6c053424f061bef7dd8f"
 dependencies = [
  "any-fn",
  "bitvec",
@@ -4787,9 +4792,9 @@ dependencies = [
 
 [[package]]
 name = "stak-engine"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e98342b8cd7e55db651b6f7ca50f5bf1fae5aed604e7f476935b11055d1bc90"
+checksum = "557b3d1773fdf43251d5239f33dc7fe14661202b0d6b7a617739746e7c0950de"
 dependencies = [
  "any-fn",
  "stak-device",
@@ -4806,9 +4811,9 @@ dependencies = [
 
 [[package]]
 name = "stak-file"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b15b3b03b323baf155bd26bcaf7d4e565bcd01916695dfe21e62350003e0c476"
+checksum = "e5297c66f01594a4c2caf0fadc37725e7380996e547b0294fe96e1dac98e977d"
 dependencies = [
  "heapless",
  "stak-vm",
@@ -4817,9 +4822,9 @@ dependencies = [
 
 [[package]]
 name = "stak-inexact"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53a722f5ed85d5ee0633c7ea961f5d9f1e39af3a0ff4e2c0e19d79348c205ead"
+checksum = "cf476a949516894ad5f156dc90a4d538b682180760b129e2c5710ca8502b5ec1"
 dependencies = [
  "libm",
  "stak-vm",
@@ -4827,16 +4832,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "stak-lzss"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccd6ebbef58bb77316610efcc348acdb828cd307f62527f0b2b28b2a44e8cd32"
-
-[[package]]
 name = "stak-macro"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00ea115201d5725192186f07e5998974328bde21dfc014f6591872583af7522c"
+checksum = "b91b8bd9bbbfc5cc7ee0c3ed6e4baa511b98d6a718fbc6f8d8cc64116aaca3c6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4847,9 +4846,9 @@ dependencies = [
 
 [[package]]
 name = "stak-macro-util"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bacdf136f593a1da41044b17fb5646e30c576ee809dbaa66ca2f438eb916ec93"
+checksum = "2fb1e8cdf15e2e5b4a5b54453dcaf0d65b27ab3a2e696d07d4f3732046def2eb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4858,15 +4857,15 @@ dependencies = [
 
 [[package]]
 name = "stak-module"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1886a575890ff491932d438ea464b760328f43bb07d532275431b66b2d727f69"
+checksum = "98aa0a592d4593e4e23720a7a8fcfae3d26c520d8d148d9d2911357f37725bbc"
 
 [[package]]
 name = "stak-native"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec46b38d6dc5ae72ca7df1fb75c14c2acb1193aa578fe0b59b924d70dc4a65cc"
+checksum = "21da02bd15956a13dca8537bf0c6b96398cd6d2621ff77f2357092f3bed3dd42"
 dependencies = [
  "stak-vm",
  "winter-maybe-async",
@@ -4874,15 +4873,15 @@ dependencies = [
 
 [[package]]
 name = "stak-option"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efc24eaa07bc99b0094aafe88f14de16a6171b189f5aeed2964da37044632248"
+checksum = "b337d043b494f49905b370151a8c9fec40ea475652793228be3cf71671705845"
 
 [[package]]
 name = "stak-process-context"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28f55d06f3e2fbd9002b72ed6d6888703e39e0b58291b5956a8f35781efd611b"
+checksum = "68c04dc8d4b14b1cc880aab6a15ce08220604761ebf486a3c068d8ee61176447"
 dependencies = [
  "stak-vm",
  "winter-maybe-async",
@@ -4890,9 +4889,9 @@ dependencies = [
 
 [[package]]
 name = "stak-r7rs"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14225241c62a3d25f779b34b6129fd68fc882c15e83ffa2ef375f3ef66ef6fca"
+checksum = "adc1d2da0e0099388a4a5b0d24419b9997c89715a3ba215a63d53e50a0fd5e5e"
 dependencies = [
  "stak-device",
  "stak-file",
@@ -4906,9 +4905,9 @@ dependencies = [
 
 [[package]]
 name = "stak-sac"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0842d27e056280fd084b0f9a40be5b07c685929777c4022588fcddbf8ed7278b"
+checksum = "57adda246e695396e83bde817b42ba9df7335ebd1a3daff2f965f841a0d14019"
 dependencies = [
  "main_error",
  "stak-configuration",
@@ -4924,9 +4923,9 @@ dependencies = [
 
 [[package]]
 name = "stak-time"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eafa76213a37bf3b3f233bdea21908575a7bee8f9402902cd56bb78d6e5703e2"
+checksum = "5d81b539d5ddabb18d9970a49e7f80c9f352c8f07c21da291aa6940a008e12bf"
 dependencies = [
  "stak-vm",
  "winter-maybe-async",
@@ -4934,22 +4933,22 @@ dependencies = [
 
 [[package]]
 name = "stak-util"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10face2d4a3f0243e59bd8b1cac31b35ea069867ceb325ea43c4eeaf52f2b5ba"
+checksum = "6d61287430410b0d8161ff6349064b01d9be2a231622bc4a75c50f6c8b675047"
 dependencies = [
  "noop-executor",
 ]
 
 [[package]]
 name = "stak-vm"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4af92e688287c38441895f1a747bc52a4beb3c92c84d690090112ea4366e634"
+checksum = "2c5e6cd19386b762925f4056fe55feedb8970b761acf5a512ae5769971fc7d92"
 dependencies = [
  "libm",
  "nonbox",
- "stak-lzss",
+ "stak-compress",
  "stak-util",
  "winter-maybe-async",
 ]
@@ -5515,9 +5514,9 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "pin-project-lite",
  "tracing-attributes",
@@ -5580,9 +5579,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
@@ -6232,6 +6231,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"
