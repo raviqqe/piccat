@@ -81,14 +81,7 @@ mod tests {
 
     #[tokio::test]
     async fn fail_to_probe_closed_port() {
-        // Drop a listener before probing to close its port.
-        let port = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
-            .await
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-
-        assert!(probe(port).await.is_err());
+        // Port 1 is outside the ephemeral range, so no other test listens on it.
+        assert!(probe(1).await.is_err());
     }
 }
