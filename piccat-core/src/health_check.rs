@@ -69,4 +69,26 @@ mod tests {
                 .unwrap();
         }
     }
+
+    #[tokio::test]
+    async fn probe_server() {
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .unwrap();
+
+        probe(listener.local_addr().unwrap().port()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fail_to_probe_closed_port() {
+        // Drop a listener before probing to close its port.
+        let port = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+
+        assert!(probe(port).await.is_err());
+    }
 }
