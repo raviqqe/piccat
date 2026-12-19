@@ -3,6 +3,7 @@ name = "piccat-health"
 version.workspace = true
 edition.workspace = true
 description = "The health checker"
+readme = "README.md"
 repository.workspace = true
 license.workspace = true
 keywords.workspace = true

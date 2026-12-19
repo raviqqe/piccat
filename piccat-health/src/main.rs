@@ -46,7 +46,7 @@ mod tests {
     }
 
     #[test]
-    fn use_port() {
+    fn parse_port() {
         assert_eq!(
             parse_arguments(["--health-check-port=42".to_owned()])
                 .unwrap()
@@ -56,7 +56,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_port() {
+    fn reject_out_of_range_port() {
         assert_eq!(
             parse_arguments(["--health-check-port=65536".to_owned()]).err(),
             Some(ErrorKind::ValueValidation)
