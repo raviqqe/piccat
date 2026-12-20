@@ -9,6 +9,9 @@ statuses = [200]
 max_age = "1w"
 stale_while_revalidate = "1w"
 
+[sites.default.headers]
+user-agent = "Muffy"
+
 [sites.default.retry]
 count = 3
 factor = 2
@@ -17,7 +20,14 @@ statuses = [408, 500, 502, 503, 504]
 
 [sites.main]
 extend = "default"
-roots = ["README.md", "piccat-droid/README.md"]
+roots = [
+  "README.md",
+  "piccat/README.md",
+  "piccat-agent/README.md",
+  "piccat-core/README.md",
+  "piccat-droid/README.md",
+  "piccat-health/README.md",
+]
 recurse = true
 
 [sites.crates_io]
