@@ -12,6 +12,12 @@ pub enum AlgorithmError {
     /// A decimal error.
     #[error(transparent)]
     Decimal(#[from] rust_decimal::Error),
+    /// A result outside decimal precision or range.
+    #[error("result outside decimal precision or range")]
+    DecimalOverflow,
+    /// Division by zero.
+    #[error("division by zero")]
+    DivisionByZero,
     /// A Scheme engine error.
     #[error("engine: {0}")]
     Engine(String),
