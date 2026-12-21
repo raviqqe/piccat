@@ -21,7 +21,7 @@ jobs:
       - run: cargo clean --doc
       - run: cargo +nightly-2026-11-16 doc --no-deps --features aws,claude,otel,postgres,valkey
       - run: rm target/doc/.lock
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: target/doc
       - uses: actions/deploy-pages@v5.0.1
