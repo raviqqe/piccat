@@ -14,25 +14,24 @@ use std::sync::LazyLock;
 use tracing::{debug, warn};
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
-const ACCOUNT_VALUE_KEY_KIND: &str = "account_value";
 const CASH_BALANCE_KEY_KIND: &str = "cash";
+const SETTLED_CASH_KEY_KIND: &str = "settled_cash";
+const BUYING_POWER_KEY_KIND: &str = "buying_power";
 const CASH_BALANCE_TAG: &str = "$LEDGER-CashBalance";
-const ACCOUNT_VALUE_TAGS: &[&str] = &[
-    AccountSummaryTags::SETTLED_CASH,
-    AccountSummaryTags::BUYING_POWER,
-];
 const TTL: Duration = Duration::from_hours(2 * 7 * 24);
 
 static TAGS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    ACCOUNT_VALUE_TAGS
-        .iter()
-        .copied()
-        .chain(
-            Currency::ALL
-                .iter()
-                .map(|currency| &*format!("$LEDGER:{currency}").leak()),
-        )
-        .collect()
+    [
+        AccountSummaryTags::SETTLED_CASH,
+        AccountSummaryTags::BUYING_POWER,
+    ]
+    .into_iter()
+    .chain(
+        Currency::ALL
+            .iter()
+            .map(|currency| &*format!("$LEDGER:{currency}").leak()),
+    )
+    .collect()
 });
 
 pub(super) async fn cash_balance(
@@ -61,23 +60,22 @@ pub(super) async fn settled_cash(
     cache: &(dyn Cache + Send + Sync),
     account: &str,
 ) -> Result<Option<Money>, ExternalBrokerClientError> {
-    account_value(cache, account, AccountSummaryTags::SETTLED_CASH).await
+    read_money(cache, &settled_cash_key(account)).await
 }
 
 pub(super) async fn buying_power(
     cache: &(dyn Cache + Send + Sync),
     account: &str,
 ) -> Result<Option<Money>, ExternalBrokerClientError> {
-    account_value(cache, account, AccountSummaryTags::BUYING_POWER).await
+    read_money(cache, &buying_power_key(account)).await
 }
 
-async fn account_value(
+async fn read_money(
     cache: &(dyn Cache + Send + Sync),
-    account: &str,
-    tag: &str,
+    key: &str,
 ) -> Result<Option<Money>, ExternalBrokerClientError> {
     Ok(cache
-        .get(&account_value_key(account, tag))
+        .get(key)
         .await?
         .map(|value| serde_json::from_str(&value))
         .transpose()?)
@@ -105,8 +103,8 @@ async fn write_account_summary(
     result: AccountSummaryResult,
 ) -> Result<(), ExternalBrokerClientError> {
     match result {
-        AccountSummaryResult::Summary(summary) => {
-            if summary.tag == CASH_BALANCE_TAG {
+        AccountSummaryResult::Summary(summary) => match summary.tag.as_str() {
+            CASH_BALANCE_TAG => {
                 cache
                     .set(
                         &balance_key(&summary.account, &summary.currency),
@@ -114,28 +112,30 @@ async fn write_account_summary(
                         Some(TTL),
                     )
                     .await?;
-            } else if ACCOUNT_VALUE_TAGS.contains(&summary.tag.as_str()) {
-                write_account_value(cache, &summary).await?;
-            } else {
-                debug!(tag = %summary.tag, "account summary result skipped");
             }
-        }
+            AccountSummaryTags::SETTLED_CASH => {
+                write_money(cache, &settled_cash_key(&summary.account), &summary).await?;
+            }
+            AccountSummaryTags::BUYING_POWER => {
+                write_money(cache, &buying_power_key(&summary.account), &summary).await?;
+            }
+            _ => debug!(tag = %summary.tag, "account summary result skipped"),
+        },
         AccountSummaryResult::End => {}
     }
 
     Ok(())
 }
 
-async fn write_account_value(
+async fn write_money(
     cache: &(dyn Cache + Send + Sync),
+    key: &str,
     summary: &AccountSummary,
 ) -> Result<(), ExternalBrokerClientError> {
-    let key = account_value_key(&summary.account, &summary.tag);
-
     match parse_money(&summary.value, &summary.currency) {
         Ok(money) => {
             cache
-                .set(&key, &serde_json::to_string(&money)?, Some(TTL))
+                .set(key, &serde_json::to_string(&money)?, Some(TTL))
                 .await?;
         }
         // Do not end the subscription because of a value that cannot be parsed, such as one in an
@@ -145,9 +145,9 @@ async fn write_account_value(
                 account = %summary.account,
                 tag = %summary.tag,
                 %error,
-                "account value skipped",
+                "account summary value skipped",
             );
-            cache.remove(&key).await?;
+            cache.remove(key).await?;
         }
     }
 
@@ -166,8 +166,12 @@ fn balance_key(account: &str, currency: &str) -> String {
     key(&[CASH_BALANCE_KEY_KIND, account, currency])
 }
 
-fn account_value_key(account: &str, tag: &str) -> String {
-    key(&[ACCOUNT_VALUE_KEY_KIND, account, tag])
+fn settled_cash_key(account: &str) -> String {
+    key(&[SETTLED_CASH_KEY_KIND, account])
+}
+
+fn buying_power_key(account: &str) -> String {
+    key(&[BUYING_POWER_KEY_KIND, account])
 }
 
 #[cfg(test)]
@@ -375,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn request_account_values_and_ledgers() {
+    fn request_settled_cash_buying_power_and_ledgers() {
         assert_eq!(
             *TAGS,
             [
@@ -389,7 +393,7 @@ mod tests {
         );
     }
 
-    mod account_value {
+    mod settled_cash_and_buying_power {
         use super::*;
 
         const SETTLED_CASH: &str = AccountSummaryTags::SETTLED_CASH;
@@ -428,10 +432,7 @@ mod tests {
 
             drive(&cache, [summary("U1", SETTLED_CASH, "USD", "100")]).await;
 
-            assert_eq!(
-                cache.ttl(&account_value_key("U1", SETTLED_CASH)).await,
-                Some(Some(TTL)),
-            );
+            assert_eq!(cache.ttl(&settled_cash_key("U1")).await, Some(Some(TTL)));
         }
 
         #[tokio::test]
