@@ -1,6 +1,6 @@
 //! A broker client for the Interactive Brokers TWS API.
 
-mod cash;
+mod account_summary;
 mod gap;
 mod market_depth;
 mod news;
@@ -8,7 +8,7 @@ mod notice;
 mod order_result;
 
 use self::{
-    cash::{cash_balance, subscribe_cash_balance},
+    account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -43,8 +43,8 @@ use ibapi::{
 };
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Cache, ContractValue, Currency, CurrencyError, OrderAnalysis, OrderSide, OrderType,
-    OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
+    BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis, OrderSide,
+    OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -141,7 +141,8 @@ impl InteractiveBrokersExternalBrokerClient {
             .ok_or_else(|| ExternalBrokerClientError::new("no managed account on gateways"))?;
 
         for client in once(&live_client).chain(&paper_client) {
-            permanent_job_processor.spawn(subscribe_cash_balance(client.clone(), cache.clone()))?;
+            permanent_job_processor
+                .spawn(subscribe_account_summary(client.clone(), cache.clone()))?;
         }
 
         Ok(Self {
@@ -405,6 +406,24 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         } else {
             Ok(balances)
         }
+    }
+
+    async fn settled_cash(
+        &self,
+        account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        debug!("reading settled cash");
+
+        settled_cash(self.cache.as_ref(), &self.connection(account)?.ib_account).await
+    }
+
+    async fn buying_power(
+        &self,
+        account: Uuid,
+    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+        debug!("reading buying power");
+
+        buying_power(self.cache.as_ref(), &self.connection(account)?.ib_account).await
     }
 
     async fn positions(
@@ -1239,6 +1258,22 @@ mod tests {
             (client, account)
         }
 
+        // The background account summary subscription populates the cache shortly after
+        // connecting, so wait for the first snapshot before reading.
+        async fn wait_for_account_summary<T>(read: impl AsyncFn() -> Option<T>) -> T {
+            timeout(Duration::from_secs(30), async {
+                loop {
+                    if let Some(value) = read().await {
+                        break value;
+                    }
+
+                    sleep(Duration::from_millis(200)).await;
+                }
+            })
+            .await
+            .unwrap()
+        }
+
         #[tokio::test]
         async fn connect() {
             create_client(100).await;
@@ -1248,21 +1283,24 @@ mod tests {
         async fn fetch_cash() {
             let (client, account) = create_client(101).await;
 
-            // The background account summary subscription populates the cache shortly after
-            // connecting, so wait for the first snapshot before reading.
-            let cash = timeout(Duration::from_secs(30), async {
-                loop {
-                    if let Ok(cash) = client.cash(account).await {
-                        break cash;
-                    }
+            assert!(
+                wait_for_account_summary(async || client.cash(account).await.ok())
+                    .await
+                    .values()
+                    .all(|&value| value >= Decimal::ZERO)
+            );
+        }
 
-                    sleep(Duration::from_millis(200)).await;
-                }
-            })
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn fetch_buying_power() {
+            let (client, account) = create_client(109).await;
 
-            assert!(cash.values().all(|&value| value >= Decimal::ZERO));
+            assert!(
+                wait_for_account_summary(async || client.buying_power(account).await.unwrap())
+                    .await
+                    .amount()
+                    >= Decimal::ZERO
+            );
         }
 
         #[tokio::test]

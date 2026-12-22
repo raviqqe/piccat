@@ -15,6 +15,7 @@ mod job;
 mod market_data;
 mod market_data_history;
 mod market_depth;
+mod money;
 mod news_article;
 mod order;
 mod order_analysis;
@@ -45,6 +46,7 @@ pub use self::{
         MarketDepth, MarketDepthEvent, MarketDepthLevel, MarketDepthOperation, MarketDepthSide,
         MarketDepthUpdate,
     },
+    money::Money,
     news_article::NewsArticle,
     order::{Order, OrderSide, OrderType, OrderValue, TimeInForce, TimeInForceError},
     order_analysis::OrderAnalysis,

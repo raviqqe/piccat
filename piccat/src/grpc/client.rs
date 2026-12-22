@@ -506,6 +506,7 @@ mod tests {
         },
         trade_store::TradeStore,
     };
+    use piccat_core::Money;
     use rust_decimal::Decimal;
     use tokio::spawn;
     use tonic::transport::{Server, server::TcpIncoming};
@@ -960,6 +961,37 @@ mod tests {
             .await;
 
             assert_eq!(client.portfolio().await.unwrap().cash().len(), 1);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn return_settled_cash_and_buying_power() {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_settled_cash(Money::new(Decimal::new(80_000, 0), Currency::Usd))
+                        .with_buying_power(Money::new(Decimal::new(320_000, 0), Currency::Usd))
+                        .into(),
+                )
+                .await;
+            let portfolio = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await
+            .portfolio()
+            .await
+            .unwrap();
+
+            assert_eq!(
+                portfolio.settled_cash(),
+                Some(Money::new(Decimal::new(80_000, 0), Currency::Usd)),
+            );
+            assert_eq!(
+                portfolio.buying_power(),
+                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+            );
         }
     }
 
