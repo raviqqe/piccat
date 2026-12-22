@@ -11,7 +11,7 @@ use ibapi::{
 use piccat_core::{Cache, Currency, Money};
 use rust_decimal::Decimal;
 use std::sync::LazyLock;
-use tracing::{debug, warn};
+use tracing::debug;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
 const CASH_BALANCE_KEY_KIND: &str = "cash";
@@ -132,30 +132,16 @@ async fn write_money(
     key: &str,
     summary: &AccountSummary,
 ) -> Result<(), ExternalBrokerClientError> {
-    match parse_money(&summary.value, &summary.currency) {
-        Ok(money) => {
-            cache
-                .set(key, &serde_json::to_string(&money)?, Some(TTL))
-                .await?;
-        }
-        // Do not end the subscription because of a value that cannot be parsed, such as one in an
-        // unsupported base currency.
-        Err(error) => {
-            warn!(
-                account = %summary.account,
-                tag = %summary.tag,
-                %error,
-                "account summary value skipped",
-            );
-            cache.remove(key).await?;
-        }
-    }
-
-    Ok(())
-}
-
-fn parse_money(amount: &str, currency: &str) -> Result<Money, ExternalBrokerClientError> {
-    Ok(Money::new(amount.parse()?, currency.parse()?))
+    Ok(cache
+        .set(
+            key,
+            &serde_json::to_string(&Money::new(
+                summary.value.parse()?,
+                summary.currency.parse()?,
+            ))?,
+            Some(TTL),
+        )
+        .await?)
 }
 
 fn key(parts: &[&str]) -> String {
@@ -530,37 +516,28 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_value_in_unsupported_currency() {
-            let cache = MemoryCache::new();
-
-            drive(&cache, [summary("U1", SETTLED_CASH, "GBP", "100")]).await;
-
-            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
+        async fn reject_value_in_unsupported_currency() {
+            assert_eq!(
+                write_account_summary(
+                    &MemoryCache::new(),
+                    summary("U1", SETTLED_CASH, "GBP", "100"),
+                )
+                .await
+                .unwrap_err()
+                .to_string(),
+                "unknown currency: GBP",
+            );
         }
 
         #[tokio::test]
-        async fn remove_value_on_change_to_unsupported_currency() {
-            let cache = MemoryCache::new();
-
-            drive(
-                &cache,
-                [
-                    summary("U1", SETTLED_CASH, "USD", "100"),
-                    summary("U1", SETTLED_CASH, "GBP", "80"),
-                ],
-            )
-            .await;
-
-            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
-        }
-
-        #[tokio::test]
-        async fn skip_value_with_empty_amount() {
-            let cache = MemoryCache::new();
-
-            drive(&cache, [summary("U1", SETTLED_CASH, "USD", "")]).await;
-
-            assert!(settled_cash(&cache, "U1").await.unwrap().is_none());
+        async fn reject_value_with_empty_amount() {
+            assert_eq!(
+                write_account_summary(&MemoryCache::new(), summary("U1", SETTLED_CASH, "USD", ""))
+                    .await
+                    .unwrap_err()
+                    .to_string(),
+                "Invalid decimal: empty",
+            );
         }
     }
 }
