@@ -4,10 +4,12 @@
 mod postgres;
 #[cfg(test)]
 mod test;
+#[cfg(any(test, feature = "turso"))]
 mod turso;
 
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresChatStore;
+#[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoChatStore;
 use crate::ChatMessage;
 use async_trait::async_trait;

@@ -49,8 +49,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - /piccat
-        - health-check
+        - /piccat-health
       interval: 1s
       timeout: 5s
       retries: 30
@@ -81,8 +80,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - /piccat-agent
-        - health-check
+        - /piccat-health
       interval: 1s
       timeout: 5s
       retries: 30

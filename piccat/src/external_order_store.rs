@@ -4,10 +4,12 @@
 mod postgres;
 #[cfg(test)]
 mod test;
+#[cfg(any(test, feature = "turso"))]
 mod turso;
 
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresExternalOrderStore;
+#[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoExternalOrderStore;
 use crate::external_broker_client::ExternalOrder;
 use async_trait::async_trait;

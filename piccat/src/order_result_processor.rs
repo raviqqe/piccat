@@ -260,15 +260,14 @@ mod tests {
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-1").await;
         let processor = create_processor(
-            Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .close_streams_after_items()
-                    .enqueue_order_result(Ok(OrderResultEntry {
-                        account: LIVE_ACCOUNT,
-                        external_id: "ext-1".into(),
-                        result: Ok(sample_fulfillment()),
-                    })),
-            ),
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .close_streams_after_items()
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: "ext-1".into(),
+                    result: Ok(sample_fulfillment()),
+                }))
+                .into(),
             &database,
             external_order_store.clone(),
             trade_store.clone(),
@@ -300,15 +299,14 @@ mod tests {
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-2").await;
         let processor = create_processor(
-            Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .close_streams_after_items()
-                    .enqueue_order_result(Ok(OrderResultEntry {
-                        account: LIVE_ACCOUNT,
-                        external_id: "ext-2".into(),
-                        result: Err("rejected".into()),
-                    })),
-            ),
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .close_streams_after_items()
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: "ext-2".into(),
+                    result: Err("rejected".into()),
+                }))
+                .into(),
             &database,
             external_order_store.clone(),
             trade_store.clone(),
@@ -337,15 +335,14 @@ mod tests {
             timer.clone(),
         ));
         let processor = create_processor(
-            Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .close_streams_after_items()
-                    .enqueue_order_result(Ok(OrderResultEntry {
-                        account: LIVE_ACCOUNT,
-                        external_id: "delayed".into(),
-                        result: Ok(sample_fulfillment()),
-                    })),
-            ),
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .close_streams_after_items()
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: "delayed".into(),
+                    result: Ok(sample_fulfillment()),
+                }))
+                .into(),
             &database,
             external_order_store.clone(),
             trade_store.clone(),
@@ -378,14 +375,13 @@ mod tests {
             timer.clone(),
         ));
         let processor = create_processor(
-            Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .enqueue_order_result(Ok(OrderResultEntry {
-                        account: LIVE_ACCOUNT,
-                        external_id: "missing".into(),
-                        result: Ok(sample_fulfillment()),
-                    })),
-            ),
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: "missing".into(),
+                    result: Ok(sample_fulfillment()),
+                }))
+                .into(),
             &database,
             external_order_store,
             trade_store,
@@ -409,10 +405,9 @@ mod tests {
             timer.clone(),
         ));
         let processor = create_processor(
-            Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .enqueue_order_result(Err(ExternalBrokerClientError::new("connection lost"))),
-            ),
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .enqueue_order_result(Err(ExternalBrokerClientError::new("connection lost")))
+                .into(),
             &database,
             external_order_store,
             trade_store,

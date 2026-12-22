@@ -48,7 +48,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: $/.github/actions/setup
-      - uses: homebrew/actions/setup-homebrew@2026.12.14.1
+      - uses: homebrew/actions/setup-homebrew@2026.12.16.1
       - run: brew install zig
       # spell-checker: ignore zigbuild
       - run: cargo install --locked cargo-zigbuild
@@ -74,11 +74,8 @@ jobs:
             build-args: FEATURES=aws,otel,postgres
           - name: piccat-droid
             build-args: FEATURES=otel
-    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
+    uses: docker/github-builder/.github/workflows/build.yml@d05aa2abdc70e01efba93e917b2f135d31e5151e # v1.22.0
     with:
-      runner: |
-        default=ubuntu-latest
-        linux/arm64=ubuntu-26.04-arm
       platforms: linux/amd64,linux/arm64
       file: ${{ matrix.name }}/Dockerfile
       build-args: ${{ matrix.build-args }}

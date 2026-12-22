@@ -8,20 +8,20 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/configure-pages@v6.0.0'
         - 'actions/deploy-pages@v5.0.1'
-        - 'actions/upload-pages-artifact@v5.0.0'
+        - 'actions/upload-pages-artifact@v5.0.1'
         - 'raviqqe/cargo-cache@v1.0.5'
     '.github/workflows/lint.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
         - 'bufbuild/buf-setup-action@v1.50.0'
-        - 'lycheeverse/lychee-action@v2.9.0'
         - 'pnpm/action-setup@v6.1.1'
         - 'quarylabs/install-sqruff-cli-action@main'
         - 'raviqqe/cargo-cache@v1.0.5'
+        - 'raviqqe/muffy@v0.5.12'
         - 'streetsidesoftware/cspell-action@v10.0.0'
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'homebrew/actions@2026.12.14.1'
+        - 'homebrew/actions@2026.12.16.1'
         - 'raviqqe/cargo-cache@v1.0.5'
         - 'raviqqe/goreleaser-action@v1.0.2'
         - 'rust-lang/crates-io-auth-action@v1.0.6'
@@ -79,18 +79,18 @@ dependencies:
         commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
-    'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f':
-        ref: 'v7.0.0'
-        commit: 'sha1-bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+    'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a':
+        ref: 'v7.0.1'
+        commit: 'sha1-043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
         owner_id: 44036562
         repo_id: 192625955
-    'actions/upload-pages-artifact@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-fc324d3547104276b827a68afc52ff2a11cc49c9'
+    'actions/upload-pages-artifact@v5.0.1':
+        ref: 'v5.0.1'
+        commit: 'sha1-184611a949513b20f61dfa428290541c8711cfdf'
         owner_id: 44036562
         repo_id: 496012378
         uses:
-            - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+            - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     'aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514':
         ref: 'v0.2.6'
         commit: 'sha1-3fb12ec12f41e471780db15c232d5dd185dcb514'
@@ -122,9 +122,9 @@ dependencies:
         commit: 'sha1-e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
         owner_id: 24697112
         repo_id: 209873006
-    'homebrew/actions@2026.12.14.1':
-        ref: '2026.12.14.1'
-        commit: 'sha1-9938643fc0d849caeb9950072e7d54294e160eb2'
+    'homebrew/actions@2026.12.16.1':
+        ref: '2026.12.16.1'
+        commit: 'sha1-0b16b605ebbe8881267b416ec353d8c56db035f2'
         owner_id: 1503512
         repo_id: 202511568
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
@@ -140,11 +140,6 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'lycheeverse/lychee-action@v2.9.0':
-        ref: 'v2.9.0'
-        commit: 'sha1-e7477775783ea5526144ba13e8db5eec57747ce8'
-        owner_id: 74027027
-        repo_id: 320929718
     'pnpm/action-setup@v6.1.1':
         ref: 'v6.1.1'
         commit: 'sha1-73e46992e05b19abd31f2f3c20e0e7370d762115'
@@ -169,6 +164,13 @@ dependencies:
         repo_id: 918199623
         uses:
             - 'goreleaser/goreleaser-action@e24998b8b67b290c2fa8b7c14fcfa7de2c5c9b8c'
+    'raviqqe/muffy@v0.5.12':
+        ref: 'v0.5.12'
+        commit: 'sha1-fd5d831655a595eeae114a9178e8f04af4bd286a'
+        owner_id: 9584358
+        repo_id: 972941557
+        uses:
+            - 'actions/cache@v6.1.0'
     'rust-lang/crates-io-auth-action@v1.0.6':
         ref: 'v1.0.6'
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'

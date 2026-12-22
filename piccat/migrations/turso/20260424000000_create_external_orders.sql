@@ -5,3 +5,6 @@ create table if not exists external_orders (
     metadata jsonb not null,
     created_at timestamp not null
 ) strict;
+
+create index if not exists external_orders_external_id_created_at_index
+on external_orders (external_id, created_at);

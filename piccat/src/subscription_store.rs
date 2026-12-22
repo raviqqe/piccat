@@ -6,12 +6,14 @@ mod paused;
 mod postgres;
 #[cfg(test)]
 mod test;
+#[cfg(any(test, feature = "turso"))]
 mod turso;
 
 #[cfg(test)]
 pub use self::paused::{PausedSubscriptionStore, SubscriptionStoreOperation};
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresSubscriptionStore;
+#[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoSubscriptionStore;
 use crate::subscription::{Subscription, SubscriptionKind, SubscriptionKindError};
 use async_trait::async_trait;

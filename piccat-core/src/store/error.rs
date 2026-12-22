@@ -68,6 +68,7 @@ impl From<std::io::Error> for StoreError {
     }
 }
 
+#[cfg(feature = "turso")]
 impl From<turso::Error> for StoreError {
     fn from(error: turso::Error) -> Self {
         Self::new(error)

@@ -506,7 +506,6 @@ mod tests {
         },
         trade_store::TradeStore,
     };
-    use alloc::sync::Arc;
     use piccat_core::Money;
     use rust_decimal::Decimal;
     use tokio::spawn;
@@ -556,11 +555,10 @@ mod tests {
 
     async fn connect_default() -> BrokerClient {
         let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-            create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
 
         connect(
@@ -578,10 +576,11 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn return_true_for_paper_account() {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(Arc::new(
+                create_broker(
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .with_paper_account(LIVE_ACCOUNT),
-                ))
+                        .with_paper_account(LIVE_ACCOUNT)
+                        .into(),
+                )
                 .await;
             let client = connect(
                 broker,
@@ -944,11 +943,14 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn return_cash_balances() {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(Arc::new(StubExternalBrokerClient::new(
-                    [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
-                    Default::default(),
-                    vec![],
-                )))
+                create_broker(
+                    StubExternalBrokerClient::new(
+                        [(Currency::Usd, Decimal::new(10_000_000, 2))].into(),
+                        Default::default(),
+                        vec![],
+                    )
+                    .into(),
+                )
                 .await;
             let client = connect(
                 broker,
@@ -964,11 +966,12 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn return_settled_cash_and_buying_power() {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(Arc::new(
+                create_broker(
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                         .with_settled_cash(Money::new(Decimal::new(80_000, 0), Currency::Usd))
-                        .with_buying_power(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
-                ))
+                        .with_buying_power(Money::new(Decimal::new(320_000, 0), Currency::Usd))
+                        .into(),
+                )
                 .await;
             let portfolio = connect(
                 broker,
@@ -1037,11 +1040,10 @@ mod tests {
                 market_data_provider,
                 market_depth_provider,
                 trade_store,
-            ) = create_broker(Arc::new(StubExternalBrokerClient::new(
-                Default::default(),
-                Default::default(),
-                vec![],
-            )))
+            ) = create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
             .await;
             let client = connect(
                 broker,
@@ -1070,13 +1072,14 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn analyze_order() {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(Arc::new(
+                create_broker(
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                         .enqueue_analysis(Ok(OrderAnalysis::new(
                             Decimal::new(150, 2),
                             Currency::Usd,
-                        ))),
-                ))
+                        )))
+                        .into(),
+                )
                 .await;
             let client = connect(
                 broker,

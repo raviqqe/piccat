@@ -33,11 +33,11 @@ pub use self::{
     },
     ai_client_factory::{AiClientFactory, OpenaiAiClientFactory},
     chat_message::ChatMessage,
-    chat_store::{ChatStore, TursoChatStore},
+    chat_store::ChatStore,
     default_topology::default_topology,
     error::Error,
     memory::{Memory, MemoryKey},
-    memory_store::{MemoryStore, TursoMemoryStore},
+    memory_store::MemoryStore,
     portfolio_monitor::PortfolioMonitor,
     prompt::{
         AGGRESSIVE_RISK_DEBATER_PROMPT, BEAR_RESEARCHER_PROMPT, BULL_RESEARCHER_PROMPT,
@@ -48,7 +48,6 @@ pub use self::{
     },
     report_client::{LogReportClient, ReportClient, ReportClientError},
     reporter::{ReportError, Reporter},
-    store::turso::run_turso_migrations,
     tool::{OrderResultOutput, ToolCall, ToolError, ToolInput, ToolOutput, tool_names},
     tool_executor::{ToolExecutor, ToolExecutorConfig},
     total_value_calculator::{TotalValueCalculator, TotalValueError},
@@ -58,6 +57,10 @@ pub use self::{
 pub use self::{
     chat_store::PostgresChatStore, memory_store::PostgresMemoryStore,
     store::postgres::run_postgres_migrations,
+};
+#[cfg(any(test, feature = "turso"))]
+pub use self::{
+    chat_store::TursoChatStore, memory_store::TursoMemoryStore, store::turso::run_turso_migrations,
 };
 
 #[cfg(feature = "aws")]
