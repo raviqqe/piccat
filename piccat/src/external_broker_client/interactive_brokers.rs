@@ -1390,7 +1390,7 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_stock_details() {
-            let (client, _) = create_client(110).await;
+            let (client, _) = create_client(111).await;
             let details = client
                 .contract_details(&sample_contract())
                 .await
@@ -1404,7 +1404,7 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_etf_details() {
-            let (client, _) = create_client(111).await;
+            let (client, _) = create_client(112).await;
 
             assert_eq!(
                 client
@@ -1419,7 +1419,7 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_details_with_lot_size() {
-            let (client, _) = create_client(112).await;
+            let (client, _) = create_client(113).await;
             let details = client
                 .contract_details(&create_contract("7203", Currency::Jpy))
                 .await
@@ -1435,7 +1435,7 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_no_details_for_unknown_contract() {
-            let (client, _) = create_client(113).await;
+            let (client, _) = create_client(114).await;
 
             assert_eq!(
                 client
