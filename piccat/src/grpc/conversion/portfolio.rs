@@ -1,7 +1,6 @@
-use super::{DecodeError, EncodeError, common::decode_currency};
+use super::{DecodeError, EncodeError};
 use crate::grpc::proto;
-use piccat_core::{Portfolio, Position};
-use rust_decimal::Decimal;
+use piccat_core::{Money, Portfolio, Position};
 
 impl TryFrom<Position> for proto::Position {
     type Error = EncodeError;
@@ -39,12 +38,7 @@ impl TryFrom<Portfolio> for proto::Portfolio {
             cash: portfolio
                 .cash()
                 .iter()
-                .map(|(&currency, &amount)| {
-                    Ok(proto::CashBalance {
-                        currency: proto::Currency::from(currency) as i32,
-                        amount: Some(amount.try_into()?),
-                    })
-                })
+                .map(|(&currency, &amount)| Money::new(amount, currency).try_into())
                 .collect::<Result<_, EncodeError>>()?,
             positions: portfolio
                 .positions()
@@ -79,14 +73,7 @@ impl TryFrom<proto::Portfolio> for Portfolio {
             message
                 .cash
                 .into_iter()
-                .map(|balance| {
-                    Ok((
-                        decode_currency(balance.currency)?,
-                        Decimal::try_from(
-                            balance.amount.ok_or(DecodeError::MissingField("amount"))?,
-                        )?,
-                    ))
-                })
+                .map(|money| Money::try_from(money).map(|money| (money.currency(), money.amount())))
                 .collect::<Result<_, DecodeError>>()?,
             message
                 .positions
@@ -114,7 +101,8 @@ impl TryFrom<proto::Portfolio> for Portfolio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::{ContractId, Currency, Money};
+    use piccat_core::{ContractId, Currency};
+    use rust_decimal::Decimal;
 
     mod position {
         use super::*;
@@ -208,7 +196,7 @@ mod tests {
         fn reject_missing_cash_amount() {
             assert_eq!(
                 Portfolio::try_from(proto::Portfolio {
-                    cash: vec![proto::CashBalance {
+                    cash: vec![proto::Money {
                         currency: proto::Currency::Usd as i32,
                         amount: None,
                     }],
