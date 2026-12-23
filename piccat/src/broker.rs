@@ -155,7 +155,8 @@ impl Broker {
         .await
     }
 
-    // Most callers read contracts only for their symbols and currencies.
+    // Query failures leave contracts without details because most callers read
+    // contracts only for their symbols and currencies.
     async fn attach_details(&self, contract: Contract) -> Contract {
         match self.client.contract_details(&contract).await {
             Ok(details) => contract.with_details(details),
