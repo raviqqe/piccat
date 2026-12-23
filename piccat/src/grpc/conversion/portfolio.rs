@@ -39,7 +39,7 @@ impl TryFrom<Portfolio> for proto::Portfolio {
                 .cash()
                 .iter()
                 .map(|(&currency, &amount)| Money::new(amount, currency).try_into())
-                .collect::<Result<_, EncodeError>>()?,
+                .collect::<Result<_, _>>()?,
             positions: portfolio
                 .positions()
                 .iter()
@@ -74,7 +74,7 @@ impl TryFrom<proto::Portfolio> for Portfolio {
                 .cash
                 .into_iter()
                 .map(|money| Money::try_from(money).map(|money| (money.currency(), money.amount())))
-                .collect::<Result<_, DecodeError>>()?,
+                .collect::<Result<_, _>>()?,
             message
                 .positions
                 .into_iter()
