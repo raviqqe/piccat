@@ -7,6 +7,7 @@ on:
 concurrency:
   group: security-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+permissions: {}
 jobs:
   rust:
     permissions:
