@@ -118,10 +118,12 @@ pub(crate) fn tools() -> [Tool; 31] {
                           including their ID, symbol, currency, exchange, and details: the \
                           security type, the price increments, and the lot size. Each price \
                           increment applies to prices from its lower bound up to the lower bound \
-                          of the next one. A limit price must be a multiple of the increment of \
-                          the band it falls in, and an order quantity a multiple of the lot size \
-                          if there is one. The details are missing when the broker does not \
-                          report them.",
+                          of the next one. The broker rejects a limit price that is not a \
+                          multiple of the price increment that applies to it and an order \
+                          quantity that is not a multiple of the lot size if there is one. The \
+                          price increments are those of the broker's smart routing, and a single \
+                          exchange may require larger ones. The details are missing when they \
+                          are not available.",
             parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
