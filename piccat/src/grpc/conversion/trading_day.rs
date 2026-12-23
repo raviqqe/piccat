@@ -1,5 +1,5 @@
 use super::{
-    DecodeError, EncodeError,
+    DecodeError,
     common::{decode_timestamp, encode_timestamp},
 };
 use crate::grpc::proto;
@@ -25,12 +25,10 @@ impl TryFrom<proto::TradingSession> for TradingSession {
     }
 }
 
-impl TryFrom<TradingDay> for proto::TradingDay {
-    type Error = EncodeError;
-
-    fn try_from(day: TradingDay) -> Result<Self, Self::Error> {
-        Ok(Self {
-            date: Some(day.date().try_into()?),
+impl From<TradingDay> for proto::TradingDay {
+    fn from(day: TradingDay) -> Self {
+        Self {
+            date: Some(day.date().into()),
             sessions: day.sessions().iter().copied().map(Into::into).collect(),
             regular_sessions: day
                 .regular_sessions()
@@ -38,7 +36,7 @@ impl TryFrom<TradingDay> for proto::TradingDay {
                 .copied()
                 .map(Into::into)
                 .collect(),
-        })
+        }
     }
 }
 
@@ -118,8 +116,7 @@ mod tests {
         #[test]
         fn round_trip() {
             assert_eq!(
-                TradingDay::try_from(proto::TradingDay::try_from(sample_trading_day()).unwrap())
-                    .unwrap(),
+                TradingDay::try_from(proto::TradingDay::from(sample_trading_day())).unwrap(),
                 sample_trading_day(),
             );
         }
@@ -129,7 +126,7 @@ mod tests {
             let day = TradingDay::new(date(2025, 1, 15), vec![], vec![]);
 
             assert_eq!(
-                TradingDay::try_from(proto::TradingDay::try_from(day.clone()).unwrap()).unwrap(),
+                TradingDay::try_from(proto::TradingDay::from(day.clone())).unwrap(),
                 day,
             );
         }
@@ -139,7 +136,7 @@ mod tests {
             assert_eq!(
                 TradingDay::try_from(proto::TradingDay {
                     date: None,
-                    ..sample_trading_day().try_into().unwrap()
+                    ..sample_trading_day().into()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("date"),
@@ -154,7 +151,7 @@ mod tests {
                         start: None,
                         end: None,
                     }],
-                    ..sample_trading_day().try_into().unwrap()
+                    ..sample_trading_day().into()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("start"),
@@ -169,7 +166,7 @@ mod tests {
                         start: None,
                         end: None,
                     }],
-                    ..sample_trading_day().try_into().unwrap()
+                    ..sample_trading_day().into()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("start"),

@@ -140,8 +140,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
+                .map(Into::into)
+                .collect(),
         }))
     }
 
@@ -861,7 +861,7 @@ mod tests {
                     .unwrap()
                     .into_inner()
                     .days,
-                [proto::TradingDay::try_from(sample_trading_day()).unwrap()],
+                [proto::TradingDay::from(sample_trading_day())],
             );
         }
 

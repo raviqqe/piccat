@@ -73,15 +73,13 @@ impl TryFrom<proto::Uuid> for Uuid {
     }
 }
 
-impl TryFrom<Date> for proto::Date {
-    type Error = EncodeError;
-
-    fn try_from(date: Date) -> Result<Self, Self::Error> {
-        Ok(Self {
+impl From<Date> for proto::Date {
+    fn from(date: Date) -> Self {
+        Self {
             year: date.year().into(),
-            month: date.month().try_into()?,
-            day: date.day().try_into()?,
-        })
+            month: date.month().into(),
+            day: date.day().into(),
+        }
     }
 }
 
@@ -479,7 +477,7 @@ mod tests {
         #[test]
         fn round_trip() {
             assert_eq!(
-                Date::try_from(proto::Date::try_from(date(2026, 12, 23)).unwrap()).unwrap(),
+                Date::try_from(proto::Date::from(date(2026, 12, 23))).unwrap(),
                 date(2026, 12, 23),
             );
         }
@@ -487,7 +485,7 @@ mod tests {
         #[test]
         fn round_trip_minimum() {
             assert_eq!(
-                Date::try_from(proto::Date::try_from(Date::MIN).unwrap()).unwrap(),
+                Date::try_from(proto::Date::from(Date::MIN)).unwrap(),
                 Date::MIN,
             );
         }
@@ -495,7 +493,7 @@ mod tests {
         #[test]
         fn round_trip_maximum() {
             assert_eq!(
-                Date::try_from(proto::Date::try_from(Date::MAX).unwrap()).unwrap(),
+                Date::try_from(proto::Date::from(Date::MAX)).unwrap(),
                 Date::MAX,
             );
         }
@@ -503,7 +501,7 @@ mod tests {
         #[test]
         fn encode() {
             assert_eq!(
-                proto::Date::try_from(date(2026, 12, 23)).unwrap(),
+                proto::Date::from(date(2026, 12, 23)),
                 proto::Date {
                     year: 2026,
                     month: 12,
@@ -530,7 +528,7 @@ mod tests {
             assert!(matches!(
                 Date::try_from(proto::Date {
                     year: 2026,
-                    month: u32::MAX,
+                    month: i32::MAX,
                     day: 23,
                 })
                 .unwrap_err(),
@@ -544,7 +542,7 @@ mod tests {
                 Date::try_from(proto::Date {
                     year: 2026,
                     month: 12,
-                    day: u32::MAX,
+                    day: i32::MAX,
                 })
                 .unwrap_err(),
                 DecodeError::Overflow(_),
@@ -566,7 +564,7 @@ mod tests {
 
         #[test]
         fn reject_out_of_range_month() {
-            for month in [0, 13] {
+            for month in [-1, 0, 13] {
                 assert!(matches!(
                     Date::try_from(proto::Date {
                         year: 2026,
@@ -581,7 +579,7 @@ mod tests {
 
         #[test]
         fn reject_out_of_range_day() {
-            for day in [0, 32] {
+            for day in [-1, 0, 32] {
                 assert!(matches!(
                     Date::try_from(proto::Date {
                         year: 2026,
