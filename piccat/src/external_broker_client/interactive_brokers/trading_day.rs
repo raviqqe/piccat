@@ -50,10 +50,7 @@ fn group_sessions(
                 IbTradingSession::Open { start, end } => days
                     .entry(convert_date(start.date())?)
                     .or_default()
-                    .push(TradingSession::new(
-                        convert_time(start, time_zone)?,
-                        convert_time(end, time_zone)?,
-                    )),
+                    .push(convert_session(start, end, time_zone)?),
                 IbTradingSession::Closed(date) => {
                     days.entry(convert_date(date)?).or_default();
                 }
@@ -61,6 +58,23 @@ fn group_sessions(
 
             Ok(days)
         })
+}
+
+fn convert_session(
+    start: PrimitiveDateTime,
+    end: PrimitiveDateTime,
+    time_zone: &TimeZone,
+) -> Result<TradingSession, ExternalBrokerClientError> {
+    let start = convert_time(start, time_zone)?;
+    let end = convert_time(end, time_zone)?;
+
+    if start >= end {
+        return Err(ExternalBrokerClientError::new(format!(
+            "invalid trading session: {start} to {end}",
+        )));
+    }
+
+    Ok(TradingSession::new(start, end))
 }
 
 fn convert_date(date: time::Date) -> Result<Date, ExternalBrokerClientError> {
@@ -467,6 +481,74 @@ mod tests {
                 &["20261224:0930-1300"],
             )])
             .is_err()
+        );
+    }
+
+    #[test]
+    fn reject_out_of_range_time() {
+        assert!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["99991231:2300-99991231:2359"],
+                &[],
+            )])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn reject_inverted_session() {
+        assert_eq!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["20260105:1600-20260105:0930"],
+                &[],
+            )])
+            .unwrap_err()
+            .to_string(),
+            "invalid trading session: 2026-01-05T21:00:00Z to 2026-01-05T14:30:00Z",
+        );
+    }
+
+    #[test]
+    fn reject_inverted_regular_session() {
+        assert_eq!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["20260105:0400-20260105:2000"],
+                &["20260105:1600-20260105:0930"],
+            )])
+            .unwrap_err()
+            .to_string(),
+            "invalid trading session: 2026-01-05T21:00:00Z to 2026-01-05T14:30:00Z",
+        );
+    }
+
+    #[test]
+    fn reject_empty_session() {
+        assert_eq!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["20260105:0930-20260105:0930"],
+                &[],
+            )])
+            .unwrap_err()
+            .to_string(),
+            "invalid trading session: 2026-01-05T14:30:00Z to 2026-01-05T14:30:00Z",
+        );
+    }
+
+    #[test]
+    fn reject_session_inverted_by_daylight_saving_time() {
+        assert_eq!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["20260308:0230-20260308:0300"],
+                &[],
+            )])
+            .unwrap_err()
+            .to_string(),
+            "invalid trading session: 2026-03-08T07:30:00Z to 2026-03-08T07:00:00Z",
         );
     }
 }
