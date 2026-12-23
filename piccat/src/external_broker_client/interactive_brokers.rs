@@ -407,6 +407,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                 .connection(self.primary_account)?
                 .client
                 .contract_details(&Contract {
+                    // Trading hours differ between exchanges.
                     exchange: contract.exchange().into(),
                     ..build_contract(contract)
                 })

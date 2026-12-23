@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_day_without_extended_session() {
+    fn convert_day_with_only_regular_session() {
         assert_eq!(
             convert_trading_days(&[create_details(
                 "US/Central",
@@ -422,7 +422,7 @@ mod tests {
             convert_trading_days(&[create_details(
                 "",
                 &["20261225:CLOSED"],
-                &["20261225:CLOSED"]
+                &["20261225:CLOSED"],
             )])
             .is_err()
         );

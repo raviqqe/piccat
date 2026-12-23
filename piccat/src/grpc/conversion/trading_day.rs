@@ -68,19 +68,19 @@ mod tests {
     use super::*;
     use crate::test::{sample_time, sample_trading_day};
 
-    mod session {
+    mod trading_session {
         use super::*;
         use core::time::Duration;
 
-        fn sample_session() -> TradingSession {
+        fn sample() -> TradingSession {
             TradingSession::new(sample_time(), sample_time() + Duration::from_hours(1))
         }
 
         #[test]
         fn round_trip() {
             assert_eq!(
-                TradingSession::try_from(proto::TradingSession::from(sample_session())).unwrap(),
-                sample_session(),
+                TradingSession::try_from(proto::TradingSession::from(sample())).unwrap(),
+                sample(),
             );
         }
 
@@ -89,7 +89,7 @@ mod tests {
             assert_eq!(
                 TradingSession::try_from(proto::TradingSession {
                     start: None,
-                    ..sample_session().into()
+                    ..sample().into()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("start"),
@@ -101,7 +101,7 @@ mod tests {
             assert_eq!(
                 TradingSession::try_from(proto::TradingSession {
                     end: None,
-                    ..sample_session().into()
+                    ..sample().into()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("end"),
@@ -109,7 +109,7 @@ mod tests {
         }
     }
 
-    mod day {
+    mod trading_day {
         use super::*;
         use jiff::civil::date;
 
@@ -144,7 +144,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_invalid_session() {
+        fn reject_missing_session_start() {
             assert_eq!(
                 TradingDay::try_from(proto::TradingDay {
                     sessions: vec![proto::TradingSession {
@@ -159,7 +159,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_invalid_regular_session() {
+        fn reject_missing_regular_session_start() {
             assert_eq!(
                 TradingDay::try_from(proto::TradingDay {
                     regular_sessions: vec![proto::TradingSession {
