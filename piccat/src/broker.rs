@@ -1131,7 +1131,7 @@ mod tests {
                 broker.contract(sample_contract().id()).await.unwrap(),
                 sample_contract().with_details(Some(sample_details())),
             );
-            assert_eq!(client.contract_details_count(), 1);
+            assert_eq!(client.contract_details_query_count(), 1);
         }
 
         #[tokio::test]
@@ -1280,7 +1280,7 @@ mod tests {
 
             broker.portfolio(LIVE_ACCOUNT).await.unwrap();
 
-            assert_eq!(client.contract_details_count(), 0);
+            assert_eq!(client.contract_details_query_count(), 0);
         }
 
         #[tokio::test]

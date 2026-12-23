@@ -52,7 +52,7 @@ pub struct StubExternalBrokerClient {
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
-    contract_details_count: AtomicUsize,
+    contract_details_query_count: AtomicUsize,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
@@ -91,7 +91,7 @@ impl StubExternalBrokerClient {
             contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
             skip_news_subscription: false,
-            contract_details_count: Default::default(),
+            contract_details_query_count: Default::default(),
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
@@ -122,8 +122,8 @@ impl StubExternalBrokerClient {
         self
     }
 
-    pub fn contract_details_count(&self) -> usize {
-        self.contract_details_count.load(Ordering::Relaxed)
+    pub fn contract_details_query_count(&self) -> usize {
+        self.contract_details_query_count.load(Ordering::Relaxed)
     }
 
     /// Sets settled cash.
@@ -381,7 +381,8 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         &self,
         contract: &Contract,
     ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-        self.contract_details_count.fetch_add(1, Ordering::Relaxed);
+        self.contract_details_query_count
+            .fetch_add(1, Ordering::Relaxed);
 
         self.contract_details
             .get(contract.symbol())

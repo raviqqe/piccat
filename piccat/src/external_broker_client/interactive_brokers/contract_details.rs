@@ -211,7 +211,7 @@ mod tests {
         })
     }
 
-    mod cache {
+    mod cache_details {
         use super::*;
 
         #[tokio::test]
@@ -319,17 +319,9 @@ mod tests {
                 Some(sample_details()),
             );
         }
-
-        #[test]
-        fn build_key_from_symbol_and_currency() {
-            assert_eq!(
-                contract_details_key(&sample_contract()),
-                "interactive_brokers:contract_details:7203:JPY",
-            );
-        }
     }
 
-    mod selection {
+    mod select_details {
         use super::*;
 
         #[test]
@@ -350,7 +342,7 @@ mod tests {
         }
 
         #[test]
-        fn skip_no_contract() {
+        fn skip_missing_contract() {
             assert_eq!(
                 select_details(&sample_contract(), Ok(vec![])).unwrap(),
                 None,
@@ -386,7 +378,7 @@ mod tests {
         }
     }
 
-    mod market_rule {
+    mod market_rule_id {
         use super::*;
 
         #[test]
@@ -435,7 +427,7 @@ mod tests {
         }
     }
 
-    mod conversion {
+    mod convert_details {
         use super::*;
 
         #[test]
@@ -571,6 +563,18 @@ mod tests {
                     .is_err()
                 );
             }
+        }
+    }
+
+    mod contract_details_key {
+        use super::*;
+
+        #[test]
+        fn join_symbol_and_currency() {
+            assert_eq!(
+                contract_details_key(&sample_contract()),
+                "interactive_brokers:contract_details:7203:JPY",
+            );
         }
     }
 }
