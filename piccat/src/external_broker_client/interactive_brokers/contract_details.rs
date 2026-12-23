@@ -32,19 +32,25 @@ async fn cache_details(
     key: &str,
     fetch: impl AsyncFnOnce() -> Result<Option<ContractDetails>, ExternalBrokerClientError>,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-    Ok(if let Some(value) = cache.get(key).await? {
-        Some(serde_json::from_str(&value)?)
-    } else {
-        let details = fetch().await?;
+    Ok(
+        if let Some(details) = cache.get(key).await?.and_then(|value| {
+            serde_json::from_str(&value)
+                .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
+                .ok()
+        }) {
+            Some(details)
+        } else {
+            let details = fetch().await?;
 
-        if let Some(details) = &details {
-            cache
-                .set(key, &serde_json::to_string(details)?, Some(TTL))
-                .await?;
-        }
+            if let Some(details) = &details {
+                cache
+                    .set(key, &serde_json::to_string(details)?, Some(TTL))
+                    .await?;
+            }
 
-        details
-    })
+            details
+        },
+    )
 }
 
 async fn fetch_details(
@@ -276,15 +282,24 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_malformed_cached_details() {
+        async fn replace_undecodable_details() {
             let cache = MemoryCache::new();
 
             cache.set(KEY, "{}", None).await.unwrap();
 
-            assert!(
+            assert_eq!(
                 cache_details(&cache, KEY, async || Ok(Some(sample_details())))
                     .await
-                    .is_err()
+                    .unwrap(),
+                Some(sample_details()),
+            );
+            assert_eq!(
+                cache_details(&cache, KEY, async || {
+                    Err(ExternalBrokerClientError::new("fetched"))
+                })
+                .await
+                .unwrap(),
+                Some(sample_details()),
             );
         }
 
