@@ -105,11 +105,7 @@ mod tests {
     use super::*;
     use jiff::civil::date;
 
-    fn create_details(
-        time_zone: &str,
-        trading_hours: &[&str],
-        liquid_hours: &[&str],
-    ) -> ContractDetails {
+    fn details(time_zone: &str, trading_hours: &[&str], liquid_hours: &[&str]) -> ContractDetails {
         ContractDetails {
             time_zone_id: time_zone.into(),
             trading_hours: trading_hours.iter().copied().map(Into::into).collect(),
@@ -118,14 +114,14 @@ mod tests {
         }
     }
 
-    fn create_session(start: &str, end: &str) -> TradingSession {
+    fn session(start: &str, end: &str) -> TradingSession {
         TradingSession::new(start.parse().unwrap(), end.parse().unwrap())
     }
 
     #[test]
     fn convert_day() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20260105:0400-20260105:2000"],
                 &["20260105:0930-20260105:1600"],
@@ -133,14 +129,8 @@ mod tests {
             .unwrap(),
             [TradingDay::new(
                 date(2026, 1, 5),
-                vec![create_session(
-                    "2026-01-05T09:00:00Z",
-                    "2026-01-06T01:00:00Z"
-                )],
-                vec![create_session(
-                    "2026-01-05T14:30:00Z",
-                    "2026-01-05T21:00:00Z"
-                )],
+                vec![session("2026-01-05T09:00:00Z", "2026-01-06T01:00:00Z")],
+                vec![session("2026-01-05T14:30:00Z", "2026-01-05T21:00:00Z")],
             )],
         );
     }
@@ -148,7 +138,7 @@ mod tests {
     #[test]
     fn convert_day_in_daylight_saving_time() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20260706:0400-20260706:2000"],
                 &["20260706:0930-20260706:1600"],
@@ -156,14 +146,8 @@ mod tests {
             .unwrap(),
             [TradingDay::new(
                 date(2026, 7, 6),
-                vec![create_session(
-                    "2026-07-06T08:00:00Z",
-                    "2026-07-07T00:00:00Z"
-                )],
-                vec![create_session(
-                    "2026-07-06T13:30:00Z",
-                    "2026-07-06T20:00:00Z"
-                )],
+                vec![session("2026-07-06T08:00:00Z", "2026-07-07T00:00:00Z")],
+                vec![session("2026-07-06T13:30:00Z", "2026-07-06T20:00:00Z")],
             )],
         );
     }
@@ -171,7 +155,7 @@ mod tests {
     #[test]
     fn convert_holiday() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20261225:CLOSED"],
                 &["20261225:CLOSED"],
@@ -184,7 +168,7 @@ mod tests {
     #[test]
     fn convert_day_without_regular_session() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Central",
                 &["20261115:1700-20261116:1600"],
                 &["20261115:CLOSED"],
@@ -192,10 +176,7 @@ mod tests {
             .unwrap(),
             [TradingDay::new(
                 date(2026, 11, 15),
-                vec![create_session(
-                    "2026-11-15T23:00:00Z",
-                    "2026-11-16T22:00:00Z"
-                )],
+                vec![session("2026-11-15T23:00:00Z", "2026-11-16T22:00:00Z")],
                 vec![],
             )],
         );
@@ -204,7 +185,7 @@ mod tests {
     #[test]
     fn convert_day_with_only_regular_session() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Central",
                 &["20261114:CLOSED"],
                 &["20261114:0830-20261114:1600"],
@@ -213,10 +194,7 @@ mod tests {
             [TradingDay::new(
                 date(2026, 11, 14),
                 vec![],
-                vec![create_session(
-                    "2026-11-14T14:30:00Z",
-                    "2026-11-14T22:00:00Z"
-                )],
+                vec![session("2026-11-14T14:30:00Z", "2026-11-14T22:00:00Z")],
             )],
         );
     }
@@ -224,7 +202,7 @@ mod tests {
     #[test]
     fn convert_multiple_sessions_in_day() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "Japan",
                 &["20260105:0900-20260105:1130", "20260105:1230-20260105:1530"],
                 &["20260105:0900-20260105:1130", "20260105:1230-20260105:1530"],
@@ -233,12 +211,12 @@ mod tests {
             [TradingDay::new(
                 date(2026, 1, 5),
                 vec![
-                    create_session("2026-01-05T00:00:00Z", "2026-01-05T02:30:00Z"),
-                    create_session("2026-01-05T03:30:00Z", "2026-01-05T06:30:00Z"),
+                    session("2026-01-05T00:00:00Z", "2026-01-05T02:30:00Z"),
+                    session("2026-01-05T03:30:00Z", "2026-01-05T06:30:00Z"),
                 ],
                 vec![
-                    create_session("2026-01-05T00:00:00Z", "2026-01-05T02:30:00Z"),
-                    create_session("2026-01-05T03:30:00Z", "2026-01-05T06:30:00Z"),
+                    session("2026-01-05T00:00:00Z", "2026-01-05T02:30:00Z"),
+                    session("2026-01-05T03:30:00Z", "2026-01-05T06:30:00Z"),
                 ],
             )],
         );
@@ -247,7 +225,7 @@ mod tests {
     #[test]
     fn convert_day_with_closed_and_open_entries() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20260105:CLOSED", "20260105:0400-20260105:2000"],
                 &["20260105:0930-20260105:1600", "20260105:CLOSED"],
@@ -255,14 +233,8 @@ mod tests {
             .unwrap(),
             [TradingDay::new(
                 date(2026, 1, 5),
-                vec![create_session(
-                    "2026-01-05T09:00:00Z",
-                    "2026-01-06T01:00:00Z"
-                )],
-                vec![create_session(
-                    "2026-01-05T14:30:00Z",
-                    "2026-01-05T21:00:00Z"
-                )],
+                vec![session("2026-01-05T09:00:00Z", "2026-01-06T01:00:00Z")],
+                vec![session("2026-01-05T14:30:00Z", "2026-01-05T21:00:00Z")],
             )],
         );
     }
@@ -270,7 +242,7 @@ mod tests {
     #[test]
     fn convert_session_over_midnight() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Central",
                 &["20261117:1700-20261118:1600", "20261118:1700-20261119:1600"],
                 &["20261118:0830-20261118:1600", "20261119:0830-20261119:1600"],
@@ -279,30 +251,18 @@ mod tests {
             [
                 TradingDay::new(
                     date(2026, 11, 17),
-                    vec![create_session(
-                        "2026-11-17T23:00:00Z",
-                        "2026-11-18T22:00:00Z"
-                    )],
+                    vec![session("2026-11-17T23:00:00Z", "2026-11-18T22:00:00Z")],
                     vec![],
                 ),
                 TradingDay::new(
                     date(2026, 11, 18),
-                    vec![create_session(
-                        "2026-11-18T23:00:00Z",
-                        "2026-11-19T22:00:00Z"
-                    )],
-                    vec![create_session(
-                        "2026-11-18T14:30:00Z",
-                        "2026-11-18T22:00:00Z"
-                    )],
+                    vec![session("2026-11-18T23:00:00Z", "2026-11-19T22:00:00Z")],
+                    vec![session("2026-11-18T14:30:00Z", "2026-11-18T22:00:00Z")],
                 ),
                 TradingDay::new(
                     date(2026, 11, 19),
                     vec![],
-                    vec![create_session(
-                        "2026-11-19T14:30:00Z",
-                        "2026-11-19T22:00:00Z"
-                    )],
+                    vec![session("2026-11-19T14:30:00Z", "2026-11-19T22:00:00Z")],
                 ),
             ],
         );
@@ -311,7 +271,7 @@ mod tests {
     #[test]
     fn sort_days_by_date() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20260107:CLOSED", "20260105:CLOSED"],
                 &["20260106:CLOSED", "20260105:CLOSED"],
@@ -327,7 +287,7 @@ mod tests {
     #[test]
     fn skip_empty_entry() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["", "20261225:CLOSED"],
                 &["", "20261225:CLOSED"],
@@ -340,7 +300,7 @@ mod tests {
     #[test]
     fn convert_no_entry() {
         assert_eq!(
-            convert_trading_days(&[create_details("US/Eastern", &[], &[])]).unwrap(),
+            convert_trading_days(&[details("US/Eastern", &[], &[])]).unwrap(),
             [],
         );
     }
@@ -356,7 +316,7 @@ mod tests {
             ("Hongkong", "2026-01-05T01:00:00Z", "2026-07-06T01:00:00Z"),
         ] {
             assert_eq!(
-                convert_trading_days(&[create_details(
+                convert_trading_days(&[details(
                     time_zone,
                     &["20260105:0900-20260105:1500", "20260706:0900-20260706:1500"],
                     &[],
@@ -378,18 +338,11 @@ mod tests {
     #[test]
     fn convert_time_skipped_by_daylight_saving_time() {
         assert_eq!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["20260308:0230-20260308:0400"],
-                &[],
-            )])
-            .unwrap(),
+            convert_trading_days(&[details("US/Eastern", &["20260308:0230-20260308:0400"], &[])])
+                .unwrap(),
             [TradingDay::new(
                 date(2026, 3, 8),
-                vec![create_session(
-                    "2026-03-08T07:30:00Z",
-                    "2026-03-08T08:00:00Z"
-                )],
+                vec![session("2026-03-08T07:30:00Z", "2026-03-08T08:00:00Z")],
                 vec![],
             )],
         );
@@ -398,18 +351,11 @@ mod tests {
     #[test]
     fn convert_time_repeated_by_daylight_saving_time() {
         assert_eq!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["20261101:0130-20261101:0400"],
-                &[],
-            )])
-            .unwrap(),
+            convert_trading_days(&[details("US/Eastern", &["20261101:0130-20261101:0400"], &[])])
+                .unwrap(),
             [TradingDay::new(
                 date(2026, 11, 1),
-                vec![create_session(
-                    "2026-11-01T05:30:00Z",
-                    "2026-11-01T09:00:00Z"
-                )],
+                vec![session("2026-11-01T05:30:00Z", "2026-11-01T09:00:00Z")],
                 vec![],
             )],
         );
@@ -427,8 +373,8 @@ mod tests {
     fn reject_multiple_contracts() {
         assert_eq!(
             convert_trading_days(&[
-                create_details("US/Eastern", &[], &[]),
-                create_details("US/Central", &[], &[]),
+                details("US/Eastern", &[], &[]),
+                details("US/Central", &[], &[]),
             ])
             .unwrap_err()
             .to_string(),
@@ -439,7 +385,7 @@ mod tests {
     #[test]
     fn reject_unknown_time_zone() {
         assert!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "Mars/Olympus_Mons",
                 &["20261225:CLOSED"],
                 &["20261225:CLOSED"],
@@ -451,19 +397,15 @@ mod tests {
     #[test]
     fn reject_missing_time_zone() {
         assert!(
-            convert_trading_days(&[create_details(
-                "",
-                &["20261225:CLOSED"],
-                &["20261225:CLOSED"],
-            )])
-            .is_err()
+            convert_trading_days(&[details("", &["20261225:CLOSED"], &["20261225:CLOSED"])])
+                .is_err()
         );
     }
 
     #[test]
     fn reject_invalid_trading_hours() {
         assert!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20261224:0930-1300"],
                 &["20261224:0930-20261224:1300"],
@@ -475,7 +417,7 @@ mod tests {
     #[test]
     fn reject_invalid_liquid_hours() {
         assert!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20261224:0400-20261224:1700"],
                 &["20261224:0930-1300"],
@@ -487,25 +429,17 @@ mod tests {
     #[test]
     fn reject_out_of_range_time() {
         assert!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["99991231:2300-99991231:2359"],
-                &[],
-            )])
-            .is_err()
+            convert_trading_days(&[details("US/Eastern", &["99991231:2300-99991231:2359"], &[])])
+                .is_err()
         );
     }
 
     #[test]
     fn reject_inverted_session() {
         assert_eq!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["20260105:1600-20260105:0930"],
-                &[],
-            )])
-            .unwrap_err()
-            .to_string(),
+            convert_trading_days(&[details("US/Eastern", &["20260105:1600-20260105:0930"], &[])])
+                .unwrap_err()
+                .to_string(),
             "invalid trading session: 2026-01-05T21:00:00Z to 2026-01-05T14:30:00Z",
         );
     }
@@ -513,7 +447,7 @@ mod tests {
     #[test]
     fn reject_inverted_regular_session() {
         assert_eq!(
-            convert_trading_days(&[create_details(
+            convert_trading_days(&[details(
                 "US/Eastern",
                 &["20260105:0400-20260105:2000"],
                 &["20260105:1600-20260105:0930"],
@@ -527,13 +461,9 @@ mod tests {
     #[test]
     fn reject_empty_session() {
         assert_eq!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["20260105:0930-20260105:0930"],
-                &[],
-            )])
-            .unwrap_err()
-            .to_string(),
+            convert_trading_days(&[details("US/Eastern", &["20260105:0930-20260105:0930"], &[])])
+                .unwrap_err()
+                .to_string(),
             "invalid trading session: 2026-01-05T14:30:00Z to 2026-01-05T14:30:00Z",
         );
     }
@@ -541,13 +471,9 @@ mod tests {
     #[test]
     fn reject_session_inverted_by_daylight_saving_time() {
         assert_eq!(
-            convert_trading_days(&[create_details(
-                "US/Eastern",
-                &["20260308:0230-20260308:0300"],
-                &[],
-            )])
-            .unwrap_err()
-            .to_string(),
+            convert_trading_days(&[details("US/Eastern", &["20260308:0230-20260308:0300"], &[])])
+                .unwrap_err()
+                .to_string(),
             "invalid trading session: 2026-03-08T07:30:00Z to 2026-03-08T07:00:00Z",
         );
     }

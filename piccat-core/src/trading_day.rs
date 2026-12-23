@@ -50,21 +50,15 @@ mod tests {
     use super::*;
     use jiff::civil::date;
 
-    fn create_session(start: &str, end: &str) -> TradingSession {
+    fn session(start: &str, end: &str) -> TradingSession {
         TradingSession::new(start.parse().unwrap(), end.parse().unwrap())
     }
 
     fn create_day() -> TradingDay {
         TradingDay::new(
             date(2026, 12, 23),
-            vec![create_session(
-                "2026-12-23T09:00:00Z",
-                "2026-12-24T01:00:00Z",
-            )],
-            vec![create_session(
-                "2026-12-23T14:30:00Z",
-                "2026-12-23T21:00:00Z",
-            )],
+            vec![session("2026-12-23T09:00:00Z", "2026-12-24T01:00:00Z")],
+            vec![session("2026-12-23T14:30:00Z", "2026-12-23T21:00:00Z")],
         )
     }
 
@@ -75,17 +69,11 @@ mod tests {
         assert_eq!(day.date(), date(2026, 12, 23));
         assert_eq!(
             day.sessions(),
-            [create_session(
-                "2026-12-23T09:00:00Z",
-                "2026-12-24T01:00:00Z"
-            )],
+            [session("2026-12-23T09:00:00Z", "2026-12-24T01:00:00Z")],
         );
         assert_eq!(
             day.regular_sessions(),
-            [create_session(
-                "2026-12-23T14:30:00Z",
-                "2026-12-23T21:00:00Z"
-            )],
+            [session("2026-12-23T14:30:00Z", "2026-12-23T21:00:00Z")],
         );
     }
 
