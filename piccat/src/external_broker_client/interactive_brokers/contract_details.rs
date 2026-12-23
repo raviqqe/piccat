@@ -38,15 +38,13 @@ async fn cache_details(
                 .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
                 .ok()
         }) {
-            Some(details)
+            details
         } else {
             let details = fetch().await?;
 
-            if let Some(details) = &details {
-                cache
-                    .set(key, &serde_json::to_string(details)?, Some(TTL))
-                    .await?;
-            }
+            cache
+                .set(key, &serde_json::to_string(&details)?, Some(TTL))
+                .await?;
 
             details
         },
@@ -215,7 +213,7 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn fetch_missing_details() {
+        async fn fetch_uncached_details() {
             assert_eq!(
                 cache_details(&MemoryCache::new(), KEY, async || Ok(
                     Some(sample_details())
@@ -254,17 +252,30 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_caching_missing_details() {
+        async fn cache_missing_details() {
             let cache = MemoryCache::new();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || Ok(None)).await,
-                Ok(None)
+                cache_details(&cache, KEY, async || Ok(None)).await.unwrap(),
+                None,
             );
             assert_eq!(
-                cache_details(&cache, KEY, async || Ok(Some(sample_details()))).await,
-                Ok(Some(sample_details())),
+                cache_details(&cache, KEY, async || {
+                    Err(ExternalBrokerClientError::new("fetched"))
+                })
+                .await
+                .unwrap(),
+                None,
             );
+        }
+
+        #[tokio::test]
+        async fn cache_missing_details_with_ttl() {
+            let cache = StubCache::default();
+
+            cache_details(&cache, KEY, async || Ok(None)).await.unwrap();
+
+            assert_eq!(cache.ttl(KEY).await, Some(Some(TTL)));
         }
 
         #[tokio::test]
