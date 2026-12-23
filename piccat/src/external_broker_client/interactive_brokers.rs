@@ -1426,7 +1426,10 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            assert!(details.price_increments().len() > 1);
+            assert_eq!(
+                details.price_increments()[1].lower_bound(),
+                Decimal::new(10_000, 0),
+            );
             assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
         }
 
