@@ -20,7 +20,7 @@ mod tests {
     fn serialize() {
         assert_eq!(
             serde_json::to_string(&SecurityType::Etf).unwrap(),
-            "\"etf\""
+            "\"etf\"",
         );
     }
 

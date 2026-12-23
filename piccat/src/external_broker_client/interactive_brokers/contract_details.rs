@@ -216,12 +216,12 @@ mod tests {
 
         #[tokio::test]
         async fn fetch_uncached_details() {
+            let cache = MemoryCache::new();
+
             assert_eq!(
-                cache_details(&MemoryCache::new(), KEY, async || Ok(
-                    Some(sample_details())
-                ))
-                .await
-                .unwrap(),
+                cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+                    .await
+                    .unwrap(),
                 Some(sample_details()),
             );
         }
@@ -544,7 +544,7 @@ mod tests {
                             }],
                         },
                     )
-                    .is_err()
+                    .is_err(),
                 );
             }
         }
@@ -560,7 +560,7 @@ mod tests {
                         },
                         &market_rule(),
                     )
-                    .is_err()
+                    .is_err(),
                 );
             }
         }
