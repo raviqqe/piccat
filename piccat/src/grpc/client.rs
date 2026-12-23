@@ -501,12 +501,12 @@ mod tests {
         external_broker_client::StubExternalBrokerClient,
         grpc::{BrokerService, BrokerServiceServer},
         test::{
-            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
-            sample_time,
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_contract_details,
+            sample_order_value, sample_time,
         },
         trade_store::TradeStore,
     };
-    use piccat_core::{ContractDetails, Money, PriceIncrement, SecurityType};
+    use piccat_core::Money;
     use rust_decimal::Decimal;
     use tokio::spawn;
     use tonic::transport::{Server, server::TcpIncoming};
@@ -597,22 +597,11 @@ mod tests {
     mod contracts {
         use super::*;
 
-        fn sample_details() -> ContractDetails {
-            ContractDetails::new(
-                SecurityType::Stock,
-                vec![
-                    PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
-                    PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),
-                ],
-                Some(Decimal::new(100, 0)),
-            )
-        }
-
         async fn connect_with_details() -> BrokerClient {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
                 create_broker(
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .with_contract_details(SAMPLE_SYMBOL, Ok(sample_details()))
+                        .with_contract_details(SAMPLE_SYMBOL, Ok(sample_contract_details()))
                         .into(),
                 )
                 .await;
@@ -648,7 +637,7 @@ mod tests {
                     .await
                     .unwrap()
                     .details(),
-                Some(&sample_details()),
+                Some(&sample_contract_details()),
             );
         }
 
@@ -688,7 +677,7 @@ mod tests {
                     .await
                     .unwrap()[0]
                     .details(),
-                Some(&sample_details()),
+                Some(&sample_contract_details()),
             );
         }
 
@@ -714,7 +703,7 @@ mod tests {
                     .await
                     .unwrap()[0]
                     .details(),
-                Some(&sample_details()),
+                Some(&sample_contract_details()),
             );
         }
     }

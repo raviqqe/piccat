@@ -374,7 +374,7 @@ mod tests {
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
+        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_contract_details},
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
@@ -382,7 +382,7 @@ mod tests {
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractDetails, ContractValue, Currency, Money, OrderSide, OrderType,
-        OrderValue, Position, PriceIncrement, SecurityType, TimeInForce,
+        OrderValue, Position, SecurityType, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -393,14 +393,6 @@ mod tests {
             "AAPL".into(),
             Currency::Usd,
             "SMART".into(),
-        )
-    }
-
-    fn sample_details() -> ContractDetails {
-        ContractDetails::new(
-            SecurityType::Stock,
-            vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
-            None,
         )
     }
 
@@ -1123,13 +1115,13 @@ mod tests {
         async fn attach_details() {
             let client = Arc::new(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_details())),
+                    .with_contract_details("AAPL", Ok(sample_contract_details())),
             );
             let (broker, ..) = crate::test::create_broker(client.clone()).await;
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await.unwrap(),
-                sample_contract().with_details(Some(sample_details())),
+                sample_contract().with_details(Some(sample_contract_details())),
             );
             assert_eq!(client.contract_details_query_count(), 1);
         }
@@ -1225,7 +1217,7 @@ mod tests {
         async fn attach_other_details_on_query_failure() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_details()))
+                    .with_contract_details("AAPL", Ok(sample_contract_details()))
                     .with_contract_details("MSFT", Err(ExternalBrokerClientError::new("foo")))
                     .into(),
             )
@@ -1244,7 +1236,7 @@ mod tests {
                     .iter()
                     .map(|contract| (contract.symbol(), contract.details()))
                     .collect::<BTreeMap<_, _>>(),
-                [("AAPL", Some(&sample_details())), ("MSFT", None)].into(),
+                [("AAPL", Some(&sample_contract_details())), ("MSFT", None)].into(),
             );
         }
     }
@@ -1438,7 +1430,7 @@ mod tests {
         async fn attach_details() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_details()))
+                    .with_contract_details("AAPL", Ok(sample_contract_details()))
                     .into(),
             )
             .await;
@@ -1448,7 +1440,7 @@ mod tests {
                     .find_contracts("AAPL", Currency::Usd, Some("SMART"))
                     .await
                     .unwrap(),
-                vec![sample_contract().with_details(Some(sample_details()))],
+                vec![sample_contract().with_details(Some(sample_contract_details()))],
             );
         }
 
@@ -1523,7 +1515,7 @@ mod tests {
         async fn attach_details_to_registered_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("MSFT", Ok(sample_details()))
+                    .with_contract_details("MSFT", Ok(sample_contract_details()))
                     .into(),
             )
             .await;
@@ -1534,7 +1526,7 @@ mod tests {
 
             assert_eq!(contracts.len(), 1);
             assert_eq!(contracts[0].symbol(), "MSFT");
-            assert_eq!(contracts[0].details(), Some(&sample_details()));
+            assert_eq!(contracts[0].details(), Some(&sample_contract_details()));
         }
     }
 }
