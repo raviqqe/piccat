@@ -1,5 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use ibapi::contracts::{ContractDetails, TradingSession as IbTradingSession};
 use jiff::{
     Timestamp,
@@ -19,53 +19,48 @@ pub fn convert_trading_days(
         )));
     };
     let time_zone = TimeZone::get(&details.time_zone_id)?;
-    let sessions = convert_sessions(&details.trading_sessions()?, &time_zone)?;
-    let regular_sessions = convert_sessions(&details.liquid_sessions()?, &time_zone)?;
+    let sessions = group_sessions(&details.trading_sessions()?, &time_zone)?;
+    let regular_sessions = group_sessions(&details.liquid_sessions()?, &time_zone)?;
 
     Ok(sessions
-        .iter()
-        .chain(&regular_sessions)
-        .map(|&(date, _)| date)
+        .keys()
+        .chain(regular_sessions.keys())
+        .copied()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|date| {
             TradingDay::new(
                 date,
-                filter_sessions(&sessions, date),
-                filter_sessions(&regular_sessions, date),
+                sessions.get(&date).cloned().unwrap_or_default(),
+                regular_sessions.get(&date).cloned().unwrap_or_default(),
             )
         })
         .collect())
 }
 
 // A session belongs to the date on which it starts.
-fn convert_sessions(
+fn group_sessions(
     sessions: &[IbTradingSession],
     time_zone: &TimeZone,
-) -> Result<Vec<(Date, Option<TradingSession>)>, ExternalBrokerClientError> {
+) -> Result<BTreeMap<Date, Vec<TradingSession>>, ExternalBrokerClientError> {
     sessions
         .iter()
-        .map(|&session| {
-            Ok(match session {
-                IbTradingSession::Open { start, end } => (
-                    convert_date(start.date())?,
-                    Some(TradingSession::new(
+        .try_fold(BTreeMap::<_, Vec<_>>::new(), |mut days, &session| {
+            match session {
+                IbTradingSession::Open { start, end } => days
+                    .entry(convert_date(start.date())?)
+                    .or_default()
+                    .push(TradingSession::new(
                         convert_time(start, time_zone)?,
                         convert_time(end, time_zone)?,
                     )),
-                ),
-                IbTradingSession::Closed(date) => (convert_date(date)?, None),
-            })
-        })
-        .collect()
-}
+                IbTradingSession::Closed(date) => {
+                    days.entry(convert_date(date)?).or_default();
+                }
+            }
 
-fn filter_sessions(sessions: &[(Date, Option<TradingSession>)], date: Date) -> Vec<TradingSession> {
-    sessions
-        .iter()
-        .filter(|&&(session_date, _)| session_date == date)
-        .filter_map(|&(_, session)| session)
-        .collect()
+            Ok(days)
+        })
 }
 
 fn convert_date(date: time::Date) -> Result<Date, ExternalBrokerClientError> {
@@ -231,6 +226,29 @@ mod tests {
                     create_session("2026-01-05T00:00:00Z", "2026-01-05T02:30:00Z"),
                     create_session("2026-01-05T03:30:00Z", "2026-01-05T06:30:00Z"),
                 ],
+            )],
+        );
+    }
+
+    #[test]
+    fn convert_day_with_closed_and_open_entries() {
+        assert_eq!(
+            convert_trading_days(&[create_details(
+                "US/Eastern",
+                &["20260105:CLOSED", "20260105:0400-20260105:2000"],
+                &["20260105:0930-20260105:1600", "20260105:CLOSED"],
+            )])
+            .unwrap(),
+            [TradingDay::new(
+                date(2026, 1, 5),
+                vec![create_session(
+                    "2026-01-05T09:00:00Z",
+                    "2026-01-06T01:00:00Z"
+                )],
+                vec![create_session(
+                    "2026-01-05T14:30:00Z",
+                    "2026-01-05T21:00:00Z"
+                )],
             )],
         );
     }
