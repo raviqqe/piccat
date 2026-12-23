@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Contract details.
 #[cfg_attr(any(test, feature = "test"), derive(Clone))]
-#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ContractDetails {
     security_type: SecurityType,
     price_increments: Vec<PriceIncrement>,
