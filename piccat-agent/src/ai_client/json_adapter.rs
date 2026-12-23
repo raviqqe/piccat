@@ -217,7 +217,8 @@ mod tests {
     use alloc::sync::Arc;
     use core::time::Duration;
     use piccat_core::{
-        Bar, BarInterval, ContractId, Currency, Money, Portfolio, Position, TickType,
+        Bar, BarInterval, Contract, ContractDetails, ContractId, Currency, Money, Portfolio,
+        Position, PriceIncrement, SecurityType, TickType,
     };
     use rust_decimal::Decimal;
 
@@ -666,6 +667,67 @@ mod tests {
             ToolInput::ContractResolutionQuery(ContractResolutionInput {
                 contract_id: ContractId::new(42),
             }),
+        );
+    }
+
+    #[test]
+    fn serialize_contract_search_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ContractSearchQuery(Ok(vec![
+                Contract::new(
+                    ContractId::new(1),
+                    "7203".into(),
+                    Currency::Jpy,
+                    "TSEJ".into(),
+                )
+                .with_details(Some(ContractDetails::new(
+                    SecurityType::Stock,
+                    vec![
+                        PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
+                        PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
+                    ],
+                    Some(Decimal::new(100, 0)),
+                ))),
+            ])))
+            .unwrap(),
+            r#"{"Ok":[{"id":1,"symbol":"7203","currency":"JPY","exchange":"TSEJ","details":{"security_type":"stock","price_increments":[{"lower_bound":"0","increment":"0.1"},{"lower_bound":"10000","increment":"0.5"}],"lot_size":"100"}}]}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_contract_resolution_query_success() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ContractResolutionQuery(Ok(Box::new(
+                Contract::new(
+                    ContractId::new(2),
+                    "SPY".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                )
+                .with_details(Some(ContractDetails::new(
+                    SecurityType::Etf,
+                    vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
+                    None,
+                ))),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART","details":{"security_type":"etf","price_increments":[{"lower_bound":"0","increment":"0.01"}]}}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_contract_resolution_query_without_details() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ContractResolutionQuery(Ok(Box::new(
+                Contract::new(
+                    ContractId::new(2),
+                    "SPY".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART"}}"#,
         );
     }
 

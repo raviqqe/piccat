@@ -115,14 +115,21 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "contract_search_query",
             description: "Search contracts by symbol and currency. Returns matching contracts \
-                          including their ID, symbol, currency, and exchange.",
+                          including their ID, symbol, currency, exchange, and details: the \
+                          security type, the price increments, and the lot size. Each price \
+                          increment applies to prices from its lower bound up to the lower bound \
+                          of the next one. A limit price must be a multiple of the increment of \
+                          the band it falls in, and an order quantity a multiple of the lot size \
+                          if there is one. The details are missing when the broker does not \
+                          report them.",
             parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
             name: "contract_resolution_query",
             description: "Resolve a contract ID to its full contract information including symbol, \
-                          currency, and exchange. Use this to recover contract details for IDs \
-                          obtained from previous tool outputs such as portfolios or orders.",
+                          currency, exchange, and the same details as contract_search_query. Use \
+                          this to recover contract information for IDs obtained from previous \
+                          tool outputs such as portfolios or orders.",
             parameters: Some(json_schema::<ContractResolutionInput>()),
         },
         Tool {
