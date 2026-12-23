@@ -7,6 +7,7 @@ mod market_data;
 mod news;
 mod order;
 mod portfolio;
+mod trading_day;
 
 pub use self::{
     common::{decode_currency, decode_tick_type, decode_timestamp, encode_timestamp},

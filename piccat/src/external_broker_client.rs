@@ -20,7 +20,7 @@ use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
     Contract, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
-    OrderValue, Position, TickSet,
+    OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -53,6 +53,12 @@ pub trait ExternalBrokerClient {
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
+
+    /// Returns trading days.
+    async fn trading_days(
+        &self,
+        contract: &Contract,
+    ) -> Result<Vec<TradingDay>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
     async fn cash(

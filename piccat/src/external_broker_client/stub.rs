@@ -18,7 +18,7 @@ use futures::{Stream, StreamExt, stream};
 use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money,
-    NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
+    NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -29,6 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
+    trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
     buying_power: Option<Money>,
@@ -66,6 +67,7 @@ impl StubExternalBrokerClient {
         Self {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
+            trading_days: vec![],
             cash,
             settled_cash: None,
             buying_power: None,
@@ -105,6 +107,12 @@ impl StubExternalBrokerClient {
     pub fn with_paper_account(mut self, account: Uuid) -> Self {
         self.accounts.insert(account);
         self.paper_accounts.insert(account);
+        self
+    }
+
+    /// Sets trading days.
+    pub fn with_trading_days(mut self, days: Vec<TradingDay>) -> Self {
+        self.trading_days = days;
         self
     }
 
@@ -357,6 +365,13 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             currency,
             exchange.unwrap_or("SMART").into(),
         )])
+    }
+
+    async fn trading_days(
+        &self,
+        _contract: &Contract,
+    ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
+        Ok(self.trading_days.clone())
     }
 
     async fn cash(

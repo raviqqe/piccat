@@ -10,7 +10,7 @@ use core::time::Duration;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
 };
 use tokio::sync::Mutex;
 use tonic::Status;
@@ -21,6 +21,7 @@ use uuid::Uuid;
 pub struct StubBrokerClient {
     paper: bool,
     contracts: Vec<Contract>,
+    trading_days: BTreeMap<ContractId, Vec<TradingDay>>,
     subscribed_contract_ids: BTreeSet<ContractId>,
     subscribed_depth_contract_ids: BTreeSet<ContractId>,
     subscribed_news_contract_ids: BTreeSet<ContractId>,
@@ -57,6 +58,12 @@ impl StubBrokerClient {
     /// Sets contracts.
     pub fn with_contracts(mut self, contracts: Vec<Contract>) -> Self {
         self.contracts = contracts;
+        self
+    }
+
+    /// Sets trading days for a contract.
+    pub fn with_trading_days(mut self, contract_id: ContractId, days: Vec<TradingDay>) -> Self {
+        self.trading_days.insert(contract_id, days);
         self
     }
 
@@ -226,6 +233,13 @@ impl BrokerClient for StubBrokerClient {
             })
             .cloned()
             .collect())
+    }
+
+    async fn trading_days(&self, contract_id: ContractId) -> Result<Vec<TradingDay>, ClientError> {
+        self.trading_days
+            .get(&contract_id)
+            .cloned()
+            .ok_or_else(|| not_configured("trading days"))
     }
 
     async fn is_market_data_subscribed(

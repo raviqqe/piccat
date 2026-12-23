@@ -124,6 +124,27 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         }))
     }
 
+    async fn list_trading_days(
+        &self,
+        request: Request<proto::ListTradingDaysRequest>,
+    ) -> Result<Response<proto::ListTradingDaysResponse>, Status> {
+        Ok(Response::new(proto::ListTradingDaysResponse {
+            days: self
+                .broker
+                .trading_days(
+                    request
+                        .into_inner()
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                )
+                .await?
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
+        }))
+    }
+
     async fn is_market_data_subscribed(
         &self,
         request: Request<proto::IsMarketDataSubscribedRequest>,
@@ -815,6 +836,64 @@ mod tests {
                     .unwrap_err()
                     .code(),
                 tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod list_trading_days {
+        use super::*;
+
+        #[tokio::test]
+        async fn return_days_from_client() {
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_trading_days(vec![sample_trading_day()])
+                    .into(),
+            )
+            .await;
+
+            assert_eq!(
+                service
+                    .list_trading_days(Request::new(proto::ListTradingDaysRequest {
+                        contract_id: Some(sample_contract_id()),
+                    }))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .days,
+                [proto::TradingDay::try_from(sample_trading_day()).unwrap()],
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_contract_id() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_trading_days(Request::new(proto::ListTradingDaysRequest {
+                        contract_id: None,
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn surface_unknown_contract_as_internal_error() {
+            let service = create_default_service().await;
+
+            assert_eq!(
+                service
+                    .list_trading_days(Request::new(proto::ListTradingDaysRequest {
+                        contract_id: Some(proto::ContractId { value: 999 }),
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Internal,
             );
         }
     }

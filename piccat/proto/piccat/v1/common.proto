@@ -11,6 +11,12 @@ message Uuid {
   bytes value = 1;
 }
 
+message Date {
+  int32 year = 1;
+  uint32 month = 2;
+  uint32 day = 3;
+}
+
 message ContractId {
   uint32 value = 1;
 }

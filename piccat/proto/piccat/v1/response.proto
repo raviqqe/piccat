@@ -7,6 +7,7 @@ import "piccat/v1/market_data.proto";
 import "piccat/v1/news.proto";
 import "piccat/v1/order.proto";
 import "piccat/v1/portfolio.proto";
+import "piccat/v1/trading_day.proto";
 
 message IsPaperResponse {
   bool paper = 1;
@@ -22,6 +23,10 @@ message ListContractsResponse {
 
 message FindContractsResponse {
   repeated Contract contracts = 1;
+}
+
+message ListTradingDaysResponse {
+  repeated TradingDay days = 1;
 }
 
 message IsMarketDataSubscribedResponse {

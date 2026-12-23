@@ -11,10 +11,10 @@ service BrokerService {
 
   // TODO Return security types, minimum price increments for limit prices, and lot sizes for
   // markets trading in board lots, such as the Tokyo Stock Exchange.
-  // TODO Return trading sessions with regular trading hours, early closes, and holidays.
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
   rpc FindContracts(FindContractsRequest) returns (FindContractsResponse);
+  rpc ListTradingDays(ListTradingDaysRequest) returns (ListTradingDaysResponse);
 
   // Market data
 

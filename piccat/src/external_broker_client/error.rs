@@ -95,6 +95,12 @@ impl From<JoinError> for ExternalBrokerClientError {
     }
 }
 
+impl From<jiff::Error> for ExternalBrokerClientError {
+    fn from(error: jiff::Error) -> Self {
+        Self::new(error)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

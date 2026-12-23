@@ -9,7 +9,7 @@ use core::time::Duration;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
 };
 use uuid::Uuid;
 
@@ -32,6 +32,9 @@ pub trait BrokerClient {
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<Contract>, ClientError>;
+
+    /// Lists trading days.
+    async fn trading_days(&self, contract_id: ContractId) -> Result<Vec<TradingDay>, ClientError>;
 
     /// Returns whether market data is subscribed for a contract.
     async fn is_market_data_subscribed(&self, contract_id: ContractId)

@@ -18,7 +18,7 @@ use core::time::Duration;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
 };
 use tonic::{
     Request, Status,
@@ -130,6 +130,21 @@ impl crate::BrokerClient for BrokerClient {
             .contracts
             .into_iter()
             .map(Contract::try_from)
+            .collect::<Result<_, _>>()?)
+    }
+
+    async fn trading_days(&self, contract_id: ContractId) -> Result<Vec<TradingDay>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_trading_days(proto::ListTradingDaysRequest {
+                contract_id: Some(contract_id.into()),
+            })
+            .await?
+            .into_inner()
+            .days
+            .into_iter()
+            .map(TradingDay::try_from)
             .collect::<Result<_, _>>()?)
     }
 
@@ -502,7 +517,7 @@ mod tests {
         grpc::{BrokerService, BrokerServiceServer},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
-            sample_time,
+            sample_time, sample_trading_day,
         },
         trade_store::TradeStore,
     };
@@ -646,6 +661,31 @@ mod tests {
                     .unwrap()
                     .len(),
                 1,
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn list_trading_days() {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_trading_days(vec![sample_trading_day()])
+                        .into(),
+                )
+                .await;
+
+            assert_eq!(
+                connect(
+                    broker,
+                    contract_news_provider,
+                    market_data_provider,
+                    market_depth_provider,
+                )
+                .await
+                .trading_days(ContractId::new(1))
+                .await
+                .unwrap(),
+                [sample_trading_day()],
             );
         }
     }
