@@ -122,8 +122,8 @@ pub(crate) fn tools() -> [Tool; 31] {
                           multiple of the price increment that applies to it and an order \
                           quantity that is not a multiple of the lot size if there is one. The \
                           price increments are those of the broker's smart routing, and a single \
-                          exchange may require larger ones. The details are missing when they \
-                          are not available.",
+                          exchange may require larger ones. The details are missing when the \
+                          broker does not report them or their query fails.",
             parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
