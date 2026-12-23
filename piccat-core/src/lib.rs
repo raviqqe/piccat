@@ -36,7 +36,7 @@ pub use self::{
     bar_interval::{BarInterval, BarIntervalError},
     broker_kind::{BrokerKind, BrokerKindError},
     cache::{Cache, CacheError, MemoryCache},
-    contract::{Contract, ContractValue},
+    contract::{Contract, ContractDetails, ContractValue, PriceIncrement, SecurityType},
     contract_id::ContractId,
     currency::{Currency, CurrencyError},
     job::{JobError, PermanentJobProcessor, TransientJobProcessor},
