@@ -292,14 +292,6 @@ mod tests {
             )
         }
 
-        fn sample_details() -> ContractDetails {
-            ContractDetails::new(
-                SecurityType::Stock,
-                vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
-                None,
-            )
-        }
-
         #[test]
         fn round_trip() {
             assert_eq!(
@@ -310,7 +302,11 @@ mod tests {
 
         #[test]
         fn round_trip_with_details() {
-            let contract = sample().with_details(Some(sample_details()));
+            let contract = sample().with_details(Some(ContractDetails::new(
+                SecurityType::Stock,
+                vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
+                None,
+            )));
 
             assert_eq!(
                 Contract::try_from(proto::Contract::try_from(contract.clone()).unwrap()).unwrap(),
