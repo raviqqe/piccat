@@ -21,8 +21,8 @@ pub(super) async fn contract_details(
     cache: &(dyn Cache + Send + Sync),
     contract: &Contract,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-    cache_details(cache, &contract_details_key(contract), async || {
-        fetch_details(client, contract).await
+    cache_details(cache, &contract_details_key(contract), || {
+        fetch_details(client, contract)
     })
     .await
 }
