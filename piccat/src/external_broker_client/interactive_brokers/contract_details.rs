@@ -220,8 +220,9 @@ mod tests {
                 cache_details(&MemoryCache::new(), KEY, async || Ok(
                     Some(sample_details())
                 ))
-                .await,
-                Ok(Some(sample_details())),
+                .await
+                .unwrap(),
+                Some(sample_details()),
             );
         }
 
@@ -237,8 +238,9 @@ mod tests {
                 cache_details(&cache, KEY, async || {
                     Err(ExternalBrokerClientError::new("fetched"))
                 })
-                .await,
-                Ok(Some(sample_details())),
+                .await
+                .unwrap(),
+                Some(sample_details()),
             );
         }
 
@@ -288,8 +290,10 @@ mod tests {
                 cache_details(&cache, KEY, async || {
                     Err(ExternalBrokerClientError::new("foo"))
                 })
-                .await,
-                Err(ExternalBrokerClientError::new("foo")),
+                .await
+                .unwrap_err()
+                .to_string(),
+                "foo",
             );
             assert_eq!(cache.get(KEY).await.unwrap(), None);
         }
@@ -331,45 +335,53 @@ mod tests {
         #[test]
         fn select_single_contract() {
             assert_eq!(
-                select_details(&sample_contract(), Ok(vec![ib_details()])),
-                Ok(Some(ib_details())),
+                select_details(&sample_contract(), Ok(vec![ib_details()])).unwrap(),
+                Some(ib_details()),
             );
         }
 
         #[test]
         fn skip_unknown_contract() {
             assert_eq!(
-                select_details(&sample_contract(), Err(notice(NO_SECURITY_DEFINITION_CODE))),
-                Ok(None),
+                select_details(&sample_contract(), Err(notice(NO_SECURITY_DEFINITION_CODE)))
+                    .unwrap(),
+                None,
             );
         }
 
         #[test]
         fn skip_no_contract() {
-            assert_eq!(select_details(&sample_contract(), Ok(vec![])), Ok(None));
+            assert_eq!(
+                select_details(&sample_contract(), Ok(vec![])).unwrap(),
+                None,
+            );
         }
 
         #[test]
         fn skip_several_contracts() {
             assert_eq!(
-                select_details(&sample_contract(), Ok(vec![ib_details(), ib_details()])),
-                Ok(None),
+                select_details(&sample_contract(), Ok(vec![ib_details(), ib_details()])).unwrap(),
+                None,
             );
         }
 
         #[test]
         fn propagate_other_notice() {
             assert_eq!(
-                select_details(&sample_contract(), Err(notice(321))),
-                Err(ExternalBrokerClientError::new("[321] foo")),
+                select_details(&sample_contract(), Err(notice(321)))
+                    .unwrap_err()
+                    .to_string(),
+                "[321] foo",
             );
         }
 
         #[test]
         fn propagate_other_error() {
             assert_eq!(
-                select_details(&sample_contract(), Err(Error::ConnectionReset)),
-                Err(ExternalBrokerClientError::new("connection reset")),
+                select_details(&sample_contract(), Err(Error::ConnectionReset))
+                    .unwrap_err()
+                    .to_string(),
+                "connection reset",
             );
         }
     }
@@ -379,7 +391,7 @@ mod tests {
 
         #[test]
         fn select_smart_rule() {
-            assert_eq!(market_rule_id(&ib_details()), Ok(3407));
+            assert_eq!(market_rule_id(&ib_details()).unwrap(), 3407);
         }
 
         #[test]
@@ -389,8 +401,9 @@ mod tests {
                     valid_exchanges: vec!["TSEJ".into(), "SMART".into()],
                     market_rule_ids: vec![1460, 3407],
                     ..Default::default()
-                }),
-                Ok(3407),
+                })
+                .unwrap(),
+                3407,
             );
         }
 
@@ -402,10 +415,10 @@ mod tests {
                     valid_exchanges: vec!["TSEJ".into()],
                     market_rule_ids: vec![1460],
                     ..Default::default()
-                }),
-                Err(ExternalBrokerClientError::new(
-                    "market rule not available for 7203 on SMART",
-                )),
+                })
+                .unwrap_err()
+                .to_string(),
+                "market rule not available for 7203 on SMART",
             );
         }
 
@@ -428,8 +441,8 @@ mod tests {
         #[test]
         fn convert_stock() {
             assert_eq!(
-                convert_details(&ib_details(), &market_rule()),
-                Ok(sample_details()),
+                convert_details(&ib_details(), &market_rule()).unwrap(),
+                sample_details(),
             );
         }
 
