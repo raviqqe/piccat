@@ -9,18 +9,13 @@ message Position {
   Decimal average_cost = 2;
 }
 
-message CashBalance {
-  Currency currency = 1;
-  Decimal amount = 2;
-}
-
 message PortfolioPosition {
   ContractId contract_id = 1;
   Position position = 2;
 }
 
 message Portfolio {
-  repeated CashBalance cash = 1;
+  repeated Money cash = 1;
   repeated PortfolioPosition positions = 2;
   Money settled_cash = 3;
   Money buying_power = 4;
