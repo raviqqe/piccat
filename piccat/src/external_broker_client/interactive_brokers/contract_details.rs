@@ -331,7 +331,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn replace_undecodable_details() {
+        async fn replace_invalid_details() {
             let cache = MemoryCache::new();
 
             cache.set(KEY, "{}", None).await.unwrap();
