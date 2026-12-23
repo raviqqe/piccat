@@ -1,6 +1,7 @@
 //! A broker client for the Interactive Brokers TWS API.
 
 mod account_summary;
+mod contract_details;
 mod gap;
 mod market_depth;
 mod news;
@@ -9,6 +10,7 @@ mod order_result;
 
 use self::{
     account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
+    contract_details::contract_details,
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -43,8 +45,9 @@ use ibapi::{
 };
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis, OrderSide,
-    OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
+    BrokerKind, Cache, ContractDetails, ContractValue, Currency, CurrencyError, Money,
+    OrderAnalysis, OrderSide, OrderType, OrderValue, PermanentJobProcessor, Position, Tick,
+    TickSet, TimeInForce,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -387,6 +390,24 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                 ))
             })
             .collect()
+    }
+
+    async fn contract_details(
+        &self,
+        contract: &piccat_core::Contract,
+    ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
+        debug!(
+            symbol = contract.symbol(),
+            currency = %contract.currency(),
+            "reading contract details",
+        );
+
+        contract_details(
+            &self.connection(self.primary_account)?.client,
+            self.cache.as_ref(),
+            contract,
+        )
+        .await
     }
 
     async fn cash(
@@ -1230,12 +1251,11 @@ mod tests {
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
         fn sample_contract() -> piccat_core::Contract {
-            piccat_core::Contract::new(
-                ContractId::new(0),
-                "AAPL".into(),
-                Currency::Usd,
-                "SMART".into(),
-            )
+            create_contract("AAPL", Currency::Usd)
+        }
+
+        fn create_contract(symbol: &str, currency: Currency) -> piccat_core::Contract {
+            piccat_core::Contract::new(ContractId::new(0), symbol.into(), currency, "SMART".into())
         }
 
         async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
@@ -1366,6 +1386,61 @@ mod tests {
             assert!(contracts.iter().all(
                 |contract| contract.symbol() == "AAPL" && contract.currency() == Currency::Usd
             ));
+        }
+
+        #[tokio::test]
+        async fn fetch_stock_details() {
+            let (client, _) = create_client(110).await;
+            let details = client
+                .contract_details(&sample_contract())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(details.security_type(), piccat_core::SecurityType::Stock);
+            assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
+            assert_eq!(details.lot_size(), None);
+        }
+
+        #[tokio::test]
+        async fn fetch_etf_details() {
+            let (client, _) = create_client(111).await;
+
+            assert_eq!(
+                client
+                    .contract_details(&create_contract("SPY", Currency::Usd))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .security_type(),
+                piccat_core::SecurityType::Etf,
+            );
+        }
+
+        #[tokio::test]
+        async fn fetch_details_with_lot_size() {
+            let (client, _) = create_client(112).await;
+            let details = client
+                .contract_details(&create_contract("7203", Currency::Jpy))
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert!(details.price_increments().len() > 1);
+            assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
+        }
+
+        #[tokio::test]
+        async fn fetch_no_details_for_unknown_contract() {
+            let (client, _) = create_client(113).await;
+
+            assert_eq!(
+                client
+                    .contract_details(&create_contract("PICCAT", Currency::Usd))
+                    .await
+                    .unwrap(),
+                None,
+            );
         }
 
         async fn analyze_buy_order(

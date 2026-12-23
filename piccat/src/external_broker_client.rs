@@ -19,8 +19,8 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    Contract, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
-    OrderValue, Position, TickSet,
+    Contract, ContractDetails, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle,
+    Order, OrderAnalysis, OrderValue, Position, TickSet,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -53,6 +53,12 @@ pub trait ExternalBrokerClient {
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
+
+    /// Returns contract details.
+    async fn contract_details(
+        &self,
+        contract: &Contract,
+    ) -> Result<Option<ContractDetails>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
     async fn cash(
