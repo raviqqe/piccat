@@ -7,11 +7,13 @@ use ibapi::{
 };
 use piccat_core::{Cache, Contract, ContractDetails, PriceIncrement, SecurityType};
 use rust_decimal::Decimal;
+use tokio::time::timeout;
 use tracing::warn;
 
 const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
 const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
 const TTL: Duration = Duration::from_hours(1);
+const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const NO_SECURITY_DEFINITION_CODE: i32 = 200;
 const SMART_EXCHANGE: &str = "SMART";
 const ETF_STOCK_TYPE: &str = "ETF";
@@ -40,7 +42,7 @@ async fn cache_details(
         }) {
             details
         } else {
-            let details = fetch().await?;
+            let details = timeout(FETCH_TIMEOUT, fetch()).await??;
 
             cache
                 .set(key, &serde_json::to_string(&details)?, Some(TTL))
@@ -150,8 +152,10 @@ fn contract_details_key(contract: &Contract) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::future::pending;
     use ibapi::{contracts::PriceIncrement as IbPriceIncrement, notices::Notice};
     use piccat_core::{ContractId, Currency, MemoryCache, StubCache};
+    use tokio::time::sleep;
 
     const KEY: &str = "key";
 
@@ -282,6 +286,20 @@ mod tests {
             assert_eq!(cache.ttl(KEY).await, Some(Some(TTL)));
         }
 
+        #[tokio::test(start_paused = true)]
+        async fn wait_for_slow_fetch() {
+            assert_eq!(
+                cache_details(&MemoryCache::new(), KEY, async || {
+                    sleep(FETCH_TIMEOUT - Duration::from_millis(1)).await;
+
+                    Ok(Some(sample_details()))
+                })
+                .await
+                .unwrap(),
+                Some(sample_details()),
+            );
+        }
+
         #[tokio::test]
         async fn propagate_fetch_failure() {
             let cache = MemoryCache::new();
@@ -294,6 +312,20 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
                 "foo",
+            );
+            assert_eq!(cache.get(KEY).await.unwrap(), None);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn time_out_stalled_fetch() {
+            let cache = MemoryCache::new();
+
+            assert_eq!(
+                cache_details(&cache, KEY, pending)
+                    .await
+                    .unwrap_err()
+                    .to_string(),
+                "deadline has elapsed",
             );
             assert_eq!(cache.get(KEY).await.unwrap(), None);
         }
