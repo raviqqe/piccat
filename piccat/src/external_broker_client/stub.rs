@@ -29,6 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
+    contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
     buying_power: Option<Money>,
@@ -51,6 +52,7 @@ pub struct StubExternalBrokerClient {
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
+    contract_details_count: AtomicUsize,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
@@ -66,6 +68,7 @@ impl StubExternalBrokerClient {
         Self {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
+            contract_details: Default::default(),
             cash,
             settled_cash: None,
             buying_power: None,
@@ -88,6 +91,7 @@ impl StubExternalBrokerClient {
             contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
             skip_news_subscription: false,
+            contract_details_count: Default::default(),
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
@@ -106,6 +110,20 @@ impl StubExternalBrokerClient {
         self.accounts.insert(account);
         self.paper_accounts.insert(account);
         self
+    }
+
+    /// Sets a result of contract details for a symbol.
+    pub fn with_contract_details(
+        mut self,
+        symbol: &str,
+        result: Result<ContractDetails, ExternalBrokerClientError>,
+    ) -> Self {
+        self.contract_details.insert(symbol.into(), result);
+        self
+    }
+
+    pub fn contract_details_count(&self) -> usize {
+        self.contract_details_count.load(Ordering::Relaxed)
     }
 
     /// Sets settled cash.
@@ -361,9 +379,14 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn contract_details(
         &self,
-        _contract: &Contract,
+        contract: &Contract,
     ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-        Ok(None)
+        self.contract_details_count.fetch_add(1, Ordering::Relaxed);
+
+        self.contract_details
+            .get(contract.symbol())
+            .cloned()
+            .transpose()
     }
 
     async fn cash(

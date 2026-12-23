@@ -506,7 +506,7 @@ mod tests {
         },
         trade_store::TradeStore,
     };
-    use piccat_core::Money;
+    use piccat_core::{ContractDetails, Money, PriceIncrement, SecurityType};
     use rust_decimal::Decimal;
     use tokio::spawn;
     use tonic::transport::{Server, server::TcpIncoming};
@@ -597,6 +597,35 @@ mod tests {
     mod contracts {
         use super::*;
 
+        fn sample_details() -> ContractDetails {
+            ContractDetails::new(
+                SecurityType::Stock,
+                vec![
+                    PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
+                    PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),
+                ],
+                Some(Decimal::new(100, 0)),
+            )
+        }
+
+        async fn connect_with_details() -> BrokerClient {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_contract_details(SAMPLE_SYMBOL, Ok(sample_details()))
+                        .into(),
+                )
+                .await;
+
+            connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn get_seeded_contract() {
             let contract = connect_default()
@@ -607,6 +636,20 @@ mod tests {
 
             assert_eq!(contract.symbol(), SAMPLE_SYMBOL);
             assert_eq!(contract.currency(), Currency::Usd);
+            assert!(contract.details().is_none());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn get_contract_with_details() {
+            assert_eq!(
+                connect_with_details()
+                    .await
+                    .contract(ContractId::new(1))
+                    .await
+                    .unwrap()
+                    .details(),
+                Some(&sample_details()),
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -637,6 +680,19 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn list_contracts_with_details() {
+            assert_eq!(
+                connect_with_details()
+                    .await
+                    .contracts(&[ContractId::new(1)])
+                    .await
+                    .unwrap()[0]
+                    .details(),
+                Some(&sample_details()),
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn find_contracts() {
             assert_eq!(
                 connect_default()
@@ -646,6 +702,19 @@ mod tests {
                     .unwrap()
                     .len(),
                 1,
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn find_contracts_with_details() {
+            assert_eq!(
+                connect_with_details()
+                    .await
+                    .find_contracts(SAMPLE_SYMBOL, Currency::Usd, Some(SAMPLE_EXCHANGE))
+                    .await
+                    .unwrap()[0]
+                    .details(),
+                Some(&sample_details()),
             );
         }
     }
