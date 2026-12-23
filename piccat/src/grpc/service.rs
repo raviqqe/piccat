@@ -76,7 +76,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .into(),
                     )
                     .await?
-                    .into(),
+                    .try_into()?,
             ),
         }))
     }
@@ -98,8 +98,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -119,8 +119,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -152,8 +152,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 .subscriptions()
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -220,8 +220,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 .subscriptions()
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
