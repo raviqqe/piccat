@@ -9,8 +9,8 @@ use piccat_core::{Cache, Contract, ContractDetails, PriceIncrement, SecurityType
 use rust_decimal::Decimal;
 use tracing::warn;
 
-const KEY_NAMESPACE: &str = "interactive_brokers";
-const KEY_KIND: &str = "contract_details";
+const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
+const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
 const TTL: Duration = Duration::from_hours(1);
 const NO_SECURITY_DEFINITION_CODE: i32 = 200;
 const SMART_EXCHANGE: &str = "SMART";
@@ -21,7 +21,7 @@ pub(super) async fn contract_details(
     cache: &(dyn Cache + Send + Sync),
     contract: &Contract,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-    cache_details(cache, &key(contract), async || {
+    cache_details(cache, &contract_details_key(contract), async || {
         fetch_details(client, contract).await
     })
     .await
@@ -135,14 +135,16 @@ fn convert_details(
     ))
 }
 
-fn key(contract: &Contract) -> String {
-    [
-        KEY_NAMESPACE,
-        KEY_KIND,
+fn key(parts: &[&str]) -> String {
+    [KEY_NAMESPACE, parts].concat().join(":")
+}
+
+fn contract_details_key(contract: &Contract) -> String {
+    key(&[
+        CONTRACT_DETAILS_KEY_KIND,
         contract.symbol(),
         &contract.currency().to_string(),
-    ]
-    .join(":")
+    ])
 }
 
 #[cfg(test)]
@@ -317,7 +319,7 @@ mod tests {
         #[test]
         fn build_key_from_symbol_and_currency() {
             assert_eq!(
-                key(&sample_contract()),
+                contract_details_key(&sample_contract()),
                 "interactive_brokers:contract_details:7203:JPY",
             );
         }
