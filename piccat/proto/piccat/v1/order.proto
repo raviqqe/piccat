@@ -50,19 +50,14 @@ message OrderValue {
   TimeInForce time_in_force = 5;
 }
 
-message Commission {
-  Decimal amount = 1;
-  Currency currency = 2;
-}
-
 message OrderAnalysis {
-  Commission commission = 1;
+  Money commission = 1;
 }
 
 message OrderFulfillment {
   Decimal price = 1;
   Decimal quantity = 2;
-  Commission commission = 3;
+  Money commission = 3;
 }
 
 message OrderResult {

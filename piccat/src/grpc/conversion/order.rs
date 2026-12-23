@@ -1,12 +1,11 @@
 use super::{
     DecodeError, EncodeError,
-    common::{decode_currency, decode_timestamp, encode_timestamp},
+    common::{decode_timestamp, encode_timestamp},
 };
 use crate::grpc::proto;
 use piccat_core::{
-    Currency, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    Money, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 impl From<OrderSide> for proto::OrderSide {
@@ -186,35 +185,14 @@ impl TryFrom<proto::OrderValue> for OrderValue {
     }
 }
 
-fn encode_commission(
-    amount: Decimal,
-    currency: Currency,
-) -> Result<proto::Commission, EncodeError> {
-    Ok(proto::Commission {
-        amount: Some(amount.try_into()?),
-        currency: proto::Currency::from(currency) as i32,
-    })
-}
-
-fn decode_commission(message: proto::Commission) -> Result<(Decimal, Currency), DecodeError> {
-    Ok((
-        message
-            .amount
-            .ok_or(DecodeError::MissingField("amount"))?
-            .try_into()?,
-        decode_currency(message.currency)?,
-    ))
-}
-
 impl TryFrom<OrderAnalysis> for proto::OrderAnalysis {
     type Error = EncodeError;
 
     fn try_from(analysis: OrderAnalysis) -> Result<Self, Self::Error> {
         Ok(Self {
-            commission: Some(encode_commission(
-                analysis.commission(),
-                analysis.commission_currency(),
-            )?),
+            commission: Some(
+                Money::new(analysis.commission(), analysis.commission_currency()).try_into()?,
+            ),
         })
     }
 }
@@ -223,13 +201,13 @@ impl TryFrom<proto::OrderAnalysis> for OrderAnalysis {
     type Error = DecodeError;
 
     fn try_from(message: proto::OrderAnalysis) -> Result<Self, Self::Error> {
-        let (amount, currency) = decode_commission(
+        let commission = Money::try_from(
             message
                 .commission
                 .ok_or(DecodeError::MissingField("commission"))?,
         )?;
 
-        Ok(Self::new(amount, currency))
+        Ok(Self::new(commission.amount(), commission.currency()))
     }
 }
 
@@ -240,10 +218,10 @@ impl TryFrom<OrderFulfillment> for proto::OrderFulfillment {
         Ok(Self {
             price: Some(fulfillment.price().try_into()?),
             quantity: Some(fulfillment.quantity().try_into()?),
-            commission: Some(encode_commission(
-                fulfillment.commission(),
-                fulfillment.commission_currency(),
-            )?),
+            commission: Some(
+                Money::new(fulfillment.commission(), fulfillment.commission_currency())
+                    .try_into()?,
+            ),
         })
     }
 }
@@ -252,7 +230,7 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
     type Error = DecodeError;
 
     fn try_from(message: proto::OrderFulfillment) -> Result<Self, Self::Error> {
-        let (commission, commission_currency) = decode_commission(
+        let commission = Money::try_from(
             message
                 .commission
                 .ok_or(DecodeError::MissingField("commission"))?,
@@ -267,8 +245,8 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
                 .quantity
                 .ok_or(DecodeError::MissingField("quantity"))?
                 .try_into()?,
-            commission,
-            commission_currency,
+            commission.amount(),
+            commission.currency(),
         ))
     }
 }
@@ -326,7 +304,8 @@ pub fn decode_completed_order_result(
 mod tests {
     use super::*;
     use crate::test::sample_time;
-    use piccat_core::ContractId;
+    use piccat_core::{ContractId, Currency};
+    use rust_decimal::Decimal;
 
     mod order_side {
         use super::*;
@@ -611,9 +590,9 @@ mod tests {
                 OrderFulfillment::try_from(proto::OrderFulfillment {
                     price: None,
                     quantity: Some(Decimal::ONE.try_into().unwrap()),
-                    commission: Some(proto::Commission {
-                        amount: Some(Decimal::ZERO.try_into().unwrap()),
+                    commission: Some(proto::Money {
                         currency: proto::Currency::Usd as i32,
+                        amount: Some(Decimal::ZERO.try_into().unwrap()),
                     }),
                 })
                 .unwrap_err(),
