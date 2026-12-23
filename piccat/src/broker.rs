@@ -1217,8 +1217,8 @@ mod tests {
         async fn attach_other_details_on_query_failure() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_contract_details()))
-                    .with_contract_details("MSFT", Err(ExternalBrokerClientError::new("foo")))
+                    .with_contract_details("AAPL", Err(ExternalBrokerClientError::new("foo")))
+                    .with_contract_details("MSFT", Ok(sample_contract_details()))
                     .into(),
             )
             .await;
@@ -1235,8 +1235,8 @@ mod tests {
                     .unwrap()
                     .iter()
                     .map(|contract| (contract.symbol(), contract.details()))
-                    .collect::<BTreeMap<_, _>>(),
-                [("AAPL", Some(&sample_contract_details())), ("MSFT", None)].into(),
+                    .collect::<Vec<_>>(),
+                [("AAPL", None), ("MSFT", Some(&sample_contract_details()))],
             );
         }
     }
