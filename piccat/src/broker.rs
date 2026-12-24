@@ -92,7 +92,7 @@ impl Broker {
     /// Returns a contract by ID.
     pub async fn contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
         Ok(self
-            .attach_details(self.contract_store.get(contract_id).await?)
+            .attach_details(contract_id, self.contract_store.get(contract_id).await?)
             .await)
     }
 
@@ -123,18 +123,13 @@ impl Broker {
         symbol: &str,
         currency: Currency,
         exchange: Option<&str>,
-    ) -> Result<Vec<Contract>, BrokerError> {
-        if let Some(exchange) = exchange
-            && let Some(contract) = self
-                .contract_store
-                .find(&ContractValue::new(
-                    symbol.into(),
-                    currency,
-                    exchange.into(),
-                ))
-                .await?
-        {
-            return Ok(vec![contract]);
+    ) -> Result<Vec<(ContractId, ContractValue)>, BrokerError> {
+        if let Some(exchange) = exchange {
+            let value = ContractValue::new(symbol.into(), currency, exchange.into());
+
+            if let Some(id) = self.contract_store.find(&value).await? {
+                return Ok(vec![(id, value)]);
+            }
         }
 
         try_join_all(
@@ -143,13 +138,14 @@ impl Broker {
                 .await?
                 .into_iter()
                 .map(|value| async move {
-                    Ok(
-                        if let Some(contract) = self.contract_store.find(&value).await? {
-                            contract
+                    Ok((
+                        if let Some(id) = self.contract_store.find(&value).await? {
+                            id
                         } else {
                             self.contract_store.create(&value).await?
                         },
-                    )
+                        value,
+                    ))
                 }),
         )
         .await
@@ -157,8 +153,15 @@ impl Broker {
 
     // Query failures leave contracts without details because most callers read
     // contracts only for their symbols and currencies.
-    async fn attach_details(&self, contract: Contract) -> Contract {
-        match self.client.contract_details(&contract).await {
+    async fn attach_details(&self, id: ContractId, value: ContractValue) -> Contract {
+        let contract = Contract::new(
+            id,
+            value.symbol().into(),
+            value.currency(),
+            value.exchange().into(),
+        );
+
+        match self.client.contract_details(&value).await {
             Ok(details) => contract.with_details(details),
             Err(error) => {
                 warn!(
@@ -174,11 +177,14 @@ impl Broker {
         }
     }
 
-    async fn attach_all_details(&self, contracts: Vec<Contract>) -> Vec<Contract> {
+    async fn attach_all_details(
+        &self,
+        contracts: Vec<(ContractId, ContractValue)>,
+    ) -> Vec<Contract> {
         stream::iter(
             contracts
                 .into_iter()
-                .map(|contract| self.attach_details(contract)),
+                .map(|(id, value)| self.attach_details(id, value)),
         )
         .buffered(MAX_CONCURRENT_QUERIES)
         .collect()
@@ -228,7 +234,7 @@ impl Broker {
                             .into_iter()
                             .next()
                             .ok_or(BrokerError::ContractNotAvailable(contract))?
-                            .id(),
+                            .0,
                             position,
                         ))
                     }),
@@ -386,7 +392,10 @@ mod tests {
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_contract_details, sample_trading_day},
+        test::{
+            LIVE_ACCOUNT, PAPER_ACCOUNT, sample_contract, sample_contract_details,
+            sample_trading_day,
+        },
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
@@ -398,15 +407,6 @@ mod tests {
     };
     use rust_decimal::Decimal;
     use turso::Database;
-
-    fn sample_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
-    }
 
     #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
@@ -1005,8 +1005,12 @@ mod tests {
                 .unwrap();
 
             assert!(
-                order_attributes(&sample_contract(), &order, PAPER_ACCOUNT)
-                    .contains(&KeyValue::new("account", PAPER_ACCOUNT.to_string())),
+                order_attributes(
+                    &ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                    &order,
+                    PAPER_ACCOUNT,
+                )
+                .contains(&KeyValue::new("account", PAPER_ACCOUNT.to_string())),
             );
         }
     }
@@ -1400,7 +1404,7 @@ mod tests {
             );
 
             let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
-            let contract = contract_store
+            let contract_id = contract_store
                 .find(&ContractValue::new(
                     "MSFT".into(),
                     Currency::Usd,
@@ -1411,11 +1415,11 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                portfolio.position(contract.id()).unwrap().quantity(),
+                portfolio.position(contract_id).unwrap().quantity(),
                 Decimal::new(7, 0),
             );
             assert_eq!(
-                portfolio.position(contract.id()).unwrap().average_cost(),
+                portfolio.position(contract_id).unwrap().average_cost(),
                 Decimal::new(30_000, 2),
             );
         }
@@ -1517,9 +1521,8 @@ mod tests {
                         "SMART".into(),
                     ))
                     .await
-                    .unwrap()
                     .unwrap(),
-                contracts[0],
+                Some(contracts[0].id()),
             );
         }
 

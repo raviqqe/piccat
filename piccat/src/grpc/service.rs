@@ -169,8 +169,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
     ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
             contracts: self
-                .market_data_provider
-                .subscriptions()
+                .broker
+                .contracts(&self.market_data_provider.subscriptions().await)
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)
@@ -237,8 +237,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
     ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
             contracts: self
-                .market_depth_provider
-                .subscriptions()
+                .broker
+                .contracts(&self.market_depth_provider.subscriptions().await)
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)

@@ -1,10 +1,10 @@
 //! Telemetry.
 
 use opentelemetry::KeyValue;
-use piccat_core::{Contract, Order};
+use piccat_core::{ContractValue, Order};
 use uuid::Uuid;
 
-pub fn order_attributes(contract: &Contract, order: &Order, account: Uuid) -> [KeyValue; 4] {
+pub fn order_attributes(contract: &ContractValue, order: &Order, account: Uuid) -> [KeyValue; 4] {
     [
         KeyValue::new("symbol", contract.symbol().to_owned()),
         KeyValue::new("exchange", contract.exchange().to_owned()),
@@ -22,12 +22,7 @@ mod tests {
 
     #[test]
     fn describe_order() {
-        let contract = Contract::new(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        );
+        let contract = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
         let account = Uuid::from_u128(7);
         let order = Order::new(
             Uuid::nil(),

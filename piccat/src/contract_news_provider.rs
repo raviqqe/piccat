@@ -212,22 +212,14 @@ mod tests {
     use super::*;
     use crate::{
         TursoContractStore, TursoNewsStore, TursoSubscriptionStore,
-        external_broker_client::StubExternalBrokerClient, store::turso::create_test_database,
-        test::sample_time,
+        external_broker_client::StubExternalBrokerClient,
+        store::turso::create_test_database,
+        test::{sample_contract, sample_time},
     };
     use core::time::Duration;
-    use piccat_core::{ClockTimer, Contract, ContractValue, Currency};
+    use piccat_core::{ClockTimer, ContractValue, Currency};
     use tokio::{task::yield_now, time::timeout};
     use turso::Database;
-
-    fn sample_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
-    }
 
     fn sample_article(headline: &str) -> NewsArticle {
         NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
@@ -712,7 +704,7 @@ mod tests {
     mod limit {
         use super::*;
 
-        async fn create_contract(database: &Database, symbol: &str) -> Contract {
+        async fn create_contract(database: &Database, symbol: &str) -> ContractId {
             TursoContractStore::new(database.clone())
                 .create(&ContractValue::new(
                     symbol.into(),
@@ -738,17 +730,17 @@ mod tests {
             provider.subscribe(sample_contract().id()).await.unwrap();
 
             assert_eq!(
-                provider.subscribe(other.id()).await,
+                provider.subscribe(other).await,
                 Err(ContractNewsError::SubscriptionLimitReached(1)),
             );
             assert_eq!(client.contract_news_subscription_count(), 1);
             assert_eq!(
-                provider.articles(other.id(), Timestamp::MIN).await,
-                Err(ContractNewsError::ContractNotSubscribed(other.id())),
+                provider.articles(other, Timestamp::MIN).await,
+                Err(ContractNewsError::ContractNotSubscribed(other)),
             );
             assert!(
                 TursoSubscriptionStore::new(database)
-                    .get(other.id(), SubscriptionKind::ContractNews)
+                    .get(other, SubscriptionKind::ContractNews)
                     .await
                     .unwrap()
                     .is_none()
@@ -805,9 +797,9 @@ mod tests {
 
             provider.subscribe(sample_contract().id()).await.unwrap();
             provider.unsubscribe(sample_contract().id()).await.unwrap();
-            provider.subscribe(other.id()).await.unwrap();
+            provider.subscribe(other).await.unwrap();
 
-            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
+            provider.articles(other, Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -831,9 +823,9 @@ mod tests {
                 yield_now().await;
             }
 
-            provider.subscribe(other.id()).await.unwrap();
+            provider.subscribe(other).await.unwrap();
 
-            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
+            provider.articles(other, Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -856,9 +848,9 @@ mod tests {
                 Err(ContractNewsError::Client(_)),
             ));
 
-            provider.subscribe(other.id()).await.unwrap();
+            provider.subscribe(other).await.unwrap();
 
-            provider.articles(other.id(), Timestamp::MIN).await.unwrap();
+            provider.articles(other, Timestamp::MIN).await.unwrap();
         }
 
         #[tokio::test]
@@ -883,7 +875,7 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(
-                provider.subscribe(other.id()).await,
+                provider.subscribe(other).await,
                 Err(ContractNewsError::SubscriptionLimitReached(1)),
             );
         }
@@ -1008,8 +1000,7 @@ mod tests {
                         "SMART".into(),
                     ))
                     .await
-                    .unwrap()
-                    .id();
+                    .unwrap();
                 subscription_store
                     .create(&Subscription::new(
                         id,

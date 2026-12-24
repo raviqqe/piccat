@@ -3,63 +3,34 @@ macro_rules! contract_store_tests {
         use crate::contract_store::ContractStore;
         use piccat_core::{ContractId, ContractValue, Currency};
 
+        fn create_value(symbol: &str) -> ContractValue {
+            ContractValue::new(symbol.into(), Currency::Usd, "SMART".into())
+        }
+
         #[tokio::test]
         async fn create() {
             let store = $create_store;
 
-            let contract = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
-
-            assert!(contract.id().value() > 0);
-            assert_eq!(contract.symbol(), "AAPL");
-            assert_eq!(contract.currency(), Currency::Usd);
-            assert_eq!(contract.exchange(), "SMART");
+            assert!(store.create(&create_value("AAPL")).await.unwrap().value() > 0);
         }
 
         #[tokio::test]
         async fn assign_increasing_ids() {
             let store = $create_store;
 
-            let first = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
-            let second = store
-                .create(&ContractValue::new(
-                    "MSFT".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let first = store.create(&create_value("AAPL")).await.unwrap();
+            let second = store.create(&create_value("MSFT")).await.unwrap();
 
-            assert!(first.id().value() > 0);
-            assert!(second.id().value() > first.id().value());
+            assert!(first.value() > 0);
+            assert!(second.value() > first.value());
         }
 
         #[tokio::test]
         async fn get() {
             let store = $create_store;
-            let created = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let id = store.create(&create_value("AAPL")).await.unwrap();
 
-            assert_eq!(store.get(created.id()).await.unwrap(), created);
+            assert_eq!(store.get(id).await.unwrap(), create_value("AAPL"));
         }
 
         #[tokio::test]
@@ -79,106 +50,56 @@ macro_rules! contract_store_tests {
         #[tokio::test]
         async fn list_single() {
             let store = $create_store;
-            let contract = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let id = store.create(&create_value("AAPL")).await.unwrap();
 
-            assert_eq!(store.list(&[contract.id()]).await.unwrap(), vec![contract],);
+            assert_eq!(
+                store.list(&[id]).await.unwrap(),
+                vec![(id, create_value("AAPL"))],
+            );
         }
 
         #[tokio::test]
         async fn list_multiple() {
             let store = $create_store;
-            let first = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
-            let second = store
-                .create(&ContractValue::new(
-                    "MSFT".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let first = store.create(&create_value("AAPL")).await.unwrap();
+            let second = store.create(&create_value("MSFT")).await.unwrap();
 
-            let mut contracts = store.list(&[first.id(), second.id()]).await.unwrap();
-            contracts.sort_by_key(|contract| contract.id());
+            let mut contracts = store.list(&[first, second]).await.unwrap();
+            contracts.sort_by_key(|&(id, _)| id);
 
-            assert_eq!(contracts, vec![first, second]);
+            assert_eq!(
+                contracts,
+                vec![
+                    (first, create_value("AAPL")),
+                    (second, create_value("MSFT")),
+                ],
+            );
         }
 
         #[tokio::test]
         async fn list_skip_unknown_ids() {
             let store = $create_store;
-            let contract = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let id = store.create(&create_value("AAPL")).await.unwrap();
 
             assert_eq!(
-                store
-                    .list(&[contract.id(), ContractId::new(999)])
-                    .await
-                    .unwrap(),
-                vec![contract],
+                store.list(&[id, ContractId::new(999)]).await.unwrap(),
+                vec![(id, create_value("AAPL"))],
             );
         }
 
         #[tokio::test]
         async fn find() {
             let store = $create_store;
-            let created = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let id = store.create(&create_value("AAPL")).await.unwrap();
 
-            assert_eq!(
-                store
-                    .find(&ContractValue::new(
-                        "AAPL".into(),
-                        Currency::Usd,
-                        "SMART".into(),
-                    ))
-                    .await
-                    .unwrap()
-                    .unwrap(),
-                created,
-            );
+            assert_eq!(store.find(&create_value("AAPL")).await.unwrap(), Some(id));
         }
 
         #[tokio::test]
         async fn find_nonexistent() {
             let store = $create_store;
 
-            assert!(
-                store
-                    .find(&ContractValue::new(
-                        "AAPL".into(),
-                        Currency::Usd,
-                        "SMART".into(),
-                    ))
-                    .await
-                    .unwrap()
-                    .is_none()
-            );
+            assert!(store.find(&create_value("AAPL")).await.unwrap().is_none());
         }
 
         #[tokio::test]
@@ -186,21 +107,11 @@ macro_rules! contract_store_tests {
             let store = $create_store;
 
             for currency in Currency::ALL.iter().copied() {
-                let created = store
-                    .create(&ContractValue::new("AAPL".into(), currency, "SMART".into()))
-                    .await
-                    .unwrap();
+                let value = ContractValue::new("AAPL".into(), currency, "SMART".into());
+                let id = store.create(&value).await.unwrap();
 
-                assert_eq!(created.currency(), currency);
-                assert_eq!(store.get(created.id()).await.unwrap(), created);
-                assert_eq!(
-                    store
-                        .find(&ContractValue::new("AAPL".into(), currency, "SMART".into()))
-                        .await
-                        .unwrap()
-                        .unwrap(),
-                    created,
-                );
+                assert_eq!(store.get(id).await.unwrap(), value);
+                assert_eq!(store.find(&value).await.unwrap(), Some(id));
             }
         }
 
@@ -208,14 +119,7 @@ macro_rules! contract_store_tests {
         async fn distinguish_by_currency() {
             let store = $create_store;
 
-            let usd = store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
+            let usd = store.create(&create_value("AAPL")).await.unwrap();
             let eur = store
                 .create(&ContractValue::new(
                     "AAPL".into(),
@@ -225,18 +129,7 @@ macro_rules! contract_store_tests {
                 .await
                 .unwrap();
 
-            assert_eq!(
-                store
-                    .find(&ContractValue::new(
-                        "AAPL".into(),
-                        Currency::Usd,
-                        "SMART".into(),
-                    ))
-                    .await
-                    .unwrap()
-                    .unwrap(),
-                usd,
-            );
+            assert_eq!(store.find(&create_value("AAPL")).await.unwrap(), Some(usd),);
             assert_eq!(
                 store
                     .find(&ContractValue::new(
@@ -245,9 +138,8 @@ macro_rules! contract_store_tests {
                         "SMART".into(),
                     ))
                     .await
-                    .unwrap()
                     .unwrap(),
-                eur,
+                Some(eur),
             );
         }
     };

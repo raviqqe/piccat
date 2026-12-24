@@ -396,7 +396,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn contract_details(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -414,7 +414,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn trading_days(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -524,7 +524,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -551,7 +551,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_depth(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
         levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         debug!(
@@ -591,7 +591,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_contract_news(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -638,7 +638,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
         order: &piccat_core::Order,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
@@ -757,7 +757,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
         order: &OrderValue,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
@@ -793,7 +793,7 @@ async fn connect(address: &str, client_id: i32, nagle: bool) -> Result<Client, i
         .await
 }
 
-fn build_contract(contract: &piccat_core::Contract) -> Contract {
+fn build_contract(contract: &ContractValue) -> Contract {
     // We ignore exchanges specified in orders for smart routing by IB.
     Contract::stock(contract.symbol())
         .in_currency(contract.currency().to_string())
@@ -1277,12 +1277,12 @@ mod tests {
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
-        fn sample_contract() -> piccat_core::Contract {
+        fn sample_contract() -> ContractValue {
             create_contract("AAPL", Currency::Usd)
         }
 
-        fn create_contract(symbol: &str, currency: Currency) -> piccat_core::Contract {
-            piccat_core::Contract::new(ContractId::new(0), symbol.into(), currency, "SMART".into())
+        fn create_contract(symbol: &str, currency: Currency) -> ContractValue {
+            ContractValue::new(symbol.into(), currency, "SMART".into())
         }
 
         async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
@@ -1366,7 +1366,7 @@ mod tests {
                 .analyze_order(
                     account,
                     &OrderValue::new(
-                        sample_contract().id(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10_000_000, 0),
@@ -1498,7 +1498,7 @@ mod tests {
                 .analyze_order(
                     account,
                     &OrderValue::new(
-                        sample_contract().id(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         r#type,
                         quantity,

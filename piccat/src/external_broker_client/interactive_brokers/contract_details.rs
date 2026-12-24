@@ -5,7 +5,7 @@ use ibapi::{
     Client, Error,
     contracts::{ContractDetails as IbContractDetails, MarketRule},
 };
-use piccat_core::{Cache, Contract, ContractDetails, PriceIncrement, SecurityType};
+use piccat_core::{Cache, ContractDetails, ContractValue, PriceIncrement, SecurityType};
 use rust_decimal::Decimal;
 use tokio::time::timeout;
 use tracing::warn;
@@ -21,7 +21,7 @@ const ETF_STOCK_TYPE: &str = "ETF";
 pub(super) async fn contract_details(
     client: &Client,
     cache: &(dyn Cache + Send + Sync),
-    contract: &Contract,
+    contract: &ContractValue,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
     cache_details(cache, &contract_details_key(contract), || {
         fetch_details(client, contract)
@@ -55,7 +55,7 @@ async fn cache_details(
 
 async fn fetch_details(
     client: &Client,
-    contract: &Contract,
+    contract: &ContractValue,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
     let Some(details) = select_details(
         contract,
@@ -75,7 +75,7 @@ async fn fetch_details(
 }
 
 fn select_details(
-    contract: &Contract,
+    contract: &ContractValue,
     result: Result<Vec<IbContractDetails>, Error>,
 ) -> Result<Option<IbContractDetails>, ExternalBrokerClientError> {
     Ok(
@@ -141,7 +141,7 @@ fn key(parts: &[&str]) -> String {
     [KEY_NAMESPACE, parts].concat().join(":")
 }
 
-fn contract_details_key(contract: &Contract) -> String {
+fn contract_details_key(contract: &ContractValue) -> String {
     key(&[
         CONTRACT_DETAILS_KEY_KIND,
         contract.symbol(),
@@ -154,18 +154,13 @@ mod tests {
     use super::*;
     use core::future::pending;
     use ibapi::{contracts::PriceIncrement as IbPriceIncrement, notices::Notice};
-    use piccat_core::{ContractId, Currency, MemoryCache, StubCache};
+    use piccat_core::{Currency, MemoryCache, StubCache};
     use tokio::time::sleep;
 
     const KEY: &str = "key";
 
-    fn sample_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "7203".into(),
-            Currency::Jpy,
-            "TSEJ".into(),
-        )
+    fn sample_contract() -> ContractValue {
+        ContractValue::new("7203".into(), Currency::Jpy, "TSEJ".into())
     }
 
     fn sample_details() -> ContractDetails {

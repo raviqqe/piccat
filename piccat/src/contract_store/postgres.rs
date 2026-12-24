@@ -3,7 +3,8 @@
 use super::ContractStore;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use piccat_core::{Contract, ContractId, ContractValue, store::StoreError};
+use piccat_core::{ContractId, ContractValue, store::StoreError};
+use tokio_postgres::Row;
 
 /// A contract store by PostgreSQL.
 pub struct PostgresContractStore {
@@ -19,7 +20,7 @@ impl PostgresContractStore {
 
 #[async_trait]
 impl ContractStore for PostgresContractStore {
-    async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError> {
+    async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError> {
         let client = self.pool.get().await?;
         let row = client
             .query_one(
@@ -38,21 +39,16 @@ impl ContractStore for PostgresContractStore {
             )
             .await?;
 
-        Ok(Contract::new(
-            ContractId::new(row.try_get::<_, i32>("id")? as u32),
-            value.symbol().into(),
-            value.currency(),
-            value.exchange().into(),
-        ))
+        id_from_row(&row)
     }
 
-    async fn get(&self, id: ContractId) -> Result<Contract, StoreError> {
+    async fn get(&self, id: ContractId) -> Result<ContractValue, StoreError> {
         let client = self.pool.get().await?;
         let row = client
             .query_opt(
                 &client
                     .prepare_cached(
-                        "select id, symbol, currency::text, exchange from contracts where id = $1",
+                        "select symbol, currency::text, exchange from contracts where id = $1",
                     )
                     .await?,
                 &[&(id.value() as i32)],
@@ -60,15 +56,13 @@ impl ContractStore for PostgresContractStore {
             .await?
             .ok_or_else(|| StoreError::new(format!("contract {id} not found")))?;
 
-        Ok(Contract::new(
-            ContractId::new(row.try_get::<_, i32>("id")? as u32),
-            row.try_get::<_, String>("symbol")?,
-            row.try_get::<_, String>("currency")?.parse()?,
-            row.try_get::<_, String>("exchange")?,
-        ))
+        value_from_row(&row)
     }
 
-    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError> {
+    async fn list(
+        &self,
+        ids: &[ContractId],
+    ) -> Result<Vec<(ContractId, ContractValue)>, StoreError> {
         let client = self.pool.get().await?;
 
         Ok(client
@@ -83,25 +77,18 @@ impl ContractStore for PostgresContractStore {
             )
             .await?
             .iter()
-            .map(|row| {
-                Ok(Contract::new(
-                    ContractId::new(row.try_get::<_, i32>("id")? as u32),
-                    row.try_get::<_, String>("symbol")?,
-                    row.try_get::<_, String>("currency")?.parse()?,
-                    row.try_get::<_, String>("exchange")?,
-                ))
-            })
+            .map(|row| Ok((id_from_row(row)?, value_from_row(row)?)))
             .collect::<Result<_, StoreError>>()?)
     }
 
-    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError> {
+    async fn find(&self, value: &ContractValue) -> Result<Option<ContractId>, StoreError> {
         let client = self.pool.get().await?;
 
         client
             .query_opt(
                 &client
                     .prepare_cached(
-                        "select id, symbol, currency::text, exchange from contracts \
+                        "select id from contracts \
                          where symbol = $1 and currency = $2::text::currency and exchange = $3",
                     )
                     .await?,
@@ -112,16 +99,21 @@ impl ContractStore for PostgresContractStore {
                 ],
             )
             .await?
-            .map(|row| {
-                Ok(Contract::new(
-                    ContractId::new(row.try_get::<_, i32>("id")? as u32),
-                    row.try_get::<_, String>("symbol")?,
-                    row.try_get::<_, String>("currency")?.parse()?,
-                    row.try_get::<_, String>("exchange")?,
-                ))
-            })
+            .map(|row| id_from_row(&row))
             .transpose()
     }
+}
+
+fn id_from_row(row: &Row) -> Result<ContractId, StoreError> {
+    Ok(ContractId::new(row.try_get::<_, i32>("id")? as u32))
+}
+
+fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
+    Ok(ContractValue::new(
+        row.try_get("symbol")?,
+        row.try_get::<_, String>("currency")?.parse()?,
+        row.try_get("exchange")?,
+    ))
 }
 
 #[cfg(all(test, feature = "postgres-test"))]

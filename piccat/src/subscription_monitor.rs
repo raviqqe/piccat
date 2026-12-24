@@ -86,7 +86,6 @@ mod tests {
             ))
             .await
             .unwrap()
-            .id()
     }
 
     async fn report(

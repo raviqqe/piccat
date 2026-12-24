@@ -18,8 +18,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -46,8 +45,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -75,8 +73,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -112,8 +109,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -142,8 +138,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
             let second = contract_store
                 .create(&ContractValue::new(
                     "MSFT".into(),
@@ -151,8 +146,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(first, &[Tick::new(TickType::Volume, 500u64, time(1))])
@@ -179,8 +173,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             assert!(store.latest(contract_id, time(0)).await.unwrap().is_empty());
         }
@@ -195,8 +188,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -225,8 +217,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -261,8 +252,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -294,8 +284,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
             let second = contract_store
                 .create(&ContractValue::new(
                     "MSFT".into(),
@@ -303,8 +292,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(first, &[Tick::new(TickType::Volume, 500u64, time(1))])
@@ -334,8 +322,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -368,8 +355,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(contract_id, &[Tick::new(TickType::Volume, 500u64, time(1))])
@@ -395,8 +381,7 @@ macro_rules! size_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             assert!(
                 store

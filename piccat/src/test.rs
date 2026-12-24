@@ -15,8 +15,8 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, ContractDetails, ContractId, ContractValue, Currency, OrderSide, OrderType,
-    OrderValue, PriceIncrement, SecurityType, TimeInForce, TradingDay, TradingSession,
+    ClockTimer, Contract, ContractDetails, ContractId, ContractValue, Currency, OrderSide,
+    OrderType, OrderValue, PriceIncrement, SecurityType, TimeInForce, TradingDay, TradingSession,
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
@@ -33,6 +33,15 @@ pub fn sample_time() -> Timestamp {
 
 pub fn sample_contract_id() -> proto::ContractId {
     proto::ContractId { value: 1 }
+}
+
+pub fn sample_contract() -> Contract {
+    Contract::new(
+        ContractId::new(1),
+        SAMPLE_SYMBOL.into(),
+        Currency::Usd,
+        SAMPLE_EXCHANGE.into(),
+    )
 }
 
 pub fn sample_contract_details() -> ContractDetails {

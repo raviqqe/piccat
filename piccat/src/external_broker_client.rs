@@ -19,8 +19,8 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    Contract, ContractDetails, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle,
-    Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    ContractDetails, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order,
+    OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -57,13 +57,13 @@ pub trait ExternalBrokerClient {
     /// Returns contract details.
     async fn contract_details(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<Option<ContractDetails>, ExternalBrokerClientError>;
 
     /// Returns trading days.
     async fn trading_days(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<Vec<TradingDay>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
@@ -89,7 +89,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to market data.
     async fn subscribe_market_data(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -98,7 +98,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to market depth updates.
     async fn subscribe_market_depth(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
         levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError>;
 
@@ -108,7 +108,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to news for a contract.
     async fn subscribe_contract_news(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError>;
 
     /// Submits an order.
@@ -116,7 +116,7 @@ pub trait ExternalBrokerClient {
         &self,
         account: Uuid,
         order: &Order,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
 
     /// Returns order results.
@@ -135,6 +135,6 @@ pub trait ExternalBrokerClient {
         &self,
         account: Uuid,
         order: &OrderValue,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError>;
 }
