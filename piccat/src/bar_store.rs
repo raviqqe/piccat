@@ -19,8 +19,8 @@ use piccat_core::{Bar, ContractId, store::StoreError};
 /// A bar store.
 #[async_trait]
 pub trait BarStore {
-    /// Creates a bar.
-    async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError>;
+    /// Creates bars atomically.
+    async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError>;
 
     /// Returns the latest bar.
     async fn latest(

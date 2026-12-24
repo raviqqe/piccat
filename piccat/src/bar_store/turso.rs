@@ -11,7 +11,10 @@ use piccat_core::{
         turso::{format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
-use turso::{Database, Row, Value};
+use turso::{
+    Database, Row, Value,
+    transaction::{Transaction, TransactionBehavior},
+};
 
 /// A bar store by Turso.
 pub struct TursoBarStore {
@@ -27,28 +30,34 @@ impl TursoBarStore {
 
 #[async_trait]
 impl BarStore for TursoBarStore {
-    async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError> {
-        self.database
-            .connect()?
-            .execute(
-                "insert into bars \
-                 (contract_id, interval, opened_at, open, high, low, close, volume, \
-                  trade_count, vwap) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                (
-                    i64::from(contract_id.value()),
-                    format_interval(bar.interval())?,
-                    format_timestamp(bar.opened_at()),
-                    bar.open().to_string(),
-                    bar.high().to_string(),
-                    bar.low().to_string(),
-                    bar.close().to_string(),
-                    i64::try_from(bar.volume())?,
-                    i64::from(bar.trade_count()),
-                    bar.vwap().to_string(),
-                ),
-            )
-            .await?;
+    async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError> {
+        let mut connection = self.database.connect()?;
+        let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
+
+        for bar in bars {
+            transaction
+                .execute(
+                    "insert into bars \
+                     (contract_id, interval, opened_at, open, high, low, close, volume, \
+                      trade_count, vwap) \
+                     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    (
+                        i64::from(contract_id.value()),
+                        format_interval(bar.interval())?,
+                        format_timestamp(bar.opened_at()),
+                        bar.open().to_string(),
+                        bar.high().to_string(),
+                        bar.low().to_string(),
+                        bar.close().to_string(),
+                        i64::try_from(bar.volume())?,
+                        i64::from(bar.trade_count()),
+                        bar.vwap().to_string(),
+                    ),
+                )
+                .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }

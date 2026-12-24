@@ -41,7 +41,10 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 150)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 150)])
+                .await
+                .unwrap();
 
             let latest = store
                 .latest(contract_id, Duration::from_hours(24), None)
@@ -71,9 +74,18 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
-            store.create(contract_id, &bar(time(3), 300)).await.unwrap();
-            store.create(contract_id, &bar(time(2), 200)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
+            store
+                .create(contract_id, &[bar(time(3), 300)])
+                .await
+                .unwrap();
+            store
+                .create(contract_id, &[bar(time(2), 200)])
+                .await
+                .unwrap();
 
             assert_eq!(
                 store
@@ -92,7 +104,7 @@ macro_rules! bar_store_tests {
             let first = create_contract(&contract_store, "AAPL").await;
             let second = create_contract(&contract_store, "MSFT").await;
 
-            store.create(first, &bar(time(1), 150)).await.unwrap();
+            store.create(first, &[bar(time(1), 150)]).await.unwrap();
 
             assert!(
                 store
@@ -108,7 +120,10 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 150)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 150)])
+                .await
+                .unwrap();
 
             assert!(
                 store
@@ -124,7 +139,10 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
 
             assert!(
                 store
@@ -140,9 +158,18 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(2), 200)).await.unwrap();
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
-            store.create(contract_id, &bar(time(3), 300)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(2), 200)])
+                .await
+                .unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
+            store
+                .create(contract_id, &[bar(time(3), 300)])
+                .await
+                .unwrap();
 
             let history = store
                 .history(contract_id, Duration::from_hours(24), time(0))
@@ -160,8 +187,14 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
-            store.create(contract_id, &bar(time(3), 300)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
+            store
+                .create(contract_id, &[bar(time(3), 300)])
+                .await
+                .unwrap();
 
             let history = store
                 .history(contract_id, Duration::from_hours(24), time(2))
@@ -178,8 +211,8 @@ macro_rules! bar_store_tests {
             let first = create_contract(&contract_store, "AAPL").await;
             let second = create_contract(&contract_store, "MSFT").await;
 
-            store.create(first, &bar(time(1), 100)).await.unwrap();
-            store.create(second, &bar(time(1), 200)).await.unwrap();
+            store.create(first, &[bar(time(1), 100)]).await.unwrap();
+            store.create(second, &[bar(time(1), 200)]).await.unwrap();
 
             let history = store
                 .history(first, Duration::from_hours(24), time(0))
@@ -195,11 +228,14 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
             store
                 .create(
                     contract_id,
-                    &Bar::new(
+                    &[Bar::new(
                         Duration::from_hours(1),
                         time(1),
                         Decimal::new(100, 0),
@@ -209,7 +245,7 @@ macro_rules! bar_store_tests {
                         500,
                         5,
                         Decimal::new(102, 0),
-                    ),
+                    )],
                 )
                 .await
                 .unwrap();
@@ -247,9 +283,42 @@ macro_rules! bar_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store, "AAPL").await;
 
-            store.create(contract_id, &bar(time(1), 100)).await.unwrap();
+            store
+                .create(contract_id, &[bar(time(1), 100)])
+                .await
+                .unwrap();
 
-            assert!(store.create(contract_id, &bar(time(1), 200)).await.is_err());
+            assert!(
+                store
+                    .create(contract_id, &[bar(time(1), 200)])
+                    .await
+                    .is_err()
+            );
+        }
+
+        #[tokio::test]
+        async fn create_no_bars_on_failure() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = create_contract(&contract_store, "AAPL").await;
+
+            store
+                .create(contract_id, &[bar(time(2), 200)])
+                .await
+                .unwrap();
+
+            assert!(
+                store
+                    .create(contract_id, &[bar(time(1), 100), bar(time(2), 200)])
+                    .await
+                    .is_err(),
+            );
+            assert_eq!(
+                store
+                    .history(contract_id, Duration::from_hours(24), time(0))
+                    .await
+                    .unwrap(),
+                [bar(time(2), 200)],
+            );
         }
 
         #[tokio::test]
@@ -268,7 +337,7 @@ macro_rules! bar_store_tests {
                 4_321,
                 Decimal::new(12_345_678_901, 8),
             );
-            store.create(contract_id, &original).await.unwrap();
+            store.create(contract_id, &[original]).await.unwrap();
 
             let restored = store
                 .latest(contract_id, Duration::from_mins(5), None)
@@ -306,7 +375,7 @@ macro_rules! bar_store_tests {
                     10,
                     Decimal::new(102, 0),
                 );
-                store.create(contract_id, &original).await.unwrap();
+                store.create(contract_id, &[original]).await.unwrap();
 
                 assert_eq!(
                     store.latest(contract_id, interval, None).await.unwrap(),

@@ -8,6 +8,7 @@ use crate::{
     run_turso_migrations,
 };
 use alloc::sync::Arc;
+use core::future::pending;
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
@@ -15,8 +16,8 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce,
-    TradingDay, TradingSession, TransientJobProcessor,
+    ClockTimer, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue, Tick,
+    TickSet, TickType, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -28,6 +29,17 @@ pub const PAPER_ACCOUNT: Uuid = Uuid::from_u128(2);
 
 pub fn sample_time() -> Timestamp {
     "2025-01-15T16:00:00Z".parse().unwrap()
+}
+
+pub fn next_minute() -> Timestamp {
+    Timestamp::from_second((Timestamp::now().as_second() / 60 + 1) * 60).unwrap()
+}
+
+pub fn trade(price: i64, time: Timestamp) -> TickSet {
+    TickSet::new(
+        vec![Tick::new(TickType::Last, Decimal::new(price, 0), time)],
+        vec![Tick::new(TickType::Last, 1, time)],
+    )
 }
 
 pub fn sample_contract_id() -> proto::ContractId {
@@ -211,6 +223,7 @@ pub async fn create_service(
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
+            pending(),
         ),
         client,
     )

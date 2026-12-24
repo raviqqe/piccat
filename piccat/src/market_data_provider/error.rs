@@ -3,6 +3,7 @@
 use crate::{
     bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
 };
+use core::time::Duration;
 use piccat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
@@ -31,6 +32,9 @@ pub enum MarketDataError {
     /// A subscription limit reached.
     #[error("market data subscription limit of {0} reached")]
     SubscriptionLimitReached(usize),
+    /// An unsupported bar interval.
+    #[error("unsupported bar interval: {0:?}")]
+    UnsupportedInterval(Duration),
 }
 
 impl From<JoinError> for MarketDataError {
@@ -99,6 +103,14 @@ mod tests {
         assert_eq!(
             MarketDataError::SubscriptionLimitReached(40).to_string(),
             "market data subscription limit of 40 reached",
+        );
+    }
+
+    #[test]
+    fn display_unsupported_interval() {
+        assert_eq!(
+            MarketDataError::UnsupportedInterval(Duration::from_mins(2)).to_string(),
+            "unsupported bar interval: 120s",
         );
     }
 }

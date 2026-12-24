@@ -10,7 +10,12 @@ use super::{
     proto,
 };
 use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
-use futures::stream::BoxStream;
+use core::future::{Future, ready};
+use futures::{
+    FutureExt, StreamExt,
+    future::{BoxFuture, Shared},
+    stream::{self, BoxStream},
+};
 use piccat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
@@ -21,21 +26,24 @@ pub struct BrokerService {
     contract_news_provider: ContractNewsProvider,
     market_data_provider: MarketDataProvider,
     market_depth_provider: MarketDepthProvider,
+    shutdown: Shared<BoxFuture<'static, ()>>,
 }
 
 impl BrokerService {
     /// Creates a broker service.
-    pub const fn new(
+    pub fn new(
         broker: Broker,
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
+        shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Self {
         Self {
             broker,
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
+            shutdown: shutdown.boxed().shared(),
         }
     }
 }
@@ -496,9 +504,40 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 
     async fn stream_bars(
         &self,
-        _request: Request<proto::StreamBarsRequest>,
+        request: Request<proto::StreamBarsRequest>,
     ) -> Result<Response<Self::StreamBarsStream>, Status> {
-        Err(Status::unimplemented("bar stream not implemented"))
+        let request = request.into_inner();
+
+        Ok(Response::new(
+            self.market_data_provider
+                .stream_bars(
+                    request
+                        .contract_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
+                        .into(),
+                    request
+                        .interval
+                        .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
+                        .try_into()
+                        .map_err(DecodeError::from)?,
+                    decode_timestamp(
+                        request
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
+                )
+                .await?
+                .map(|bar| {
+                    Ok(proto::StreamBarsResponse {
+                        bar: Some(bar?.try_into()?),
+                    })
+                })
+                .take_until(self.shutdown.clone())
+                .chain(stream::once(ready(Err(Status::unavailable(
+                    "server shutting down",
+                )))))
+                .boxed(),
+        ))
     }
 
     async fn get_market_depth(
@@ -653,6 +692,7 @@ mod tests {
         test::*,
         trade_store::TradeStore,
     };
+    use core::future::pending;
     use jiff::Timestamp;
     use piccat_core::{
         ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
@@ -1427,6 +1467,191 @@ mod tests {
         }
     }
 
+    mod bar_stream {
+        use super::*;
+        use core::time::Duration;
+        use futures::channel::{mpsc::unbounded, oneshot};
+
+        fn request() -> proto::StreamBarsRequest {
+            proto::StreamBarsRequest {
+                contract_id: Some(sample_contract_id()),
+                interval: Some(Duration::from_mins(1).try_into().unwrap()),
+                since: Some(encode_timestamp(sample_time())),
+            }
+        }
+
+        async fn reject(request: proto::StreamBarsRequest) -> tonic::Code {
+            create_default_service()
+                .await
+                .stream_bars(Request::new(request))
+                .await
+                .err()
+                .unwrap()
+                .code()
+        }
+
+        #[tokio::test]
+        async fn yield_bar() {
+            let (sender, receiver) = unbounded();
+            let time = next_minute();
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_tick_stream(receiver)
+                    .into(),
+            )
+            .await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            for time in [time, time + Duration::from_mins(1)] {
+                sender.unbounded_send(Ok(trade(100, time))).unwrap();
+            }
+
+            assert_eq!(
+                service
+                    .stream_bars(Request::new(request()))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .next()
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .bar
+                    .unwrap()
+                    .opened_at,
+                Some(encode_timestamp(time)),
+            );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_shutdown() {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .into(),
+                )
+                .await;
+            let (sender, receiver) = oneshot::channel::<()>();
+            let service = BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                receiver.map(|_| ()),
+            );
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+
+            let mut stream = service
+                .stream_bars(Request::new(request()))
+                .await
+                .unwrap()
+                .into_inner();
+
+            assert!(futures::poll!(stream.next()).is_pending());
+            sender.send(()).unwrap();
+            assert_eq!(
+                stream.next().await.unwrap().unwrap_err().code(),
+                tonic::Code::Unavailable,
+            );
+            assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn fail_before_subscription() {
+            assert_eq!(reject(request()).await, tonic::Code::NotFound);
+        }
+
+        #[tokio::test]
+        async fn reject_missing_contract_id() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    contract_id: None,
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_interval() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    interval: None,
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_negative_interval() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    interval: Some(prost_types::Duration {
+                        seconds: -60,
+                        nanos: 0,
+                    }),
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unsupported_interval() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    interval: Some(Duration::from_mins(2).try_into().unwrap()),
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_since() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    since: None,
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_invalid_since() {
+            assert_eq!(
+                reject(proto::StreamBarsRequest {
+                    since: Some(prost_types::Timestamp {
+                        seconds: 1,
+                        nanos: -1,
+                    }),
+                    ..request()
+                })
+                .await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
     mod news {
         use super::*;
 
@@ -1913,6 +2138,7 @@ mod tests {
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
+                pending(),
             );
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
