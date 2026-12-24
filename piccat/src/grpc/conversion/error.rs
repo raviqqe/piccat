@@ -11,6 +11,9 @@ pub enum DecodeError {
     /// A missing field.
     #[error("missing field: {0}")]
     MissingField(&'static str),
+    /// An invalid date.
+    #[error("invalid date: {0}")]
+    InvalidDate(String),
     /// An invalid decimal.
     #[error("invalid decimal: {0}")]
     InvalidDecimal(String),
@@ -105,6 +108,14 @@ mod tests {
             assert_eq!(
                 DecodeError::MissingField("symbol").to_string(),
                 "missing field: symbol",
+            );
+        }
+
+        #[test]
+        fn display_invalid_date() {
+            assert_eq!(
+                DecodeError::InvalidDate("bad".into()).to_string(),
+                "invalid date: bad",
             );
         }
 

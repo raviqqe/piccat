@@ -8,7 +8,7 @@ use crate::{
     run_turso_migrations,
 };
 use alloc::sync::Arc;
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
@@ -16,7 +16,8 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, ContractDetails, ContractId, ContractValue, Currency, OrderSide, OrderType,
-    OrderValue, PriceIncrement, SecurityType, TimeInForce, TransientJobProcessor,
+    OrderValue, PriceIncrement, SecurityType, TimeInForce, TradingDay, TradingSession,
+    TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -52,6 +53,20 @@ pub fn sample_order_value() -> OrderValue {
         OrderType::Market,
         Decimal::new(10, 0),
         TimeInForce::Day,
+    )
+}
+
+pub fn sample_trading_day() -> TradingDay {
+    TradingDay::new(
+        date(2025, 1, 15),
+        vec![TradingSession::new(
+            "2025-01-15T09:00:00Z".parse().unwrap(),
+            "2025-01-16T01:00:00Z".parse().unwrap(),
+        )],
+        vec![TradingSession::new(
+            "2025-01-15T14:30:00Z".parse().unwrap(),
+            "2025-01-15T21:00:00Z".parse().unwrap(),
+        )],
     )
 }
 

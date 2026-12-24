@@ -30,6 +30,7 @@ mod tick;
 mod tick_set;
 mod tick_type;
 mod timer;
+mod trading_day;
 
 pub use self::{
     bar::Bar,
@@ -61,6 +62,7 @@ pub use self::{
     tick_set::TickSet,
     tick_type::{TickType, TickTypeError},
     timer::{ClockTimer, Timer},
+    trading_day::{TradingDay, TradingSession},
 };
 
 #[cfg(any(test, feature = "test"))]

@@ -9,10 +9,10 @@ import "piccat/v1/response.proto";
 service BrokerService {
   // Contracts
 
-  // TODO Return trading sessions with regular trading hours, early closes, and holidays.
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
   rpc FindContracts(FindContractsRequest) returns (FindContractsResponse);
+  rpc ListTradingDays(ListTradingDaysRequest) returns (ListTradingDaysResponse);
 
   // Market data
 

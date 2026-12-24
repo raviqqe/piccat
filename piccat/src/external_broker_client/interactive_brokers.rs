@@ -7,6 +7,7 @@ mod market_depth;
 mod news;
 mod notice;
 mod order_result;
+mod trading_day;
 
 use self::{
     account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
@@ -16,6 +17,7 @@ use self::{
     news::{broad_tape_news_stream, contract_news_stream},
     notice::process_notice,
     order_result::convert_order_updates,
+    trading_day::convert_trading_days,
 };
 use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
@@ -47,7 +49,7 @@ use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Cache, ContractDetails, ContractValue, Currency, CurrencyError, Money,
     OrderAnalysis, OrderSide, OrderType, OrderValue, PermanentJobProcessor, Position, Tick,
-    TickSet, TimeInForce,
+    TickSet, TimeInForce, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -408,6 +410,31 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             contract,
         )
         .await
+    }
+
+    async fn trading_days(
+        &self,
+        contract: &piccat_core::Contract,
+    ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
+        debug!(
+            symbol = contract.symbol(),
+            currency = %contract.currency(),
+            exchange = contract.exchange(),
+            "fetching trading days",
+        );
+
+        convert_trading_days(
+            &self
+                .connection(self.primary_account)?
+                .client
+                .contract_details(&Contract {
+                    // Trading hours differ between exchanges.
+                    exchange: contract.exchange().into(),
+                    ..build_contract(contract)
+                })
+                .fetch()
+                .await?,
+        )
     }
 
     async fn cash(
@@ -1443,6 +1470,20 @@ mod tests {
                     .await
                     .unwrap(),
                 None,
+            );
+        }
+
+        #[tokio::test]
+        async fn fetch_trading_days() {
+            let (client, _) = create_client(110).await;
+            let days = client.trading_days(&sample_contract()).await.unwrap();
+
+            assert!(!days.is_empty());
+            assert!(days.is_sorted_by_key(TradingDay::date));
+            assert!(
+                days.iter()
+                    .flat_map(|day| day.sessions().iter().chain(day.regular_sessions()))
+                    .all(|session| session.start() < session.end())
             );
         }
 

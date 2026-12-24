@@ -1,6 +1,6 @@
 use super::{DecodeError, EncodeError};
 use crate::grpc::proto;
-use jiff::{Timestamp, tz::Offset};
+use jiff::{Timestamp, civil::Date, tz::Offset};
 use piccat_core::{ContractId, Currency, Money, TickType};
 use prost_types::Timestamp as ProtoTimestamp;
 use rust_decimal::Decimal;
@@ -70,6 +70,29 @@ impl TryFrom<proto::Uuid> for Uuid {
 
     fn try_from(message: proto::Uuid) -> Result<Self, Self::Error> {
         Ok(Self::from_slice(&message.value)?)
+    }
+}
+
+impl From<Date> for proto::Date {
+    fn from(date: Date) -> Self {
+        Self {
+            year: date.year().into(),
+            month: date.month().into(),
+            day: date.day().into(),
+        }
+    }
+}
+
+impl TryFrom<proto::Date> for Date {
+    type Error = DecodeError;
+
+    fn try_from(message: proto::Date) -> Result<Self, Self::Error> {
+        Self::new(
+            message.year.try_into()?,
+            message.month.try_into()?,
+            message.day.try_into()?,
+        )
+        .map_err(|_| DecodeError::InvalidDate(format!("{message:?}")))
     }
 }
 
@@ -443,6 +466,142 @@ mod tests {
                 })
                 .unwrap_err(),
                 DecodeError::InvalidUuid(_),
+            ));
+        }
+    }
+
+    mod date {
+        use super::*;
+        use jiff::civil::date;
+
+        #[test]
+        fn round_trip() {
+            assert_eq!(
+                Date::try_from(proto::Date::from(date(2026, 12, 23))).unwrap(),
+                date(2026, 12, 23),
+            );
+        }
+
+        #[test]
+        fn round_trip_minimum() {
+            assert_eq!(
+                Date::try_from(proto::Date::from(Date::MIN)).unwrap(),
+                Date::MIN,
+            );
+        }
+
+        #[test]
+        fn round_trip_maximum() {
+            assert_eq!(
+                Date::try_from(proto::Date::from(Date::MAX)).unwrap(),
+                Date::MAX,
+            );
+        }
+
+        #[test]
+        fn encode() {
+            assert_eq!(
+                proto::Date::from(date(2026, 12, 23)),
+                proto::Date {
+                    year: 2026,
+                    month: 12,
+                    day: 23,
+                },
+            );
+        }
+
+        #[test]
+        fn reject_overflowing_year() {
+            assert!(matches!(
+                Date::try_from(proto::Date {
+                    year: i32::MAX,
+                    month: 12,
+                    day: 23,
+                })
+                .unwrap_err(),
+                DecodeError::Overflow(_),
+            ));
+        }
+
+        #[test]
+        fn reject_overflowing_month() {
+            assert!(matches!(
+                Date::try_from(proto::Date {
+                    year: 2026,
+                    month: i32::MAX,
+                    day: 23,
+                })
+                .unwrap_err(),
+                DecodeError::Overflow(_),
+            ));
+        }
+
+        #[test]
+        fn reject_overflowing_day() {
+            assert!(matches!(
+                Date::try_from(proto::Date {
+                    year: 2026,
+                    month: 12,
+                    day: i32::MAX,
+                })
+                .unwrap_err(),
+                DecodeError::Overflow(_),
+            ));
+        }
+
+        #[test]
+        fn reject_out_of_range_year() {
+            assert_eq!(
+                Date::try_from(proto::Date {
+                    year: 10_000,
+                    month: 12,
+                    day: 23,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidDate("Date { year: 10000, month: 12, day: 23 }".into()),
+            );
+        }
+
+        #[test]
+        fn reject_out_of_range_month() {
+            for month in [-1, 0, 13] {
+                assert!(matches!(
+                    Date::try_from(proto::Date {
+                        year: 2026,
+                        month,
+                        day: 23,
+                    })
+                    .unwrap_err(),
+                    DecodeError::InvalidDate(_),
+                ));
+            }
+        }
+
+        #[test]
+        fn reject_out_of_range_day() {
+            for day in [-1, 0, 32] {
+                assert!(matches!(
+                    Date::try_from(proto::Date {
+                        year: 2026,
+                        month: 12,
+                        day,
+                    })
+                    .unwrap_err(),
+                    DecodeError::InvalidDate(_),
+                ));
+            }
+        }
+
+        #[test]
+        fn reject_nonexistent_date() {
+            assert!(matches!(
+                Date::try_from(proto::Date {
+                    year: 2026,
+                    month: 2,
+                    day: 29,
+                })
+                .unwrap_err(),
+                DecodeError::InvalidDate(_),
             ));
         }
     }

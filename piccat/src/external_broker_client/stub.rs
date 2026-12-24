@@ -19,6 +19,7 @@ use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Contract, ContractDetails, ContractValue, Currency, MarketDepthEvent,
     MarketDepthUpdate, Money, NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet,
+    TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -30,6 +31,7 @@ pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
     contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
+    trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
     buying_power: Option<Money>,
@@ -69,6 +71,7 @@ impl StubExternalBrokerClient {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
             contract_details: Default::default(),
+            trading_days: vec![],
             cash,
             settled_cash: None,
             buying_power: None,
@@ -124,6 +127,12 @@ impl StubExternalBrokerClient {
 
     pub fn contract_details_query_count(&self) -> usize {
         self.contract_details_query_count.load(Ordering::Relaxed)
+    }
+
+    /// Sets trading days.
+    pub fn with_trading_days(mut self, days: Vec<TradingDay>) -> Self {
+        self.trading_days = days;
+        self
     }
 
     /// Sets settled cash.
@@ -388,6 +397,13 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             .get(contract.symbol())
             .cloned()
             .transpose()
+    }
+
+    async fn trading_days(
+        &self,
+        _contract: &Contract,
+    ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
+        Ok(self.trading_days.clone())
     }
 
     async fn cash(

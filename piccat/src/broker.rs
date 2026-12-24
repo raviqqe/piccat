@@ -14,7 +14,7 @@ use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
-    OrderFulfillment, OrderValue, Portfolio,
+    OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
 use tokio::try_join;
 use tracing::{info, warn};
@@ -183,6 +183,17 @@ impl Broker {
         .buffered(MAX_CONCURRENT_QUERIES)
         .collect()
         .await
+    }
+
+    /// Returns trading days.
+    pub async fn trading_days(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<Vec<TradingDay>, BrokerError> {
+        Ok(self
+            .client
+            .trading_days(&self.contract_store.get(contract_id).await?)
+            .await?)
     }
 
     /// Returns news articles.
@@ -375,7 +386,7 @@ mod tests {
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_contract_details},
+        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_contract_details, sample_trading_day},
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
@@ -1528,6 +1539,32 @@ mod tests {
             assert_eq!(contracts.len(), 1);
             assert_eq!(contracts[0].symbol(), "MSFT");
             assert_eq!(contracts[0].details(), Some(&sample_contract_details()));
+        }
+    }
+
+    mod trading_days {
+        use super::*;
+
+        #[tokio::test]
+        async fn delegate() {
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_trading_days(vec![sample_trading_day()])
+                    .into(),
+            )
+            .await;
+
+            assert_eq!(
+                broker.trading_days(sample_contract().id()).await.unwrap(),
+                [sample_trading_day()],
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_for_unknown_id() {
+            let (broker, ..) = create_broker().await;
+
+            assert!(broker.trading_days(ContractId::new(999)).await.is_err());
         }
     }
 }

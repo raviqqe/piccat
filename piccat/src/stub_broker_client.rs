@@ -10,7 +10,7 @@ use core::time::Duration;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
 };
 use tokio::sync::Mutex;
 use tonic::Status;
@@ -226,6 +226,10 @@ impl BrokerClient for StubBrokerClient {
             })
             .cloned()
             .collect())
+    }
+
+    async fn trading_days(&self, _contract_id: ContractId) -> Result<Vec<TradingDay>, ClientError> {
+        Err(not_configured("trading days"))
     }
 
     async fn is_market_data_subscribed(
