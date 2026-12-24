@@ -37,7 +37,7 @@ duration-string = "0.5.3"
 futures = "0.3.32"
 http = "1.4.2"
 ibapi = "6.1.0"
-jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std", "tzdb-bundle-always"] }
 opentelemetry = "0.33.0"
 pdf-extract = "0.12.0"
 piccat-core = { path = "../piccat-core", version = "0.2.8" }
@@ -50,6 +50,7 @@ scc = "3.7.2"
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 serde_json = "1.0.150"
 thiserror = "2.0.21"
+time = "0.3.55"
 tokio = {
   version = "1.52.3",
   features = [

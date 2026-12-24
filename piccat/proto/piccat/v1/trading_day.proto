@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package piccat.v1;
+
+import "google/protobuf/timestamp.proto";
+import "piccat/v1/common.proto";
+
+message TradingSession {
+  google.protobuf.Timestamp start = 1;
+  google.protobuf.Timestamp end = 2;
+}
+
+message TradingDay {
+  Date date = 1;
+  repeated TradingSession sessions = 2;
+  repeated TradingSession regular_sessions = 3;
+}
