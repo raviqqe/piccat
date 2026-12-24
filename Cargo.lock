@@ -3515,6 +3515,7 @@ dependencies = [
  "any-fn",
  "clap",
  "duration-string",
+ "futures",
  "jiff",
  "opentelemetry",
  "piccat",

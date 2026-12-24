@@ -13,6 +13,9 @@ pub enum Error {
     /// An algorithm error.
     #[error("algorithm: {0}")]
     Algorithm(#[from] AlgorithmError),
+    /// A bar stream ended.
+    #[error("bar stream ended")]
+    BarStreamEnded,
     /// A broker client error.
     #[error("broker: {0}")]
     Broker(#[from] ClientError),
