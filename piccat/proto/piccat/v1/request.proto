@@ -96,6 +96,12 @@ message ListBarsRequest {
   google.protobuf.Timestamp since = 3;
 }
 
+message StreamBarsRequest {
+  ContractId contract_id = 1;
+  google.protobuf.Duration interval = 2;
+  google.protobuf.Timestamp since = 3;
+}
+
 message GetMarketDepthRequest {
   ContractId contract_id = 1;
 }

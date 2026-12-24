@@ -10,6 +10,7 @@ use super::{
     proto,
 };
 use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
+use futures::stream::BoxStream;
 use piccat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 use uuid::Uuid;
@@ -52,6 +53,8 @@ fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
 
 #[async_trait]
 impl proto::broker_service_server::BrokerService for BrokerService {
+    type StreamBarsStream = BoxStream<'static, Result<proto::StreamBarsResponse, Status>>;
+
     async fn is_paper(
         &self,
         request: Request<proto::IsPaperRequest>,
@@ -489,6 +492,13 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 .map(TryInto::try_into)
                 .collect::<Result<_, _>>()?,
         }))
+    }
+
+    async fn stream_bars(
+        &self,
+        _request: Request<proto::StreamBarsRequest>,
+    ) -> Result<Response<Self::StreamBarsStream>, Status> {
+        Err(Status::unimplemented("bar stream not implemented"))
     }
 
     async fn get_market_depth(

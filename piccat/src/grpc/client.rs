@@ -15,6 +15,7 @@ use crate::ClientError;
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;
+use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
@@ -410,6 +411,31 @@ impl crate::BrokerClient for BrokerClient {
             .into_iter()
             .map(TryInto::try_into)
             .collect::<Result<_, _>>()?)
+    }
+
+    async fn stream_bars(
+        &self,
+        contract_id: ContractId,
+        interval: Duration,
+        since: Timestamp,
+    ) -> Result<BoxStream<'static, Result<Bar, ClientError>>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .stream_bars(proto::StreamBarsRequest {
+                contract_id: Some(contract_id.into()),
+                interval: Some(interval.try_into().map_err(EncodeError::from)?),
+                since: Some(encode_timestamp(since)),
+            })
+            .await?
+            .into_inner()
+            .map(|response| {
+                Ok(response?
+                    .bar
+                    .ok_or(DecodeError::MissingField("bar"))?
+                    .try_into()?)
+            })
+            .boxed())
     }
 
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {
