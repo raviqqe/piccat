@@ -38,7 +38,6 @@ pub fn convert_trading_days(
         .collect())
 }
 
-// A session belongs to the date on which it starts.
 fn group_sessions(
     sessions: &[IbTradingSession],
     time_zone: &TimeZone,
