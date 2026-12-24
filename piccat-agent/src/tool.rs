@@ -115,23 +115,20 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "contract_search_query",
             description: "Search contracts by symbol and currency. Returns matching contracts \
-                          including their ID, symbol, currency, exchange, and details: the \
-                          security type, the price increments, and the lot size. Each price \
-                          increment applies to prices from its lower bound up to the lower bound \
-                          of the next one. The broker rejects a limit price that is not a \
-                          multiple of the price increment that applies to it and an order \
-                          quantity that is not a multiple of the lot size if there is one. The \
-                          price increments are those of the broker's smart routing, and a single \
-                          exchange may require larger ones. The details are missing when the \
-                          broker does not report them or their query fails.",
+                          including their ID, symbol, currency, exchange, security type, price \
+                          increments, and lot size. Each price increment applies to prices from \
+                          its lower bound up to the lower bound of the next one. The broker \
+                          rejects a limit price that is not a multiple of the price increment \
+                          that applies to it and an order quantity that is not a multiple of the \
+                          lot size if there is one. The price increments are those of the \
+                          broker's smart routing, and a single exchange may require larger ones.",
             parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
             name: "contract_resolution_query",
-            description: "Resolve a contract ID to its full contract information including symbol, \
-                          currency, exchange, and the same details as contract_search_query. Use \
-                          this to recover contract information for IDs obtained from previous \
-                          tool outputs such as portfolios or orders.",
+            description: "Resolve a contract ID to the same contract information as \
+                          contract_search_query. Use this to recover contract information for IDs \
+                          obtained from previous tool outputs such as portfolios or orders.",
             parameters: Some(json_schema::<ContractResolutionInput>()),
         },
         Tool {
@@ -167,8 +164,8 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "market_data_subscription_list_query",
             description: "List the contracts currently subscribed to market data. Each entry \
-                          includes the contract ID, symbol, currency, and exchange. Use this to \
-                          review which contracts have live market data before querying \
+                          includes the same contract information as contract_search_query. Use \
+                          this to review which contracts have live market data before querying \
                           market_data_query or market_data_history_query.",
             parameters: None,
         },
@@ -202,8 +199,8 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "market_depth_subscription_list_query",
             description: "List the contracts currently subscribed to market depth. Each entry \
-                          includes the contract ID, symbol, currency, and exchange. Market depth \
-                          subscriptions are independent from market data subscriptions.",
+                          includes the same contract information as contract_search_query. Market \
+                          depth subscriptions are independent from market data subscriptions.",
             parameters: None,
         },
         Tool {
