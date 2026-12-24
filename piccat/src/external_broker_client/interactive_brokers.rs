@@ -19,7 +19,7 @@ use self::{
     order_result::convert_order_updates,
     trading_day::convert_trading_days,
 };
-use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     account_store::AccountStore,
     external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
@@ -47,9 +47,8 @@ use ibapi::{
 };
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Cache, ContractDetails, ContractValue, Currency, CurrencyError, Money,
-    OrderAnalysis, OrderSide, OrderType, OrderValue, PermanentJobProcessor, Position, Tick,
-    TickSet, TimeInForce, TradingDay,
+    BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis, OrderSide,
+    OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::json;

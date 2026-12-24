@@ -1,11 +1,11 @@
 use super::build_contract;
-use crate::external_broker_client::ExternalBrokerClientError;
+use crate::external_broker_client::{ContractDetails, ExternalBrokerClientError};
 use core::time::Duration;
 use ibapi::{
     Client, Error,
     contracts::{ContractDetails as IbContractDetails, MarketRule},
 };
-use piccat_core::{Cache, ContractDetails, ContractValue, PriceIncrement, SecurityType};
+use piccat_core::{Cache, ContractValue, PriceIncrement, SecurityType};
 use rust_decimal::Decimal;
 use tokio::time::timeout;
 use tracing::warn;
@@ -34,23 +34,23 @@ async fn cache_details(
     key: &str,
     fetch: impl AsyncFnOnce() -> Result<Option<ContractDetails>, ExternalBrokerClientError>,
 ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-    Ok(
-        if let Some(details) = cache.get(key).await?.and_then(|value| {
-            serde_json::from_str(&value)
-                .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
-                .ok()
-        }) {
-            details
-        } else {
-            let details = timeout(FETCH_TIMEOUT, fetch()).await??;
+    if let Some(details) = cache.get(key).await?.and_then(|value| {
+        serde_json::from_str(&value)
+            .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
+            .ok()
+    }) {
+        return Ok(Some(details));
+    }
 
-            cache
-                .set(key, &serde_json::to_string(&details)?, Some(TTL))
-                .await?;
+    let details = timeout(FETCH_TIMEOUT, fetch()).await??;
 
-            details
-        },
-    )
+    if let Some(details) = &details {
+        cache
+            .set(key, &serde_json::to_string(details)?, Some(TTL))
+            .await?;
+    }
+
+    Ok(details)
 }
 
 async fn fetch_details(
@@ -113,6 +113,13 @@ fn convert_details(
     details: &IbContractDetails,
     rule: &MarketRule,
 ) -> Result<ContractDetails, ExternalBrokerClientError> {
+    if rule.price_increments.is_empty() {
+        return Err(ExternalBrokerClientError::new(format!(
+            "price increments not available in market rule {}",
+            rule.market_rule_id,
+        )));
+    }
+
     Ok(ContractDetails::new(
         if details.stock_type == ETF_STOCK_TYPE {
             SecurityType::Etf
@@ -255,7 +262,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn cache_missing_details() {
+        async fn refetch_missing_details() {
             let cache = MemoryCache::new();
 
             assert_eq!(
@@ -263,22 +270,11 @@ mod tests {
                 None,
             );
             assert_eq!(
-                cache_details(&cache, KEY, async || {
-                    Err(ExternalBrokerClientError::new("fetched"))
-                })
-                .await
-                .unwrap(),
-                None,
+                cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+                    .await
+                    .unwrap(),
+                Some(sample_details()),
             );
-        }
-
-        #[tokio::test]
-        async fn cache_missing_details_with_ttl() {
-            let cache = StubCache::default();
-
-            cache_details(&cache, KEY, async || Ok(None)).await.unwrap();
-
-            assert_eq!(cache.ttl(KEY).await, Some(Some(TTL)));
         }
 
         #[tokio::test(start_paused = true)]
@@ -554,6 +550,22 @@ mod tests {
                 .unwrap()
                 .lot_size(),
                 None,
+            );
+        }
+
+        #[test]
+        fn reject_empty_price_increments() {
+            assert_eq!(
+                convert_details(
+                    &ib_details(),
+                    &MarketRule {
+                        market_rule_id: 3407,
+                        price_increments: vec![],
+                    },
+                )
+                .unwrap_err()
+                .to_string(),
+                "price increments not available in market rule 3407",
             );
         }
 

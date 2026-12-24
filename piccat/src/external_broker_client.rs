@@ -1,5 +1,6 @@
 //! An external broker client.
 
+mod contract_details;
 mod error;
 mod external_order;
 mod interactive_brokers;
@@ -10,8 +11,8 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubExternalBrokerClient;
 pub use self::{
-    error::ExternalBrokerClientError, external_order::ExternalOrder,
-    interactive_brokers::InteractiveBrokersExternalBrokerClient,
+    contract_details::ContractDetails, error::ExternalBrokerClientError,
+    external_order::ExternalOrder, interactive_brokers::InteractiveBrokersExternalBrokerClient,
     order_result_entry::OrderResultEntry,
 };
 use alloc::collections::BTreeMap;
@@ -19,8 +20,8 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    ContractDetails, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order,
-    OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
+    OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -54,7 +55,7 @@ pub trait ExternalBrokerClient {
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
-    /// Returns contract details.
+    /// Returns contract details, or `None` if the contract is not available.
     async fn contract_details(
         &self,
         contract: &ContractValue,

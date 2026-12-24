@@ -524,7 +524,7 @@ mod tests {
     use super::*;
     use crate::{
         TursoChatStore, TursoMemoryStore, report_client::StubReportClient,
-        store::turso::create_test_database,
+        store::turso::create_test_database, test::create_contract,
     };
     use piccat::StubBrokerClient;
     use piccat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
@@ -533,11 +533,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        create_contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn msft_contract() -> Contract {
-        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        create_contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -906,7 +906,6 @@ mod tests {
     mod snapshots {
         use super::*;
         use insta::assert_snapshot;
-        use piccat_core::Contract;
         use uuid::Uuid;
 
         const AAPL: ContractId = ContractId::new(1);
@@ -926,15 +925,11 @@ mod tests {
             Uuid::from_u128(value)
         }
 
-        fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
-            Contract::new(id, symbol.into(), currency, exchange.into())
-        }
-
         fn contracts() -> HashMap<ContractId, Contract> {
             [
-                contract(AAPL, "AAPL", Currency::Usd, "SMART"),
-                contract(MSFT, "MSFT", Currency::Usd, "SMART"),
-                contract(TOYOTA, "7203", Currency::Jpy, "TSEJ"),
+                create_contract(AAPL, "AAPL", Currency::Usd, "SMART"),
+                create_contract(MSFT, "MSFT", Currency::Usd, "SMART"),
+                create_contract(TOYOTA, "7203", Currency::Jpy, "TSEJ"),
             ]
             .into_iter()
             .map(|contract| (contract.id(), contract))

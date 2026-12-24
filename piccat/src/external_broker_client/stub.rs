@@ -1,11 +1,11 @@
 //! A stub broker client.
 
-use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     external_broker_client::{
         MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream,
     },
-    test::LIVE_ACCOUNT,
+    test::{LIVE_ACCOUNT, sample_contract_details},
 };
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use async_trait::async_trait;
@@ -17,8 +17,8 @@ use core::{
 use futures::{Stream, StreamExt, stream};
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, ContractDetails, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate,
-    Money, NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    BrokerKind, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money, NewsArticle,
+    Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -29,7 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
-    contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
+    contract_details: BTreeMap<String, Result<Option<ContractDetails>, ExternalBrokerClientError>>,
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
@@ -118,7 +118,7 @@ impl StubExternalBrokerClient {
     pub fn with_contract_details(
         mut self,
         symbol: &str,
-        result: Result<ContractDetails, ExternalBrokerClientError>,
+        result: Result<Option<ContractDetails>, ExternalBrokerClientError>,
     ) -> Self {
         self.contract_details.insert(symbol.into(), result);
         self
@@ -395,7 +395,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         self.contract_details
             .get(contract.symbol())
             .cloned()
-            .transpose()
+            .unwrap_or_else(|| Ok(Some(sample_contract_details())))
     }
 
     async fn trading_days(

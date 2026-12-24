@@ -15,16 +15,12 @@ message PriceIncrement {
   Decimal increment = 2;
 }
 
-message ContractDetails {
-  SecurityType security_type = 1;
-  repeated PriceIncrement price_increments = 2;
-  Decimal lot_size = 3;
-}
-
 message Contract {
   ContractId id = 1;
   string symbol = 2;
   Currency currency = 3;
   string exchange = 4;
-  ContractDetails details = 5;
+  SecurityType security_type = 5;
+  repeated PriceIncrement price_increments = 6;
+  Decimal lot_size = 7;
 }

@@ -1,15 +1,14 @@
 //! A contract.
 
-mod details;
 mod price_increment;
 mod security_type;
 mod value;
 
 pub use self::{
-    details::ContractDetails, price_increment::PriceIncrement, security_type::SecurityType,
-    value::ContractValue,
+    price_increment::PriceIncrement, security_type::SecurityType, value::ContractValue,
 };
 use crate::{ContractId, Currency};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// A contract.
@@ -20,19 +19,31 @@ pub struct Contract {
     symbol: String,
     currency: Currency,
     exchange: String,
+    security_type: SecurityType,
+    price_increments: Vec<PriceIncrement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    details: Option<ContractDetails>,
+    lot_size: Option<Decimal>,
 }
 
 impl Contract {
     /// Creates a contract.
-    pub const fn new(id: ContractId, symbol: String, currency: Currency, exchange: String) -> Self {
+    pub const fn new(
+        id: ContractId,
+        symbol: String,
+        currency: Currency,
+        exchange: String,
+        security_type: SecurityType,
+        price_increments: Vec<PriceIncrement>,
+        lot_size: Option<Decimal>,
+    ) -> Self {
         Self {
             id,
             symbol,
             currency,
             exchange,
-            details: None,
+            security_type,
+            price_increments,
+            lot_size,
         }
     }
 
@@ -56,83 +67,75 @@ impl Contract {
         &self.exchange
     }
 
-    /// Returns details.
-    pub const fn details(&self) -> Option<&ContractDetails> {
-        self.details.as_ref()
+    /// Returns a security type.
+    pub const fn security_type(&self) -> SecurityType {
+        self.security_type
     }
 
-    /// Sets details.
-    pub fn with_details(mut self, value: Option<ContractDetails>) -> Self {
-        self.details = value;
-        self
+    /// Returns price increments.
+    pub fn price_increments(&self) -> &[PriceIncrement] {
+        &self.price_increments
+    }
+
+    /// Returns a lot size.
+    pub const fn lot_size(&self) -> Option<Decimal> {
+        self.lot_size
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_decimal::Decimal;
 
-    fn create_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "MSFT".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
+    fn create_increments() -> Vec<PriceIncrement> {
+        vec![
+            PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
+            PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
+        ]
     }
 
-    fn create_details() -> ContractDetails {
-        ContractDetails::new(
+    fn create_contract(lot_size: Option<Decimal>) -> Contract {
+        Contract::new(
+            ContractId::new(1),
+            "7203".into(),
+            Currency::Jpy,
+            "TSEJ".into(),
             SecurityType::Stock,
-            vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
-            Some(Decimal::new(100, 0)),
+            create_increments(),
+            lot_size,
         )
     }
 
     #[test]
     fn create() {
-        let id = ContractId::new(42);
-        let contract = Contract::new(id, "AAPL".into(), Currency::Usd, "SMART".into());
+        let contract = create_contract(Some(Decimal::new(100, 0)));
 
-        assert_eq!(contract.id(), id);
-        assert_eq!(contract.symbol(), "AAPL");
-        assert_eq!(contract.currency(), Currency::Usd);
-        assert!(contract.details().is_none());
-    }
-
-    #[test]
-    fn set_details() {
-        assert_eq!(
-            create_contract()
-                .with_details(Some(create_details()))
-                .details(),
-            Some(&create_details()),
-        );
+        assert_eq!(contract.id(), ContractId::new(1));
+        assert_eq!(contract.symbol(), "7203");
+        assert_eq!(contract.currency(), Currency::Jpy);
+        assert_eq!(contract.exchange(), "TSEJ");
+        assert_eq!(contract.security_type(), SecurityType::Stock);
+        assert_eq!(contract.price_increments(), create_increments());
+        assert_eq!(contract.lot_size(), Some(Decimal::new(100, 0)));
     }
 
     #[test]
     fn round_trip_json() {
-        let contract = create_contract();
-        let json = serde_json::to_string(&contract).unwrap();
-        let deserialized: Contract = serde_json::from_str(&json).unwrap();
+        for lot_size in [None, Some(Decimal::new(100, 0))] {
+            let contract = create_contract(lot_size);
+            let json = serde_json::to_string(&contract).unwrap();
+            let deserialized: Contract = serde_json::from_str(&json).unwrap();
 
-        assert_eq!(deserialized, contract);
+            assert_eq!(deserialized, contract);
+        }
     }
 
     #[test]
-    fn round_trip_json_with_details() {
-        let contract = create_contract().with_details(Some(create_details()));
-        let json = serde_json::to_string(&contract).unwrap();
-        let deserialized: Contract = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized, contract);
-    }
-
-    #[test]
-    fn skip_missing_details_in_json() {
-        let json = serde_json::to_string(&create_contract()).unwrap();
-
-        assert!(!json.contains("details"));
+    fn skip_missing_lot_size_in_json() {
+        assert!(
+            !serde_json::to_string(&create_contract(None))
+                .unwrap()
+                .contains("lot_size")
+        );
     }
 }

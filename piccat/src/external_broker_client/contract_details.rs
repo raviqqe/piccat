@@ -1,11 +1,11 @@
 //! Contract details.
 
-use super::{PriceIncrement, SecurityType};
+use piccat_core::{PriceIncrement, SecurityType};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Contract details.
-#[cfg_attr(any(test, feature = "test"), derive(Clone))]
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ContractDetails {
     security_type: SecurityType,

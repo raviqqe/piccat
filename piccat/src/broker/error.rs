@@ -18,6 +18,15 @@ pub enum BrokerError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
+    /// A contract details query error.
+    #[error(
+        "details of contract {} ({}/{}): {}",
+        .0.symbol(),
+        .0.currency(),
+        .0.exchange(),
+        .1,
+    )]
+    ContractDetails(ContractValue, ExternalBrokerClientError),
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -87,6 +96,18 @@ mod tests {
         assert_eq!(
             BrokerError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
+        );
+    }
+
+    #[test]
+    fn display_contract_details() {
+        assert_eq!(
+            BrokerError::ContractDetails(
+                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                ExternalBrokerClientError::new("refused"),
+            )
+            .to_string(),
+            "details of contract AAPL (USD/SMART): refused",
         );
     }
 

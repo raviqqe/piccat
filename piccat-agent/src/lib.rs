@@ -20,6 +20,8 @@ mod prompt;
 mod report_client;
 mod reporter;
 mod store;
+#[cfg(test)]
+mod test;
 mod tool;
 mod tool_executor;
 mod total_value_calculator;
