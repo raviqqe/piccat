@@ -40,7 +40,7 @@ struct Arguments {
     /// A maximum number of recent bars passed to the algorithm.
     #[arg(long, env, default_value = DEFAULT_BAR_COUNT)]
     bar_count: NonZeroU32,
-    /// A polling interval of bars.
+    /// A polling interval of pending orders, retries, and broken bar streams.
     #[arg(long, env, default_value = DEFAULT_POLL_INTERVAL)]
     poll_interval: DurationString,
     /// A timeout of a pending order and its cancellation.

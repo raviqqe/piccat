@@ -2,7 +2,7 @@
 
 use crate::{BrokerClient, ClientError};
 use alloc::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
 };
 use async_trait::async_trait;
@@ -19,6 +19,8 @@ use piccat_core::{
 use tokio::sync::Mutex;
 use tonic::Status;
 use uuid::Uuid;
+
+type BarStream = BoxStream<'static, Result<Bar, ClientError>>;
 
 /// A stub broker client.
 #[derive(Default)]
@@ -39,9 +41,11 @@ pub struct StubBrokerClient {
     market_data: BTreeMap<ContractId, MarketData>,
     market_data_history: BTreeMap<ContractId, MarketDataHistory>,
     bars: BTreeMap<ContractId, Vec<Bar>>,
+    bar_streams: Mutex<VecDeque<Result<BarStream, Status>>>,
     market_depth: BTreeMap<ContractId, MarketDepth>,
     submitted_order: Option<Order>,
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
+    stream_bars_requests: Arc<Mutex<Vec<(ContractId, Duration, Timestamp)>>>,
     submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
     cancel_order_requests: Arc<Mutex<Vec<Uuid>>>,
 }
@@ -159,6 +163,12 @@ impl StubBrokerClient {
         self
     }
 
+    /// Sets results of opening bar streams used in order before streams of bars.
+    pub fn with_bar_streams(mut self, streams: Vec<Result<BarStream, Status>>) -> Self {
+        self.bar_streams = Mutex::new(streams.into());
+        self
+    }
+
     /// Sets market depth for a contract.
     pub fn with_market_depth(mut self, contract_id: ContractId, depth: MarketDepth) -> Self {
         self.market_depth.insert(contract_id, depth);
@@ -174,6 +184,11 @@ impl StubBrokerClient {
     /// Returns market data subscription requests.
     pub fn subscribe_market_data_requests(&self) -> Arc<Mutex<Vec<BTreeSet<ContractId>>>> {
         self.subscribe_market_data_requests.clone()
+    }
+
+    /// Returns bar stream requests.
+    pub fn stream_bars_requests(&self) -> Arc<Mutex<Vec<(ContractId, Duration, Timestamp)>>> {
+        self.stream_bars_requests.clone()
     }
 
     /// Returns order submission requests with their rationales.
@@ -410,7 +425,16 @@ impl BrokerClient for StubBrokerClient {
         contract_id: ContractId,
         interval: Duration,
         since: Timestamp,
-    ) -> Result<BoxStream<'static, Result<Bar, ClientError>>, ClientError> {
+    ) -> Result<BarStream, ClientError> {
+        self.stream_bars_requests
+            .lock()
+            .await
+            .push((contract_id, interval, since));
+
+        if let Some(result) = self.bar_streams.lock().await.pop_front() {
+            return Ok(result?);
+        }
+
         Ok(stream::iter(
             self.bars(contract_id, interval, since)
                 .await?

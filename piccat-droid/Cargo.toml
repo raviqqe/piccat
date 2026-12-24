@@ -20,6 +20,7 @@ otel = ["piccat-core/otel"]
 any-fn = "0.6.3"
 clap = { version = "4.5.60", features = ["derive", "env"] }
 duration-string = "0.5.3"
+futures = "0.3.32"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 opentelemetry = "0.33.0"
 piccat = { path = "../piccat", version = "0.2.8", default-features = false }
@@ -36,6 +37,7 @@ uuid = "1.23.3"
 piccat = { path = "../piccat", default-features = false, features = ["test"] }
 piccat-core = { path = "../piccat-core", features = ["test"] }
 pretty_assertions = "1.4.1"
+tokio = { version = "1.52.3", features = ["test-util"] }
 
 [build-dependencies]
 stak-build = "0.13.0"
