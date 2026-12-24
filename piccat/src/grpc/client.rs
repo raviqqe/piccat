@@ -542,14 +542,16 @@ mod tests {
         external_broker_client::StubExternalBrokerClient,
         grpc::{BrokerService, BrokerServiceServer},
         test::{
-            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
-            sample_time, sample_trading_day,
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, next_minute,
+            sample_order_value, sample_time, sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
+    use core::future::{Future, pending};
+    use futures::FutureExt;
     use piccat_core::Money;
     use rust_decimal::Decimal;
-    use tokio::spawn;
+    use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
 
     fn sample_fulfillment() -> OrderFulfillment {
@@ -567,31 +569,54 @@ mod tests {
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
     ) -> BrokerClient {
+        connect_with_shutdown(
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+            pending(),
+        )
+        .await
+        .0
+    }
+
+    async fn connect_with_shutdown(
+        broker: Broker,
+        contract_news_provider: ContractNewsProvider,
+        market_data_provider: MarketDataProvider,
+        market_depth_provider: MarketDepthProvider,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> (BrokerClient, JoinHandle<()>) {
+        let shutdown = shutdown.shared();
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
-        spawn(async move {
+        let server = spawn(async move {
             Server::builder()
                 .add_service(BrokerServiceServer::new(BrokerService::new(
                     broker,
                     contract_news_provider,
                     market_data_provider,
                     market_depth_provider,
+                    shutdown.clone(),
                 )))
-                .serve_with_incoming(incoming)
+                .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();
         });
 
-        BrokerClient::new(
-            Channel::from_shared(format!("http://{address}"))
-                .unwrap()
-                .connect()
-                .await
-                .unwrap(),
-            LIVE_ACCOUNT,
+        (
+            BrokerClient::new(
+                Channel::from_shared(format!("http://{address}"))
+                    .unwrap()
+                    .connect()
+                    .await
+                    .unwrap(),
+                LIVE_ACCOUNT,
+            )
+            .unwrap(),
+            server,
         )
-        .unwrap()
     }
 
     async fn connect_default() -> BrokerClient {
@@ -867,6 +892,137 @@ mod tests {
             };
 
             assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+    }
+
+    mod bar_stream {
+        use super::*;
+        use futures::channel::{mpsc::unbounded, oneshot};
+        use tokio::time::timeout;
+
+        const INTERVAL: Duration = Duration::from_mins(1);
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        fn status_code(error: Option<ClientError>) -> tonic::Code {
+            let Some(ClientError::Status(status)) = error else {
+                panic!("expected a status error");
+            };
+
+            status.code()
+        }
+
+        async fn stream_bars(
+            client: &BrokerClient,
+        ) -> BoxStream<'static, Result<Bar, ClientError>> {
+            client
+                .stream_bars(ContractId::new(1), INTERVAL, sample_time())
+                .await
+                .unwrap()
+        }
+
+        async fn next(
+            stream: &mut BoxStream<'static, Result<Bar, ClientError>>,
+        ) -> Result<Bar, ClientError> {
+            timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn yield_bars_until_unsubscription() {
+            let (sender, receiver) = unbounded();
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_tick_stream(receiver)
+                        .into(),
+                )
+                .await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await;
+            let time = next_minute();
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            let mut stream = stream_bars(&client).await;
+
+            sender.unbounded_send(Ok(trade(100, time))).unwrap();
+
+            for index in 1..4 {
+                sender
+                    .unbounded_send(Ok(trade(100, time + index * INTERVAL)))
+                    .unwrap();
+
+                assert_eq!(
+                    next(&mut stream).await.unwrap().opened_at(),
+                    time + (index - 1) * INTERVAL,
+                );
+            }
+
+            client
+                .unsubscribe_market_data(ContractId::new(1))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                status_code(next(&mut stream).await.err()),
+                tonic::Code::NotFound,
+            );
+            assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn end_with_error_on_shutdown() {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .into(),
+                )
+                .await;
+            let (sender, receiver) = oneshot::channel::<()>();
+            let (client, server) = connect_with_shutdown(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                receiver.map(|_| ()),
+            )
+            .await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            let mut stream = stream_bars(&client).await;
+
+            sender.send(()).unwrap();
+
+            assert_eq!(
+                status_code(next(&mut stream).await.err()),
+                tonic::Code::Unavailable,
+            );
+            timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fail_before_subscription() {
+            assert_eq!(
+                status_code(
+                    connect_default()
+                        .await
+                        .stream_bars(ContractId::new(1), INTERVAL, sample_time())
+                        .await
+                        .err()
+                ),
+                tonic::Code::NotFound,
+            );
         }
     }
 

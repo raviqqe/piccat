@@ -14,7 +14,7 @@ use core::{
     pin::Pin,
     sync::atomic::{AtomicUsize, Ordering},
 };
-use futures::{Stream, StreamExt, stream};
+use futures::{Stream, StreamExt, channel::mpsc::UnboundedReceiver, stream};
 use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money,
@@ -35,6 +35,7 @@ pub struct StubExternalBrokerClient {
     buying_power: Option<Money>,
     positions: BTreeMap<ContractValue, Position>,
     ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
+    tick_streams: Mutex<VecDeque<UnboundedReceiver<Result<TickSet, ExternalBrokerClientError>>>>,
     depth_events: Mutex<Vec<Result<MarketDepthEvent, ExternalBrokerClientError>>>,
     news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
     contract_news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
@@ -73,6 +74,7 @@ impl StubExternalBrokerClient {
             buying_power: None,
             positions,
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
+            tick_streams: Default::default(),
             depth_events: Default::default(),
             news_articles: Default::default(),
             contract_news_articles: Default::default(),
@@ -172,6 +174,15 @@ impl StubExternalBrokerClient {
     /// stream.
     pub fn enqueue_tick_stream_error(mut self, error: ExternalBrokerClientError) -> Self {
         self.ticks.get_mut().push(Err(error));
+        self
+    }
+
+    /// Queues a stream to return from the next market data subscription.
+    pub fn enqueue_tick_stream(
+        mut self,
+        stream: UnboundedReceiver<Result<TickSet, ExternalBrokerClientError>>,
+    ) -> Self {
+        self.tick_streams.get_mut().push_back(stream);
         self
     }
 
@@ -416,6 +427,10 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             .await
             .pop_front()
             .unwrap_or(Ok(()))?;
+
+        if let Some(stream) = self.tick_streams.lock().await.pop_front() {
+            return Ok(Box::pin(stream));
+        }
 
         let items = stream::iter(take(&mut *self.ticks.lock().await));
 
