@@ -163,7 +163,7 @@ impl StubBrokerClient {
         self
     }
 
-    /// Sets results of opening bar streams used in order before streams of bars.
+    /// Sets results of opening bar streams, used in order before falling back to configured bars.
     pub fn with_bar_streams(mut self, streams: Vec<Result<BarStream, Status>>) -> Self {
         self.bar_streams = Mutex::new(streams.into());
         self
