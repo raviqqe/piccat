@@ -66,8 +66,14 @@ pub(super) async fn settled_cash(
 pub(super) async fn buying_power(
     cache: &(dyn Cache + Send + Sync),
     account: &str,
-) -> Result<Option<Money>, ExternalBrokerClientError> {
-    read_money(cache, &buying_power_key(account)).await
+) -> Result<Money, ExternalBrokerClientError> {
+    read_money(cache, &buying_power_key(account))
+        .await?
+        .ok_or_else(|| {
+            ExternalBrokerClientError::new(format!(
+                "buying power not available for account {account}",
+            ))
+        })
 }
 
 async fn read_money(
@@ -408,7 +414,7 @@ mod tests {
             );
             assert_eq!(
                 buying_power(&cache, "U1").await.unwrap(),
-                Some(money("400", Currency::Usd)),
+                money("400", Currency::Usd),
             );
         }
 
@@ -506,12 +512,23 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn read_missing_value_as_none() {
+        async fn read_missing_settled_cash_as_none() {
             assert!(
                 settled_cash(&MemoryCache::new(), "U1")
                     .await
                     .unwrap()
                     .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_buying_power() {
+            assert_eq!(
+                buying_power(&MemoryCache::new(), "U1")
+                    .await
+                    .unwrap_err()
+                    .to_string(),
+                "buying power not available for account U1",
             );
         }
 

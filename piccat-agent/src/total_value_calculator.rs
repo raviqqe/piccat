@@ -59,6 +59,7 @@ impl TotalValueCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::portfolio;
     use jiff::Timestamp;
     use piccat::StubBrokerClient;
     use piccat_core::{Contract, ContractId, MarketData, Position};
@@ -76,7 +77,7 @@ mod tests {
 
     #[tokio::test]
     async fn subscribe_market_data_to_position_contracts() {
-        let portfolio = Portfolio::new(
+        let portfolio = portfolio(
             [(Currency::Usd, Decimal::ZERO)].into(),
             [
                 (
@@ -107,7 +108,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::inconsistent_digit_grouping)]
     async fn fall_back_to_cost_basis_without_market_data() {
-        let portfolio = Portfolio::new(
+        let portfolio = portfolio(
             [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
             [(
                 AAPL_ID,
@@ -134,7 +135,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::inconsistent_digit_grouping)]
     async fn use_latest_market_price_when_available() {
-        let portfolio = Portfolio::new(
+        let portfolio = portfolio(
             [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
             [(
                 AAPL_ID,
@@ -165,7 +166,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::inconsistent_digit_grouping)]
     async fn return_cash_only_for_empty_positions() {
-        let portfolio = Portfolio::new(
+        let portfolio = portfolio(
             [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
             [].into(),
         );
@@ -180,7 +181,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::inconsistent_digit_grouping)]
     async fn aggregate_per_currency() {
-        let portfolio = Portfolio::new(
+        let portfolio = portfolio(
             [
                 (Currency::Usd, Decimal::new(100_000_00, 2)),
                 (Currency::Jpy, Decimal::new(1_000_000, 0)),

@@ -85,6 +85,7 @@ mod tests {
         TotalValueCalculator, TursoChatStore, TursoMemoryStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         store::turso::create_test_database,
+        test::portfolio,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
             tools,
@@ -96,7 +97,7 @@ mod tests {
     use piccat::{BrokerClient, StubBrokerClient};
     use piccat_core::{
         Contract, ContractId, Currency, MarketData, Order, OrderSide, OrderType, OrderValue,
-        Portfolio, Position, RiskLimit, StubTimer, TimeInForce,
+        Position, RiskLimit, StubTimer, TimeInForce,
     };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::Duration};
@@ -138,7 +139,7 @@ mod tests {
         StubBrokerClient::new()
             .with_contracts(vec![aapl_contract()])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(
+            .with_portfolio(portfolio(
                 usd_cash(Decimal::new(100_000_00, 2)),
                 sample_positions(),
             ))
@@ -362,7 +363,7 @@ mod tests {
         StubBrokerClient::new()
             .with_contracts(vec![aapl_contract(), msft_contract()])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(
+            .with_portfolio(portfolio(
                 usd_cash(cash),
                 [(
                     MSFT_ID,

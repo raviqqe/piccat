@@ -32,7 +32,7 @@ pub struct StubExternalBrokerClient {
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
-    buying_power: Option<Money>,
+    buying_power: Money,
     positions: BTreeMap<ContractValue, Position>,
     ticks: Mutex<Vec<Result<TickSet, ExternalBrokerClientError>>>,
     tick_streams: Mutex<VecDeque<UnboundedReceiver<Result<TickSet, ExternalBrokerClientError>>>>,
@@ -71,7 +71,7 @@ impl StubExternalBrokerClient {
             trading_days: vec![],
             cash,
             settled_cash: None,
-            buying_power: None,
+            buying_power: Money::new(Decimal::ZERO, Currency::Usd),
             positions,
             ticks: Mutex::new(ticks.into_iter().map(Ok).collect()),
             tick_streams: Default::default(),
@@ -126,7 +126,7 @@ impl StubExternalBrokerClient {
 
     /// Sets buying power.
     pub fn with_buying_power(mut self, value: Money) -> Self {
-        self.buying_power = Some(value);
+        self.buying_power = value;
         self
     }
 
@@ -399,10 +399,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         Ok(self.settled_cash)
     }
 
-    async fn buying_power(
-        &self,
-        _account: Uuid,
-    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+    async fn buying_power(&self, _account: Uuid) -> Result<Money, ExternalBrokerClientError> {
         Ok(self.buying_power)
     }
 

@@ -71,8 +71,7 @@ pub trait ExternalBrokerClient {
     -> Result<Option<Money>, ExternalBrokerClientError>;
 
     /// Returns buying power.
-    async fn buying_power(&self, account: Uuid)
-    -> Result<Option<Money>, ExternalBrokerClientError>;
+    async fn buying_power(&self, account: Uuid) -> Result<Money, ExternalBrokerClientError>;
 
     /// Returns positions.
     async fn positions(
