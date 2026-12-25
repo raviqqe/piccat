@@ -136,12 +136,22 @@ fn convert_details(
             })
             .collect::<Result<_, ExternalBrokerClientError>>()?,
         // Stocks traded in fractions report the minimum fraction rather than a board lot.
-        details
-            .size_increment
-            .map(Decimal::try_from)
-            .transpose()?
-            .filter(|&size| size > Decimal::ONE),
+        Some(size_increment(details)?).filter(|&size| size > Decimal::ONE),
     ))
+}
+
+fn size_increment(details: &IbContractDetails) -> Result<Decimal, ExternalBrokerClientError> {
+    details
+        .size_increment
+        .map(Decimal::try_from)
+        .transpose()?
+        .filter(|&size| size > Decimal::ZERO)
+        .ok_or_else(|| {
+            ExternalBrokerClientError::new(format!(
+                "size increment not available for {}",
+                details.contract.symbol,
+            ))
+        })
 }
 
 fn key(parts: &[&str]) -> String {
@@ -323,24 +333,26 @@ mod tests {
 
         #[tokio::test]
         async fn replace_invalid_details() {
-            let cache = MemoryCache::new();
+            for value in ["{}", "null"] {
+                let cache = MemoryCache::new();
 
-            cache.set(KEY, "{}", None).await.unwrap();
+                cache.set(KEY, value, None).await.unwrap();
 
-            assert_eq!(
-                cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+                assert_eq!(
+                    cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+                        .await
+                        .unwrap(),
+                    Some(sample_details()),
+                );
+                assert_eq!(
+                    cache_details(&cache, KEY, async || {
+                        Err(ExternalBrokerClientError::new("fetched"))
+                    })
                     .await
                     .unwrap(),
-                Some(sample_details()),
-            );
-            assert_eq!(
-                cache_details(&cache, KEY, async || {
-                    Err(ExternalBrokerClientError::new("fetched"))
-                })
-                .await
-                .unwrap(),
-                Some(sample_details()),
-            );
+                    Some(sample_details()),
+                );
+            }
         }
     }
 
@@ -538,19 +550,36 @@ mod tests {
         }
 
         #[test]
-        fn skip_missing_size_increment() {
+        fn reject_missing_size_increment() {
             assert_eq!(
                 convert_details(
                     &IbContractDetails {
+                        contract: build_contract(&sample_contract()),
                         size_increment: None,
                         ..ib_details()
                     },
                     &market_rule(),
                 )
-                .unwrap()
-                .lot_size(),
-                None,
+                .unwrap_err()
+                .to_string(),
+                "size increment not available for 7203",
             );
+        }
+
+        #[test]
+        fn reject_non_positive_size_increment() {
+            for increment in [0.0, -1.0] {
+                assert!(
+                    convert_details(
+                        &IbContractDetails {
+                            size_increment: Some(increment),
+                            ..ib_details()
+                        },
+                        &market_rule(),
+                    )
+                    .is_err(),
+                );
+            }
         }
 
         #[test]
