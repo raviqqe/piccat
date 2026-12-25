@@ -233,10 +233,6 @@ impl Broker {
                 positions
                     .into_iter()
                     .map(|(contract, position)| async move {
-                        if contract.security_type() != &SecurityType::Stock {
-                            return Err(BrokerError::ContractNotAvailable(contract.into()));
-                        }
-
                         Ok::<_, BrokerError>((
                             self.find_stored_contracts(
                                 contract.symbol(),
@@ -1449,30 +1445,6 @@ mod tests {
                 portfolio.buying_power(),
                 Money::new(Decimal::new(320_000, 0), Currency::Usd),
             );
-        }
-
-        #[tokio::test]
-        async fn reject_derivative_positions() {
-            for contract in sample_derivatives() {
-                let (broker, ..) = crate::test::create_broker(
-                    StubExternalBrokerClient::new(
-                        sample_cash(),
-                        [(
-                            contract.clone(),
-                            Position::new(Decimal::ONE, Decimal::new(500, 0)),
-                        )]
-                        .into(),
-                        vec![],
-                    )
-                    .into(),
-                )
-                .await;
-
-                assert_eq!(
-                    broker.portfolio(LIVE_ACCOUNT).await.unwrap_err(),
-                    BrokerError::ContractNotAvailable(contract.into()),
-                );
-            }
         }
 
         #[tokio::test]
