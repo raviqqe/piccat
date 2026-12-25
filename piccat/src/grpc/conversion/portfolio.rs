@@ -57,10 +57,7 @@ impl TryFrom<Portfolio> for proto::Portfolio {
                 .settled_cash()
                 .map(TryInto::try_into)
                 .transpose()?,
-            buying_power: portfolio
-                .buying_power()
-                .map(TryInto::try_into)
-                .transpose()?,
+            buying_power: Some(portfolio.buying_power().try_into()?),
         })
     }
 }
@@ -92,9 +89,12 @@ impl TryFrom<proto::Portfolio> for Portfolio {
                     ))
                 })
                 .collect::<Result<_, DecodeError>>()?,
+            message
+                .buying_power
+                .ok_or(DecodeError::MissingField("buying_power"))?
+                .try_into()?,
         )
-        .with_settled_cash(message.settled_cash.map(TryInto::try_into).transpose()?)
-        .with_buying_power(message.buying_power.map(TryInto::try_into).transpose()?))
+        .with_settled_cash(message.settled_cash.map(TryInto::try_into).transpose()?))
     }
 }
 
@@ -153,6 +153,7 @@ mod tests {
                     ),
                 ]
                 .into(),
+                Money::new(Decimal::new(16_000_000, 2), Currency::Usd),
             )
         }
 
@@ -165,10 +166,9 @@ mod tests {
         }
 
         #[test]
-        fn round_trip_with_settled_cash_and_buying_power() {
+        fn round_trip_with_settled_cash() {
             let portfolio = sample()
-                .with_settled_cash(Some(Money::new(Decimal::new(4_000_000, 2), Currency::Usd)))
-                .with_buying_power(Some(Money::new(Decimal::new(16_000_000, 2), Currency::Usd)));
+                .with_settled_cash(Some(Money::new(Decimal::new(4_000_000, 2), Currency::Usd)));
 
             assert_eq!(
                 Portfolio::try_from(proto::Portfolio::try_from(portfolio.clone()).unwrap())
@@ -184,11 +184,16 @@ mod tests {
                     proto::Portfolio::try_from(Portfolio::new(
                         Default::default(),
                         Default::default(),
+                        Money::new(Decimal::ZERO, Currency::Usd),
                     ))
                     .unwrap()
                 )
                 .unwrap(),
-                Portfolio::new(Default::default(), Default::default()),
+                Portfolio::new(
+                    Default::default(),
+                    Default::default(),
+                    Money::new(Decimal::ZERO, Currency::Usd),
+                ),
             );
         }
 
@@ -238,6 +243,18 @@ mod tests {
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("position"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_buying_power() {
+            assert_eq!(
+                Portfolio::try_from(proto::Portfolio {
+                    buying_power: None,
+                    ..proto::Portfolio::try_from(sample()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("buying_power"),
             );
         }
     }

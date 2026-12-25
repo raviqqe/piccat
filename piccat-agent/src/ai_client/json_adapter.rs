@@ -504,9 +504,9 @@ mod tests {
                         Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
                     )]
                     .into(),
+                    Money::new(Decimal::new(320, 0), Currency::Usd),
                 )
-                .with_settled_cash(Some(Money::new(Decimal::new(80, 0), Currency::Usd)))
-                .with_buying_power(Some(Money::new(Decimal::new(320, 0), Currency::Usd))),
+                .with_settled_cash(Some(Money::new(Decimal::new(80, 0), Currency::Usd))),
             ))))
             .unwrap(),
             r#"{"Ok":{"cash":{"USD":"100"},"positions":{"1":{"quantity":"10","average_cost":"150.00"}},"settled_cash":{"amount":"80","currency":"USD"},"buying_power":{"amount":"320","currency":"USD"}}}"#,

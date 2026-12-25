@@ -102,6 +102,7 @@ impl PortfolioMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::portfolio;
     use alloc::collections::BTreeMap;
     use jiff::Timestamp;
     use piccat::StubBrokerClient;
@@ -161,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn record_cash_and_positions() {
         let (monitor, _) = create_monitor(
-            Portfolio::new(sample_cash(), sample_positions()),
+            portfolio(sample_cash(), sample_positions()),
             vec![aapl_contract()],
         );
 
@@ -170,10 +171,8 @@ mod tests {
 
     #[tokio::test]
     async fn record_empty_portfolio() {
-        let (monitor, _) = create_monitor(
-            Portfolio::new(Default::default(), Default::default()),
-            vec![],
-        );
+        let (monitor, _) =
+            create_monitor(portfolio(Default::default(), Default::default()), vec![]);
 
         monitor.report().await.unwrap();
     }
@@ -182,7 +181,7 @@ mod tests {
     async fn record_multiple_currencies() {
         #[expect(clippy::inconsistent_digit_grouping)]
         let (monitor, _) = create_monitor(
-            Portfolio::new(
+            portfolio(
                 [
                     (Currency::Usd, Decimal::new(100_000_00, 2)),
                     (Currency::Jpy, Decimal::new(10_000_000, 0)),
@@ -199,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn record_multiple_positions() {
         let (monitor, _) = create_monitor(
-            Portfolio::new(
+            portfolio(
                 sample_cash(),
                 [
                     (
@@ -222,7 +221,7 @@ mod tests {
     #[tokio::test]
     async fn sleep_for_configured_interval() {
         let (monitor, timer) = create_monitor(
-            Portfolio::new(sample_cash(), sample_positions()),
+            portfolio(sample_cash(), sample_positions()),
             vec![aapl_contract()],
         );
 
