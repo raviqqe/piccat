@@ -1,6 +1,8 @@
 use crate::external_broker_client::{
     ExternalBrokerClientError, OrderResultEntry,
-    interactive_brokers::{TERMINAL_ORDER_STATUSES, gap::convert_gap, notice::process_notice},
+    interactive_brokers::{
+        TERMINAL_ORDER_STATUSES, cache_key::cache_key, gap::convert_gap, notice::process_notice,
+    },
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
@@ -15,7 +17,7 @@ use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-const KEY_NAMESPACE: &[&str] = &["interactive_brokers", "order_update"];
+const KEY_NAMESPACE: &[&str] = &["order_update"];
 const ACCOUNT_KEY_KIND: &str = "account";
 const COMMISSION_KEY_KIND: &str = "commission";
 const EXECUTION_KEY_KIND: &str = "execution";
@@ -360,7 +362,7 @@ impl OrderUpdateHandler {
 }
 
 fn key(parts: &[&str]) -> String {
-    [KEY_NAMESPACE, parts].concat().join(":")
+    cache_key(&[KEY_NAMESPACE, parts].concat())
 }
 
 fn account_key(namespace: &str, order_id: i32) -> String {
