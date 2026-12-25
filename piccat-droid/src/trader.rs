@@ -241,6 +241,7 @@ impl Trader {
                         .map(|position| (self.contract.id(), position)),
                 )
                 .collect(),
+            portfolio.buying_power(),
         )
     }
 
@@ -484,7 +485,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use core::num::NonZeroU32;
     use piccat::StubBrokerClient;
-    use piccat_core::{Bar, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
+    use piccat_core::{Bar, Money, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
     use tonic::Status;
@@ -558,7 +559,11 @@ mod tests {
     }
 
     fn positions(positions: BTreeMap<ContractId, Position>) -> Portfolio {
-        Portfolio::new([(Currency::Usd, Decimal::new(10_000, 0))].into(), positions)
+        Portfolio::new(
+            [(Currency::Usd, Decimal::new(10_000, 0))].into(),
+            positions,
+            Money::new(Decimal::ZERO, Currency::Usd),
+        )
     }
 
     fn order(side: OrderSide, quantity: Decimal) -> Order {
@@ -749,6 +754,7 @@ mod tests {
                     ]
                     .into(),
                     Default::default(),
+                    Money::new(Decimal::ZERO, Currency::Usd),
                 )),
                 algorithm.clone(),
                 default_config(),
@@ -794,6 +800,22 @@ mod tests {
     mod position {
         use super::*;
         use pretty_assertions::assert_eq;
+
+        #[test]
+        fn keep_buying_power() {
+            let portfolio = Portfolio::new(
+                Default::default(),
+                Default::default(),
+                Money::new(Decimal::new(320, 0), Currency::Usd),
+            );
+
+            assert_eq!(
+                create_trader(default_stub(), StubAlgorithm::new(None), default_config())
+                    .combine_positions(&portfolio, &[])
+                    .buying_power(),
+                portfolio.buying_power(),
+            );
+        }
 
         #[tokio::test]
         async fn pass_other_contract() {

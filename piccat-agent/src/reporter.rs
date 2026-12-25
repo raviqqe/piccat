@@ -523,8 +523,10 @@ fn serialize_options() -> Options<'static> {
 mod tests {
     use super::*;
     use crate::{
-        TursoChatStore, TursoMemoryStore, report_client::StubReportClient,
-        store::turso::create_test_database, test::contract,
+        TursoChatStore, TursoMemoryStore,
+        report_client::StubReportClient,
+        store::turso::create_test_database,
+        test::{contract, portfolio},
     };
     use piccat::StubBrokerClient;
     use piccat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
@@ -615,7 +617,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -634,7 +636,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_portfolio(portfolio(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract()])
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now())),
             Duration::from_secs(24 * 60 * 60),
@@ -656,7 +658,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_portfolio(portfolio(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_results(vec![(
@@ -686,7 +688,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                .with_portfolio(portfolio(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_results(vec![(
@@ -710,7 +712,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -735,7 +737,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -752,7 +754,7 @@ mod tests {
         let fixture = create_fixture_with_times(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
             vec!["2026-05-10T12:00:00Z".parse().unwrap(), report_time()],
         )
@@ -777,7 +779,7 @@ mod tests {
         let fixture = create_fixture_with_times(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
             vec![report_time(), report_time(), report_time()],
         )
@@ -805,7 +807,7 @@ mod tests {
         let fixture = create_fixture(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
         )
         .await;
@@ -822,7 +824,7 @@ mod tests {
         let fixture = create_fixture_with_times(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
             vec![
                 report_time(),
@@ -852,7 +854,7 @@ mod tests {
         let fixture = create_fixture_with_times(
             StubBrokerClient::new()
                 .with_paper(true)
-                .with_portfolio(Portfolio::new(Default::default(), Default::default())),
+                .with_portfolio(portfolio(Default::default(), Default::default())),
             Duration::from_secs(24 * 60 * 60),
             vec![
                 report_time(),
@@ -961,7 +963,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     true,
-                    &Portfolio::new(Default::default(), Default::default()),
+                    &portfolio(Default::default(), Default::default()),
                     &Default::default(),
                     &Default::default(),
                     &[],
@@ -980,7 +982,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [
                             (Currency::Usd, Decimal::new(125_000_00, 2)),
                             (Currency::Jpy, Decimal::new(8_000_000, 0)),
@@ -1020,7 +1022,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
                         Default::default(),
                     ),
@@ -1056,7 +1058,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
                         Default::default(),
                     ),
@@ -1089,7 +1091,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [
                             (Currency::Usd, Decimal::new(75_000_00, 2)),
                             (Currency::Jpy, Decimal::new(2_500_000, 0)),
@@ -1157,7 +1159,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
                         Default::default(),
                     ),
@@ -1203,7 +1205,7 @@ mod tests {
                     fixed_now(),
                     INTERVAL,
                     false,
-                    &Portfolio::new(
+                    &portfolio(
                         [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
                         Default::default(),
                     ),

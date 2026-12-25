@@ -16,8 +16,7 @@ pub struct Portfolio {
     positions: BTreeMap<ContractId, Position>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     settled_cash: Option<Money>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    buying_power: Option<Money>,
+    buying_power: Money,
 }
 
 impl Portfolio {
@@ -25,12 +24,13 @@ impl Portfolio {
     pub const fn new(
         cash: BTreeMap<Currency, Decimal>,
         positions: BTreeMap<ContractId, Position>,
+        buying_power: Money,
     ) -> Self {
         Self {
             cash,
             positions,
             settled_cash: None,
-            buying_power: None,
+            buying_power,
         }
     }
 
@@ -61,14 +61,8 @@ impl Portfolio {
     }
 
     /// Returns buying power.
-    pub const fn buying_power(&self) -> Option<Money> {
+    pub const fn buying_power(&self) -> Money {
         self.buying_power
-    }
-
-    /// Sets buying power.
-    pub const fn with_buying_power(mut self, value: Option<Money>) -> Self {
-        self.buying_power = value;
-        self
     }
 }
 
@@ -94,6 +88,7 @@ mod tests {
                 ),
             ]
             .into(),
+            Money::new(Decimal::new(160_000, 0), Currency::Usd),
         )
     }
 
@@ -105,7 +100,10 @@ mod tests {
         assert_eq!(portfolio.cash()[&Currency::Usd], Decimal::new(50_000_00, 2));
         assert_eq!(portfolio.positions().len(), 2);
         assert!(portfolio.settled_cash().is_none());
-        assert!(portfolio.buying_power().is_none());
+        assert_eq!(
+            portfolio.buying_power(),
+            Money::new(Decimal::new(160_000, 0), Currency::Usd),
+        );
     }
 
     #[test]
@@ -116,19 +114,6 @@ mod tests {
         assert_eq!(
             portfolio.settled_cash(),
             Some(Money::new(Decimal::new(40_000, 0), Currency::Usd)),
-        );
-        assert!(portfolio.buying_power().is_none());
-    }
-
-    #[test]
-    fn set_buying_power() {
-        let portfolio = create_portfolio()
-            .with_buying_power(Some(Money::new(Decimal::new(160_000, 0), Currency::Usd)));
-
-        assert!(portfolio.settled_cash().is_none());
-        assert_eq!(
-            portfolio.buying_power(),
-            Some(Money::new(Decimal::new(160_000, 0), Currency::Usd)),
         );
     }
 
@@ -158,10 +143,9 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_json_with_settled_cash_and_buying_power() {
+    fn round_trip_json_with_settled_cash() {
         let portfolio = create_portfolio()
-            .with_settled_cash(Some(Money::new(Decimal::new(40_000, 0), Currency::Usd)))
-            .with_buying_power(Some(Money::new(Decimal::new(160_000, 0), Currency::Usd)));
+            .with_settled_cash(Some(Money::new(Decimal::new(40_000, 0), Currency::Usd)));
         let json = serde_json::to_string(&portfolio).unwrap();
         let deserialized: Portfolio = serde_json::from_str(&json).unwrap();
 
@@ -169,10 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn skip_missing_settled_cash_and_buying_power_in_json() {
+    fn skip_missing_settled_cash_in_json() {
         let json = serde_json::to_string(&create_portfolio()).unwrap();
 
         assert!(!json.contains("settled_cash"));
-        assert!(!json.contains("buying_power"));
+    }
+
+    #[test]
+    fn reject_json_without_buying_power() {
+        assert!(serde_json::from_str::<Portfolio>(r#"{"cash":{},"positions":{}}"#).is_err());
     }
 }
