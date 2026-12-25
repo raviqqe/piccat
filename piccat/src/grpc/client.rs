@@ -666,7 +666,7 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::Unavailable);
             assert_eq!(
                 status.message(),
-                "details of contract AAPL (USD/SMART): foo"
+                "details of contract 1 (AAPL, USD/SMART): foo",
             );
         }
 

@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use piccat_core::{ContractValue, JobError, PortfolioError, StoreError};
+use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
@@ -20,13 +20,23 @@ pub enum BrokerError {
     Client(#[from] ExternalBrokerClientError),
     /// A contract details query error.
     #[error(
-        "details of contract {} ({}/{}): {}",
-        .0.symbol(),
-        .0.currency(),
-        .0.exchange(),
-        .1,
+        "details of contract {} ({}, {}/{}): {}",
+        .0,
+        .1.symbol(),
+        .1.currency(),
+        .1.exchange(),
+        .2,
     )]
-    ContractDetails(ContractValue, ExternalBrokerClientError),
+    ContractDetails(ContractId, ContractValue, ExternalBrokerClientError),
+    /// Contract details not available at the broker.
+    #[error(
+        "details of contract {} ({}, {}/{}) not available",
+        .0,
+        .1.symbol(),
+        .1.currency(),
+        .1.exchange(),
+    )]
+    ContractDetailsNotAvailable(ContractId, ContractValue),
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -79,7 +89,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::{ContractId, Currency};
+    use piccat_core::Currency;
 
     #[test]
     fn display_bar_builder() {
@@ -103,11 +113,24 @@ mod tests {
     fn display_contract_details() {
         assert_eq!(
             BrokerError::ContractDetails(
+                ContractId::new(1),
                 ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
                 ExternalBrokerClientError::new("refused"),
             )
             .to_string(),
-            "details of contract AAPL (USD/SMART): refused",
+            "details of contract 1 (AAPL, USD/SMART): refused",
+        );
+    }
+
+    #[test]
+    fn display_contract_details_not_available() {
+        assert_eq!(
+            BrokerError::ContractDetailsNotAvailable(
+                ContractId::new(1),
+                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            )
+            .to_string(),
+            "details of contract 1 (AAPL, USD/SMART) not available",
         );
     }
 

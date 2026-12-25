@@ -35,10 +35,10 @@ pub fn sample_contract_id() -> proto::ContractId {
 }
 
 pub fn sample_contract() -> Contract {
-    create_contract(&sample_contract_details())
+    create_contract_with_details(&sample_contract_details())
 }
 
-pub fn create_contract(details: &ContractDetails) -> Contract {
+pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
     Contract::new(
         ContractId::new(1),
         SAMPLE_SYMBOL.into(),
