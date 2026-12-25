@@ -31,9 +31,6 @@ impl ContractStore for PostgresContractStore {
                           option_right, multiplier, trading_class) \
                          values ($1, $2::text::currency, $3, $4::text::security_type, $5, $6, \
                                  $7::text::option_right, $8, $9) \
-                         on conflict (symbol, currency, exchange, security_type, last_trading_day, strike, \
-                                      option_right, multiplier, trading_class) \
-                         do update set symbol = excluded.symbol \
                          returning id",
                     )
                     .await?,

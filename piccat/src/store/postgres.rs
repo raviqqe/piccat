@@ -73,8 +73,8 @@ mod tests {
 
         assert_eq!(store.get(ContractId::new(1)).await.unwrap(), apple);
         assert_eq!(store.get(ContractId::new(2)).await.unwrap(), sap);
-        assert_eq!(store.create(&apple).await.unwrap(), ContractId::new(1));
-        assert_eq!(store.create(&sap).await.unwrap(), ContractId::new(2));
+        assert_eq!(store.find(&apple).await.unwrap(), Some(ContractId::new(1)));
+        assert_eq!(store.find(&sap).await.unwrap(), Some(ContractId::new(2)));
 
         let client = pool.get().await.unwrap();
 

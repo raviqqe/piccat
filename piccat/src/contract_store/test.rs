@@ -50,14 +50,14 @@ macro_rules! contract_store_tests {
         }
 
         #[tokio::test]
-        async fn return_existing_id() {
+        async fn reject_duplicate() {
             let store = $create_store;
 
             for security_type in [future(), option(), SecurityType::Stock] {
                 let value = value_with_security_type("SPX", security_type);
                 let id = store.create(&value).await.unwrap();
 
-                assert_eq!(store.create(&value).await.unwrap(), id);
+                assert!(store.create(&value).await.is_err());
                 assert_eq!(store.find(&value).await.unwrap(), Some(id));
             }
         }
@@ -301,7 +301,7 @@ macro_rules! contract_store_tests {
             );
 
             assert_eq!(store.find(&value).await.unwrap(), Some(id));
-            assert_eq!(store.create(&value).await.unwrap(), id);
+            assert!(store.create(&value).await.is_err());
         }
     };
 }

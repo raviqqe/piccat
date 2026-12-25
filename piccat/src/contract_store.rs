@@ -17,7 +17,7 @@ use piccat_core::{ContractId, ContractValue, store::StoreError};
 /// A store for tradeable contracts.
 #[async_trait]
 pub trait ContractStore {
-    /// Creates a contract, or returns an ID of an existing one.
+    /// Creates a contract.
     async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError>;
 
     /// Returns a contract by ID.

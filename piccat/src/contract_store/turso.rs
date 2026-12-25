@@ -11,7 +11,10 @@ use piccat_core::{
     },
 };
 use rust_decimal::Decimal;
-use turso::{Database, Row, Value, params_from_iter};
+use turso::{
+    Database, Row, Value, params_from_iter,
+    transaction::{Transaction, TransactionBehavior},
+};
 
 /// A contract store by Turso.
 pub struct TursoContractStore {
@@ -28,21 +31,24 @@ impl TursoContractStore {
 #[async_trait]
 impl ContractStore for TursoContractStore {
     async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError> {
-        self.database
-            .connect()?
-            .prepare(
+        let mut connection = self.database.connect()?;
+        let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
+
+        transaction
+            .execute(
                 "insert into contracts \
                  (symbol, currency, exchange, security_type, last_trading_day, strike, \
                   option_right, multiplier, trading_class) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
-                 on conflict do update set symbol = excluded.symbol \
-                 returning id",
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                value_parameters(value),
             )
-            .await?
-            .query_row(value_parameters(value))
-            .await
-            .map_err(StoreError::from)
-            .and_then(|row| id_from_row(&row))
+            .await?;
+
+        let id = transaction.last_insert_rowid();
+
+        transaction.commit().await?;
+
+        Ok(ContractId::new(id as u32))
     }
 
     async fn get(&self, id: ContractId) -> Result<ContractValue, StoreError> {
