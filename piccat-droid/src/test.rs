@@ -1,7 +1,19 @@
 use core::time::Duration;
 use jiff::Timestamp;
-use piccat_core::Bar;
+use piccat_core::{Bar, Contract, ContractId, Currency, PriceIncrement, SecurityType};
 use rust_decimal::Decimal;
+
+pub fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
+    Contract::new(
+        id,
+        symbol.into(),
+        currency,
+        exchange.into(),
+        SecurityType::Stock,
+        vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
+        None,
+    )
+}
 
 pub fn bar(minute: u64, close: Decimal) -> Bar {
     create_bar(minute, close, 100, 10)

@@ -1,11 +1,11 @@
 //! A stub broker client.
 
-use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     external_broker_client::{
         MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream,
     },
-    test::LIVE_ACCOUNT,
+    test::{LIVE_ACCOUNT, sample_contract_details},
 };
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use async_trait::async_trait;
@@ -17,8 +17,8 @@ use core::{
 use futures::{Stream, StreamExt, channel::mpsc::UnboundedReceiver, stream};
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Contract, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money,
-    NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    BrokerKind, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money, NewsArticle,
+    Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -29,6 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
+    contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
@@ -53,6 +54,7 @@ pub struct StubExternalBrokerClient {
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
+    contract_details_query_count: AtomicUsize,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
@@ -68,6 +70,7 @@ impl StubExternalBrokerClient {
         Self {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
+            contract_details: Default::default(),
             trading_days: vec![],
             cash,
             settled_cash: None,
@@ -92,6 +95,7 @@ impl StubExternalBrokerClient {
             contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
             skip_news_subscription: false,
+            contract_details_query_count: Default::default(),
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
@@ -110,6 +114,20 @@ impl StubExternalBrokerClient {
         self.accounts.insert(account);
         self.paper_accounts.insert(account);
         self
+    }
+
+    /// Sets a result of contract details for a symbol.
+    pub fn with_contract_details(
+        mut self,
+        symbol: &str,
+        result: Result<ContractDetails, ExternalBrokerClientError>,
+    ) -> Self {
+        self.contract_details.insert(symbol.into(), result);
+        self
+    }
+
+    pub fn contract_details_query_count(&self) -> usize {
+        self.contract_details_query_count.load(Ordering::Relaxed)
     }
 
     /// Sets trading days.
@@ -378,9 +396,22 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         )])
     }
 
+    async fn contract_details(
+        &self,
+        contract: &ContractValue,
+    ) -> Result<ContractDetails, ExternalBrokerClientError> {
+        self.contract_details_query_count
+            .fetch_add(1, Ordering::Relaxed);
+
+        self.contract_details
+            .get(contract.symbol())
+            .cloned()
+            .unwrap_or_else(|| Ok(sample_contract_details()))
+    }
+
     async fn trading_days(
         &self,
-        _contract: &Contract,
+        _contract: &ContractValue,
     ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
         Ok(self.trading_days.clone())
     }
@@ -412,7 +443,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        _contract: &Contract,
+        _contract: &ContractValue,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -440,7 +471,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn subscribe_market_depth(
         &self,
-        _contract: &Contract,
+        _contract: &ContractValue,
         _levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         self.depth_subscription_count
@@ -485,7 +516,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn subscribe_contract_news(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         self.contract_news_subscription_count
             .fetch_add(1, Ordering::Relaxed);
@@ -523,7 +554,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         &self,
         account: Uuid,
         order: &Order,
-        _contract: &Contract,
+        _contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         let mut orders = self.submitted_orders.lock().await;
         orders.push((account, order.clone()));
@@ -562,7 +593,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         &self,
         _account: Uuid,
         order: &OrderValue,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         self.analyzed_orders.lock().await.push(order.clone());
 

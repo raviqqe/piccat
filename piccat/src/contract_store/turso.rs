@@ -4,7 +4,7 @@ use super::ContractStore;
 use crate::store::turso::connect;
 use async_trait::async_trait;
 use piccat_core::{
-    Contract, ContractId, ContractValue,
+    ContractId, ContractValue,
     store::{
         StoreError,
         turso::{integer_column, text_column},
@@ -29,7 +29,7 @@ impl TursoContractStore {
 
 #[async_trait]
 impl ContractStore for TursoContractStore {
-    async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError> {
+    async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError> {
         let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
@@ -48,15 +48,10 @@ impl ContractStore for TursoContractStore {
 
         transaction.commit().await?;
 
-        Ok(Contract::new(
-            ContractId::new(id as u32),
-            value.symbol().into(),
-            value.currency(),
-            value.exchange().into(),
-        ))
+        Ok(ContractId::new(id as u32))
     }
 
-    async fn get(&self, id: ContractId) -> Result<Contract, StoreError> {
+    async fn get(&self, id: ContractId) -> Result<ContractValue, StoreError> {
         let mut rows = connect(&self.database)?
             .query(
                 "select id, symbol, currency, exchange from contracts where id = ?1",
@@ -64,7 +59,7 @@ impl ContractStore for TursoContractStore {
             )
             .await?;
 
-        contract_from_row(
+        value_from_row(
             &rows
                 .next()
                 .await?
@@ -72,7 +67,10 @@ impl ContractStore for TursoContractStore {
         )
     }
 
-    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError> {
+    async fn list(
+        &self,
+        ids: &[ContractId],
+    ) -> Result<Vec<(ContractId, ContractValue)>, StoreError> {
         if ids.is_empty() {
             return Ok(vec![]);
         }
@@ -98,16 +96,16 @@ impl ContractStore for TursoContractStore {
         let mut contracts = vec![];
 
         while let Some(row) = rows.next().await? {
-            contracts.push(contract_from_row(&row)?);
+            contracts.push((id_from_row(&row)?, value_from_row(&row)?));
         }
 
         Ok(contracts)
     }
 
-    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError> {
+    async fn find(&self, value: &ContractValue) -> Result<Option<ContractId>, StoreError> {
         let mut rows = connect(&self.database)?
             .query(
-                "select id, symbol, currency, exchange from contracts \
+                "select id from contracts \
                  where symbol = ?1 and currency = ?2 and exchange = ?3",
                 (
                     value.symbol().to_owned(),
@@ -117,16 +115,16 @@ impl ContractStore for TursoContractStore {
             )
             .await?;
 
-        rows.next()
-            .await?
-            .map(|row| contract_from_row(&row))
-            .transpose()
+        rows.next().await?.map(|row| id_from_row(&row)).transpose()
     }
 }
 
-fn contract_from_row(row: &Row) -> Result<Contract, StoreError> {
-    Ok(Contract::new(
-        ContractId::new(integer_column(row, 0)? as u32),
+fn id_from_row(row: &Row) -> Result<ContractId, StoreError> {
+    Ok(ContractId::new(integer_column(row, 0)? as u32))
+}
+
+fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
+    Ok(ContractValue::new(
         text_column(row, 1)?,
         text_column(row, 2)?.parse()?,
         text_column(row, 3)?,

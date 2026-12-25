@@ -3,7 +3,7 @@ use crate::{
     TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
     TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
-    external_broker_client::StubExternalBrokerClient,
+    external_broker_client::{ContractDetails, StubExternalBrokerClient},
     grpc::{BrokerService, proto},
     run_turso_migrations,
 };
@@ -16,8 +16,9 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue, Tick,
-    TickSet, TickType, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue,
+    PriceIncrement, SecurityType, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
+    TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -44,6 +45,33 @@ pub fn trade(time: Timestamp) -> TickSet {
 
 pub fn sample_contract_id() -> proto::ContractId {
     proto::ContractId { value: 1 }
+}
+
+pub fn sample_contract() -> Contract {
+    create_contract_with_details(&sample_contract_details())
+}
+
+pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
+    Contract::new(
+        ContractId::new(1),
+        SAMPLE_SYMBOL.into(),
+        Currency::Usd,
+        SAMPLE_EXCHANGE.into(),
+        details.security_type(),
+        details.price_increments().into(),
+        details.lot_size(),
+    )
+}
+
+pub fn sample_contract_details() -> ContractDetails {
+    ContractDetails::new(
+        SecurityType::Stock,
+        vec![
+            PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
+            PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),
+        ],
+        Some(Decimal::new(100, 0)),
+    )
 }
 
 pub fn sample_order_value() -> OrderValue {

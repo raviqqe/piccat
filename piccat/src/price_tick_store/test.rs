@@ -19,8 +19,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -47,8 +46,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -77,8 +75,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -106,8 +103,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -143,8 +139,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -173,8 +168,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
             let second = contract_store
                 .create(&ContractValue::new(
                     "MSFT".into(),
@@ -182,8 +176,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -216,8 +209,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             assert!(store.latest(contract_id, time(0)).await.unwrap().is_empty());
         }
@@ -232,8 +224,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -262,8 +253,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -298,8 +288,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -331,8 +320,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
             let second = contract_store
                 .create(&ContractValue::new(
                     "MSFT".into(),
@@ -340,8 +328,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -377,8 +364,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -411,8 +397,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(
@@ -441,8 +426,7 @@ macro_rules! price_tick_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             assert!(
                 store

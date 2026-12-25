@@ -12,20 +12,23 @@ pub use self::postgres::PostgresContractStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoContractStore;
 use async_trait::async_trait;
-use piccat_core::{Contract, ContractId, ContractValue, store::StoreError};
+use piccat_core::{ContractId, ContractValue, store::StoreError};
 
 /// A store for tradeable contracts.
 #[async_trait]
 pub trait ContractStore {
     /// Creates a contract.
-    async fn create(&self, value: &ContractValue) -> Result<Contract, StoreError>;
+    async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError>;
 
     /// Returns a contract by ID.
-    async fn get(&self, id: ContractId) -> Result<Contract, StoreError>;
+    async fn get(&self, id: ContractId) -> Result<ContractValue, StoreError>;
 
     /// Lists contracts by IDs.
-    async fn list(&self, ids: &[ContractId]) -> Result<Vec<Contract>, StoreError>;
+    async fn list(
+        &self,
+        ids: &[ContractId],
+    ) -> Result<Vec<(ContractId, ContractValue)>, StoreError>;
 
     /// Finds a contract by value.
-    async fn find(&self, value: &ContractValue) -> Result<Option<Contract>, StoreError>;
+    async fn find(&self, value: &ContractValue) -> Result<Option<ContractId>, StoreError>;
 }

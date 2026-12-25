@@ -4,9 +4,23 @@ package piccat.v1;
 
 import "piccat/v1/common.proto";
 
+enum SecurityType {
+  SECURITY_TYPE_UNSPECIFIED = 0;
+  SECURITY_TYPE_ETF = 1;
+  SECURITY_TYPE_STOCK = 2;
+}
+
+message PriceIncrement {
+  Decimal lower_bound = 1;
+  Decimal increment = 2;
+}
+
 message Contract {
   ContractId id = 1;
   string symbol = 2;
   Currency currency = 3;
   string exchange = 4;
+  SecurityType security_type = 5;
+  repeated PriceIncrement price_increments = 6;
+  Decimal lot_size = 7;
 }

@@ -1,5 +1,6 @@
 //! An external broker client.
 
+mod contract_details;
 mod error;
 mod external_order;
 mod interactive_brokers;
@@ -10,8 +11,8 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubExternalBrokerClient;
 pub use self::{
-    error::ExternalBrokerClientError, external_order::ExternalOrder,
-    interactive_brokers::InteractiveBrokersExternalBrokerClient,
+    contract_details::ContractDetails, error::ExternalBrokerClientError,
+    external_order::ExternalOrder, interactive_brokers::InteractiveBrokersExternalBrokerClient,
     order_result_entry::OrderResultEntry,
 };
 use alloc::collections::BTreeMap;
@@ -19,7 +20,7 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    Contract, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
+    ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
     OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
@@ -54,10 +55,16 @@ pub trait ExternalBrokerClient {
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
+    /// Returns contract details.
+    async fn contract_details(
+        &self,
+        contract: &ContractValue,
+    ) -> Result<ContractDetails, ExternalBrokerClientError>;
+
     /// Returns trading days.
     async fn trading_days(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<Vec<TradingDay>, ExternalBrokerClientError>;
 
     /// Returns cash balances.
@@ -82,7 +89,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to market data.
     async fn subscribe_market_data(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -91,7 +98,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to market depth updates.
     async fn subscribe_market_depth(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
         levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError>;
 
@@ -101,7 +108,7 @@ pub trait ExternalBrokerClient {
     /// Subscribes to news for a contract.
     async fn subscribe_contract_news(
         &self,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError>;
 
     /// Submits an order.
@@ -109,7 +116,7 @@ pub trait ExternalBrokerClient {
         &self,
         account: Uuid,
         order: &Order,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
 
     /// Returns order results.
@@ -128,6 +135,6 @@ pub trait ExternalBrokerClient {
         &self,
         account: Uuid,
         order: &OrderValue,
-        contract: &Contract,
+        contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError>;
 }

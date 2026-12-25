@@ -33,7 +33,6 @@ macro_rules! bar_store_tests {
                 ))
                 .await
                 .unwrap()
-                .id()
         }
 
         #[tokio::test]

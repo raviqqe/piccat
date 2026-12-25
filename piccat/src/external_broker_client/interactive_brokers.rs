@@ -1,6 +1,7 @@
 //! A broker client for the Interactive Brokers TWS API.
 
 mod account_summary;
+mod contract_details;
 mod gap;
 mod market_depth;
 mod news;
@@ -10,6 +11,7 @@ mod trading_day;
 
 use self::{
     account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
+    contract_details::contract_details,
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -17,7 +19,7 @@ use self::{
     order_result::convert_order_updates,
     trading_day::convert_trading_days,
 };
-use super::{ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     account_store::AccountStore,
     external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
@@ -391,9 +393,27 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .collect()
     }
 
+    async fn contract_details(
+        &self,
+        contract: &ContractValue,
+    ) -> Result<ContractDetails, ExternalBrokerClientError> {
+        debug!(
+            symbol = contract.symbol(),
+            currency = %contract.currency(),
+            "reading contract details",
+        );
+
+        contract_details(
+            &self.connection(self.primary_account)?.client,
+            self.cache.as_ref(),
+            contract,
+        )
+        .await
+    }
+
     async fn trading_days(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<Vec<TradingDay>, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -500,7 +520,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_data(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<
         Pin<Box<dyn Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send>>,
         ExternalBrokerClientError,
@@ -527,7 +547,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_market_depth(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
         levels: usize,
     ) -> Result<MarketDepthStream, ExternalBrokerClientError> {
         debug!(
@@ -567,7 +587,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn subscribe_contract_news(
         &self,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<NewsArticleStream, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
@@ -614,7 +634,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
         order: &piccat_core::Order,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "submitting order");
 
@@ -733,7 +753,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         &self,
         account: Uuid,
         order: &OrderValue,
-        contract: &piccat_core::Contract,
+        contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
         debug!(side = %order.side(), symbol = contract.symbol(), "analyzing order");
 
@@ -769,7 +789,7 @@ async fn connect(address: &str, client_id: i32, nagle: bool) -> Result<Client, i
         .await
 }
 
-fn build_contract(contract: &piccat_core::Contract) -> Contract {
+fn build_contract(contract: &ContractValue) -> Contract {
     // We ignore exchanges specified in orders for smart routing by IB.
     Contract::stock(contract.symbol())
         .in_currency(contract.currency().to_string())
@@ -1253,13 +1273,12 @@ mod tests {
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
-        fn sample_contract() -> piccat_core::Contract {
-            piccat_core::Contract::new(
-                ContractId::new(0),
-                "AAPL".into(),
-                Currency::Usd,
-                "SMART".into(),
-            )
+        fn sample_contract() -> ContractValue {
+            create_contract("AAPL", Currency::Usd)
+        }
+
+        fn create_contract(symbol: &str, currency: Currency) -> ContractValue {
+            ContractValue::new(symbol.into(), currency, "SMART".into())
         }
 
         async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
@@ -1343,7 +1362,7 @@ mod tests {
                 .analyze_order(
                     account,
                     &OrderValue::new(
-                        sample_contract().id(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         OrderType::Market,
                         Decimal::new(10_000_000, 0),
@@ -1393,6 +1412,73 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fetch_stock_details() {
+            let (client, _) = create_client(111).await;
+            let details = client.contract_details(&sample_contract()).await.unwrap();
+
+            assert_eq!(details.security_type(), piccat_core::SecurityType::Stock);
+            assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
+            assert_eq!(details.lot_size(), None);
+        }
+
+        #[tokio::test]
+        async fn fetch_etf_details() {
+            let (client, _) = create_client(112).await;
+
+            assert_eq!(
+                client
+                    .contract_details(&create_contract("SPY", Currency::Usd))
+                    .await
+                    .unwrap()
+                    .security_type(),
+                piccat_core::SecurityType::Etf,
+            );
+        }
+
+        #[tokio::test]
+        async fn fetch_euro_stock_details() {
+            let (client, _) = create_client(115).await;
+
+            assert_eq!(
+                client
+                    .contract_details(&create_contract("SAP", Currency::Eur))
+                    .await
+                    .unwrap()
+                    .security_type(),
+                piccat_core::SecurityType::Stock,
+            );
+        }
+
+        #[tokio::test]
+        async fn fetch_details_with_lot_size() {
+            let (client, _) = create_client(113).await;
+            let details = client
+                .contract_details(&create_contract("7203", Currency::Jpy))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                details.price_increments()[1].lower_bound(),
+                Decimal::new(10_000, 0),
+            );
+            assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
+        }
+
+        #[tokio::test]
+        async fn reject_details_of_unknown_contract() {
+            let (client, _) = create_client(114).await;
+
+            assert!(
+                client
+                    .contract_details(&create_contract("PICCAT", Currency::Usd))
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("[200]"),
+            );
+        }
+
+        #[tokio::test]
         async fn fetch_trading_days() {
             let (client, _) = create_client(110).await;
             let days = client.trading_days(&sample_contract()).await.unwrap();
@@ -1417,7 +1503,7 @@ mod tests {
                 .analyze_order(
                     account,
                     &OrderValue::new(
-                        sample_contract().id(),
+                        ContractId::new(0),
                         OrderSide::Buy,
                         r#type,
                         quantity,
