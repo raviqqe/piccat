@@ -9,12 +9,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn join_part() {
+    fn build_key_with_one_part() {
         assert_eq!(cache_key(&["foo"]), "interactive_brokers:foo");
     }
 
     #[test]
-    fn join_parts() {
+    fn build_key_with_multiple_parts() {
         assert_eq!(
             cache_key(&["foo", "bar", "baz"]),
             "interactive_brokers:foo:bar:baz",
