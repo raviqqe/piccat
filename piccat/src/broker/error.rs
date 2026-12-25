@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
+use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, SecurityType, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
@@ -56,6 +56,14 @@ pub enum BrokerError {
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
+    /// An order not supported for a security type.
+    #[error("orders for contract {id} not supported: {security_type}")]
+    OrderNotSupported {
+        /// A contract ID.
+        id: ContractId,
+        /// A security type.
+        security_type: SecurityType,
+    },
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
@@ -85,7 +93,9 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::{Currency, SecurityType};
+    use jiff::civil::date;
+    use piccat_core::Currency;
+    use rust_decimal::Decimal;
 
     #[test]
     fn display_bar_builder() {
@@ -174,6 +184,22 @@ mod tests {
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
+        );
+    }
+
+    #[test]
+    fn display_order_not_supported() {
+        assert_eq!(
+            BrokerError::OrderNotSupported {
+                id: ContractId::new(1),
+                security_type: SecurityType::Future {
+                    expiry: date(2026, 12, 18),
+                    multiplier: Decimal::new(50, 0),
+                    trading_class: "ES".into(),
+                },
+            }
+            .to_string(),
+            "orders for contract 1 not supported: future",
         );
     }
 

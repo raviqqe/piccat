@@ -9,6 +9,7 @@ impl From<BrokerError> for Status {
             }
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
+            | BrokerError::OrderNotSupported { .. }
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
             BrokerError::Client(_) | BrokerError::ContractDetails { .. } => {
                 Self::unavailable(error.to_string())
@@ -75,9 +76,11 @@ mod tests {
         bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
         external_broker_client::ExternalBrokerClientError,
     };
+    use jiff::civil::date;
     use piccat_core::{
         ContractId, ContractValue, Currency, JobError, PortfolioError, SecurityType, StoreError,
     };
+    use rust_decimal::Decimal;
     use uuid::Uuid;
 
     #[test]
@@ -122,6 +125,20 @@ mod tests {
     #[test]
     fn map_order_already_completed_to_failed_precondition() {
         let status = Status::from(BrokerError::OrderAlreadyCompleted(Uuid::now_v7()));
+
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+    }
+
+    #[test]
+    fn map_order_not_supported_to_failed_precondition() {
+        let status = Status::from(BrokerError::OrderNotSupported {
+            id: ContractId::new(1),
+            security_type: SecurityType::Future {
+                expiry: date(2026, 12, 18),
+                multiplier: Decimal::new(50, 0),
+                trading_class: "ES".into(),
+            },
+        });
 
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
     }

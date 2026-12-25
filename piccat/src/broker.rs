@@ -260,6 +260,20 @@ impl Broker {
         .with_settled_cash(settled_cash))
     }
 
+    async fn order_contract(&self, id: ContractId) -> Result<ContractValue, BrokerError> {
+        let contract = self.contract_store.get(id).await?;
+
+        match contract.security_type() {
+            SecurityType::Stock => Ok(contract),
+            security_type @ (SecurityType::Future { .. } | SecurityType::Option { .. }) => {
+                Err(BrokerError::OrderNotSupported {
+                    id,
+                    security_type: security_type.clone(),
+                })
+            }
+        }
+    }
+
     /// Submits an order.
     pub async fn submit_order(
         &self,
@@ -269,7 +283,7 @@ impl Broker {
     ) -> Result<Order, BrokerError> {
         self.validate_account(account)?;
 
-        let contract = self.contract_store.get(order.contract_id()).await?;
+        let contract = self.order_contract(order.contract_id()).await?;
         let order = self
             .trade_store
             .create_order(order, rationale, account)
@@ -392,7 +406,7 @@ impl Broker {
             .analyze_order(
                 account,
                 order,
-                &self.contract_store.get(order.contract_id()).await?,
+                &self.order_contract(order.contract_id()).await?,
             )
             .await?)
     }
@@ -637,6 +651,35 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn reject_derivatives() {
+            for contract in sample_derivatives() {
+                let (broker, client, trade_store) = create_broker_with_contract(&contract).await;
+
+                assert_eq!(
+                    broker
+                        .submit_order(&sample_order_value(), "rejecting derivatives", LIVE_ACCOUNT)
+                        .await,
+                    Err(BrokerError::OrderNotSupported {
+                        id: sample_contract().id(),
+                        security_type: contract.security_type().clone(),
+                    }),
+                );
+                assert_eq!(client.submitted_orders().await, []);
+                assert_eq!(
+                    trade_store
+                        .order_results(
+                            Timestamp::now() - Duration::from_hours(24),
+                            Timestamp::now() + Duration::from_hours(24),
+                            LIVE_ACCOUNT,
+                        )
+                        .await
+                        .unwrap(),
+                    [],
+                );
+            }
+        }
+
+        #[tokio::test]
         async fn propagate_submission_failure() {
             let (broker, ..) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
@@ -707,6 +750,24 @@ mod tests {
                 .unwrap();
 
             assert_eq!(client.analyzed_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn reject_derivatives() {
+            for contract in sample_derivatives() {
+                let (broker, client, _) = create_broker_with_contract(&contract).await;
+
+                assert_eq!(
+                    broker
+                        .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                        .await,
+                    Err(BrokerError::OrderNotSupported {
+                        id: sample_contract().id(),
+                        security_type: contract.security_type().clone(),
+                    }),
+                );
+                assert_eq!(client.analyzed_orders().await, []);
+            }
         }
 
         #[tokio::test]
