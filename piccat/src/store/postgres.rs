@@ -39,7 +39,18 @@ mod tests {
                  insert into orders (account, contract_id, buy, quantity, time_in_force) values \
                  ('00000000-0000-0000-0000-000000000001', 2, true, 5, 'day'); \
                  insert into subscriptions (contract_id, kind, subscribed_at) values \
-                 (1, 'market_data', now());",
+                 (1, 'market_data', now()); \
+                 insert into bars \
+                 (contract_id, interval, opened_at, open, high, low, close, volume, trade_count, \
+                  vwap) \
+                 values (2, '1 minute', now(), 100, 100, 100, 100, 10, 1, 100); \
+                 insert into price_ticks (contract_id, type, value, created_at) values \
+                 (1, 'last', 100, now()); \
+                 insert into size_ticks (contract_id, type, value, created_at) values \
+                 (2, 'last', 10, now()); \
+                 insert into news_articles \
+                 (id, contract_id, provider, headline, body, published_at, created_at) values \
+                 ('00000000-0000-0000-0000-000000000002', 1, 'foo', 'bar', 'baz', now(), now());",
             )
             .await
             .unwrap();
@@ -65,18 +76,24 @@ mod tests {
         assert_eq!(store.create(&apple).await.unwrap(), ContractId::new(1));
         assert_eq!(store.create(&sap).await.unwrap(), ContractId::new(2));
 
-        let row = pool
-            .get()
-            .await
-            .unwrap()
-            .query_one(
-                "select (select contract_id from orders), (select contract_id from subscriptions)",
-                &[],
-            )
-            .await
-            .unwrap();
+        let client = pool.get().await.unwrap();
 
-        assert_eq!(row.get::<_, i32>(0), 2);
-        assert_eq!(row.get::<_, i32>(1), 1);
+        for (table, contract_id) in [
+            ("bars", 2),
+            ("news_articles", 1),
+            ("orders", 2),
+            ("price_ticks", 1),
+            ("size_ticks", 2),
+            ("subscriptions", 1),
+        ] {
+            assert_eq!(
+                client
+                    .query_one(&format!("select contract_id from {table}"), &[])
+                    .await
+                    .unwrap()
+                    .get::<_, i32>(0),
+                contract_id,
+            );
+        }
     }
 }
