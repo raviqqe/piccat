@@ -98,7 +98,7 @@ fn decode_positive_decimal(
         Ok(value)
     } else {
         Err(DecodeError::InvalidDecimal(format!(
-            "{field} not positive: {value}"
+            "non-positive {field}: {value}"
         )))
     }
 }
@@ -414,7 +414,7 @@ mod tests {
                         },
                     ))
                     .unwrap_err(),
-                    DecodeError::InvalidDecimal(format!("multiplier not positive: {value}")),
+                    DecodeError::InvalidDecimal(format!("non-positive multiplier: {value}")),
                 );
             }
         }
@@ -430,7 +430,7 @@ mod tests {
                         },
                     ))
                     .unwrap_err(),
-                    DecodeError::InvalidDecimal(format!("strike not positive: {value}")),
+                    DecodeError::InvalidDecimal(format!("non-positive strike: {value}")),
                 );
             }
         }
@@ -446,7 +446,7 @@ mod tests {
                         },
                     ))
                     .unwrap_err(),
-                    DecodeError::InvalidDecimal(format!("multiplier not positive: {value}")),
+                    DecodeError::InvalidDecimal(format!("non-positive multiplier: {value}")),
                 );
             }
         }

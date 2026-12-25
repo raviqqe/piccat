@@ -13,7 +13,7 @@ pub async fn run_postgres_migrations(pool: &Pool) -> Result<(), StoreError> {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{
-        super::test::{INVALID_CONTRACT_TERMS, insert_contract},
+        super::test::{INVALID_CONTRACT_TERMS, contract_insertion},
         *,
     };
     use crate::{PostgresContractStore, contract_store::ContractStore};
@@ -111,7 +111,7 @@ mod tests {
 
         for terms in INVALID_CONTRACT_TERMS {
             let error = client
-                .execute(&insert_contract(terms), &[])
+                .execute(&contract_insertion(terms), &[])
                 .await
                 .unwrap_err();
 

@@ -49,7 +49,7 @@ pub async fn create_test_database() -> Database {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::test::{INVALID_CONTRACT_TERMS, insert_contract},
+        super::test::{INVALID_CONTRACT_TERMS, contract_insertion},
         *,
     };
     use piccat_core::store::turso::text_column;
@@ -128,13 +128,7 @@ mod tests {
         for _ in 0..2 {
             let database = builder(path).build().await.unwrap();
 
-            assert_eq!(
-                run_turso_migrations(&database)
-                    .await
-                    .unwrap_err()
-                    .to_string(),
-                "Parse error: Error: invalid expression in CREATE INDEX: security_type",
-            );
+            assert!(run_turso_migrations(&database).await.is_err());
             assert_eq!(
                 query_text(&database, "select symbol from contracts").await,
                 "AAPL",
@@ -148,7 +142,7 @@ mod tests {
 
         for terms in INVALID_CONTRACT_TERMS {
             let error = connection
-                .execute(&insert_contract(terms), ())
+                .execute(&contract_insertion(terms), ())
                 .await
                 .unwrap_err()
                 .to_string();

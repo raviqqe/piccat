@@ -29,7 +29,7 @@ pub const INVALID_CONTRACT_TERMS: &[&str] = &[
 ];
 
 /// Builds a statement to insert a contract with terms.
-pub fn insert_contract(terms: &str) -> String {
+pub fn contract_insertion(terms: &str) -> String {
     format!(
         "insert into contracts \
          (symbol, currency, exchange, security_type, last_trading_day, strike, option_right, \
