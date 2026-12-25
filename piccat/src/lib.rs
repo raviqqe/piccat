@@ -24,8 +24,6 @@ mod postgres_test;
 mod price_tick_store;
 mod size_tick_store;
 mod store;
-#[cfg(any(test, feature = "test"))]
-mod stub_broker_client;
 mod subscription;
 mod subscription_monitor;
 mod subscription_store;
@@ -35,7 +33,7 @@ mod test;
 mod trade_store;
 
 #[cfg(any(test, feature = "test"))]
-pub use self::stub_broker_client::StubBrokerClient;
+pub use self::broker_client::StubBrokerClient;
 pub use self::{
     account_store::AccountStore,
     bar_calculator::BarCalculator,
