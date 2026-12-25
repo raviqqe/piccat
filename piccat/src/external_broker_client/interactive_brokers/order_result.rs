@@ -983,6 +983,30 @@ mod tests {
     }
 
     #[test]
+    fn build_cache_keys() {
+        assert_eq!(
+            account_key("live", 30),
+            "interactive_brokers:order_update:live:account:30",
+        );
+        assert_eq!(
+            execution_key("live", "exec-30"),
+            "interactive_brokers:order_update:live:execution:exec-30",
+        );
+        assert_eq!(
+            commission_key("live", 30),
+            "interactive_brokers:order_update:live:commission:30",
+        );
+        assert_eq!(
+            fill_key("live", 30),
+            "interactive_brokers:order_update:live:fill:30",
+        );
+        assert_eq!(
+            reject_reason_key("live", 30),
+            "interactive_brokers:order_update:live:reject_reason:30",
+        );
+    }
+
+    #[test]
     fn isolate_state_by_namespace() {
         assert_ne!(commission_key("live", 30), commission_key("paper", 30));
         assert_ne!(

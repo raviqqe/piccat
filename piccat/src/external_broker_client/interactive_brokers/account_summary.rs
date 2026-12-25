@@ -385,6 +385,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn build_cache_keys() {
+        assert_eq!(balance_key("U1", "USD"), "interactive_brokers:cash:U1:USD");
+        assert_eq!(
+            settled_cash_key("U1"),
+            "interactive_brokers:settled_cash:U1",
+        );
+        assert_eq!(
+            buying_power_key("U1"),
+            "interactive_brokers:buying_power:U1",
+        );
+    }
+
     mod settled_cash_and_buying_power {
         use super::*;
 
