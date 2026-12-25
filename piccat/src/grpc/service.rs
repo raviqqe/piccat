@@ -87,7 +87,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .into(),
                     )
                     .await?
-                    .into(),
+                    .try_into()?,
             ),
         }))
     }
@@ -109,8 +109,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -130,8 +130,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -180,12 +180,12 @@ impl proto::broker_service_server::BrokerService for BrokerService {
     ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
             contracts: self
-                .market_data_provider
-                .subscriptions()
+                .broker
+                .contracts(&self.market_data_provider.subscriptions().await)
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -248,12 +248,12 @@ impl proto::broker_service_server::BrokerService for BrokerService {
     ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
         Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
             contracts: self
-                .market_depth_provider
-                .subscriptions()
+                .broker
+                .contracts(&self.market_depth_provider.subscriptions().await)
                 .await?
                 .into_iter()
-                .map(Into::into)
-                .collect(),
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
         }))
     }
 
@@ -687,7 +687,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        external_broker_client::StubExternalBrokerClient,
+        external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
         test::*,
         trade_store::TradeStore,
@@ -1041,6 +1041,53 @@ mod tests {
                     .unwrap()
                     .into_inner()
                     .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_details_query_failure_of_subscribed_contract() {
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_contract_details(
+                        SAMPLE_SYMBOL,
+                        Err(ExternalBrokerClientError::new("foo")),
+                    )
+                    .into(),
+            )
+            .await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_market_data_subscriptions(Request::new(
+                        proto::ListMarketDataSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unavailable,
+            );
+            assert_eq!(
+                service
+                    .list_market_depth_subscriptions(Request::new(
+                        proto::ListMarketDepthSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unavailable,
             );
         }
 

@@ -16,8 +16,7 @@ macro_rules! external_order_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = trade_store
                 .create_order(
@@ -62,8 +61,7 @@ macro_rules! external_order_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = trade_store
                 .create_order(
@@ -115,8 +113,7 @@ macro_rules! external_order_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order_value = OrderValue::new(
                 contract_id,
@@ -169,8 +166,7 @@ macro_rules! external_order_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = trade_store
                 .create_order(

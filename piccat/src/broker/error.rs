@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use piccat_core::{ContractValue, JobError, PortfolioError, StoreError};
+use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
@@ -18,6 +18,21 @@ pub enum BrokerError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
+    /// A contract details query error.
+    #[error(
+        "details of contract {id} ({}, {}/{}): {error}",
+        .value.symbol(),
+        .value.currency(),
+        .value.exchange(),
+    )]
+    ContractDetails {
+        /// A contract ID.
+        id: ContractId,
+        /// A contract value.
+        value: ContractValue,
+        /// A broker client error.
+        error: ExternalBrokerClientError,
+    },
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -70,7 +85,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::{ContractId, Currency};
+    use piccat_core::Currency;
 
     #[test]
     fn display_bar_builder() {
@@ -87,6 +102,19 @@ mod tests {
         assert_eq!(
             BrokerError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
+        );
+    }
+
+    #[test]
+    fn display_contract_details() {
+        assert_eq!(
+            BrokerError::ContractDetails {
+                id: ContractId::new(1),
+                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                error: ExternalBrokerClientError::new("refused"),
+            }
+            .to_string(),
+            "details of contract 1 (AAPL, USD/SMART): refused",
         );
     }
 

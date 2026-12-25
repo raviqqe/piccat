@@ -561,7 +561,7 @@ mod tests {
     use super::*;
     use crate::{
         AlgorithmError, static_algorithm,
-        test::{bar, carry_forward_bar},
+        test::{bar, carry_forward_bar, contract},
     };
     use alloc::collections::BTreeMap;
     use async_trait::async_trait;
@@ -635,24 +635,19 @@ mod tests {
     }
 
     fn aapl_contract() -> Contract {
-        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn aapl_nasdaq_contract() -> Contract {
-        Contract::new(
-            AAPL_NASDAQ_ID,
-            "AAPL".into(),
-            Currency::Usd,
-            "NASDAQ".into(),
-        )
+        contract(AAPL_NASDAQ_ID, "AAPL", Currency::Usd, "NASDAQ")
     }
 
     fn aapl_ibis_contract() -> Contract {
-        Contract::new(AAPL_IBIS_ID, "AAPL".into(), Currency::Eur, "IBIS".into())
+        contract(AAPL_IBIS_ID, "AAPL", Currency::Eur, "IBIS")
     }
 
     fn msft_contract() -> Contract {
-        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     fn traded_bar(minute: u64) -> Bar {

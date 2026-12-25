@@ -23,8 +23,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let before = Timestamp::now();
             let order = store
@@ -65,8 +64,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let before = Timestamp::now();
             let order = store
@@ -102,8 +100,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order_value = OrderValue::new(
                 contract_id,
@@ -150,8 +147,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -200,8 +196,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -240,8 +235,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -282,8 +276,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -316,8 +309,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -379,8 +371,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -424,8 +415,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -498,8 +488,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -548,8 +537,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -616,8 +604,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -654,8 +641,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -724,8 +710,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(
@@ -771,8 +756,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let before = Timestamp::now();
 
@@ -813,8 +797,7 @@ macro_rules! trade_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             let order = store
                 .create_order(

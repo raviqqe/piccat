@@ -523,8 +523,10 @@ fn serialize_options() -> Options<'static> {
 mod tests {
     use super::*;
     use crate::{
-        TursoChatStore, TursoMemoryStore, report_client::StubReportClient,
-        store::turso::create_test_database, test::portfolio,
+        TursoChatStore, TursoMemoryStore,
+        report_client::StubReportClient,
+        store::turso::create_test_database,
+        test::{contract, portfolio},
     };
     use piccat::StubBrokerClient;
     use piccat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
@@ -533,11 +535,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn msft_contract() -> Contract {
-        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -906,7 +908,6 @@ mod tests {
     mod snapshots {
         use super::*;
         use insta::assert_snapshot;
-        use piccat_core::Contract;
         use uuid::Uuid;
 
         const AAPL: ContractId = ContractId::new(1);
@@ -924,10 +925,6 @@ mod tests {
 
         fn fixed_uuid(value: u128) -> Uuid {
             Uuid::from_u128(value)
-        }
-
-        fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
-            Contract::new(id, symbol.into(), currency, exchange.into())
         }
 
         fn contracts() -> HashMap<ContractId, Contract> {
