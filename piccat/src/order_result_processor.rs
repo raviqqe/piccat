@@ -156,23 +156,14 @@ mod tests {
             ExternalBrokerClientError, ExternalOrder, OrderResultEntry, StubExternalBrokerClient,
         },
         store::turso::create_test_database,
-        test::LIVE_ACCOUNT,
+        test::{LIVE_ACCOUNT, sample_contract},
     };
     use piccat_core::{
-        BrokerKind, ClockTimer, Contract, ContractId, ContractValue, Currency, OrderFulfillment,
-        OrderSide, OrderType, OrderValue, TimeInForce,
+        BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
+        OrderValue, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
-
-    fn sample_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
-    }
 
     #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_fulfillment() -> OrderFulfillment {

@@ -513,11 +513,11 @@ mod tests {
     use super::*;
     use crate::{
         Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-        external_broker_client::StubExternalBrokerClient,
+        external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{BrokerService, BrokerServiceServer},
         test::{
-            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_order_value,
-            sample_time, sample_trading_day,
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, sample_contract,
+            sample_order_value, sample_time, sample_trading_day,
         },
         trade_store::TradeStore,
     };
@@ -614,14 +614,14 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn get_seeded_contract() {
-            let contract = connect_default()
-                .await
-                .contract(ContractId::new(1))
-                .await
-                .unwrap();
-
-            assert_eq!(contract.symbol(), SAMPLE_SYMBOL);
-            assert_eq!(contract.currency(), Currency::Usd);
+            assert_eq!(
+                connect_default()
+                    .await
+                    .contract(ContractId::new(1))
+                    .await
+                    .unwrap(),
+                sample_contract(),
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -639,15 +639,46 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn surface_details_query_failure_as_status_error() {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .with_contract_details(
+                            SAMPLE_SYMBOL,
+                            Err(ExternalBrokerClientError::new("foo")),
+                        )
+                        .into(),
+                )
+                .await;
+            let ClientError::Status(status) = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+            )
+            .await
+            .contract(ContractId::new(1))
+            .await
+            .unwrap_err() else {
+                panic!("expected a status error");
+            };
+
+            assert_eq!(status.code(), tonic::Code::Unavailable);
+            assert_eq!(
+                status.message(),
+                "details of contract 1 (AAPL, USD/SMART): foo",
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn list_seeded_contracts() {
             assert_eq!(
                 connect_default()
                     .await
                     .contracts(&[ContractId::new(1)])
                     .await
-                    .unwrap()
-                    .len(),
-                1,
+                    .unwrap(),
+                [sample_contract()],
             );
         }
 
@@ -658,9 +689,8 @@ mod tests {
                     .await
                     .find_contracts(SAMPLE_SYMBOL, Currency::Usd, Some(SAMPLE_EXCHANGE))
                     .await
-                    .unwrap()
-                    .len(),
-                1,
+                    .unwrap(),
+                [sample_contract()],
             );
         }
 
@@ -708,7 +738,10 @@ mod tests {
                     .await
                     .unwrap(),
             );
-            assert_eq!(client.market_data_subscriptions().await.unwrap().len(), 1);
+            assert_eq!(
+                client.market_data_subscriptions().await.unwrap(),
+                [sample_contract()],
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -876,7 +909,10 @@ mod tests {
                     .await
                     .unwrap(),
             );
-            assert_eq!(client.market_depth_subscriptions().await.unwrap().len(), 1);
+            assert_eq!(
+                client.market_depth_subscriptions().await.unwrap(),
+                [sample_contract()],
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]

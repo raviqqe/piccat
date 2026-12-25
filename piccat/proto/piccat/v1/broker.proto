@@ -9,8 +9,6 @@ import "piccat/v1/response.proto";
 service BrokerService {
   // Contracts
 
-  // TODO Return security types, minimum price increments for limit prices, and lot sizes for
-  // markets trading in board lots, such as the Tokyo Stock Exchange.
   rpc GetContract(GetContractRequest) returns (GetContractResponse);
   rpc ListContracts(ListContractsRequest) returns (ListContractsResponse);
   rpc FindContracts(FindContractsRequest) returns (FindContractsResponse);

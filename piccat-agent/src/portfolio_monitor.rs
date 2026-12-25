@@ -102,7 +102,7 @@ impl PortfolioMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::portfolio;
+    use crate::test::{contract, portfolio};
     use alloc::collections::BTreeMap;
     use jiff::Timestamp;
     use piccat::StubBrokerClient;
@@ -113,11 +113,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        Contract::new(AAPL_ID, "AAPL".into(), Currency::Usd, "SMART".into())
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn msft_contract() -> Contract {
-        Contract::new(MSFT_ID, "MSFT".into(), Currency::Usd, "SMART".into())
+        contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]

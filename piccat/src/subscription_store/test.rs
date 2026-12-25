@@ -18,7 +18,6 @@ macro_rules! subscription_store_tests {
                 ))
                 .await
                 .unwrap()
-                .id()
         }
 
         #[tokio::test]
@@ -89,8 +88,7 @@ macro_rules! subscription_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             store
                 .create(&Subscription::new(
@@ -140,8 +138,7 @@ macro_rules! subscription_store_tests {
                     "SMART".into(),
                 ))
                 .await
-                .unwrap()
-                .id();
+                .unwrap();
 
             for &(contract_id, kind) in &[
                 (apple, SubscriptionKind::MarketData),

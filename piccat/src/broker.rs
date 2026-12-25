@@ -91,12 +91,14 @@ impl Broker {
 
     /// Returns a contract by ID.
     pub async fn contract(&self, contract_id: ContractId) -> Result<Contract, BrokerError> {
-        Ok(self.contract_store.get(contract_id).await?)
+        self.complete_contract(contract_id, self.contract_store.get(contract_id).await?)
+            .await
     }
 
     /// Returns contracts by IDs.
     pub async fn contracts(&self, ids: &[ContractId]) -> Result<Vec<Contract>, BrokerError> {
-        Ok(self.contract_store.list(ids).await?)
+        self.complete_contracts(self.contract_store.list(ids).await?)
+            .await
     }
 
     /// Finds contracts.
@@ -106,17 +108,25 @@ impl Broker {
         currency: Currency,
         exchange: Option<&str>,
     ) -> Result<Vec<Contract>, BrokerError> {
-        if let Some(exchange) = exchange
-            && let Some(contract) = self
-                .contract_store
-                .find(&ContractValue::new(
-                    symbol.into(),
-                    currency,
-                    exchange.into(),
-                ))
-                .await?
-        {
-            return Ok(vec![contract]);
+        self.complete_contracts(
+            self.find_stored_contracts(symbol, currency, exchange)
+                .await?,
+        )
+        .await
+    }
+
+    async fn find_stored_contracts(
+        &self,
+        symbol: &str,
+        currency: Currency,
+        exchange: Option<&str>,
+    ) -> Result<Vec<(ContractId, ContractValue)>, BrokerError> {
+        if let Some(exchange) = exchange {
+            let value = ContractValue::new(symbol.into(), currency, exchange.into());
+
+            if let Some(id) = self.contract_store.find(&value).await? {
+                return Ok(vec![(id, value)]);
+            }
         }
 
         try_join_all(
@@ -125,15 +135,59 @@ impl Broker {
                 .await?
                 .into_iter()
                 .map(|value| async move {
-                    Ok(
-                        if let Some(contract) = self.contract_store.find(&value).await? {
-                            contract
+                    Ok((
+                        if let Some(id) = self.contract_store.find(&value).await? {
+                            id
                         } else {
                             self.contract_store.create(&value).await?
                         },
-                    )
+                        value,
+                    ))
                 }),
         )
+        .await
+    }
+
+    async fn complete_contract(
+        &self,
+        id: ContractId,
+        value: ContractValue,
+    ) -> Result<Contract, BrokerError> {
+        match self.client.contract_details(&value).await {
+            Ok(details) => Ok(Contract::new(
+                id,
+                value.symbol().into(),
+                value.currency(),
+                value.exchange().into(),
+                details.security_type(),
+                details.price_increments().into(),
+                details.lot_size(),
+            )),
+            Err(error) => {
+                warn!(
+                    contract_id = %id,
+                    symbol = value.symbol(),
+                    currency = %value.currency(),
+                    %error,
+                    "contract details query failed",
+                );
+
+                Err(BrokerError::ContractDetails { id, value, error })
+            }
+        }
+    }
+
+    async fn complete_contracts(
+        &self,
+        contracts: Vec<(ContractId, ContractValue)>,
+    ) -> Result<Vec<Contract>, BrokerError> {
+        stream::iter(
+            contracts
+                .into_iter()
+                .map(|(id, value)| self.complete_contract(id, value)),
+        )
+        .buffered(MAX_CONCURRENT_QUERIES)
+        .try_collect()
         .await
     }
 
@@ -171,16 +225,16 @@ impl Broker {
                     .into_iter()
                     .map(|(contract, position)| async move {
                         Ok::<_, BrokerError>((
-                            self.find_contracts(
+                            self.find_stored_contracts(
                                 contract.symbol(),
                                 contract.currency(),
                                 Some(contract.exchange()),
                             )
                             .await?
                             .into_iter()
+                            .map(|(id, _)| id)
                             .next()
-                            .ok_or(BrokerError::ContractNotAvailable(contract))?
-                            .id(),
+                            .ok_or(BrokerError::ContractNotAvailable(contract))?,
                             position,
                         ))
                     }),
@@ -336,9 +390,14 @@ mod tests {
     use super::*;
     use crate::{
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
-        external_broker_client::StubExternalBrokerClient,
+        external_broker_client::{
+            ContractDetails, ExternalBrokerClientError, StubExternalBrokerClient,
+        },
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_trading_day},
+        test::{
+            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_details, sample_contract,
+            sample_trading_day,
+        },
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
@@ -346,28 +405,31 @@ mod tests {
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
-        TimeInForce,
+        PriceIncrement, SecurityType, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
-
-    fn sample_contract() -> Contract {
-        Contract::new(
-            ContractId::new(1),
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )
-    }
 
     #[expect(clippy::inconsistent_digit_grouping)]
     fn sample_cash() -> BTreeMap<Currency, Decimal> {
         [(Currency::Usd, Decimal::new(100_000_00, 2))].into()
     }
 
+    fn sample_contract_value() -> ContractValue {
+        ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
+    }
+
+    fn sample_etf_details() -> ContractDetails {
+        ContractDetails::new(
+            SecurityType::Etf,
+            vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
+            None,
+        )
+    }
+
     fn sample_positions() -> BTreeMap<ContractValue, Position> {
         [(
-            ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            sample_contract_value(),
             Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
         )]
         .into()
@@ -377,11 +439,7 @@ mod tests {
         let database = create_test_database().await;
 
         TursoContractStore::new(database.clone())
-            .create(&ContractValue::new(
-                "AAPL".into(),
-                Currency::Usd,
-                "SMART".into(),
-            ))
+            .create(&sample_contract_value())
             .await
             .unwrap();
 
@@ -417,10 +475,7 @@ mod tests {
 
     mod submit_order {
         use super::*;
-        use crate::{
-            external_broker_client::ExternalBrokerClientError,
-            external_order_store::ExternalOrderStore,
-        };
+        use crate::external_order_store::ExternalOrderStore;
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -522,6 +577,18 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker
+                .submit_order(&sample_order_value(), "skipping details", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
+        }
+
+        #[tokio::test]
         async fn propagate_submission_failure() {
             let (broker, ..) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
@@ -568,7 +635,6 @@ mod tests {
 
     mod analyze_order {
         use super::*;
-        use crate::external_broker_client::ExternalBrokerClientError;
         use piccat_core::OrderAnalysis;
 
         fn sample_order_value() -> OrderValue {
@@ -638,6 +704,18 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker
+                .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
+        }
+
+        #[tokio::test]
         async fn propagate_failure() {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
@@ -670,7 +748,6 @@ mod tests {
 
     mod cancel_order {
         use super::*;
-        use crate::external_broker_client::ExternalBrokerClientError;
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -957,7 +1034,7 @@ mod tests {
                 .unwrap();
 
             assert!(
-                order_attributes(&sample_contract(), &order, PAPER_ACCOUNT)
+                order_attributes(&sample_contract_value(), &order, PAPER_ACCOUNT)
                     .contains(&KeyValue::new("account", PAPER_ACCOUNT.to_string())),
             );
         }
@@ -1066,11 +1143,27 @@ mod tests {
 
         #[tokio::test]
         async fn get_by_id() {
-            let (broker, ..) = create_broker().await;
+            let (broker, client, _) = create_broker().await;
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await.unwrap(),
                 sample_contract(),
+            );
+            assert_eq!(client.contract_details_query_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn complete_contract() {
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_contract_details("AAPL", Ok(sample_etf_details()))
+                    .into(),
+            )
+            .await;
+
+            assert_eq!(
+                broker.contract(sample_contract().id()).await.unwrap(),
+                create_contract_with_details(&sample_etf_details()),
             );
         }
 
@@ -1079,6 +1172,112 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             assert!(broker.contract(ContractId::new(999)).await.is_err());
+        }
+
+        #[tokio::test]
+        async fn propagate_details_query_failure() {
+            let error = ExternalBrokerClientError::new("foo");
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_contract_details("AAPL", Err(error.clone()))
+                    .into(),
+            )
+            .await;
+
+            assert_eq!(
+                broker.contract(sample_contract().id()).await,
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
+                    error,
+                }),
+            );
+        }
+    }
+
+    mod contracts {
+        use super::*;
+
+        #[tokio::test]
+        async fn list_by_ids() {
+            let (broker, ..) = create_broker().await;
+
+            assert_eq!(
+                broker.contracts(&[sample_contract().id()]).await.unwrap(),
+                vec![sample_contract()],
+            );
+        }
+
+        #[tokio::test]
+        async fn complete_contracts_beyond_query_concurrency() {
+            let lot_sizes = (0..2 * MAX_CONCURRENT_QUERIES as i64)
+                .map(|index| (format!("SYM{index}"), Decimal::new(100 * (index + 1), 0)))
+                .collect::<BTreeMap<_, _>>();
+            let (broker, ..) = crate::test::create_broker(
+                lot_sizes
+                    .iter()
+                    .fold(
+                        StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]),
+                        |client, (symbol, &lot_size)| {
+                            client.with_contract_details(
+                                symbol,
+                                Ok(ContractDetails::new(
+                                    SecurityType::Stock,
+                                    vec![],
+                                    Some(lot_size),
+                                )),
+                            )
+                        },
+                    )
+                    .into(),
+            )
+            .await;
+            let ids = stream::iter(lot_sizes.keys())
+                .then(async |symbol| {
+                    broker
+                        .find_contracts(symbol, Currency::Usd, Some("SMART"))
+                        .await
+                        .unwrap()[0]
+                        .id()
+                })
+                .collect::<Vec<_>>()
+                .await;
+
+            assert_eq!(
+                broker
+                    .contracts(&ids)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|contract| (contract.symbol().into(), contract.lot_size().unwrap()))
+                    .collect::<BTreeMap<_, _>>(),
+                lot_sizes,
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_any_details_query_failure() {
+            let error = ExternalBrokerClientError::new("foo");
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_contract_details("AAPL", Err(error.clone()))
+                    .into(),
+            )
+            .await;
+            let id = broker
+                .find_contracts("MSFT", Currency::Usd, None)
+                .await
+                .unwrap()[0]
+                .id();
+
+            assert_eq!(
+                broker.contracts(&[sample_contract().id(), id]).await,
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
+                    error,
+                }),
+            );
         }
     }
 
@@ -1104,6 +1303,15 @@ mod tests {
                 Decimal::new(10, 0),
             );
             assert!(portfolio.settled_cash().is_none());
+        }
+
+        #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker.portfolio(LIVE_ACCOUNT).await.unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
         }
 
         #[tokio::test]
@@ -1219,7 +1427,7 @@ mod tests {
             );
 
             let portfolio = broker.portfolio(LIVE_ACCOUNT).await.unwrap();
-            let contract = contract_store
+            let contract_id = contract_store
                 .find(&ContractValue::new(
                     "MSFT".into(),
                     Currency::Usd,
@@ -1230,11 +1438,11 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                portfolio.position(contract.id()).unwrap().quantity(),
+                portfolio.position(contract_id).unwrap().quantity(),
                 Decimal::new(7, 0),
             );
             assert_eq!(
-                portfolio.position(contract.id()).unwrap().average_cost(),
+                portfolio.position(contract_id).unwrap().average_cost(),
                 Decimal::new(30_000, 2),
             );
         }
@@ -1299,9 +1507,48 @@ mod tests {
                         "SMART".into(),
                     ))
                     .await
-                    .unwrap()
                     .unwrap(),
-                contracts[0],
+                Some(contracts[0].id()),
+            );
+        }
+
+        #[tokio::test]
+        async fn complete_registered_contract() {
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_contract_details("MSFT", Ok(sample_etf_details()))
+                    .into(),
+            )
+            .await;
+            let contracts = broker
+                .find_contracts("MSFT", Currency::Usd, None)
+                .await
+                .unwrap();
+
+            assert_eq!(contracts.len(), 1);
+            assert_eq!(contracts[0].symbol(), "MSFT");
+            assert_eq!(contracts[0].security_type(), SecurityType::Etf);
+        }
+
+        #[tokio::test]
+        async fn propagate_details_query_failure() {
+            let error = ExternalBrokerClientError::new("foo");
+            let (broker, ..) = crate::test::create_broker(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_contract_details("AAPL", Err(error.clone()))
+                    .into(),
+            )
+            .await;
+
+            assert_eq!(
+                broker
+                    .find_contracts("AAPL", Currency::Usd, Some("SMART"))
+                    .await,
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
+                    error,
+                }),
             );
         }
     }
@@ -1322,6 +1569,15 @@ mod tests {
                 broker.trading_days(sample_contract().id()).await.unwrap(),
                 [sample_trading_day()],
             );
+        }
+
+        #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker.trading_days(sample_contract().id()).await.unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
         }
 
         #[tokio::test]

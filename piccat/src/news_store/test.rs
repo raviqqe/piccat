@@ -21,7 +21,6 @@ macro_rules! news_store_tests {
                 ))
                 .await
                 .unwrap()
-                .id()
         }
 
         #[tokio::test]
