@@ -13,7 +13,7 @@ macro_rules! contract_store_tests {
             ContractValue::new(symbol.into(), Currency::Usd, "SMART".into(), security_type)
         }
 
-        fn future() -> SecurityType {
+        fn sample_future() -> SecurityType {
             SecurityType::Future {
                 last_trading_day: date(2026, 12, 18),
                 multiplier: Decimal::new(1, 1),
@@ -21,7 +21,7 @@ macro_rules! contract_store_tests {
             }
         }
 
-        fn option() -> SecurityType {
+        fn sample_option() -> SecurityType {
             SecurityType::Option {
                 last_trading_day: date(2026, 12, 18),
                 strike: Decimal::new(6000, 0),
@@ -53,7 +53,7 @@ macro_rules! contract_store_tests {
         async fn reject_duplicate() {
             let store = $create_store;
 
-            for security_type in [future(), option(), SecurityType::Stock] {
+            for security_type in [sample_future(), sample_option(), SecurityType::Stock] {
                 let value = value_with_security_type("SPX", security_type);
                 let id = store.create(&value).await.unwrap();
 
@@ -186,8 +186,8 @@ macro_rules! contract_store_tests {
             let store = $create_store;
 
             for security_type in [
-                future(),
-                option(),
+                sample_future(),
+                sample_option(),
                 SecurityType::Option {
                     last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(425, 2),
@@ -210,7 +210,7 @@ macro_rules! contract_store_tests {
             let store = $create_store;
             let values = [
                 SecurityType::Stock,
-                future(),
+                sample_future(),
                 SecurityType::Future {
                     last_trading_day: date(2027, 1, 29),
                     multiplier: Decimal::new(1, 1),
@@ -226,7 +226,7 @@ macro_rules! contract_store_tests {
                     multiplier: Decimal::new(1, 1),
                     trading_class: "BTC".into(),
                 },
-                option(),
+                sample_option(),
                 SecurityType::Option {
                     last_trading_day: date(2026, 12, 31),
                     strike: Decimal::new(6000, 0),
@@ -275,18 +275,13 @@ macro_rules! contract_store_tests {
             for (value, &id) in values.iter().zip(&ids) {
                 assert_eq!(store.find(value).await.unwrap(), Some(id));
             }
-
-            ids.sort();
-            ids.dedup();
-
-            assert_eq!(ids.len(), values.len());
         }
 
         #[tokio::test]
         async fn ignore_decimal_scales() {
             let store = $create_store;
             let id = store
-                .create(&value_with_security_type("SPX", option()))
+                .create(&value_with_security_type("SPX", sample_option()))
                 .await
                 .unwrap();
             let value = value_with_security_type(

@@ -256,20 +256,6 @@ impl Broker {
         .with_settled_cash(settled_cash))
     }
 
-    async fn order_contract(&self, id: ContractId) -> Result<ContractValue, BrokerError> {
-        let contract = self.contract_store.get(id).await?;
-
-        match contract.security_type() {
-            SecurityType::Stock => Ok(contract),
-            security_type @ (SecurityType::Future { .. } | SecurityType::Option { .. }) => {
-                Err(BrokerError::OrderNotSupported {
-                    id,
-                    security_type: security_type.clone(),
-                })
-            }
-        }
-    }
-
     /// Submits an order.
     pub async fn submit_order(
         &self,
@@ -279,7 +265,7 @@ impl Broker {
     ) -> Result<Order, BrokerError> {
         self.validate_account(account)?;
 
-        let contract = self.order_contract(order.contract_id()).await?;
+        let contract = self.orderable_contract(order.contract_id()).await?;
         let order = self
             .trade_store
             .create_order(order, rationale, account)
@@ -335,6 +321,20 @@ impl Broker {
             .add(quantity, &attributes);
 
         Ok(order)
+    }
+
+    async fn orderable_contract(&self, id: ContractId) -> Result<ContractValue, BrokerError> {
+        let contract = self.contract_store.get(id).await?;
+
+        match contract.security_type() {
+            SecurityType::Stock => Ok(contract),
+            security_type @ (SecurityType::Future { .. } | SecurityType::Option { .. }) => {
+                Err(BrokerError::OrderNotSupported {
+                    id,
+                    security_type: security_type.clone(),
+                })
+            }
+        }
     }
 
     /// Returns an order result.
@@ -402,7 +402,7 @@ impl Broker {
             .analyze_order(
                 account,
                 order,
-                &self.order_contract(order.contract_id()).await?,
+                &self.orderable_contract(order.contract_id()).await?,
             )
             .await?)
     }

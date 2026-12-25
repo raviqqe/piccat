@@ -137,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_option_json() {
+    fn round_trip_json_with_option() {
         let contract = Contract::new(
             ContractId::new(2),
             "SPX".into(),

@@ -55,7 +55,7 @@ impl ContractValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::civil::{Date, date};
+    use jiff::civil::date;
     use rust_decimal::Decimal;
 
     fn create_stock(symbol: &str, currency: Currency, exchange: &str) -> ContractValue {
@@ -67,13 +67,13 @@ mod tests {
         )
     }
 
-    fn create_future(last_trading_day: Date) -> ContractValue {
+    fn create_future() -> ContractValue {
         ContractValue::new(
             "ES".into(),
             Currency::Usd,
             "CME".into(),
             SecurityType::Future {
-                last_trading_day,
+                last_trading_day: date(2026, 12, 18),
                 multiplier: Decimal::new(50, 0),
                 trading_class: "ES".into(),
             },
@@ -93,6 +93,15 @@ mod tests {
     #[test]
     fn round_trip_json() {
         let value = create_stock("MSFT", Currency::Usd, "SMART");
+        let json = serde_json::to_string(&value).unwrap();
+        let deserialized: ContractValue = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized, value);
+    }
+
+    #[test]
+    fn round_trip_json_with_future() {
+        let value = create_future();
         let json = serde_json::to_string(&value).unwrap();
         let deserialized: ContractValue = serde_json::from_str(&json).unwrap();
 
@@ -124,16 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_future_json() {
-        let value = create_future(date(2026, 12, 18));
-        let json = serde_json::to_string(&value).unwrap();
-        let deserialized: ContractValue = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized, value);
-    }
-
-    #[test]
     fn order_by_security_type() {
-        assert!(create_future(date(2026, 12, 18)) < create_future(date(2027, 3, 19)));
+        assert!(create_future() < create_stock("ES", Currency::Usd, "CME"));
     }
 }

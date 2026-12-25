@@ -498,8 +498,8 @@ mod tests {
     const AAPL_ID: ContractId = ContractId::new(1);
     const AAPL_NASDAQ_ID: ContractId = ContractId::new(2);
     const AAPL_IBIS_ID: ContractId = ContractId::new(3);
-    const AAPL_OPTION_ID: ContractId = ContractId::new(4);
-    const MSFT_ID: ContractId = ContractId::new(5);
+    const MSFT_ID: ContractId = ContractId::new(4);
+    const AAPL_OPTION_ID: ContractId = ContractId::new(5);
 
     struct StubAlgorithm {
         output: Option<AlgorithmOutput>,
