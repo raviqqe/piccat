@@ -404,7 +404,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_nonpositive_future_multiplier() {
+        fn reject_non_positive_future_multiplier() {
             for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
                 assert_eq!(
                     SecurityType::try_from(proto::contract::SecurityType::Future(
@@ -420,7 +420,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_nonpositive_strike() {
+        fn reject_non_positive_strike() {
             for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
                 assert_eq!(
                     SecurityType::try_from(proto::contract::SecurityType::Option(
@@ -436,7 +436,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_nonpositive_option_multiplier() {
+        fn reject_non_positive_option_multiplier() {
             for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
                 assert_eq!(
                     SecurityType::try_from(proto::contract::SecurityType::Option(

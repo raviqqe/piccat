@@ -56,8 +56,8 @@ impl ContractStore for TursoContractStore {
             .database
             .connect()?
             .query(
-                "select id, symbol, currency, exchange, security_type, last_trading_day, strike, \
-                 option_right, multiplier, trading_class \
+                "select id, symbol, currency, exchange, security_type, \
+                 last_trading_day, strike, option_right, multiplier, trading_class \
                  from contracts \
                  where id = ?1",
                 [i64::from(id.value())],
@@ -89,8 +89,8 @@ impl ContractStore for TursoContractStore {
             .connect()?
             .query(
                 &format!(
-                    "select id, symbol, currency, exchange, security_type, last_trading_day, strike, \
-                     option_right, multiplier, trading_class \
+                    "select id, symbol, currency, exchange, security_type, \
+                     last_trading_day, strike, option_right, multiplier, trading_class \
                      from contracts \
                      where id in ({placeholders})"
                 ),
