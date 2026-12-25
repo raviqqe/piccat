@@ -99,7 +99,7 @@ impl RiskLimit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{OrderSide, Position, TimeInForce};
+    use crate::{Money, OrderSide, Position, TimeInForce};
     use alloc::collections::BTreeMap;
 
     const AAPL_ID: ContractId = ContractId::new(1);
@@ -111,7 +111,11 @@ mod tests {
     }
 
     fn portfolio(cash: Decimal, positions: BTreeMap<ContractId, Position>) -> Portfolio {
-        Portfolio::new([(Currency::Usd, cash)].into(), positions)
+        Portfolio::new(
+            [(Currency::Usd, cash)].into(),
+            positions,
+            Money::new(Decimal::ZERO, Currency::Usd),
+        )
     }
 
     fn position_currencies() -> HashMap<ContractId, Currency> {

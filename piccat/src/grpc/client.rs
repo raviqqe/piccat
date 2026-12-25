@@ -1030,7 +1030,7 @@ mod tests {
             );
             assert_eq!(
                 portfolio.buying_power(),
-                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+                Money::new(Decimal::new(320_000, 0), Currency::Usd),
             );
         }
     }

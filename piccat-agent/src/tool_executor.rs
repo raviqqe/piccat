@@ -731,6 +731,7 @@ mod tests {
     use crate::{
         TursoChatStore, TursoMemoryStore,
         store::turso::create_test_database,
+        test::portfolio,
         tool::{
             ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
             ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractSearchInput,
@@ -826,7 +827,7 @@ mod tests {
         StubBrokerClient::new()
             .with_contracts(vec![aapl_contract()])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_portfolio(portfolio(sample_cash(), sample_positions()))
             .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)))
     }
 
@@ -1037,7 +1038,7 @@ mod tests {
                 ),
             ])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_portfolio(portfolio(sample_cash(), sample_positions()))
             .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
         let executor = create_executor(stub, default_executor_config()).await;
         let input = ToolCall::new(
@@ -1658,7 +1659,7 @@ mod tests {
             .iter()
             .fold(
                 StubBrokerClient::new()
-                    .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+                    .with_portfolio(portfolio(sample_cash(), sample_positions()))
                     .with_submitted_order(canned),
                 |stub, contract| {
                     stub.with_market_data(
@@ -1731,7 +1732,7 @@ mod tests {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![aapl_contract()])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(Default::default(), Default::default()))
+            .with_portfolio(portfolio(Default::default(), Default::default()))
             .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -1750,7 +1751,7 @@ mod tests {
         StubBrokerClient::new()
             .with_contracts(vec![aapl_contract(), jpy_contract()])
             .with_subscribed_contracts([AAPL_ID, JPY_ID].into())
-            .with_portfolio(Portfolio::new(cash, positions))
+            .with_portfolio(portfolio(cash, positions))
             .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)))
             .with_market_data(JPY_ID, jpy_market_data(Decimal::new(15100, 2)))
             .with_submitted_order(canned_jpy_order())
@@ -1854,7 +1855,7 @@ mod tests {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![aapl_contract(), jpy_contract()])
             .with_subscribed_contracts([JPY_ID].into())
-            .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
+            .with_portfolio(portfolio(sample_cash(), sample_positions()))
             .with_market_data(JPY_ID, jpy_market_data(Decimal::new(100_00, 2)));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -2003,7 +2004,7 @@ mod tests {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![aapl_contract()])
             .with_subscribed_contracts([AAPL_ID].into())
-            .with_portfolio(Portfolio::new(sample_cash(), Default::default()))
+            .with_portfolio(portfolio(sample_cash(), Default::default()))
             .with_market_data(AAPL_ID, aapl_market_data(Decimal::new(15100, 2)));
         let executor = create_executor(stub, default_executor_config()).await;
 
@@ -3034,7 +3035,7 @@ mod tests {
 
         #[expect(clippy::inconsistent_digit_grouping)]
         fn portfolio_with_position(quantity: Decimal) -> Portfolio {
-            Portfolio::new(
+            portfolio(
                 sample_cash(),
                 [(AAPL_ID, Position::new(quantity, Decimal::new(150_00, 2)))].into(),
             )
@@ -3077,7 +3078,7 @@ mod tests {
         fn reject_quantity_without_position() {
             assert!(
                 ToolExecutor::validate_sell_quantity(
-                    &Portfolio::new(sample_cash(), Default::default()),
+                    &portfolio(sample_cash(), Default::default()),
                     &sell_order(Decimal::new(1, 0)),
                 )
                 .is_err()
