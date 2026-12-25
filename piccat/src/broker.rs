@@ -163,7 +163,7 @@ impl Broker {
                 details.price_increments().into(),
                 details.lot_size(),
             )),
-            Ok(None) => Err(BrokerError::ContractDetailsNotAvailable(id, value)),
+            Ok(None) => Err(BrokerError::ContractDetailsNotAvailable { id, value }),
             Err(error) => {
                 warn!(
                     contract_id = %id,
@@ -173,7 +173,7 @@ impl Broker {
                     "contract details query failed",
                 );
 
-                Err(BrokerError::ContractDetails(id, value, error))
+                Err(BrokerError::ContractDetails { id, value, error })
             }
         }
     }
@@ -1186,10 +1186,10 @@ mod tests {
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await,
-                Err(BrokerError::ContractDetailsNotAvailable(
-                    sample_contract().id(),
-                    sample_contract_value(),
-                )),
+                Err(BrokerError::ContractDetailsNotAvailable {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
+                }),
             );
         }
 
@@ -1205,11 +1205,11 @@ mod tests {
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await,
-                Err(BrokerError::ContractDetails(
-                    sample_contract().id(),
-                    sample_contract_value(),
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
                     error,
-                )),
+                }),
             );
         }
     }
@@ -1291,11 +1291,11 @@ mod tests {
 
             assert_eq!(
                 broker.contracts(&[sample_contract().id(), id]).await,
-                Err(BrokerError::ContractDetails(
-                    sample_contract().id(),
-                    sample_contract_value(),
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
                     error,
-                )),
+                }),
             );
         }
     }
@@ -1564,11 +1564,11 @@ mod tests {
                 broker
                     .find_contracts("AAPL", Currency::Usd, Some("SMART"))
                     .await,
-                Err(BrokerError::ContractDetails(
-                    sample_contract().id(),
-                    sample_contract_value(),
+                Err(BrokerError::ContractDetails {
+                    id: sample_contract().id(),
+                    value: sample_contract_value(),
                     error,
-                )),
+                }),
             );
         }
     }

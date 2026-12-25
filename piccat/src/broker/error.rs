@@ -20,23 +20,32 @@ pub enum BrokerError {
     Client(#[from] ExternalBrokerClientError),
     /// A contract details query error.
     #[error(
-        "details of contract {} ({}, {}/{}): {}",
-        .0,
-        .1.symbol(),
-        .1.currency(),
-        .1.exchange(),
-        .2,
+        "details of contract {id} ({}, {}/{}): {error}",
+        .value.symbol(),
+        .value.currency(),
+        .value.exchange(),
     )]
-    ContractDetails(ContractId, ContractValue, ExternalBrokerClientError),
+    ContractDetails {
+        /// A contract ID.
+        id: ContractId,
+        /// A contract value.
+        value: ContractValue,
+        /// A broker client error.
+        error: ExternalBrokerClientError,
+    },
     /// Contract details not available at the broker.
     #[error(
-        "details of contract {} ({}, {}/{}) not available",
-        .0,
-        .1.symbol(),
-        .1.currency(),
-        .1.exchange(),
+        "details of contract {id} ({}, {}/{}) not available",
+        .value.symbol(),
+        .value.currency(),
+        .value.exchange(),
     )]
-    ContractDetailsNotAvailable(ContractId, ContractValue),
+    ContractDetailsNotAvailable {
+        /// A contract ID.
+        id: ContractId,
+        /// A contract value.
+        value: ContractValue,
+    },
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -112,11 +121,11 @@ mod tests {
     #[test]
     fn display_contract_details() {
         assert_eq!(
-            BrokerError::ContractDetails(
-                ContractId::new(1),
-                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-                ExternalBrokerClientError::new("refused"),
-            )
+            BrokerError::ContractDetails {
+                id: ContractId::new(1),
+                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                error: ExternalBrokerClientError::new("refused"),
+            }
             .to_string(),
             "details of contract 1 (AAPL, USD/SMART): refused",
         );
@@ -125,10 +134,10 @@ mod tests {
     #[test]
     fn display_contract_details_not_available() {
         assert_eq!(
-            BrokerError::ContractDetailsNotAvailable(
-                ContractId::new(1),
-                ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-            )
+            BrokerError::ContractDetailsNotAvailable {
+                id: ContractId::new(1),
+                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            }
             .to_string(),
             "details of contract 1 (AAPL, USD/SMART) not available",
         );
