@@ -1,8 +1,12 @@
 //! A broker client.
 
 mod error;
+#[cfg(any(test, feature = "test"))]
+mod stub;
 
 pub use self::error::ClientError;
+#[cfg(any(test, feature = "test"))]
+pub use self::stub::StubBrokerClient;
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;
