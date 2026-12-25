@@ -115,17 +115,14 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "contract_search_query",
             description: "Search contracts by symbol and currency. Returns matching contracts \
-                          including their ID, symbol, currency, exchange, security type (future, \
-                          option, or stock, which includes ETFs), price increments, and lot size. \
-                          Futures and options also carry their last trading day, multiplier, and trading \
-                          class, and options their strike and right (call or put). The broker \
-                          rejects orders for futures and options. Each price increment applies to \
-                          prices from its lower bound up to the lower bound of the next one. The \
-                          broker rejects a limit price that is not a multiple of the price \
-                          increment that applies to it and an order quantity that is not a \
-                          multiple of the lot size if there is one. The price increments are those \
-                          of the broker's smart routing, and a single exchange may require larger \
-                          ones.",
+                          including their ID, symbol, currency, exchange, security type (stock, \
+                          which includes ETFs), price increments, and lot size. Each price \
+                          increment applies to prices from its lower bound up to the lower bound \
+                          of the next one. The broker rejects a limit price that is not a \
+                          multiple of the price increment that applies to it and an order \
+                          quantity that is not a multiple of the lot size if there is one. The \
+                          price increments are those of the broker's smart routing, and a single \
+                          exchange may require larger ones.",
             parameters: Some(json_schema::<ContractSearchInput>()),
         },
         Tool {
