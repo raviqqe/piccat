@@ -55,7 +55,7 @@ impl ContractStore for TursoContractStore {
             .database
             .connect()?
             .query(
-                "select symbol, currency, exchange from contracts where id = ?1",
+                "select id, symbol, currency, exchange from contracts where id = ?1",
                 [i64::from(id.value())],
             )
             .await?;
@@ -85,7 +85,7 @@ impl ContractStore for TursoContractStore {
             .connect()?
             .query(
                 &format!(
-                    "select symbol, currency, exchange, id from contracts \
+                    "select id, symbol, currency, exchange from contracts \
                      where id in ({placeholders})"
                 ),
                 params_from_iter(
@@ -99,7 +99,7 @@ impl ContractStore for TursoContractStore {
         let mut contracts = vec![];
 
         while let Some(row) = rows.next().await? {
-            contracts.push((id_from_row(&row, 3)?, value_from_row(&row)?));
+            contracts.push((id_from_row(&row)?, value_from_row(&row)?));
         }
 
         Ok(contracts)
@@ -120,22 +120,19 @@ impl ContractStore for TursoContractStore {
             )
             .await?;
 
-        rows.next()
-            .await?
-            .map(|row| id_from_row(&row, 0))
-            .transpose()
+        rows.next().await?.map(|row| id_from_row(&row)).transpose()
     }
 }
 
-fn id_from_row(row: &Row, index: usize) -> Result<ContractId, StoreError> {
-    Ok(ContractId::new(integer_column(row, index)? as u32))
+fn id_from_row(row: &Row) -> Result<ContractId, StoreError> {
+    Ok(ContractId::new(integer_column(row, 0)? as u32))
 }
 
 fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
     Ok(ContractValue::new(
-        text_column(row, 0)?,
-        text_column(row, 1)?.parse()?,
-        text_column(row, 2)?,
+        text_column(row, 1)?,
+        text_column(row, 2)?.parse()?,
+        text_column(row, 3)?,
     ))
 }
 

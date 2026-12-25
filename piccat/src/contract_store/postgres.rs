@@ -48,7 +48,7 @@ impl ContractStore for PostgresContractStore {
             .query_opt(
                 &client
                     .prepare_cached(
-                        "select symbol, currency::text, exchange from contracts where id = $1",
+                        "select id, symbol, currency::text, exchange from contracts where id = $1",
                     )
                     .await?,
                 &[&(id.value() as i32)],
