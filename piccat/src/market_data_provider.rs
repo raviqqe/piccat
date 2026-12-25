@@ -2027,7 +2027,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(provider.subscriptions().await, vec![sample_contract().id()],);
+            assert_eq!(provider.subscriptions().await, vec![sample_contract().id()]);
         }
     }
 

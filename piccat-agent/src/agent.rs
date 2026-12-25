@@ -85,7 +85,7 @@ mod tests {
         TotalValueCalculator, TursoChatStore, TursoMemoryStore,
         ai_client::{AiClientError, AiResponse, StubAiClient},
         store::turso::create_test_database,
-        test::create_contract,
+        test::contract,
         tool::{
             MarketDataInput, OrderSubmissionInput, SleepInput, ToolCall, ToolInput, ToolOutput,
             tools,
@@ -107,11 +107,11 @@ mod tests {
     const MSFT_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        create_contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn msft_contract() -> Contract {
-        create_contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
+        contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     fn aapl_market_data(close: Decimal) -> MarketData {

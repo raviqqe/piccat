@@ -59,7 +59,7 @@ impl TotalValueCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::create_contract;
+    use crate::test::contract;
     use jiff::Timestamp;
     use piccat::StubBrokerClient;
     use piccat_core::{Contract, ContractId, MarketData, Position};
@@ -68,11 +68,11 @@ mod tests {
     const TOYOTA_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        create_contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn toyota_contract() -> Contract {
-        create_contract(TOYOTA_ID, "7203", Currency::Jpy, "TEST")
+        contract(TOYOTA_ID, "7203", Currency::Jpy, "TEST")
     }
 
     #[tokio::test]

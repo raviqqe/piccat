@@ -55,7 +55,7 @@ pub trait ExternalBrokerClient {
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
-    /// Returns contract details, or `None` if the contract is not available.
+    /// Returns contract details.
     async fn contract_details(
         &self,
         contract: &ContractValue,

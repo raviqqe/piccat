@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 pub struct ContractDetails {
     security_type: SecurityType,
     price_increments: Vec<PriceIncrement>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     lot_size: Option<Decimal>,
 }
 
@@ -95,17 +94,5 @@ mod tests {
         let deserialized: ContractDetails = serde_json::from_str(&json).unwrap();
 
         assert_eq!(deserialized, details);
-    }
-
-    #[test]
-    fn skip_missing_lot_size_in_json() {
-        let json = serde_json::to_string(&ContractDetails::new(
-            SecurityType::Etf,
-            create_increments(),
-            None,
-        ))
-        .unwrap();
-
-        assert!(!json.contains("lot_size"));
     }
 }

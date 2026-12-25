@@ -479,7 +479,7 @@ mod tests {
     use super::*;
     use crate::{
         AlgorithmError, static_algorithm,
-        test::{bar, carry_forward_bar, create_contract},
+        test::{bar, carry_forward_bar, contract},
     };
     use alloc::collections::BTreeMap;
     use core::num::NonZeroU32;
@@ -528,19 +528,19 @@ mod tests {
     }
 
     fn aapl_contract() -> Contract {
-        create_contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn aapl_nasdaq_contract() -> Contract {
-        create_contract(AAPL_NASDAQ_ID, "AAPL", Currency::Usd, "NASDAQ")
+        contract(AAPL_NASDAQ_ID, "AAPL", Currency::Usd, "NASDAQ")
     }
 
     fn aapl_ibis_contract() -> Contract {
-        create_contract(AAPL_IBIS_ID, "AAPL", Currency::Eur, "IBIS")
+        contract(AAPL_IBIS_ID, "AAPL", Currency::Eur, "IBIS")
     }
 
     fn msft_contract() -> Contract {
-        create_contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
+        contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
     fn bars() -> Vec<Bar> {

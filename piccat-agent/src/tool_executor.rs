@@ -731,7 +731,7 @@ mod tests {
     use crate::{
         TursoChatStore, TursoMemoryStore,
         store::turso::create_test_database,
-        test::create_contract,
+        test::contract,
         tool::{
             ChatMessageListInput, ChatMessageSendInput, ContractNewsArticleInput,
             ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractSearchInput,
@@ -753,11 +753,11 @@ mod tests {
     const JPY_ID: ContractId = ContractId::new(2);
 
     fn aapl_contract() -> Contract {
-        create_contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
+        contract(AAPL_ID, "AAPL", Currency::Usd, "SMART")
     }
 
     fn jpy_contract() -> Contract {
-        create_contract(JPY_ID, "1329", Currency::Jpy, "SMART")
+        contract(JPY_ID, "1329", Currency::Jpy, "SMART")
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -1030,7 +1030,7 @@ mod tests {
         let stub = StubBrokerClient::new()
             .with_contracts(vec![
                 aapl_contract(),
-                create_contract(ContractId::new(3), "MSFT", Currency::Usd, "SMART"),
+                contract(ContractId::new(3), "MSFT", Currency::Usd, "SMART"),
             ])
             .with_subscribed_contracts([AAPL_ID].into())
             .with_portfolio(Portfolio::new(sample_cash(), sample_positions()))
@@ -1641,7 +1641,7 @@ mod tests {
         let canned_id = canned.id();
         let contracts = (0..2 * MAX_CONCURRENT_QUERIES as u32)
             .map(|index| {
-                create_contract(
+                contract(
                     ContractId::new(index + 100),
                     &format!("SYM{index}"),
                     Currency::Usd,

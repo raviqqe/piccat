@@ -684,7 +684,7 @@ mod tests {
                     PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
                 ],
                 Some(Decimal::new(100, 0)),
-            ),])))
+            )])))
             .unwrap(),
             r#"{"Ok":[{"id":1,"symbol":"7203","currency":"JPY","exchange":"TSEJ","security_type":"stock","price_increments":[{"lower_bound":"0","increment":"0.1"},{"lower_bound":"10000","increment":"0.5"}],"lot_size":"100"}]}"#,
         );
