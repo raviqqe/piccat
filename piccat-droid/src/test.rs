@@ -4,12 +4,22 @@ use piccat_core::{Bar, Contract, ContractId, Currency, PriceIncrement, SecurityT
 use rust_decimal::Decimal;
 
 pub fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
+    contract_with_security_type(id, symbol, currency, exchange, SecurityType::Stock)
+}
+
+pub fn contract_with_security_type(
+    id: ContractId,
+    symbol: &str,
+    currency: Currency,
+    exchange: &str,
+    security_type: SecurityType,
+) -> Contract {
     Contract::new(
         id,
         symbol.into(),
         currency,
         exchange.into(),
-        SecurityType::Stock,
+        security_type,
         vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
         None,
     )

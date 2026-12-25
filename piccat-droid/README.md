@@ -96,7 +96,7 @@ After a run, Piccat Droid:
 2. Validates buy orders against risk limits of `--max-position-size` and `--min-cash-reserve` shared with Piccat Agent. Piccat Droid values a security at its latest closing price and the other positions at their cost bases.
 3. Submits a market order with the day time in force for a difference between target and current positions. Its rationale is `<algorithm>: <rationale>`.
 
-A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
+A current position combines positions of all contracts with the same symbol, currency, and security type as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
 Piccat Droid does not run an algorithm while its last order is pending, which includes an order that Piccat does not find. If an order is pending for `--order-timeout`, Piccat Droid cancels it and keeps it pending until Piccat reports its result or another `--order-timeout` passes. While cancelling an order, Piccat Droid retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Piccat Droid does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
 

@@ -215,6 +215,7 @@ impl Trader {
                         contract.id() == *id
                             && contract.symbol() == self.contract.symbol()
                             && contract.currency() == self.contract.currency()
+                            && contract.security_type() == self.contract.security_type()
                     })
             });
 
@@ -480,12 +481,16 @@ mod tests {
     use super::*;
     use crate::{
         AlgorithmError, static_algorithm,
-        test::{bar, carry_forward_bar, contract},
+        test::{bar, carry_forward_bar, contract, contract_with_security_type},
     };
     use alloc::collections::BTreeMap;
     use core::num::NonZeroU32;
+    use jiff::civil::date;
     use piccat::StubBrokerClient;
-    use piccat_core::{Bar, Money, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
+    use piccat_core::{
+        Bar, Money, OptionRight, Order, OrderFulfillment, RiskLimit, RiskLimitError, SecurityType,
+        StubTimer,
+    };
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
     use tonic::Status;
@@ -493,7 +498,8 @@ mod tests {
     const AAPL_ID: ContractId = ContractId::new(1);
     const AAPL_NASDAQ_ID: ContractId = ContractId::new(2);
     const AAPL_IBIS_ID: ContractId = ContractId::new(3);
-    const MSFT_ID: ContractId = ContractId::new(4);
+    const AAPL_OPTION_ID: ContractId = ContractId::new(4);
+    const MSFT_ID: ContractId = ContractId::new(5);
 
     struct StubAlgorithm {
         output: Option<AlgorithmOutput>,
@@ -538,6 +544,22 @@ mod tests {
 
     fn aapl_ibis_contract() -> Contract {
         contract(AAPL_IBIS_ID, "AAPL", Currency::Eur, "IBIS")
+    }
+
+    fn aapl_option_contract() -> Contract {
+        contract_with_security_type(
+            AAPL_OPTION_ID,
+            "AAPL",
+            Currency::Usd,
+            "SMART",
+            SecurityType::Option {
+                expiry: date(2026, 12, 18),
+                strike: Decimal::new(300, 0),
+                right: OptionRight::Call,
+                multiplier: Decimal::new(100, 0),
+                trading_class: "AAPL".into(),
+            },
+        )
     }
 
     fn msft_contract() -> Contract {
@@ -878,11 +900,20 @@ mod tests {
             let algorithm = StubAlgorithm::new(Some(Default::default()));
             let mut trader = create_trader(
                 default_stub()
-                    .with_contracts(vec![aapl_contract(), aapl_ibis_contract(), msft_contract()])
+                    .with_contracts(vec![
+                        aapl_contract(),
+                        aapl_ibis_contract(),
+                        aapl_option_contract(),
+                        msft_contract(),
+                    ])
                     .with_portfolio(positions(
                         [
                             (
                                 AAPL_IBIS_ID,
+                                Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
+                            ),
+                            (
+                                AAPL_OPTION_ID,
                                 Position::new(Decimal::new(5, 0), Decimal::new(90, 0)),
                             ),
                             (
