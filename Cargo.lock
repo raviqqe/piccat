@@ -3519,6 +3519,7 @@ dependencies = [
  "futures",
  "jiff",
  "opentelemetry",
+ "opentelemetry_sdk",
  "piccat",
  "piccat-core",
  "pretty_assertions",
