@@ -1475,7 +1475,9 @@ mod tests {
                 client
                     .contract_details(&create_contract("PICCAT", Currency::Usd))
                     .await
-                    .is_err(),
+                    .unwrap_err()
+                    .to_string()
+                    .contains("[200]"),
             );
         }
 
