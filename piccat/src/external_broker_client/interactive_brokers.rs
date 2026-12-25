@@ -1444,6 +1444,21 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fetch_euro_stock_details() {
+            let (client, _) = create_client(115).await;
+
+            assert_eq!(
+                client
+                    .contract_details(&create_contract("SAP", Currency::Eur))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .security_type(),
+                piccat_core::SecurityType::Stock,
+            );
+        }
+
+        #[tokio::test]
         async fn fetch_details_with_lot_size() {
             let (client, _) = create_client(113).await;
             let details = client
