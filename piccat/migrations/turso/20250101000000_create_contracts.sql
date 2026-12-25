@@ -6,14 +6,14 @@ create table if not exists contracts (
     security_type text not null check (
         security_type in ('future', 'option', 'stock')
     ),
-    expiry text,
+    last_trading_day text,
     strike text,
     option_right text check (option_right in ('call', 'put')),
     multiplier text,
     trading_class text,
     created_at timestamp not null default (datetime('now')),
     check (
-        (security_type = 'stock') = (expiry is null)
+        (security_type = 'stock') = (last_trading_day is null)
         and (security_type = 'option') = (strike is not null)
         and (security_type = 'option') = (option_right is not null)
         and (security_type = 'stock') = (multiplier is null)
@@ -26,7 +26,7 @@ create unique index if not exists contracts_value_index on contracts (
     currency,
     exchange,
     security_type,
-    coalesce(expiry, ''),
+    coalesce(last_trading_day, ''),
     coalesce(strike, ''),
     coalesce(option_right, ''),
     coalesce(multiplier, ''),

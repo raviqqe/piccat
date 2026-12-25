@@ -32,7 +32,7 @@ impl ContractStore for TursoContractStore {
             .connect()?
             .prepare(
                 "insert into contracts \
-                 (symbol, currency, exchange, security_type, expiry, strike, \
+                 (symbol, currency, exchange, security_type, last_trading_day, strike, \
                   option_right, multiplier, trading_class) \
                  values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
                  on conflict do update set symbol = excluded.symbol \
@@ -50,7 +50,7 @@ impl ContractStore for TursoContractStore {
             .database
             .connect()?
             .query(
-                "select id, symbol, currency, exchange, security_type, expiry, strike, \
+                "select id, symbol, currency, exchange, security_type, last_trading_day, strike, \
                  option_right, multiplier, trading_class \
                  from contracts \
                  where id = ?1",
@@ -83,7 +83,7 @@ impl ContractStore for TursoContractStore {
             .connect()?
             .query(
                 &format!(
-                    "select id, symbol, currency, exchange, security_type, expiry, strike, \
+                    "select id, symbol, currency, exchange, security_type, last_trading_day, strike, \
                      option_right, multiplier, trading_class \
                      from contracts \
                      where id in ({placeholders})"
@@ -113,7 +113,7 @@ impl ContractStore for TursoContractStore {
                 "select id from contracts \
                  where symbol = ?1 and currency = ?2 and exchange = ?3 \
                    and security_type = ?4 \
-                   and expiry is ?5 \
+                   and last_trading_day is ?5 \
                    and strike is ?6 \
                    and option_right is ?7 \
                    and multiplier is ?8 \
@@ -134,7 +134,7 @@ fn value_parameters(value: &ContractValue) -> [Value; 9] {
         Some(value.currency().to_string()),
         Some(value.exchange().to_owned()),
         Some(security_type.to_string()),
-        security_type.expiry().map(|expiry| expiry.to_string()),
+        security_type.last_trading_day().map(|day| day.to_string()),
         security_type.strike().map(format_decimal),
         security_type.right().map(|right| right.to_string()),
         security_type.multiplier().map(format_decimal),
@@ -164,12 +164,12 @@ fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
 fn security_type_from_row(row: &Row) -> Result<SecurityType, StoreError> {
     Ok(match text_column(row, 4)?.as_str() {
         "future" => SecurityType::Future {
-            expiry: expiry_from_row(row)?,
+            last_trading_day: last_trading_day_from_row(row)?,
             multiplier: text_column(row, 8)?.parse()?,
             trading_class: text_column(row, 9)?,
         },
         "option" => SecurityType::Option {
-            expiry: expiry_from_row(row)?,
+            last_trading_day: last_trading_day_from_row(row)?,
             strike: text_column(row, 6)?.parse()?,
             right: text_column(row, 7)?.parse()?,
             multiplier: text_column(row, 8)?.parse()?,
@@ -180,7 +180,7 @@ fn security_type_from_row(row: &Row) -> Result<SecurityType, StoreError> {
     })
 }
 
-fn expiry_from_row(row: &Row) -> Result<Date, StoreError> {
+fn last_trading_day_from_row(row: &Row) -> Result<Date, StoreError> {
     text_column(row, 5)?.parse().map_err(StoreError::new)
 }
 

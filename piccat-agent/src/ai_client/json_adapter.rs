@@ -720,7 +720,7 @@ mod tests {
                     Currency::Usd,
                     "CME".into(),
                     SecurityType::Future {
-                        expiry: date(2026, 12, 18),
+                        last_trading_day: date(2026, 12, 18),
                         multiplier: Decimal::new(50, 0),
                         trading_class: "ES".into(),
                     },
@@ -729,7 +729,7 @@ mod tests {
                 ),
             ))))
             .unwrap(),
-            r#"{"Ok":{"id":3,"symbol":"ES","currency":"USD","exchange":"CME","security_type":"future","expiry":"2026-12-18","multiplier":"50","trading_class":"ES","price_increments":[{"lower_bound":"0","increment":"0.25"}]}}"#,
+            r#"{"Ok":{"id":3,"symbol":"ES","currency":"USD","exchange":"CME","security_type":"future","last_trading_day":"2026-12-18","multiplier":"50","trading_class":"ES","price_increments":[{"lower_bound":"0","increment":"0.25"}]}}"#,
         );
     }
 
@@ -743,7 +743,7 @@ mod tests {
                     Currency::Usd,
                     "CBOE".into(),
                     SecurityType::Option {
-                        expiry: date(2026, 12, 17),
+                        last_trading_day: date(2026, 12, 17),
                         strike: Decimal::new(6000, 0),
                         right: OptionRight::Call,
                         multiplier: Decimal::new(100, 0),
@@ -754,7 +754,7 @@ mod tests {
                 ),
             ))))
             .unwrap(),
-            r#"{"Ok":{"id":4,"symbol":"SPX","currency":"USD","exchange":"CBOE","security_type":"option","expiry":"2026-12-17","strike":"6000","right":"call","multiplier":"100","trading_class":"SPX","price_increments":[{"lower_bound":"0","increment":"0.05"}]}}"#,
+            r#"{"Ok":{"id":4,"symbol":"SPX","currency":"USD","exchange":"CBOE","security_type":"option","last_trading_day":"2026-12-17","strike":"6000","right":"call","multiplier":"100","trading_class":"SPX","price_increments":[{"lower_bound":"0","increment":"0.05"}]}}"#,
         );
     }
 

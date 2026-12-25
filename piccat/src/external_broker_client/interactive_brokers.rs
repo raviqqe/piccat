@@ -913,7 +913,7 @@ mod tests {
         fn reject_future() {
             assert_eq!(
                 build_contract(&contract(piccat_core::SecurityType::Future {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     multiplier: Decimal::new(50, 0),
                     trading_class: "ES".into(),
                 }))
@@ -927,7 +927,7 @@ mod tests {
         fn reject_option() {
             assert_eq!(
                 build_contract(&contract(piccat_core::SecurityType::Option {
-                    expiry: date(2026, 12, 17),
+                    last_trading_day: date(2026, 12, 17),
                     strike: Decimal::new(6000, 0),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(100, 0),

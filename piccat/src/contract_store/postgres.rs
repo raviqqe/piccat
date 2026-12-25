@@ -27,11 +27,11 @@ impl ContractStore for PostgresContractStore {
                 &client
                     .prepare_cached(
                         "insert into contracts \
-                         (symbol, currency, exchange, security_type, expiry, strike, \
+                         (symbol, currency, exchange, security_type, last_trading_day, strike, \
                           option_right, multiplier, trading_class) \
                          values ($1, $2::text::currency, $3, $4::text::security_type, $5, $6, \
                                  $7::text::option_right, $8, $9) \
-                         on conflict (symbol, currency, exchange, security_type, expiry, strike, \
+                         on conflict (symbol, currency, exchange, security_type, last_trading_day, strike, \
                                       option_right, multiplier, trading_class) \
                          do update set symbol = excluded.symbol \
                          returning id",
@@ -42,7 +42,7 @@ impl ContractStore for PostgresContractStore {
                     &value.currency().to_string(),
                     &value.exchange(),
                     &value.security_type().to_string(),
-                    &value.security_type().expiry(),
+                    &value.security_type().last_trading_day(),
                     &value.security_type().strike(),
                     &value.security_type().right().map(|right| right.to_string()),
                     &value.security_type().multiplier(),
@@ -61,7 +61,7 @@ impl ContractStore for PostgresContractStore {
                 &client
                     .prepare_cached(
                         "select id, symbol, currency::text, exchange, security_type::text, \
-                         expiry, strike, option_right::text, multiplier, trading_class \
+                         last_trading_day, strike, option_right::text, multiplier, trading_class \
                          from contracts \
                          where id = $1",
                     )
@@ -85,7 +85,7 @@ impl ContractStore for PostgresContractStore {
                 &client
                     .prepare_cached(
                         "select id, symbol, currency::text, exchange, security_type::text, \
-                         expiry, strike, option_right::text, multiplier, trading_class \
+                         last_trading_day, strike, option_right::text, multiplier, trading_class \
                          from contracts \
                          where id = any($1)",
                     )
@@ -108,7 +108,7 @@ impl ContractStore for PostgresContractStore {
                         "select id from contracts \
                          where symbol = $1 and currency = $2::text::currency and exchange = $3 \
                            and security_type = $4::text::security_type \
-                           and expiry is not distinct from $5 \
+                           and last_trading_day is not distinct from $5 \
                            and strike is not distinct from $6 \
                            and option_right is not distinct from $7::text::option_right \
                            and multiplier is not distinct from $8 \
@@ -120,7 +120,7 @@ impl ContractStore for PostgresContractStore {
                     &value.currency().to_string(),
                     &value.exchange(),
                     &value.security_type().to_string(),
-                    &value.security_type().expiry(),
+                    &value.security_type().last_trading_day(),
                     &value.security_type().strike(),
                     &value.security_type().right().map(|right| right.to_string()),
                     &value.security_type().multiplier(),
@@ -149,12 +149,12 @@ fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
 fn security_type_from_row(row: &Row) -> Result<SecurityType, StoreError> {
     Ok(match row.try_get("security_type")? {
         "future" => SecurityType::Future {
-            expiry: row.try_get("expiry")?,
+            last_trading_day: row.try_get("last_trading_day")?,
             multiplier: row.try_get("multiplier")?,
             trading_class: row.try_get("trading_class")?,
         },
         "option" => SecurityType::Option {
-            expiry: row.try_get("expiry")?,
+            last_trading_day: row.try_get("last_trading_day")?,
             strike: row.try_get("strike")?,
             right: row.try_get::<_, String>("option_right")?.parse()?,
             multiplier: row.try_get("multiplier")?,

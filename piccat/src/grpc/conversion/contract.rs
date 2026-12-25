@@ -33,22 +33,22 @@ impl TryFrom<SecurityType> for proto::contract::SecurityType {
     fn try_from(security_type: SecurityType) -> Result<Self, Self::Error> {
         Ok(match security_type {
             SecurityType::Future {
-                expiry,
+                last_trading_day,
                 multiplier,
                 trading_class,
             } => Self::Future(proto::FutureContract {
-                expiry: Some(expiry.into()),
+                last_trading_day: Some(last_trading_day.into()),
                 multiplier: Some(multiplier.try_into()?),
                 trading_class,
             }),
             SecurityType::Option {
-                expiry,
+                last_trading_day,
                 strike,
                 right,
                 multiplier,
                 trading_class,
             } => Self::Option(proto::OptionContract {
-                expiry: Some(expiry.into()),
+                last_trading_day: Some(last_trading_day.into()),
                 strike: Some(strike.try_into()?),
                 right: proto::OptionRight::from(right) as i32,
                 multiplier: Some(multiplier.try_into()?),
@@ -65,9 +65,9 @@ impl TryFrom<proto::contract::SecurityType> for SecurityType {
     fn try_from(security_type: proto::contract::SecurityType) -> Result<Self, Self::Error> {
         Ok(match security_type {
             proto::contract::SecurityType::Future(message) => Self::Future {
-                expiry: message
-                    .expiry
-                    .ok_or(DecodeError::MissingField("expiry"))?
+                last_trading_day: message
+                    .last_trading_day
+                    .ok_or(DecodeError::MissingField("last_trading_day"))?
                     .try_into()?,
                 multiplier: message
                     .multiplier
@@ -76,9 +76,9 @@ impl TryFrom<proto::contract::SecurityType> for SecurityType {
                 trading_class: decode_trading_class(message.trading_class)?,
             },
             proto::contract::SecurityType::Option(message) => Self::Option {
-                expiry: message
-                    .expiry
-                    .ok_or(DecodeError::MissingField("expiry"))?
+                last_trading_day: message
+                    .last_trading_day
+                    .ok_or(DecodeError::MissingField("last_trading_day"))?
                     .try_into()?,
                 strike: message
                     .strike
@@ -189,7 +189,7 @@ mod tests {
 
     fn sample_future() -> SecurityType {
         SecurityType::Future {
-            expiry: date(2026, 12, 18),
+            last_trading_day: date(2026, 12, 18),
             multiplier: Decimal::new(1, 1),
             trading_class: "MBT".into(),
         }
@@ -197,7 +197,7 @@ mod tests {
 
     fn sample_option() -> SecurityType {
         SecurityType::Option {
-            expiry: date(2026, 12, 17),
+            last_trading_day: date(2026, 12, 17),
             strike: Decimal::new(60_005, 1),
             right: OptionRight::Put,
             multiplier: Decimal::new(100, 0),
@@ -240,7 +240,7 @@ mod tests {
 
         fn future_message() -> proto::FutureContract {
             proto::FutureContract {
-                expiry: Some(date(2026, 12, 18).into()),
+                last_trading_day: Some(date(2026, 12, 18).into()),
                 multiplier: Some(Decimal::new(1, 1).try_into().unwrap()),
                 trading_class: "MBT".into(),
             }
@@ -248,7 +248,7 @@ mod tests {
 
         fn option_message() -> proto::OptionContract {
             proto::OptionContract {
-                expiry: Some(date(2026, 12, 17).into()),
+                last_trading_day: Some(date(2026, 12, 17).into()),
                 strike: Some(Decimal::new(60_005, 1).try_into().unwrap()),
                 right: proto::OptionRight::Put as i32,
                 multiplier: Some(Decimal::new(100, 0).try_into().unwrap()),
@@ -290,10 +290,10 @@ mod tests {
             for (message, field) in [
                 (
                     proto::FutureContract {
-                        expiry: None,
+                        last_trading_day: None,
                         ..future_message()
                     },
-                    "expiry",
+                    "last_trading_day",
                 ),
                 (
                     proto::FutureContract {
@@ -323,10 +323,10 @@ mod tests {
             for (message, field) in [
                 (
                     proto::OptionContract {
-                        expiry: None,
+                        last_trading_day: None,
                         ..option_message()
                     },
-                    "expiry",
+                    "last_trading_day",
                 ),
                 (
                     proto::OptionContract {
@@ -376,7 +376,7 @@ mod tests {
         fn reject_overflowing_strike() {
             assert!(matches!(
                 proto::contract::SecurityType::try_from(SecurityType::Option {
-                    expiry: date(2026, 12, 17),
+                    last_trading_day: date(2026, 12, 17),
                     strike: Decimal::MAX,
                     right: OptionRight::Call,
                     multiplier: Decimal::new(100, 0),

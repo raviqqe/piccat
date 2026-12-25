@@ -13,7 +13,7 @@ pub enum SecurityType {
     /// A future.
     Future {
         /// A last trading day.
-        expiry: Date,
+        last_trading_day: Date,
         /// A multiplier.
         multiplier: Decimal,
         /// A trading class.
@@ -22,7 +22,7 @@ pub enum SecurityType {
     /// An option on a stock or an index.
     Option {
         /// A last trading day.
-        expiry: Date,
+        last_trading_day: Date,
         /// A strike.
         strike: Decimal,
         /// A right.
@@ -37,10 +37,15 @@ pub enum SecurityType {
 }
 
 impl SecurityType {
-    /// Returns an expiry.
-    pub const fn expiry(&self) -> Option<Date> {
+    /// Returns a last trading day.
+    pub const fn last_trading_day(&self) -> Option<Date> {
         match self {
-            Self::Future { expiry, .. } | Self::Option { expiry, .. } => Some(*expiry),
+            Self::Future {
+                last_trading_day, ..
+            }
+            | Self::Option {
+                last_trading_day, ..
+            } => Some(*last_trading_day),
             Self::Stock => None,
         }
     }
@@ -97,7 +102,7 @@ mod tests {
 
     fn create_future() -> SecurityType {
         SecurityType::Future {
-            expiry: date(2026, 12, 18),
+            last_trading_day: date(2026, 12, 18),
             multiplier: Decimal::new(1, 1),
             trading_class: "MBT".into(),
         }
@@ -105,7 +110,7 @@ mod tests {
 
     fn create_option() -> SecurityType {
         SecurityType::Option {
-            expiry: date(2026, 12, 17),
+            last_trading_day: date(2026, 12, 17),
             strike: Decimal::new(60_005, 1),
             right: OptionRight::Call,
             multiplier: Decimal::new(100, 0),
@@ -117,7 +122,7 @@ mod tests {
     fn return_future_terms() {
         let future = create_future();
 
-        assert_eq!(future.expiry(), Some(date(2026, 12, 18)));
+        assert_eq!(future.last_trading_day(), Some(date(2026, 12, 18)));
         assert_eq!(future.strike(), None);
         assert_eq!(future.right(), None);
         assert_eq!(future.multiplier(), Some(Decimal::new(1, 1)));
@@ -128,7 +133,7 @@ mod tests {
     fn return_option_terms() {
         let option = create_option();
 
-        assert_eq!(option.expiry(), Some(date(2026, 12, 17)));
+        assert_eq!(option.last_trading_day(), Some(date(2026, 12, 17)));
         assert_eq!(option.strike(), Some(Decimal::new(60_005, 1)));
         assert_eq!(option.right(), Some(OptionRight::Call));
         assert_eq!(option.multiplier(), Some(Decimal::new(100, 0)));
@@ -137,7 +142,7 @@ mod tests {
 
     #[test]
     fn return_no_stock_terms() {
-        assert_eq!(SecurityType::Stock.expiry(), None);
+        assert_eq!(SecurityType::Stock.last_trading_day(), None);
         assert_eq!(SecurityType::Stock.strike(), None);
         assert_eq!(SecurityType::Stock.right(), None);
         assert_eq!(SecurityType::Stock.multiplier(), None);
@@ -163,7 +168,7 @@ mod tests {
     fn serialize_future() {
         assert_eq!(
             serde_json::to_string(&create_future()).unwrap(),
-            r#"{"security_type":"future","expiry":"2026-12-18","multiplier":"0.1","trading_class":"MBT"}"#,
+            r#"{"security_type":"future","last_trading_day":"2026-12-18","multiplier":"0.1","trading_class":"MBT"}"#,
         );
     }
 
@@ -171,7 +176,7 @@ mod tests {
     fn serialize_option() {
         assert_eq!(
             serde_json::to_string(&create_option()).unwrap(),
-            r#"{"security_type":"option","expiry":"2026-12-17","strike":"6000.5","right":"call","multiplier":"100","trading_class":"SPX"}"#,
+            r#"{"security_type":"option","last_trading_day":"2026-12-17","strike":"6000.5","right":"call","multiplier":"100","trading_class":"SPX"}"#,
         );
     }
 
@@ -197,7 +202,7 @@ mod tests {
     fn reject_option_without_strike() {
         assert!(
             serde_json::from_str::<SecurityType>(
-                r#"{"security_type":"option","expiry":"2026-12-17","right":"call","multiplier":"100","trading_class":"SPX"}"#,
+                r#"{"security_type":"option","last_trading_day":"2026-12-17","right":"call","multiplier":"100","trading_class":"SPX"}"#,
             )
             .is_err()
         );

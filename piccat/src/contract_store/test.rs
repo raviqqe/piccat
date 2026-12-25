@@ -15,7 +15,7 @@ macro_rules! contract_store_tests {
 
         fn future() -> SecurityType {
             SecurityType::Future {
-                expiry: date(2026, 12, 18),
+                last_trading_day: date(2026, 12, 18),
                 multiplier: Decimal::new(1, 1),
                 trading_class: "MBT".into(),
             }
@@ -23,7 +23,7 @@ macro_rules! contract_store_tests {
 
         fn option() -> SecurityType {
             SecurityType::Option {
-                expiry: date(2026, 12, 18),
+                last_trading_day: date(2026, 12, 18),
                 strike: Decimal::new(6000, 0),
                 right: OptionRight::Call,
                 multiplier: Decimal::new(100, 0),
@@ -189,7 +189,7 @@ macro_rules! contract_store_tests {
                 future(),
                 option(),
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(425, 2),
                     right: OptionRight::Put,
                     multiplier: Decimal::new(5000, 0),
@@ -212,51 +212,51 @@ macro_rules! contract_store_tests {
                 SecurityType::Stock,
                 future(),
                 SecurityType::Future {
-                    expiry: date(2027, 1, 29),
+                    last_trading_day: date(2027, 1, 29),
                     multiplier: Decimal::new(1, 1),
                     trading_class: "MBT".into(),
                 },
                 SecurityType::Future {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     multiplier: Decimal::new(5, 0),
                     trading_class: "MBT".into(),
                 },
                 SecurityType::Future {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     multiplier: Decimal::new(1, 1),
                     trading_class: "BTC".into(),
                 },
                 option(),
                 SecurityType::Option {
-                    expiry: date(2026, 12, 31),
+                    last_trading_day: date(2026, 12, 31),
                     strike: Decimal::new(6000, 0),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(100, 0),
                     trading_class: "SPX".into(),
                 },
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(60_005, 1),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(100, 0),
                     trading_class: "SPX".into(),
                 },
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(6000, 0),
                     right: OptionRight::Put,
                     multiplier: Decimal::new(100, 0),
                     trading_class: "SPX".into(),
                 },
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(6000, 0),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(10, 0),
                     trading_class: "SPX".into(),
                 },
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(6000, 0),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(100, 0),
@@ -292,7 +292,7 @@ macro_rules! contract_store_tests {
             let value = value_with_security_type(
                 "SPX",
                 SecurityType::Option {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     strike: Decimal::new(600_000, 2),
                     right: OptionRight::Call,
                     multiplier: Decimal::new(1000, 1),

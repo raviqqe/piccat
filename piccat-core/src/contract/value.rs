@@ -67,13 +67,13 @@ mod tests {
         )
     }
 
-    fn create_future(expiry: Date) -> ContractValue {
+    fn create_future(last_trading_day: Date) -> ContractValue {
         ContractValue::new(
             "ES".into(),
             Currency::Usd,
             "CME".into(),
             SecurityType::Future {
-                expiry,
+                last_trading_day,
                 multiplier: Decimal::new(50, 0),
                 trading_class: "ES".into(),
             },

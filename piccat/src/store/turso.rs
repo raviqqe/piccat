@@ -143,7 +143,7 @@ mod tests {
     async fn reject_contracts_with_invalid_terms() {
         let database = create_test_database().await;
 
-        for (security_type, expiry, strike, right, multiplier, trading_class) in [
+        for (security_type, last_trading_day, strike, right, multiplier, trading_class) in [
             ("etf", "null", "null", "null", "null", "null"),
             ("stock", "'2026-12-18'", "null", "null", "null", "null"),
             ("stock", "null", "'300'", "null", "null", "null"),
@@ -182,9 +182,9 @@ mod tests {
                 .execute(
                     &format!(
                         "insert into contracts \
-                         (symbol, currency, exchange, security_type, expiry, strike, \
+                         (symbol, currency, exchange, security_type, last_trading_day, strike, \
                           option_right, multiplier, trading_class) \
-                         values ('AAPL', 'USD', 'SMART', '{security_type}', {expiry}, {strike}, \
+                         values ('AAPL', 'USD', 'SMART', '{security_type}', {last_trading_day}, {strike}, \
                                  {right}, {multiplier}, {trading_class})"
                     ),
                     (),

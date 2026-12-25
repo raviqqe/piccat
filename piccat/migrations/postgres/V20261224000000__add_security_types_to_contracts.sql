@@ -4,13 +4,13 @@ create type option_right as enum ('call', 'put');
 
 alter table contracts
 add column security_type security_type not null default 'stock',
-add column expiry date,
+add column last_trading_day date,
 add column strike numeric,
 add column option_right option_right,
 add column multiplier numeric,
 add column trading_class text,
 add check (
-    (security_type = 'stock') = (expiry is null)
+    (security_type = 'stock') = (last_trading_day is null)
     and (security_type = 'option') = (strike is not null)
     and (security_type = 'option') = (option_right is not null)
     and (security_type = 'stock') = (multiplier is null)
@@ -22,7 +22,7 @@ add unique nulls not distinct (
     currency,
     exchange,
     security_type,
-    expiry,
+    last_trading_day,
     strike,
     option_right,
     multiplier,

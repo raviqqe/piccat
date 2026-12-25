@@ -144,7 +144,7 @@ mod tests {
             Currency::Usd,
             "CBOE".into(),
             SecurityType::Option {
-                expiry: date(2026, 12, 17),
+                last_trading_day: date(2026, 12, 17),
                 strike: Decimal::new(6000, 0),
                 right: OptionRight::Put,
                 multiplier: Decimal::new(100, 0),

@@ -117,7 +117,7 @@ pub(crate) fn tools() -> [Tool; 31] {
             description: "Search contracts by symbol and currency. Returns matching contracts \
                           including their ID, symbol, currency, exchange, security type (future, \
                           option, or stock, which includes ETFs), price increments, and lot size. \
-                          Futures and options also carry their expiry, multiplier, and trading \
+                          Futures and options also carry their last trading day, multiplier, and trading \
                           class, and options their strike and right (call or put). The broker \
                           rejects orders for futures and options. Each price increment applies to \
                           prices from its lower bound up to the lower bound of the next one. The \

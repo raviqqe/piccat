@@ -11,13 +11,13 @@ enum OptionRight {
 }
 
 message FutureContract {
-  Date expiry = 1;
+  Date last_trading_day = 1;
   Decimal multiplier = 2;
   string trading_class = 3;
 }
 
 message OptionContract {
-  Date expiry = 1;
+  Date last_trading_day = 1;
   Decimal strike = 2;
   OptionRight right = 3;
   Decimal multiplier = 4;

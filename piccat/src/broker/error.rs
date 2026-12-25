@@ -193,7 +193,7 @@ mod tests {
             BrokerError::OrderNotSupported {
                 id: ContractId::new(1),
                 security_type: SecurityType::Future {
-                    expiry: date(2026, 12, 18),
+                    last_trading_day: date(2026, 12, 18),
                     multiplier: Decimal::new(50, 0),
                     trading_class: "ES".into(),
                 },

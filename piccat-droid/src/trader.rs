@@ -553,7 +553,7 @@ mod tests {
             Currency::Usd,
             "SMART",
             SecurityType::Option {
-                expiry: date(2026, 12, 18),
+                last_trading_day: date(2026, 12, 18),
                 strike: Decimal::new(300, 0),
                 right: OptionRight::Call,
                 multiplier: Decimal::new(100, 0),

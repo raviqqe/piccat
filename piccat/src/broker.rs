@@ -470,12 +470,12 @@ mod tests {
     fn sample_derivatives() -> [ContractValue; 2] {
         [
             SecurityType::Future {
-                expiry: date(2026, 12, 18),
+                last_trading_day: date(2026, 12, 18),
                 multiplier: Decimal::new(50, 0),
                 trading_class: "AAPL".into(),
             },
             SecurityType::Option {
-                expiry: date(2026, 12, 18),
+                last_trading_day: date(2026, 12, 18),
                 strike: Decimal::new(300, 0),
                 right: OptionRight::Call,
                 multiplier: Decimal::new(100, 0),
