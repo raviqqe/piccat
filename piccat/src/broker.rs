@@ -397,7 +397,7 @@ mod tests {
         store::turso::create_test_database,
         test::{
             LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_details, sample_contract,
-            sample_order_value, sample_trading_day,
+            sample_trading_day,
         },
         trade_store::TradeStore,
     };
@@ -578,6 +578,18 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker
+                .submit_order(&sample_order_value(), "skipping details", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
+        }
+
+        #[tokio::test]
         async fn propagate_submission_failure() {
             let (broker, ..) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
@@ -690,6 +702,18 @@ mod tests {
                     .unwrap(),
                 OrderAnalysis::new(Decimal::new(125, 2), Currency::Usd),
             );
+        }
+
+        #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker
+                .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
         }
 
         #[tokio::test]
@@ -1188,27 +1212,6 @@ mod tests {
                 )),
             );
         }
-
-        #[tokio::test]
-        async fn use_stored_contract_on_details_query_failure() {
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Err(ExternalBrokerClientError::new("foo"))),
-            );
-            let (broker, ..) = crate::test::create_broker(client.clone()).await;
-
-            broker
-                .submit_order(&sample_order_value(), "rationale", LIVE_ACCOUNT)
-                .await
-                .unwrap();
-            broker
-                .analyze_order(&sample_order_value(), LIVE_ACCOUNT)
-                .await
-                .unwrap();
-            broker.trading_days(sample_contract().id()).await.unwrap();
-
-            assert_eq!(client.contract_details_query_count(), 0);
-        }
     }
 
     mod contracts {
@@ -1586,6 +1589,15 @@ mod tests {
                 broker.trading_days(sample_contract().id()).await.unwrap(),
                 [sample_trading_day()],
             );
+        }
+
+        #[tokio::test]
+        async fn skip_contract_details() {
+            let (broker, client, _) = create_broker().await;
+
+            broker.trading_days(sample_contract().id()).await.unwrap();
+
+            assert_eq!(client.contract_details_query_count(), 0);
         }
 
         #[tokio::test]

@@ -918,53 +918,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn propagate_details_query_failure_of_subscribed_contract() {
-            let (service, _) = create_service(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_contract_details(
-                        SAMPLE_SYMBOL,
-                        Err(ExternalBrokerClientError::new("foo")),
-                    )
-                    .into(),
-            )
-            .await;
-
-            service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
-                    contract_ids: vec![sample_contract_id()],
-                }))
-                .await
-                .unwrap();
-            service
-                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
-                    contract_id: Some(sample_contract_id()),
-                }))
-                .await
-                .unwrap();
-
-            assert_eq!(
-                service
-                    .list_market_data_subscriptions(Request::new(
-                        proto::ListMarketDataSubscriptionsRequest {},
-                    ))
-                    .await
-                    .unwrap_err()
-                    .code(),
-                tonic::Code::Unavailable,
-            );
-            assert_eq!(
-                service
-                    .list_market_depth_subscriptions(Request::new(
-                        proto::ListMarketDepthSubscriptionsRequest {},
-                    ))
-                    .await
-                    .unwrap_err()
-                    .code(),
-                tonic::Code::Unavailable,
-            );
-        }
-
-        #[tokio::test]
         async fn report_subscribed_after_subscription() {
             let service = create_default_service().await;
 
@@ -1038,6 +991,53 @@ mod tests {
                     .unwrap()
                     .into_inner()
                     .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_details_query_failure_of_subscribed_contract() {
+            let (service, _) = create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_contract_details(
+                        SAMPLE_SYMBOL,
+                        Err(ExternalBrokerClientError::new("foo")),
+                    )
+                    .into(),
+            )
+            .await;
+
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+            service
+                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                service
+                    .list_market_data_subscriptions(Request::new(
+                        proto::ListMarketDataSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unavailable,
+            );
+            assert_eq!(
+                service
+                    .list_market_depth_subscriptions(Request::new(
+                        proto::ListMarketDepthSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unavailable,
             );
         }
 

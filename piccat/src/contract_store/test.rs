@@ -52,7 +52,7 @@ macro_rules! contract_store_tests {
             let store = $create_store;
             let id = store.create(&value("AAPL")).await.unwrap();
 
-            assert_eq!(store.list(&[id]).await.unwrap(), vec![(id, value("AAPL"))],);
+            assert_eq!(store.list(&[id]).await.unwrap(), vec![(id, value("AAPL"))]);
         }
 
         #[tokio::test]
@@ -66,7 +66,7 @@ macro_rules! contract_store_tests {
 
             assert_eq!(
                 contracts,
-                vec![(first, value("AAPL")), (second, value("MSFT")),],
+                vec![(first, value("AAPL")), (second, value("MSFT"))],
             );
         }
 
