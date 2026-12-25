@@ -1,6 +1,7 @@
 use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::grpc::proto;
 use piccat_core::{Contract, OptionRight, PriceIncrement, SecurityType};
+use rust_decimal::Decimal;
 
 impl From<OptionRight> for proto::OptionRight {
     fn from(right: OptionRight) -> Self {
@@ -69,10 +70,7 @@ impl TryFrom<proto::contract::SecurityType> for SecurityType {
                     .last_trading_day
                     .ok_or(DecodeError::MissingField("last_trading_day"))?
                     .try_into()?,
-                multiplier: message
-                    .multiplier
-                    .ok_or(DecodeError::MissingField("multiplier"))?
-                    .try_into()?,
+                multiplier: decode_positive_decimal(message.multiplier, "multiplier")?,
                 trading_class: decode_trading_class(message.trading_class)?,
             },
             proto::contract::SecurityType::Option(message) => Self::Option {
@@ -80,19 +78,28 @@ impl TryFrom<proto::contract::SecurityType> for SecurityType {
                     .last_trading_day
                     .ok_or(DecodeError::MissingField("last_trading_day"))?
                     .try_into()?,
-                strike: message
-                    .strike
-                    .ok_or(DecodeError::MissingField("strike"))?
-                    .try_into()?,
+                strike: decode_positive_decimal(message.strike, "strike")?,
                 right: decode_option_right(message.right)?,
-                multiplier: message
-                    .multiplier
-                    .ok_or(DecodeError::MissingField("multiplier"))?
-                    .try_into()?,
+                multiplier: decode_positive_decimal(message.multiplier, "multiplier")?,
                 trading_class: decode_trading_class(message.trading_class)?,
             },
             proto::contract::SecurityType::Stock(proto::StockContract {}) => Self::Stock,
         })
+    }
+}
+
+fn decode_positive_decimal(
+    message: Option<proto::Decimal>,
+    field: &'static str,
+) -> Result<Decimal, DecodeError> {
+    let value = Decimal::try_from(message.ok_or(DecodeError::MissingField(field))?)?;
+
+    if value > Decimal::ZERO {
+        Ok(value)
+    } else {
+        Err(DecodeError::InvalidDecimal(format!(
+            "{field} not positive: {value}"
+        )))
     }
 }
 
@@ -185,7 +192,6 @@ mod tests {
     use super::*;
     use jiff::civil::date;
     use piccat_core::{ContractId, Currency};
-    use rust_decimal::Decimal;
 
     fn sample_future() -> SecurityType {
         SecurityType::Future {
@@ -286,80 +292,105 @@ mod tests {
         }
 
         #[test]
-        fn reject_future_with_missing_field() {
-            for (message, field) in [
-                (
+        fn reject_missing_future_last_trading_day() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Future(
                     proto::FutureContract {
                         last_trading_day: None,
                         ..future_message()
                     },
-                    "last_trading_day",
-                ),
-                (
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("last_trading_day"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_future_multiplier() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Future(
                     proto::FutureContract {
                         multiplier: None,
                         ..future_message()
                     },
-                    "multiplier",
-                ),
-                (
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("multiplier"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_future_trading_class() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Future(
                     proto::FutureContract {
                         trading_class: String::new(),
                         ..future_message()
                     },
-                    "trading_class",
-                ),
-            ] {
-                assert_eq!(
-                    SecurityType::try_from(proto::contract::SecurityType::Future(message))
-                        .unwrap_err(),
-                    DecodeError::MissingField(field),
-                );
-            }
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("trading_class"),
+            );
         }
 
         #[test]
-        fn reject_option_with_missing_field() {
-            for (message, field) in [
-                (
+        fn reject_missing_option_last_trading_day() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Option(
                     proto::OptionContract {
                         last_trading_day: None,
                         ..option_message()
                     },
-                    "last_trading_day",
-                ),
-                (
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("last_trading_day"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_strike() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Option(
                     proto::OptionContract {
                         strike: None,
                         ..option_message()
                     },
-                    "strike",
-                ),
-                (
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("strike"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_option_multiplier() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Option(
                     proto::OptionContract {
                         multiplier: None,
                         ..option_message()
                     },
-                    "multiplier",
-                ),
-                (
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("multiplier"),
+            );
+        }
+
+        #[test]
+        fn reject_missing_option_trading_class() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Option(
                     proto::OptionContract {
                         trading_class: String::new(),
                         ..option_message()
                     },
-                    "trading_class",
-                ),
-            ] {
-                assert_eq!(
-                    SecurityType::try_from(proto::contract::SecurityType::Option(message))
-                        .unwrap_err(),
-                    DecodeError::MissingField(field),
-                );
-            }
+                ))
+                .unwrap_err(),
+                DecodeError::MissingField("trading_class"),
+            );
         }
 
         #[test]
-        fn reject_option_with_unspecified_right() {
+        fn reject_unspecified_right() {
             assert_eq!(
                 SecurityType::try_from(proto::contract::SecurityType::Option(
                     proto::OptionContract {
@@ -370,6 +401,54 @@ mod tests {
                 .unwrap_err(),
                 DecodeError::UnknownEnum(0),
             );
+        }
+
+        #[test]
+        fn reject_nonpositive_future_multiplier() {
+            for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+                assert_eq!(
+                    SecurityType::try_from(proto::contract::SecurityType::Future(
+                        proto::FutureContract {
+                            multiplier: Some(value.try_into().unwrap()),
+                            ..future_message()
+                        },
+                    ))
+                    .unwrap_err(),
+                    DecodeError::InvalidDecimal(format!("multiplier not positive: {value}")),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_nonpositive_strike() {
+            for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+                assert_eq!(
+                    SecurityType::try_from(proto::contract::SecurityType::Option(
+                        proto::OptionContract {
+                            strike: Some(value.try_into().unwrap()),
+                            ..option_message()
+                        },
+                    ))
+                    .unwrap_err(),
+                    DecodeError::InvalidDecimal(format!("strike not positive: {value}")),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_nonpositive_option_multiplier() {
+            for value in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+                assert_eq!(
+                    SecurityType::try_from(proto::contract::SecurityType::Option(
+                        proto::OptionContract {
+                            multiplier: Some(value.try_into().unwrap()),
+                            ..option_message()
+                        },
+                    ))
+                    .unwrap_err(),
+                    DecodeError::InvalidDecimal(format!("multiplier not positive: {value}")),
+                );
+            }
         }
 
         #[test]

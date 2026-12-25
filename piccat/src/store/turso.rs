@@ -48,7 +48,10 @@ pub async fn create_test_database() -> Database {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::test::{INVALID_CONTRACT_TERMS, insert_contract},
+        *,
+    };
     use piccat_core::store::turso::text_column;
     use tempfile::tempdir;
 
@@ -141,61 +144,18 @@ mod tests {
 
     #[tokio::test]
     async fn reject_contracts_with_invalid_terms() {
-        let database = create_test_database().await;
+        let connection = create_test_database().await.connect().unwrap();
 
-        for (security_type, last_trading_day, strike, right, multiplier, trading_class) in [
-            ("etf", "null", "null", "null", "null", "null"),
-            ("stock", "'2026-12-18'", "null", "null", "null", "null"),
-            ("stock", "null", "'300'", "null", "null", "null"),
-            ("stock", "null", "null", "'call'", "null", "null"),
-            ("stock", "null", "null", "null", "'100'", "null"),
-            ("stock", "null", "null", "null", "null", "'AAPL'"),
-            ("future", "null", "null", "null", "'50'", "'ES'"),
-            ("future", "'2026-12-18'", "'300'", "null", "'50'", "'ES'"),
-            ("future", "'2026-12-18'", "null", "'call'", "'50'", "'ES'"),
-            ("future", "'2026-12-18'", "null", "null", "null", "'ES'"),
-            ("future", "'2026-12-18'", "null", "null", "'50'", "null"),
-            ("option", "null", "'300'", "'call'", "'100'", "'AAPL'"),
-            (
-                "option",
-                "'2026-12-18'",
-                "null",
-                "'call'",
-                "'100'",
-                "'AAPL'",
-            ),
-            ("option", "'2026-12-18'", "'300'", "null", "'100'", "'AAPL'"),
-            ("option", "'2026-12-18'", "'300'", "'C'", "'100'", "'AAPL'"),
-            (
-                "option",
-                "'2026-12-18'",
-                "'300'",
-                "'call'",
-                "null",
-                "'AAPL'",
-            ),
-            ("option", "'2026-12-18'", "'300'", "'call'", "'100'", "null"),
-        ] {
-            let error = database
-                .connect()
-                .unwrap()
-                .execute(
-                    &format!(
-                        "insert into contracts \
-                         (symbol, currency, exchange, security_type, last_trading_day, strike, \
-                          option_right, multiplier, trading_class) \
-                         values ('AAPL', 'USD', 'SMART', '{security_type}', {last_trading_day}, {strike}, \
-                                 {right}, {multiplier}, {trading_class})"
-                    ),
-                    (),
-                )
+        for terms in INVALID_CONTRACT_TERMS {
+            let error = connection
+                .execute(&insert_contract(terms), ())
                 .await
                 .unwrap_err()
                 .to_string();
 
             assert!(
                 error.contains("CHECK constraint failed"),
-                "unexpected error: {error}",
+                "{terms}: {error}",
             );
         }
     }

@@ -7,10 +7,10 @@ create table if not exists contracts (
         security_type in ('future', 'option', 'stock')
     ),
     last_trading_day text,
-    strike text,
+    strike text check (cast(strike as real) > 0),
     option_right text check (option_right in ('call', 'put')),
-    multiplier text,
-    trading_class text,
+    multiplier text check (cast(multiplier as real) > 0),
+    trading_class text check (trading_class <> ''),
     created_at timestamp not null default (datetime('now')),
     check (
         (security_type = 'stock') = (last_trading_day is null)

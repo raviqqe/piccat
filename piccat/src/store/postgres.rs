@@ -12,12 +12,16 @@ pub async fn run_postgres_migrations(pool: &Pool) -> Result<(), StoreError> {
 
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
-    use super::*;
+    use super::{
+        super::test::{INVALID_CONTRACT_TERMS, insert_contract},
+        *,
+    };
     use crate::{PostgresContractStore, contract_store::ContractStore};
     use piccat_core::{
         ContractId, ContractValue, Currency, SecurityType, store::postgres::create_test_pool,
     };
     use refinery::Target;
+    use tokio_postgres::error::SqlState;
 
     #[tokio::test]
     async fn migrate_contracts_without_security_types() {
@@ -93,6 +97,30 @@ mod tests {
                     .unwrap()
                     .get::<_, i32>(0),
                 contract_id,
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reject_contracts_with_invalid_terms() {
+        let pool = create_test_pool().await;
+
+        run_postgres_migrations(&pool).await.unwrap();
+
+        let client = pool.get().await.unwrap();
+
+        for terms in INVALID_CONTRACT_TERMS {
+            let error = client
+                .execute(&insert_contract(terms), &[])
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(
+                    error.code(),
+                    Some(&SqlState::CHECK_VIOLATION | &SqlState::INVALID_TEXT_REPRESENTATION),
+                ),
+                "{terms}: {error:?}",
             );
         }
     }
