@@ -19,7 +19,7 @@ pub enum SecurityType {
         /// A trading class.
         trading_class: String,
     },
-    /// An option.
+    /// An option on a stock or an index.
     Option {
         /// A last trading day.
         expiry: Date,
