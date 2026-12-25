@@ -396,7 +396,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     async fn contract_details(
         &self,
         contract: &ContractValue,
-    ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
+    ) -> Result<ContractDetails, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
             currency = %contract.currency(),
@@ -1417,11 +1417,7 @@ mod tests {
         #[tokio::test]
         async fn fetch_stock_details() {
             let (client, _) = create_client(111).await;
-            let details = client
-                .contract_details(&sample_contract())
-                .await
-                .unwrap()
-                .unwrap();
+            let details = client.contract_details(&sample_contract()).await.unwrap();
 
             assert_eq!(details.security_type(), piccat_core::SecurityType::Stock);
             assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
@@ -1437,7 +1433,6 @@ mod tests {
                     .contract_details(&create_contract("SPY", Currency::Usd))
                     .await
                     .unwrap()
-                    .unwrap()
                     .security_type(),
                 piccat_core::SecurityType::Etf,
             );
@@ -1452,7 +1447,6 @@ mod tests {
                     .contract_details(&create_contract("SAP", Currency::Eur))
                     .await
                     .unwrap()
-                    .unwrap()
                     .security_type(),
                 piccat_core::SecurityType::Stock,
             );
@@ -1464,7 +1458,6 @@ mod tests {
             let details = client
                 .contract_details(&create_contract("7203", Currency::Jpy))
                 .await
-                .unwrap()
                 .unwrap();
 
             assert_eq!(
@@ -1475,15 +1468,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fetch_no_details_for_unknown_contract() {
+        async fn reject_details_of_unknown_contract() {
             let (client, _) = create_client(114).await;
 
-            assert_eq!(
+            assert!(
                 client
                     .contract_details(&create_contract("PICCAT", Currency::Usd))
                     .await
-                    .unwrap(),
-                None,
+                    .is_err(),
             );
         }
 

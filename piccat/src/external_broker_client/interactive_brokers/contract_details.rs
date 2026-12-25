@@ -2,7 +2,7 @@ use super::build_contract;
 use crate::external_broker_client::{ContractDetails, ExternalBrokerClientError};
 use core::time::Duration;
 use ibapi::{
-    Client, Error,
+    Client,
     contracts::{ContractDetails as IbContractDetails, MarketRule},
 };
 use piccat_core::{Cache, ContractValue, PriceIncrement, SecurityType};
@@ -14,7 +14,6 @@ const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
 const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
 const TTL: Duration = Duration::from_hours(1);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
-const NO_SECURITY_DEFINITION_CODE: i32 = 200;
 const SMART_EXCHANGE: &str = "SMART";
 const ETF_STOCK_TYPE: &str = "ETF";
 
@@ -22,7 +21,7 @@ pub(super) async fn contract_details(
     client: &Client,
     cache: &(dyn Cache + Send + Sync),
     contract: &ContractValue,
-) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
+) -> Result<ContractDetails, ExternalBrokerClientError> {
     cache_details(cache, &contract_details_key(contract), || {
         fetch_details(client, contract)
     })
@@ -32,23 +31,21 @@ pub(super) async fn contract_details(
 async fn cache_details(
     cache: &(dyn Cache + Send + Sync),
     key: &str,
-    fetch: impl AsyncFnOnce() -> Result<Option<ContractDetails>, ExternalBrokerClientError>,
-) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
+    fetch: impl AsyncFnOnce() -> Result<ContractDetails, ExternalBrokerClientError>,
+) -> Result<ContractDetails, ExternalBrokerClientError> {
     if let Some(details) = cache.get(key).await?.and_then(|value| {
         serde_json::from_str(&value)
             .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
             .ok()
     }) {
-        return Ok(Some(details));
+        return Ok(details);
     }
 
     let details = timeout(FETCH_TIMEOUT, fetch()).await??;
 
-    if let Some(details) = &details {
-        cache
-            .set(key, &serde_json::to_string(details)?, Some(TTL))
-            .await?;
-    }
+    cache
+        .set(key, &serde_json::to_string(&details)?, Some(TTL))
+        .await?;
 
     Ok(details)
 }
@@ -56,46 +53,28 @@ async fn cache_details(
 async fn fetch_details(
     client: &Client,
     contract: &ContractValue,
-) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
-    let Some(details) = select_details(
-        contract,
+) -> Result<ContractDetails, ExternalBrokerClientError> {
+    let details = select_details(
         client
             .contract_details(&build_contract(contract))
             .fetch()
-            .await,
-    )?
-    else {
-        return Ok(None);
-    };
+            .await?,
+    )?;
 
-    Ok(Some(convert_details(
+    convert_details(
         &details,
         &client.market_rule(market_rule_id(&details)?).await?,
-    )?))
+    )
 }
 
 fn select_details(
-    contract: &ContractValue,
-    result: Result<Vec<IbContractDetails>, Error>,
-) -> Result<Option<IbContractDetails>, ExternalBrokerClientError> {
-    Ok(
-        match <[_; 1]>::try_from(match result {
-            Err(Error::Notice(notice)) if notice.code == NO_SECURITY_DEFINITION_CODE => vec![],
-            result => result?,
-        }) {
-            Ok([details]) => Some(details),
-            Err(details) => {
-                warn!(
-                    symbol = contract.symbol(),
-                    currency = %contract.currency(),
-                    count = details.len(),
-                    "contract details not available",
-                );
-
-                None
-            }
-        },
-    )
+    details: Vec<IbContractDetails>,
+) -> Result<IbContractDetails, ExternalBrokerClientError> {
+    <[_; 1]>::try_from(details)
+        .map(|[details]| details)
+        .map_err(|details| {
+            ExternalBrokerClientError::new(format!("{} contracts found", details.len()))
+        })
 }
 
 // Orders are smart-routed, and TWS checks their prices against the rule of the
@@ -170,7 +149,7 @@ fn contract_details_key(contract: &ContractValue) -> String {
 mod tests {
     use super::*;
     use core::future::pending;
-    use ibapi::{contracts::PriceIncrement as IbPriceIncrement, notices::Notice};
+    use ibapi::contracts::PriceIncrement as IbPriceIncrement;
     use piccat_core::{Currency, MemoryCache, StubCache};
     use tokio::time::sleep;
 
@@ -217,16 +196,6 @@ mod tests {
         }
     }
 
-    fn notice(code: i32) -> Error {
-        Error::Notice(Notice {
-            request_id: Some(1),
-            code,
-            message: "foo".into(),
-            error_time: None,
-            advanced_order_reject_json: None,
-        })
-    }
-
     mod cache_details {
         use super::*;
 
@@ -235,10 +204,10 @@ mod tests {
             let cache = MemoryCache::new();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+                cache_details(&cache, KEY, async || Ok(sample_details()))
                     .await
                     .unwrap(),
-                Some(sample_details()),
+                sample_details(),
             );
         }
 
@@ -246,7 +215,7 @@ mod tests {
         async fn read_cached_details_without_fetching() {
             let cache = MemoryCache::new();
 
-            cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+            cache_details(&cache, KEY, async || Ok(sample_details()))
                 .await
                 .unwrap();
 
@@ -256,7 +225,7 @@ mod tests {
                 })
                 .await
                 .unwrap(),
-                Some(sample_details()),
+                sample_details(),
             );
         }
 
@@ -264,27 +233,11 @@ mod tests {
         async fn cache_details_with_ttl() {
             let cache = StubCache::default();
 
-            cache_details(&cache, KEY, async || Ok(Some(sample_details())))
+            cache_details(&cache, KEY, async || Ok(sample_details()))
                 .await
                 .unwrap();
 
             assert_eq!(cache.ttl(KEY).await, Some(Some(TTL)));
-        }
-
-        #[tokio::test]
-        async fn refetch_missing_details() {
-            let cache = MemoryCache::new();
-
-            assert_eq!(
-                cache_details(&cache, KEY, async || Ok(None)).await.unwrap(),
-                None,
-            );
-            assert_eq!(
-                cache_details(&cache, KEY, async || Ok(Some(sample_details())))
-                    .await
-                    .unwrap(),
-                Some(sample_details()),
-            );
         }
 
         #[tokio::test(start_paused = true)]
@@ -293,11 +246,11 @@ mod tests {
                 cache_details(&MemoryCache::new(), KEY, async || {
                     sleep(FETCH_TIMEOUT - Duration::from_millis(1)).await;
 
-                    Ok(Some(sample_details()))
+                    Ok(sample_details())
                 })
                 .await
                 .unwrap(),
-                Some(sample_details()),
+                sample_details(),
             );
         }
 
@@ -333,26 +286,24 @@ mod tests {
 
         #[tokio::test]
         async fn replace_invalid_details() {
-            for value in ["{}", "null"] {
-                let cache = MemoryCache::new();
+            let cache = MemoryCache::new();
 
-                cache.set(KEY, value, None).await.unwrap();
+            cache.set(KEY, "{}", None).await.unwrap();
 
-                assert_eq!(
-                    cache_details(&cache, KEY, async || Ok(Some(sample_details())))
-                        .await
-                        .unwrap(),
-                    Some(sample_details()),
-                );
-                assert_eq!(
-                    cache_details(&cache, KEY, async || {
-                        Err(ExternalBrokerClientError::new("fetched"))
-                    })
+            assert_eq!(
+                cache_details(&cache, KEY, async || Ok(sample_details()))
                     .await
                     .unwrap(),
-                    Some(sample_details()),
-                );
-            }
+                sample_details(),
+            );
+            assert_eq!(
+                cache_details(&cache, KEY, async || {
+                    Err(ExternalBrokerClientError::new("fetched"))
+                })
+                .await
+                .unwrap(),
+                sample_details(),
+            );
         }
     }
 
@@ -361,54 +312,24 @@ mod tests {
 
         #[test]
         fn select_single_contract() {
+            assert_eq!(select_details(vec![ib_details()]).unwrap(), ib_details());
+        }
+
+        #[test]
+        fn reject_missing_contract() {
             assert_eq!(
-                select_details(&sample_contract(), Ok(vec![ib_details()])).unwrap(),
-                Some(ib_details()),
+                select_details(vec![]).unwrap_err().to_string(),
+                "0 contracts found",
             );
         }
 
         #[test]
-        fn skip_unknown_contract() {
+        fn reject_several_contracts() {
             assert_eq!(
-                select_details(&sample_contract(), Err(notice(NO_SECURITY_DEFINITION_CODE)))
-                    .unwrap(),
-                None,
-            );
-        }
-
-        #[test]
-        fn skip_missing_contract() {
-            assert_eq!(
-                select_details(&sample_contract(), Ok(vec![])).unwrap(),
-                None,
-            );
-        }
-
-        #[test]
-        fn skip_several_contracts() {
-            assert_eq!(
-                select_details(&sample_contract(), Ok(vec![ib_details(), ib_details()])).unwrap(),
-                None,
-            );
-        }
-
-        #[test]
-        fn propagate_other_notice() {
-            assert_eq!(
-                select_details(&sample_contract(), Err(notice(321)))
+                select_details(vec![ib_details(), ib_details()])
                     .unwrap_err()
                     .to_string(),
-                "[321] foo",
-            );
-        }
-
-        #[test]
-        fn propagate_other_error() {
-            assert_eq!(
-                select_details(&sample_contract(), Err(Error::ConnectionReset))
-                    .unwrap_err()
-                    .to_string(),
-                "connection reset",
+                "2 contracts found",
             );
         }
     }

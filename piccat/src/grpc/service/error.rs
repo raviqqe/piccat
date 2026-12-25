@@ -7,8 +7,7 @@ impl From<BrokerError> for Status {
             BrokerError::AccountNotFound(_) | BrokerError::OrderNotFound(_) => {
                 Self::not_found(error.to_string())
             }
-            BrokerError::ContractDetailsNotAvailable { .. }
-            | BrokerError::ContractNotAvailable(_)
+            BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
             BrokerError::Client(_) | BrokerError::ContractDetails { .. } => {
@@ -95,16 +94,6 @@ mod tests {
         });
 
         assert_eq!(status.code(), tonic::Code::Unavailable);
-    }
-
-    #[test]
-    fn map_contract_details_not_available_to_failed_precondition() {
-        let status = Status::from(BrokerError::ContractDetailsNotAvailable {
-            id: ContractId::new(1),
-            value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-        });
-
-        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
     }
 
     #[test]

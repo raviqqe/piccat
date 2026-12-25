@@ -33,19 +33,6 @@ pub enum BrokerError {
         /// A broker client error.
         error: ExternalBrokerClientError,
     },
-    /// Contract details not available at the broker.
-    #[error(
-        "details of contract {id} ({}, {}/{}) not available",
-        .value.symbol(),
-        .value.currency(),
-        .value.exchange(),
-    )]
-    ContractDetailsNotAvailable {
-        /// A contract ID.
-        id: ContractId,
-        /// A contract value.
-        value: ContractValue,
-    },
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -128,18 +115,6 @@ mod tests {
             }
             .to_string(),
             "details of contract 1 (AAPL, USD/SMART): refused",
-        );
-    }
-
-    #[test]
-    fn display_contract_details_not_available() {
-        assert_eq!(
-            BrokerError::ContractDetailsNotAvailable {
-                id: ContractId::new(1),
-                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-            }
-            .to_string(),
-            "details of contract 1 (AAPL, USD/SMART) not available",
         );
     }
 

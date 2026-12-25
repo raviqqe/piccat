@@ -154,7 +154,7 @@ impl Broker {
         value: ContractValue,
     ) -> Result<Contract, BrokerError> {
         match self.client.contract_details(&value).await {
-            Ok(Some(details)) => Ok(Contract::new(
+            Ok(details) => Ok(Contract::new(
                 id,
                 value.symbol().into(),
                 value.currency(),
@@ -163,7 +163,6 @@ impl Broker {
                 details.price_increments().into(),
                 details.lot_size(),
             )),
-            Ok(None) => Err(BrokerError::ContractDetailsNotAvailable { id, value }),
             Err(error) => {
                 warn!(
                     contract_id = %id,
@@ -1157,7 +1156,7 @@ mod tests {
         async fn complete_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(Some(sample_etf_details())))
+                    .with_contract_details("AAPL", Ok(sample_etf_details()))
                     .into(),
             )
             .await;
@@ -1173,24 +1172,6 @@ mod tests {
             let (broker, ..) = create_broker().await;
 
             assert!(broker.contract(ContractId::new(999)).await.is_err());
-        }
-
-        #[tokio::test]
-        async fn fail_for_unavailable_details() {
-            let (broker, ..) = crate::test::create_broker(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(None))
-                    .into(),
-            )
-            .await;
-
-            assert_eq!(
-                broker.contract(sample_contract().id()).await,
-                Err(BrokerError::ContractDetailsNotAvailable {
-                    id: sample_contract().id(),
-                    value: sample_contract_value(),
-                }),
-            );
         }
 
         #[tokio::test]
@@ -1240,11 +1221,11 @@ mod tests {
                         |client, (symbol, &lot_size)| {
                             client.with_contract_details(
                                 symbol,
-                                Ok(Some(ContractDetails::new(
+                                Ok(ContractDetails::new(
                                     SecurityType::Stock,
                                     vec![],
                                     Some(lot_size),
-                                ))),
+                                )),
                             )
                         },
                     )
@@ -1536,7 +1517,7 @@ mod tests {
         async fn complete_registered_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("MSFT", Ok(Some(sample_etf_details())))
+                    .with_contract_details("MSFT", Ok(sample_etf_details()))
                     .into(),
             )
             .await;

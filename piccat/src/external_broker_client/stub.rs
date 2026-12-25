@@ -29,7 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
-    contract_details: BTreeMap<String, Result<Option<ContractDetails>, ExternalBrokerClientError>>,
+    contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
@@ -118,7 +118,7 @@ impl StubExternalBrokerClient {
     pub fn with_contract_details(
         mut self,
         symbol: &str,
-        result: Result<Option<ContractDetails>, ExternalBrokerClientError>,
+        result: Result<ContractDetails, ExternalBrokerClientError>,
     ) -> Self {
         self.contract_details.insert(symbol.into(), result);
         self
@@ -388,14 +388,14 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
     async fn contract_details(
         &self,
         contract: &ContractValue,
-    ) -> Result<Option<ContractDetails>, ExternalBrokerClientError> {
+    ) -> Result<ContractDetails, ExternalBrokerClientError> {
         self.contract_details_query_count
             .fetch_add(1, Ordering::Relaxed);
 
         self.contract_details
             .get(contract.symbol())
             .cloned()
-            .unwrap_or_else(|| Ok(Some(sample_contract_details())))
+            .unwrap_or_else(|| Ok(sample_contract_details()))
     }
 
     async fn trading_days(

@@ -59,7 +59,7 @@ pub trait ExternalBrokerClient {
     async fn contract_details(
         &self,
         contract: &ContractValue,
-    ) -> Result<Option<ContractDetails>, ExternalBrokerClientError>;
+    ) -> Result<ContractDetails, ExternalBrokerClientError>;
 
     /// Returns trading days.
     async fn trading_days(
