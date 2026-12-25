@@ -1,6 +1,7 @@
 //! A Turso news store.
 
 use super::NewsStore;
+use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -31,8 +32,7 @@ impl TursoNewsStore {
         contract_id: Option<ContractId>,
         article: &NewsArticle,
     ) -> Result<(), StoreError> {
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "insert into news_articles \
                  (id, contract_id, provider, headline, body, published_at, created_at) \
@@ -70,9 +70,7 @@ impl NewsStore for TursoNewsStore {
     }
 
     async fn latest(&self, since: Timestamp) -> Result<Vec<NewsArticle>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select provider, headline, body, published_at \
                  from news_articles \
@@ -96,9 +94,7 @@ impl NewsStore for TursoNewsStore {
         contract_id: ContractId,
         since: Timestamp,
     ) -> Result<Vec<NewsArticle>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select provider, headline, body, published_at \
                  from news_articles \

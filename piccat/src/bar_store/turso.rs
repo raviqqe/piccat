@@ -1,6 +1,7 @@
 //! A Turso bar store.
 
 use super::BarStore;
+use crate::store::turso::connect;
 use async_trait::async_trait;
 use core::time::Duration;
 use jiff::Timestamp;
@@ -31,7 +32,7 @@ impl TursoBarStore {
 #[async_trait]
 impl BarStore for TursoBarStore {
     async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError> {
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         for bar in bars {
@@ -68,9 +69,7 @@ impl BarStore for TursoBarStore {
         interval: Duration,
         since: Option<Timestamp>,
     ) -> Result<Option<Bar>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select opened_at, open, high, low, close, volume, trade_count, vwap \
                  from bars \
@@ -99,9 +98,7 @@ impl BarStore for TursoBarStore {
         interval: Duration,
         since: Timestamp,
     ) -> Result<Vec<Bar>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select opened_at, open, high, low, close, volume, trade_count, vwap \
                  from bars \

@@ -1,9 +1,12 @@
-//! Turso migrations.
+//! Turso utilities.
 
+use core::time::Duration;
 use piccat_core::StoreError;
 #[cfg(test)]
 use turso::Builder;
-use turso::Database;
+use turso::{Connection, Database};
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20250101000000_create_contracts.sql"),
@@ -19,6 +22,15 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260602000001_create_accounts.sql"),
     include_str!("../../migrations/turso/20260605000000_create_subscriptions.sql"),
 ];
+
+/// Connects to a database, waiting for locks held by other connections.
+pub fn connect(database: &Database) -> Result<Connection, StoreError> {
+    let connection = database.connect()?;
+
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+
+    Ok(connection)
+}
 
 /// Runs migrations.
 pub async fn run_turso_migrations(database: &Database) -> Result<(), StoreError> {
@@ -49,8 +61,33 @@ pub async fn create_test_database() -> Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::pin::pin;
+    use futures::poll;
     use tempfile::tempdir;
     use turso::Value;
+
+    #[tokio::test]
+    async fn wait_for_locked_database() {
+        const STATEMENT: &str = "insert into contracts (symbol, currency, exchange) \
+                                 values (?1, 'USD', 'SMART')";
+
+        let database = create_test_database().await;
+        let mut connection = connect(&database).unwrap();
+        let transaction = connection.transaction().await.unwrap();
+
+        transaction.execute(STATEMENT, ["AAPL"]).await.unwrap();
+
+        let connection = connect(&database).unwrap();
+        let mut write = pin!(connection.execute(STATEMENT, ["MSFT"]));
+
+        for _ in 0..100 {
+            assert!(poll!(&mut write).is_pending());
+        }
+
+        transaction.commit().await.unwrap();
+
+        assert_eq!(write.await.unwrap(), 1);
+    }
 
     #[tokio::test]
     async fn run_migrations_on_reopened_database() {
