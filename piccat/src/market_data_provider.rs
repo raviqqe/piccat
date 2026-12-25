@@ -228,6 +228,7 @@ impl MarketDataProvider {
 
         let mut occupied = entry.insert_entry(MarketDataSubscription::new(permit));
 
+        let sender = occupied.get().sender();
         let subscriptions = self.subscriptions.clone();
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
@@ -244,10 +245,10 @@ impl MarketDataProvider {
                         size_tick_store.create(contract_id, ticks.sizes()).await?;
                         metrics.record(&ticks, start.elapsed());
 
-                        if bar_calculator.update(contract_id, &ticks).await? {
-                            subscriptions
-                                .read_async(&contract_id, |_, subscription| subscription.notify())
-                                .await;
+                        if bar_calculator.update(contract_id, &ticks).await?
+                            && let Some(sender) = sender.upgrade()
+                        {
+                            sender.send_modify(|_| {});
                         }
                     }
                     Some(Err(error)) => break error,
@@ -454,7 +455,7 @@ impl MarketDataProvider {
                             return Err(error.into());
                         }
 
-                        // A closed channel is handled above.
+                        // The next iteration handles a closed channel.
                         receiver.changed().await.ok();
                     }
                 }
@@ -1588,32 +1589,6 @@ mod tests {
 
         type TickSender = UnboundedSender<Result<TickSet, ExternalBrokerClientError>>;
 
-        fn send_trades(sender: &TickSender, times: impl IntoIterator<Item = Timestamp>) {
-            for time in times {
-                sender.unbounded_send(Ok(trade(time))).unwrap();
-            }
-        }
-
-        fn create_client_with_tick_streams<const N: usize>()
-        -> (Arc<StubExternalBrokerClient>, [TickSender; N]) {
-            let (senders, receivers) = (0..N).map(|_| unbounded()).unzip::<_, _, Vec<_>, Vec<_>>();
-
-            (
-                receivers
-                    .into_iter()
-                    .fold(
-                        StubExternalBrokerClient::new(
-                            Default::default(),
-                            Default::default(),
-                            vec![],
-                        ),
-                        StubExternalBrokerClient::enqueue_tick_stream,
-                    )
-                    .into(),
-                senders.try_into().unwrap(),
-            )
-        }
-
         struct HookedBarStore {
             store: TursoBarStore,
             before_read: Mutex<Option<BoxFuture<'static, ()>>>,
@@ -1657,6 +1632,32 @@ mod tests {
 
                 bars
             }
+        }
+
+        fn send_trades(sender: &TickSender, times: impl IntoIterator<Item = Timestamp>) {
+            for time in times {
+                sender.unbounded_send(Ok(trade(time))).unwrap();
+            }
+        }
+
+        fn create_client_with_tick_streams<const N: usize>()
+        -> (Arc<StubExternalBrokerClient>, [TickSender; N]) {
+            let (senders, receivers) = (0..N).map(|_| unbounded()).unzip::<_, _, Vec<_>, Vec<_>>();
+
+            (
+                receivers
+                    .into_iter()
+                    .fold(
+                        StubExternalBrokerClient::new(
+                            Default::default(),
+                            Default::default(),
+                            vec![],
+                        ),
+                        StubExternalBrokerClient::enqueue_tick_stream,
+                    )
+                    .into(),
+                senders.try_into().unwrap(),
+            )
         }
 
         async fn create_provider_with_hooks<const N: usize>() -> (

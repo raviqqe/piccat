@@ -114,12 +114,7 @@ pub trait BrokerClient {
         since: Timestamp,
     ) -> Result<Vec<Bar>, ClientError>;
 
-    /// Streams stored and then new bars.
-    ///
-    /// Bars start from the later of the given time and the start of the market data subscription. A
-    /// bar completes only when a trade lands in a later one. Periods without a running
-    /// subscription, such as server restarts, have no bars, and the first bar after them may be
-    /// partial. The stream ends only with an error. Resume it from just after the last bar.
+    /// Streams bars.
     async fn stream_bars(
         &self,
         contract_id: ContractId,

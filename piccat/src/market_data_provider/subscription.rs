@@ -1,4 +1,5 @@
 use crate::external_broker_client::ExternalBrokerClientError;
+use alloc::sync::{Arc, Weak};
 use tokio::{
     sync::{OwnedSemaphorePermit, watch},
     task::AbortHandle,
@@ -7,7 +8,7 @@ use tokio::{
 pub struct MarketDataSubscription {
     permit: Option<OwnedSemaphorePermit>,
     handle: Option<AbortHandle>,
-    sender: watch::Sender<Option<ExternalBrokerClientError>>,
+    sender: Arc<watch::Sender<Option<ExternalBrokerClientError>>>,
 }
 
 impl MarketDataSubscription {
@@ -15,12 +16,16 @@ impl MarketDataSubscription {
         Self {
             permit: Some(permit),
             handle: None,
-            sender: watch::Sender::new(None),
+            sender: watch::Sender::new(None).into(),
         }
     }
 
     pub fn error(&self) -> Option<ExternalBrokerClientError> {
         self.sender.borrow().clone()
+    }
+
+    pub fn sender(&self) -> Weak<watch::Sender<Option<ExternalBrokerClientError>>> {
+        Arc::downgrade(&self.sender)
     }
 
     pub fn receiver(&self) -> watch::Receiver<Option<ExternalBrokerClientError>> {
@@ -34,10 +39,6 @@ impl MarketDataSubscription {
     pub fn set_error(&mut self, error: ExternalBrokerClientError) {
         self.permit = None;
         self.sender.send_replace(Some(error));
-    }
-
-    pub fn notify(&self) {
-        self.sender.send_modify(|_| {});
     }
 }
 

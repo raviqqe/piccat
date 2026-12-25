@@ -919,6 +919,36 @@ mod tests {
             timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
         }
 
+        async fn connect_with_shutdown(
+            stream_shutdown: impl Future<Output = ()> + Send + 'static,
+            server_shutdown: impl Future<Output = ()> + Send + 'static,
+        ) -> (BrokerClient, JoinHandle<()>) {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .into(),
+                )
+                .await;
+            let (client, server) = connect_service(
+                BrokerService::new(
+                    broker,
+                    contract_news_provider,
+                    market_data_provider,
+                    market_depth_provider,
+                    stream_shutdown,
+                ),
+                server_shutdown,
+            )
+            .await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            (client, server)
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn yield_bars_until_unsubscription() {
             let (sender, receiver) = unbounded();
@@ -968,36 +998,6 @@ mod tests {
                 tonic::Code::NotFound,
             );
             assert!(stream.next().await.is_none());
-        }
-
-        async fn connect_with_shutdown(
-            stream_shutdown: impl Future<Output = ()> + Send + 'static,
-            server_shutdown: impl Future<Output = ()> + Send + 'static,
-        ) -> (BrokerClient, JoinHandle<()>) {
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .into(),
-                )
-                .await;
-            let (client, server) = connect_service(
-                BrokerService::new(
-                    broker,
-                    contract_news_provider,
-                    market_data_provider,
-                    market_depth_provider,
-                    stream_shutdown,
-                ),
-                server_shutdown,
-            )
-            .await;
-
-            client
-                .subscribe_market_data(&[ContractId::new(1)].into())
-                .await
-                .unwrap();
-
-            (client, server)
         }
 
         #[tokio::test(flavor = "multi_thread")]
