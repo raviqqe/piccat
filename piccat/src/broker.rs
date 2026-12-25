@@ -188,9 +188,9 @@ impl Broker {
             .buffer_unordered(MAX_CONCURRENT_QUERIES)
             .try_collect()
             .await?,
+            buying_power,
         )
-        .with_settled_cash(settled_cash)
-        .with_buying_power(buying_power))
+        .with_settled_cash(settled_cash))
     }
 
     /// Submits an order.
@@ -1104,7 +1104,6 @@ mod tests {
                 Decimal::new(10, 0),
             );
             assert!(portfolio.settled_cash().is_none());
-            assert!(portfolio.buying_power().is_none());
         }
 
         #[tokio::test]
@@ -1124,7 +1123,7 @@ mod tests {
             );
             assert_eq!(
                 portfolio.buying_power(),
-                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+                Money::new(Decimal::new(320_000, 0), Currency::Usd),
             );
         }
 

@@ -444,10 +444,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         settled_cash(self.cache.as_ref(), &self.connection(account)?.ib_account).await
     }
 
-    async fn buying_power(
-        &self,
-        account: Uuid,
-    ) -> Result<Option<Money>, ExternalBrokerClientError> {
+    async fn buying_power(&self, account: Uuid) -> Result<Money, ExternalBrokerClientError> {
         debug!("reading buying power");
 
         buying_power(self.cache.as_ref(), &self.connection(account)?.ib_account).await
@@ -1323,7 +1320,7 @@ mod tests {
             let (client, account) = create_client(109).await;
 
             assert!(
-                wait_for_account_summary(async || client.buying_power(account).await.unwrap())
+                wait_for_account_summary(async || client.buying_power(account).await.ok())
                     .await
                     .amount()
                     >= Decimal::ZERO

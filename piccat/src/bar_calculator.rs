@@ -136,26 +136,28 @@ mod tests {
 
     #[derive(Default)]
     struct RecordingBarStore {
-        bars: Mutex<Vec<(ContractId, Bar)>>,
+        batches: Mutex<Vec<(ContractId, Vec<Bar>)>>,
     }
 
     impl RecordingBarStore {
         fn bars(&self) -> Vec<Bar> {
-            self.bars
+            self.batches
                 .lock()
                 .unwrap()
                 .iter()
-                .map(|(_, bar)| *bar)
+                .flat_map(|(_, bars)| bars)
+                .copied()
                 .collect()
         }
 
         fn contract_bars(&self, contract_id: ContractId) -> Vec<Bar> {
-            self.bars
+            self.batches
                 .lock()
                 .unwrap()
                 .iter()
                 .filter(|(id, _)| *id == contract_id)
-                .map(|(_, bar)| *bar)
+                .flat_map(|(_, bars)| bars)
+                .copied()
                 .collect()
         }
     }
@@ -163,10 +165,10 @@ mod tests {
     #[async_trait]
     impl BarStore for RecordingBarStore {
         async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError> {
-            self.bars
+            self.batches
                 .lock()
                 .unwrap()
-                .extend(bars.iter().map(|bar| (contract_id, *bar)));
+                .push((contract_id, bars.to_vec()));
 
             Ok(())
         }
@@ -296,12 +298,35 @@ mod tests {
         ] {
             assert_eq!(
                 calculator
-                    .update(ContractId::new(1), &trade(100, time))
+                    .update(ContractId::new(1), &trade(time))
                     .await
                     .unwrap(),
                 created,
             );
         }
+    }
+
+    #[tokio::test]
+    async fn record_bars_for_empty_buckets_at_once() {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("piccat"));
+
+        for time in [time(14, 0, 0), time(14, 10, 0)] {
+            calculator
+                .update(ContractId::new(1), &trade(time))
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(store.batches.lock().unwrap().len(), 1);
+        assert_eq!(
+            store
+                .bars()
+                .iter()
+                .filter(|bar| bar.interval() == Duration::from_mins(1))
+                .count(),
+            10,
+        );
     }
 
     #[tokio::test]

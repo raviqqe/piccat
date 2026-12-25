@@ -1,7 +1,7 @@
 //! A Turso external order store.
 
 use super::ExternalOrderStore;
-use crate::external_broker_client::ExternalOrder;
+use crate::{external_broker_client::ExternalOrder, store::turso::connect};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use piccat_core::{
@@ -34,8 +34,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
         order_id: Uuid,
         external_order: &ExternalOrder,
     ) -> Result<(), StoreError> {
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "insert into external_orders \
                      (order_id, broker, external_id, metadata, created_at) \
@@ -54,7 +53,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
     }
 
     async fn get(&self, order_id: Uuid) -> Result<Option<ExternalOrder>, StoreError> {
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let mut rows = connection
             .query(
                 "select broker, external_id, metadata \
@@ -79,7 +78,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
         external_id: &str,
         account: Uuid,
     ) -> Result<Option<Uuid>, StoreError> {
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let mut rows = connection
             .query(
                 "select external_orders.order_id from external_orders \

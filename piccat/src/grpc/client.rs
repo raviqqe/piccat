@@ -569,37 +569,30 @@ mod tests {
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
     ) -> BrokerClient {
-        connect_with_shutdown(
-            broker,
-            contract_news_provider,
-            market_data_provider,
-            market_depth_provider,
+        connect_service(
+            BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                pending(),
+            ),
             pending(),
         )
         .await
         .0
     }
 
-    async fn connect_with_shutdown(
-        broker: Broker,
-        contract_news_provider: ContractNewsProvider,
-        market_data_provider: MarketDataProvider,
-        market_depth_provider: MarketDepthProvider,
+    async fn connect_service(
+        service: BrokerService,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> (BrokerClient, JoinHandle<()>) {
-        let shutdown = shutdown.shared();
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
         let server = spawn(async move {
             Server::builder()
-                .add_service(BrokerServiceServer::new(BrokerService::new(
-                    broker,
-                    contract_news_provider,
-                    market_data_provider,
-                    market_depth_provider,
-                    shutdown.clone(),
-                )))
+                .add_service(BrokerServiceServer::new(service))
                 .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();
@@ -926,6 +919,36 @@ mod tests {
             timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
         }
 
+        async fn connect_with_shutdown(
+            stream_shutdown: impl Future<Output = ()> + Send + 'static,
+            server_shutdown: impl Future<Output = ()> + Send + 'static,
+        ) -> (BrokerClient, JoinHandle<()>) {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .into(),
+                )
+                .await;
+            let (client, server) = connect_service(
+                BrokerService::new(
+                    broker,
+                    contract_news_provider,
+                    market_data_provider,
+                    market_depth_provider,
+                    stream_shutdown,
+                ),
+                server_shutdown,
+            )
+            .await;
+
+            client
+                .subscribe_market_data(&[ContractId::new(1)].into())
+                .await
+                .unwrap();
+
+            (client, server)
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn yield_bars_until_unsubscription() {
             let (sender, receiver) = unbounded();
@@ -943,20 +966,20 @@ mod tests {
                 market_depth_provider,
             )
             .await;
-            let time = next_minute();
 
             client
                 .subscribe_market_data(&[ContractId::new(1)].into())
                 .await
                 .unwrap();
 
+            let time = next_minute();
             let mut stream = stream_bars(&client).await;
 
-            sender.unbounded_send(Ok(trade(100, time))).unwrap();
+            sender.unbounded_send(Ok(trade(time))).unwrap();
 
             for index in 1..4 {
                 sender
-                    .unbounded_send(Ok(trade(100, time + index * INTERVAL)))
+                    .unbounded_send(Ok(trade(time + index * INTERVAL)))
                     .unwrap();
 
                 assert_eq!(
@@ -979,27 +1002,9 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn end_with_error_on_shutdown() {
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .into(),
-                )
-                .await;
             let (sender, receiver) = oneshot::channel::<()>();
-            let (client, server) = connect_with_shutdown(
-                broker,
-                contract_news_provider,
-                market_data_provider,
-                market_depth_provider,
-                receiver.map(|_| ()),
-            )
-            .await;
-
-            client
-                .subscribe_market_data(&[ContractId::new(1)].into())
-                .await
-                .unwrap();
-
+            let shutdown = receiver.map(|_| ()).shared();
+            let (client, server) = connect_with_shutdown(shutdown.clone(), shutdown).await;
             let mut stream = stream_bars(&client).await;
 
             sender.send(()).unwrap();
@@ -1008,6 +1013,18 @@ mod tests {
                 status_code(next(&mut stream).await.err()),
                 tonic::Code::Unavailable,
             );
+            timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn release_stream_on_drop() {
+            let (sender, receiver) = oneshot::channel::<()>();
+            let (client, server) = connect_with_shutdown(pending(), receiver.map(|_| ())).await;
+
+            drop(stream_bars(&client).await);
+            sender.send(()).unwrap();
+
+            // The server waits for open streams.
             timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
         }
 
@@ -1212,7 +1229,7 @@ mod tests {
             );
             assert_eq!(
                 portfolio.buying_power(),
-                Some(Money::new(Decimal::new(320_000, 0), Currency::Usd)),
+                Money::new(Decimal::new(320_000, 0), Currency::Usd),
             );
         }
     }
