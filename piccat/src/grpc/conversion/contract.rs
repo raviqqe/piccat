@@ -1,30 +1,107 @@
 use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::grpc::proto;
-use piccat_core::{Contract, PriceIncrement, SecurityType};
+use piccat_core::{Contract, OptionRight, PriceIncrement, SecurityType};
 
-impl From<SecurityType> for proto::SecurityType {
-    fn from(security_type: SecurityType) -> Self {
-        match security_type {
-            SecurityType::Etf => Self::Etf,
-            SecurityType::Stock => Self::Stock,
+impl From<OptionRight> for proto::OptionRight {
+    fn from(right: OptionRight) -> Self {
+        match right {
+            OptionRight::Call => Self::Call,
+            OptionRight::Put => Self::Put,
         }
     }
 }
 
-impl TryFrom<proto::SecurityType> for SecurityType {
+impl TryFrom<proto::OptionRight> for OptionRight {
     type Error = DecodeError;
 
-    fn try_from(security_type: proto::SecurityType) -> Result<Self, Self::Error> {
-        Ok(match security_type {
-            proto::SecurityType::Etf => Self::Etf,
-            proto::SecurityType::Stock => Self::Stock,
-            proto::SecurityType::Unspecified => return Err(DecodeError::UnknownEnum(0)),
+    fn try_from(right: proto::OptionRight) -> Result<Self, Self::Error> {
+        Ok(match right {
+            proto::OptionRight::Call => Self::Call,
+            proto::OptionRight::Put => Self::Put,
+            proto::OptionRight::Unspecified => return Err(DecodeError::UnknownEnum(0)),
         })
     }
 }
 
-fn decode_security_type(tag: i32) -> Result<SecurityType, DecodeError> {
-    proto::SecurityType::try_from(tag)?.try_into()
+fn decode_option_right(tag: i32) -> Result<OptionRight, DecodeError> {
+    proto::OptionRight::try_from(tag)?.try_into()
+}
+
+impl TryFrom<SecurityType> for proto::contract::SecurityType {
+    type Error = EncodeError;
+
+    fn try_from(security_type: SecurityType) -> Result<Self, Self::Error> {
+        Ok(match security_type {
+            SecurityType::Future {
+                expiry,
+                multiplier,
+                trading_class,
+            } => Self::Future(proto::FutureContract {
+                expiry: Some(expiry.into()),
+                multiplier: Some(multiplier.try_into()?),
+                trading_class,
+            }),
+            SecurityType::Option {
+                expiry,
+                strike,
+                right,
+                multiplier,
+                trading_class,
+            } => Self::Option(proto::OptionContract {
+                expiry: Some(expiry.into()),
+                strike: Some(strike.try_into()?),
+                right: proto::OptionRight::from(right) as i32,
+                multiplier: Some(multiplier.try_into()?),
+                trading_class,
+            }),
+            SecurityType::Stock => Self::Stock(proto::StockContract {}),
+        })
+    }
+}
+
+impl TryFrom<proto::contract::SecurityType> for SecurityType {
+    type Error = DecodeError;
+
+    fn try_from(security_type: proto::contract::SecurityType) -> Result<Self, Self::Error> {
+        Ok(match security_type {
+            proto::contract::SecurityType::Future(message) => Self::Future {
+                expiry: message
+                    .expiry
+                    .ok_or(DecodeError::MissingField("expiry"))?
+                    .try_into()?,
+                multiplier: message
+                    .multiplier
+                    .ok_or(DecodeError::MissingField("multiplier"))?
+                    .try_into()?,
+                trading_class: decode_trading_class(message.trading_class)?,
+            },
+            proto::contract::SecurityType::Option(message) => Self::Option {
+                expiry: message
+                    .expiry
+                    .ok_or(DecodeError::MissingField("expiry"))?
+                    .try_into()?,
+                strike: message
+                    .strike
+                    .ok_or(DecodeError::MissingField("strike"))?
+                    .try_into()?,
+                right: decode_option_right(message.right)?,
+                multiplier: message
+                    .multiplier
+                    .ok_or(DecodeError::MissingField("multiplier"))?
+                    .try_into()?,
+                trading_class: decode_trading_class(message.trading_class)?,
+            },
+            proto::contract::SecurityType::Stock(proto::StockContract {}) => Self::Stock,
+        })
+    }
+}
+
+fn decode_trading_class(trading_class: String) -> Result<String, DecodeError> {
+    if trading_class.is_empty() {
+        Err(DecodeError::MissingField("trading_class"))
+    } else {
+        Ok(trading_class)
+    }
 }
 
 impl TryFrom<PriceIncrement> for proto::PriceIncrement {
@@ -64,7 +141,7 @@ impl TryFrom<Contract> for proto::Contract {
             symbol: contract.symbol().into(),
             currency: proto::Currency::from(contract.currency()) as i32,
             exchange: contract.exchange().into(),
-            security_type: proto::SecurityType::from(contract.security_type()) as i32,
+            security_type: Some(contract.security_type().clone().try_into()?),
             price_increments: contract
                 .price_increments()
                 .iter()
@@ -89,7 +166,10 @@ impl TryFrom<proto::Contract> for Contract {
             message.symbol,
             decode_currency(message.currency)?,
             message.exchange,
-            decode_security_type(message.security_type)?,
+            message
+                .security_type
+                .ok_or(DecodeError::MissingField("security_type"))?
+                .try_into()?,
             message
                 .price_increments
                 .into_iter()
@@ -103,18 +183,37 @@ impl TryFrom<proto::Contract> for Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date;
     use piccat_core::{ContractId, Currency};
     use rust_decimal::Decimal;
 
-    mod security_type {
+    fn sample_future() -> SecurityType {
+        SecurityType::Future {
+            expiry: date(2026, 12, 18),
+            multiplier: Decimal::new(1, 1),
+            trading_class: "MBT".into(),
+        }
+    }
+
+    fn sample_option() -> SecurityType {
+        SecurityType::Option {
+            expiry: date(2026, 12, 17),
+            strike: Decimal::new(60_005, 1),
+            right: OptionRight::Put,
+            multiplier: Decimal::new(100, 0),
+            trading_class: "SPX".into(),
+        }
+    }
+
+    mod option_right {
         use super::*;
 
         #[test]
         fn round_trip_each_variant() {
-            for security_type in [SecurityType::Etf, SecurityType::Stock] {
+            for right in [OptionRight::Call, OptionRight::Put] {
                 assert_eq!(
-                    SecurityType::try_from(proto::SecurityType::from(security_type)).unwrap(),
-                    security_type,
+                    OptionRight::try_from(proto::OptionRight::from(right)).unwrap(),
+                    right,
                 );
             }
         }
@@ -122,7 +221,7 @@ mod tests {
         #[test]
         fn reject_unspecified() {
             assert_eq!(
-                SecurityType::try_from(proto::SecurityType::Unspecified).unwrap_err(),
+                OptionRight::try_from(proto::OptionRight::Unspecified).unwrap_err(),
                 DecodeError::UnknownEnum(0),
             );
         }
@@ -130,9 +229,162 @@ mod tests {
         #[test]
         fn decode_unknown_tag() {
             assert_eq!(
-                decode_security_type(99).unwrap_err(),
+                decode_option_right(99).unwrap_err(),
                 DecodeError::UnknownEnum(99),
             );
+        }
+    }
+
+    mod security_type {
+        use super::*;
+
+        fn future_message() -> proto::FutureContract {
+            proto::FutureContract {
+                expiry: Some(date(2026, 12, 18).into()),
+                multiplier: Some(Decimal::new(1, 1).try_into().unwrap()),
+                trading_class: "MBT".into(),
+            }
+        }
+
+        fn option_message() -> proto::OptionContract {
+            proto::OptionContract {
+                expiry: Some(date(2026, 12, 17).into()),
+                strike: Some(Decimal::new(60_005, 1).try_into().unwrap()),
+                right: proto::OptionRight::Put as i32,
+                multiplier: Some(Decimal::new(100, 0).try_into().unwrap()),
+                trading_class: "SPX".into(),
+            }
+        }
+
+        #[test]
+        fn round_trip_each_variant() {
+            for security_type in [sample_future(), sample_option(), SecurityType::Stock] {
+                assert_eq!(
+                    SecurityType::try_from(
+                        proto::contract::SecurityType::try_from(security_type.clone()).unwrap(),
+                    )
+                    .unwrap(),
+                    security_type,
+                );
+            }
+        }
+
+        #[test]
+        fn encode_future() {
+            assert_eq!(
+                proto::contract::SecurityType::try_from(sample_future()).unwrap(),
+                proto::contract::SecurityType::Future(future_message()),
+            );
+        }
+
+        #[test]
+        fn encode_option() {
+            assert_eq!(
+                proto::contract::SecurityType::try_from(sample_option()).unwrap(),
+                proto::contract::SecurityType::Option(option_message()),
+            );
+        }
+
+        #[test]
+        fn reject_future_with_missing_field() {
+            for (message, field) in [
+                (
+                    proto::FutureContract {
+                        expiry: None,
+                        ..future_message()
+                    },
+                    "expiry",
+                ),
+                (
+                    proto::FutureContract {
+                        multiplier: None,
+                        ..future_message()
+                    },
+                    "multiplier",
+                ),
+                (
+                    proto::FutureContract {
+                        trading_class: String::new(),
+                        ..future_message()
+                    },
+                    "trading_class",
+                ),
+            ] {
+                assert_eq!(
+                    SecurityType::try_from(proto::contract::SecurityType::Future(message))
+                        .unwrap_err(),
+                    DecodeError::MissingField(field),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_option_with_missing_field() {
+            for (message, field) in [
+                (
+                    proto::OptionContract {
+                        expiry: None,
+                        ..option_message()
+                    },
+                    "expiry",
+                ),
+                (
+                    proto::OptionContract {
+                        strike: None,
+                        ..option_message()
+                    },
+                    "strike",
+                ),
+                (
+                    proto::OptionContract {
+                        multiplier: None,
+                        ..option_message()
+                    },
+                    "multiplier",
+                ),
+                (
+                    proto::OptionContract {
+                        trading_class: String::new(),
+                        ..option_message()
+                    },
+                    "trading_class",
+                ),
+            ] {
+                assert_eq!(
+                    SecurityType::try_from(proto::contract::SecurityType::Option(message))
+                        .unwrap_err(),
+                    DecodeError::MissingField(field),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_option_with_unspecified_right() {
+            assert_eq!(
+                SecurityType::try_from(proto::contract::SecurityType::Option(
+                    proto::OptionContract {
+                        right: proto::OptionRight::Unspecified as i32,
+                        ..option_message()
+                    },
+                ))
+                .unwrap_err(),
+                DecodeError::UnknownEnum(0),
+            );
+        }
+
+        #[test]
+        fn reject_overflowing_strike() {
+            assert!(matches!(
+                proto::contract::SecurityType::try_from(SecurityType::Option {
+                    expiry: date(2026, 12, 17),
+                    strike: Decimal::MAX,
+                    right: OptionRight::Call,
+                    multiplier: Decimal::new(100, 0),
+                    trading_class: "SPX".into(),
+                })
+                .unwrap_err(),
+                EncodeError::Overflow(_),
+            ));
         }
     }
 
@@ -217,9 +469,26 @@ mod tests {
         }
 
         #[test]
+        fn round_trip_derivatives() {
+            for security_type in [sample_future(), sample_option()] {
+                let contract = create_contract(
+                    security_type,
+                    vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(25, 2))],
+                    None,
+                );
+
+                assert_eq!(
+                    Contract::try_from(proto::Contract::try_from(contract.clone()).unwrap())
+                        .unwrap(),
+                    contract,
+                );
+            }
+        }
+
+        #[test]
         fn round_trip_without_lot_size() {
             let contract = create_contract(
-                SecurityType::Etf,
+                SecurityType::Stock,
                 vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
                 None,
             );
@@ -255,26 +524,14 @@ mod tests {
         }
 
         #[test]
-        fn reject_unspecified_security_type() {
+        fn reject_missing_security_type() {
             assert_eq!(
                 Contract::try_from(proto::Contract {
-                    security_type: proto::SecurityType::Unspecified as i32,
+                    security_type: None,
                     ..sample_message()
                 })
                 .unwrap_err(),
-                DecodeError::UnknownEnum(0),
-            );
-        }
-
-        #[test]
-        fn reject_unknown_security_type() {
-            assert_eq!(
-                Contract::try_from(proto::Contract {
-                    security_type: 99,
-                    ..sample_message()
-                })
-                .unwrap_err(),
-                DecodeError::UnknownEnum(99),
+                DecodeError::MissingField("security_type"),
             );
         }
 

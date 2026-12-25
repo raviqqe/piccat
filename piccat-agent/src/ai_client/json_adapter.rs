@@ -216,8 +216,9 @@ mod tests {
     };
     use alloc::sync::Arc;
     use core::time::Duration;
+    use jiff::civil::date;
     use piccat_core::{
-        Bar, BarInterval, Contract, ContractId, Currency, Money, Portfolio, Position,
+        Bar, BarInterval, Contract, ContractId, Currency, Money, OptionRight, Portfolio, Position,
         PriceIncrement, SecurityType, TickType,
     };
     use rust_decimal::Decimal;
@@ -699,13 +700,61 @@ mod tests {
                     "SPY".into(),
                     Currency::Usd,
                     "SMART".into(),
-                    SecurityType::Etf,
+                    SecurityType::Stock,
                     vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
                     None,
                 ),
             ))))
             .unwrap(),
-            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART","security_type":"etf","price_increments":[{"lower_bound":"0","increment":"0.01"}]}}"#,
+            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART","security_type":"stock","price_increments":[{"lower_bound":"0","increment":"0.01"}]}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_contract_resolution_query_success_with_future() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ContractResolutionQuery(Ok(Box::new(
+                Contract::new(
+                    ContractId::new(3),
+                    "ES".into(),
+                    Currency::Usd,
+                    "CME".into(),
+                    SecurityType::Future {
+                        expiry: date(2026, 12, 18),
+                        multiplier: Decimal::new(50, 0),
+                        trading_class: "ES".into(),
+                    },
+                    vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(25, 2))],
+                    None,
+                ),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"id":3,"symbol":"ES","currency":"USD","exchange":"CME","security_type":"future","expiry":"2026-12-18","multiplier":"50","trading_class":"ES","price_increments":[{"lower_bound":"0","increment":"0.25"}]}}"#,
+        );
+    }
+
+    #[test]
+    fn serialize_contract_resolution_query_success_with_option() {
+        assert_eq!(
+            serialize_output(&ToolOutput::ContractResolutionQuery(Ok(Box::new(
+                Contract::new(
+                    ContractId::new(4),
+                    "SPX".into(),
+                    Currency::Usd,
+                    "CBOE".into(),
+                    SecurityType::Option {
+                        expiry: date(2026, 12, 17),
+                        strike: Decimal::new(6000, 0),
+                        right: OptionRight::Call,
+                        multiplier: Decimal::new(100, 0),
+                        trading_class: "SPX".into(),
+                    },
+                    vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(5, 2))],
+                    None,
+                ),
+            ))))
+            .unwrap(),
+            r#"{"Ok":{"id":4,"symbol":"SPX","currency":"USD","exchange":"CBOE","security_type":"option","expiry":"2026-12-17","strike":"6000","right":"call","multiplier":"100","trading_class":"SPX","price_increments":[{"lower_bound":"0","increment":"0.05"}]}}"#,
         );
     }
 

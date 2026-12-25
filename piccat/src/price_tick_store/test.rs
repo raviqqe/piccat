@@ -2,7 +2,7 @@ macro_rules! price_tick_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, price_tick_store::PriceTickStore};
         use jiff::Timestamp;
-        use piccat_core::{ContractValue, Currency, Tick, TickType};
+        use piccat_core::{ContractValue, Currency, SecurityType, Tick, TickType};
         use rust_decimal::Decimal;
 
         const fn time(seconds: i64) -> Timestamp {
@@ -17,6 +17,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -44,6 +45,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -73,6 +75,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -101,6 +104,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -137,6 +141,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -166,6 +171,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -174,6 +180,7 @@ macro_rules! price_tick_store_tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -207,6 +214,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -222,6 +230,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -251,6 +260,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -286,6 +296,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -318,6 +329,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -326,6 +338,7 @@ macro_rules! price_tick_store_tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -362,6 +375,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -395,6 +409,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -424,6 +439,7 @@ macro_rules! price_tick_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();

@@ -23,7 +23,7 @@ async fn reject_market_data_beyond_maximum_timestamp() {
     let pool = create_pool().await;
 
     pool.get().await.unwrap().batch_execute(
-        "insert into contracts (symbol, currency, exchange) values ('AAPL', 'USD', 'SMART'); \
+        "insert into contracts (symbol, currency, exchange, security_type) values ('AAPL', 'USD', 'SMART', 'stock'); \
          insert into price_ticks (contract_id, type, value, created_at) \
          values (1, 'last', 100, '9999-12-31 00:00:00+00'); \
          insert into size_ticks (contract_id, type, value, created_at) \

@@ -44,7 +44,7 @@ pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
         SAMPLE_SYMBOL.into(),
         Currency::Usd,
         SAMPLE_EXCHANGE.into(),
-        details.security_type(),
+        SecurityType::Stock,
         details.price_increments().into(),
         details.lot_size(),
     )
@@ -52,7 +52,6 @@ pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
 
 pub fn sample_contract_details() -> ContractDetails {
     ContractDetails::new(
-        SecurityType::Stock,
         vec![
             PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
             PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),
@@ -165,6 +164,7 @@ pub async fn create_broker(
             SAMPLE_SYMBOL.into(),
             Currency::Usd,
             SAMPLE_EXCHANGE.into(),
+            SecurityType::Stock,
         ))
         .await
         .unwrap();

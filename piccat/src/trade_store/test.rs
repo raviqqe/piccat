@@ -8,7 +8,7 @@ macro_rules! trade_store_tests {
         use jiff::Timestamp;
         use piccat_core::{
             ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,
-            TimeInForce,
+            SecurityType, TimeInForce,
         };
         use rust_decimal::Decimal;
         use uuid::Uuid;
@@ -21,6 +21,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -62,6 +63,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -98,6 +100,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -145,6 +148,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -194,6 +198,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -233,6 +238,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -274,6 +280,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -307,6 +314,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -369,6 +377,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -413,6 +422,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -486,6 +496,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -535,6 +546,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -602,6 +614,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -639,6 +652,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -708,6 +722,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -754,6 +769,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -795,6 +811,7 @@ macro_rules! trade_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();

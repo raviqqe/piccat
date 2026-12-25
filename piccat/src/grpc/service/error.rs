@@ -75,7 +75,9 @@ mod tests {
         bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
         external_broker_client::ExternalBrokerClientError,
     };
-    use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
+    use piccat_core::{
+        ContractId, ContractValue, Currency, JobError, PortfolioError, SecurityType, StoreError,
+    };
     use uuid::Uuid;
 
     #[test]
@@ -89,7 +91,13 @@ mod tests {
     fn map_contract_details_to_unavailable() {
         let status = Status::from(BrokerError::ContractDetails {
             id: ContractId::new(1),
-            value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            value: ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+                SecurityType::Stock,
+            )
+            .into(),
             error: ExternalBrokerClientError::new("refused"),
         });
 
@@ -98,11 +106,15 @@ mod tests {
 
     #[test]
     fn map_contract_not_available_to_failed_precondition() {
-        let status = Status::from(BrokerError::ContractNotAvailable(ContractValue::new(
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )));
+        let status = Status::from(BrokerError::ContractNotAvailable(
+            ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+                SecurityType::Stock,
+            )
+            .into(),
+        ));
 
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
     }
@@ -178,11 +190,15 @@ mod tests {
 
     #[test]
     fn preserve_message() {
-        let status = Status::from(BrokerError::ContractNotAvailable(ContractValue::new(
-            "AAPL".into(),
-            Currency::Usd,
-            "SMART".into(),
-        )));
+        let status = Status::from(BrokerError::ContractNotAvailable(
+            ContractValue::new(
+                "AAPL".into(),
+                Currency::Usd,
+                "SMART".into(),
+                SecurityType::Stock,
+            )
+            .into(),
+        ));
 
         assert_eq!(status.message(), "contract AAPL (USD/SMART) not available");
     }

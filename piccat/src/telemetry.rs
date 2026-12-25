@@ -17,12 +17,17 @@ pub fn order_attributes(contract: &ContractValue, order: &Order, account: Uuid) 
 mod tests {
     use super::*;
     use jiff::Timestamp;
-    use piccat_core::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
+    use piccat_core::{ContractId, Currency, OrderSide, OrderType, SecurityType, TimeInForce};
     use rust_decimal::Decimal;
 
     #[test]
     fn describe_order() {
-        let contract = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
+        let contract = ContractValue::new(
+            "AAPL".into(),
+            Currency::Usd,
+            "SMART".into(),
+            SecurityType::Stock,
+        );
         let account = Uuid::from_u128(7);
         let order = Order::new(
             Uuid::nil(),

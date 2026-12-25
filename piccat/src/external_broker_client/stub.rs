@@ -18,7 +18,7 @@ use futures::{Stream, StreamExt, stream};
 use jiff::Timestamp;
 use piccat_core::{
     BrokerKind, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money, NewsArticle,
-    Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    Order, OrderAnalysis, OrderValue, Position, SecurityType, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -382,6 +382,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             symbol.into(),
             currency,
             exchange.unwrap_or("SMART").into(),
+            SecurityType::Stock,
         )])
     }
 

@@ -160,7 +160,7 @@ mod tests {
     };
     use piccat_core::{
         BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-        OrderValue, TimeInForce,
+        OrderValue, SecurityType, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -183,6 +183,7 @@ mod tests {
                 "AAPL".into(),
                 Currency::Usd,
                 "SMART".into(),
+                SecurityType::Stock,
             ))
             .await
             .unwrap();

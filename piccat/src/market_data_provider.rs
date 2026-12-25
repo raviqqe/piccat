@@ -463,7 +463,7 @@ mod tests {
         store::turso::create_test_database,
         test::{sample_contract, sample_time},
     };
-    use piccat_core::{ClockTimer, ContractValue, Currency};
+    use piccat_core::{ClockTimer, ContractValue, Currency, SecurityType};
     use rust_decimal::Decimal;
     use tokio::task::yield_now;
     use turso::Database;
@@ -514,6 +514,7 @@ mod tests {
                 "AAPL".into(),
                 Currency::Usd,
                 "SMART".into(),
+                SecurityType::Stock,
             ))
             .await
             .unwrap();
@@ -971,6 +972,7 @@ mod tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -1782,6 +1784,7 @@ mod tests {
                     symbol.into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()
@@ -2408,6 +2411,7 @@ mod tests {
                         symbol.into(),
                         Currency::Usd,
                         "SMART".into(),
+                        SecurityType::Stock,
                     ))
                     .await
                     .unwrap();

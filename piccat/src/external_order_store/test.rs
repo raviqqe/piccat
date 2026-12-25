@@ -1,7 +1,10 @@
 macro_rules! external_order_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::{LIVE_ACCOUNT, PAPER_ACCOUNT}, trade_store::TradeStore};
-        use piccat_core::{BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce};
+        use piccat_core::{
+            BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, SecurityType,
+            TimeInForce,
+        };
         use rust_decimal::Decimal;
         use serde_json::json;
         use uuid::Uuid;
@@ -14,6 +17,7 @@ macro_rules! external_order_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -59,6 +63,7 @@ macro_rules! external_order_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -111,6 +116,7 @@ macro_rules! external_order_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -164,6 +170,7 @@ macro_rules! external_order_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();

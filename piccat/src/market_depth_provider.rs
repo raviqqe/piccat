@@ -247,7 +247,7 @@ mod tests {
     use core::time::Duration;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, MarketDepthOperation, MarketDepthSide,
-        MarketDepthUpdate,
+        MarketDepthUpdate, SecurityType,
     };
     use rust_decimal::Decimal;
     use tokio::{task::yield_now, time::timeout};
@@ -265,6 +265,7 @@ mod tests {
                 "AAPL".into(),
                 Currency::Usd,
                 "SMART".into(),
+                SecurityType::Stock,
             ))
             .await
             .unwrap();
@@ -523,6 +524,7 @@ mod tests {
                     symbol.into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()
@@ -1058,6 +1060,7 @@ mod tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -1239,6 +1242,7 @@ mod tests {
                         symbol.into(),
                         Currency::Usd,
                         "SMART".into(),
+                        SecurityType::Stock,
                     ))
                     .await
                     .unwrap();

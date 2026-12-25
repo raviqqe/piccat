@@ -1,11 +1,15 @@
 //! A contract.
 
+mod option_right;
 mod price_increment;
 mod security_type;
 mod value;
 
 pub use self::{
-    price_increment::PriceIncrement, security_type::SecurityType, value::ContractValue,
+    option_right::{OptionRight, OptionRightError},
+    price_increment::PriceIncrement,
+    security_type::SecurityType,
+    value::ContractValue,
 };
 use crate::{ContractId, Currency};
 use rust_decimal::Decimal;
@@ -19,6 +23,7 @@ pub struct Contract {
     symbol: String,
     currency: Currency,
     exchange: String,
+    #[serde(flatten)]
     security_type: SecurityType,
     price_increments: Vec<PriceIncrement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,8 +73,8 @@ impl Contract {
     }
 
     /// Returns a security type.
-    pub const fn security_type(&self) -> SecurityType {
-        self.security_type
+    pub const fn security_type(&self) -> &SecurityType {
+        &self.security_type
     }
 
     /// Returns price increments.
@@ -86,6 +91,7 @@ impl Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date;
 
     fn create_increments() -> Vec<PriceIncrement> {
         vec![
@@ -114,7 +120,7 @@ mod tests {
         assert_eq!(contract.symbol(), "7203");
         assert_eq!(contract.currency(), Currency::Jpy);
         assert_eq!(contract.exchange(), "TSEJ");
-        assert_eq!(contract.security_type(), SecurityType::Stock);
+        assert_eq!(contract.security_type(), &SecurityType::Stock);
         assert_eq!(contract.price_increments(), create_increments());
         assert_eq!(contract.lot_size(), Some(Decimal::new(100, 0)));
     }
@@ -128,6 +134,29 @@ mod tests {
 
             assert_eq!(deserialized, contract);
         }
+    }
+
+    #[test]
+    fn round_trip_option_json() {
+        let contract = Contract::new(
+            ContractId::new(2),
+            "SPX".into(),
+            Currency::Usd,
+            "CBOE".into(),
+            SecurityType::Option {
+                expiry: date(2026, 12, 17),
+                strike: Decimal::new(6000, 0),
+                right: OptionRight::Put,
+                multiplier: Decimal::new(100, 0),
+                trading_class: "SPX".into(),
+            },
+            create_increments(),
+            None,
+        );
+        let json = serde_json::to_string(&contract).unwrap();
+        let deserialized: Contract = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized, contract);
     }
 
     #[test]

@@ -7,7 +7,7 @@ macro_rules! subscription_store_tests {
             test::sample_time,
         };
         use core::time::Duration;
-        use piccat_core::{ContractId, ContractValue, Currency};
+        use piccat_core::{ContractId, ContractValue, Currency, SecurityType};
 
         async fn create_contract(store: &impl ContractStore) -> ContractId {
             store
@@ -15,6 +15,7 @@ macro_rules! subscription_store_tests {
                     "AAPL".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()
@@ -86,6 +87,7 @@ macro_rules! subscription_store_tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();
@@ -136,6 +138,7 @@ macro_rules! subscription_store_tests {
                     "MSFT".into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap();

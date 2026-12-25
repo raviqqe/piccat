@@ -2,7 +2,7 @@ macro_rules! news_store_tests {
     ($create_stores:expr) => {
         use crate::{contract_store::ContractStore, news_store::NewsStore, test::sample_time};
         use jiff::Timestamp;
-        use piccat_core::{ContractId, ContractValue, Currency, NewsArticle};
+        use piccat_core::{ContractId, ContractValue, Currency, NewsArticle, SecurityType};
 
         fn sample_article(headline: &str) -> NewsArticle {
             NewsArticle::new("BZ".into(), headline.into(), "Body".into(), sample_time())
@@ -18,6 +18,7 @@ macro_rules! news_store_tests {
                     symbol.into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()

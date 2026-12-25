@@ -389,6 +389,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                     details.contract.symbol.to_string(),
                     decode_currency(&details.contract.currency)?,
                     details.contract.exchange.to_string(),
+                    piccat_core::SecurityType::Stock,
                 ))
             })
             .collect()
@@ -430,7 +431,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                 .contract_details(&Contract {
                     // Trading hours differ between exchanges.
                     exchange: contract.exchange().into(),
-                    ..build_contract(contract)
+                    ..build_contract(contract)?
                 })
                 .fetch()
                 .await?,
@@ -503,6 +504,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                             contract.symbol.to_string(),
                             decode_currency(&contract.currency)?,
                             contract.exchange.to_string(),
+                            piccat_core::SecurityType::Stock,
                         ),
                         Position::new(
                             position.position.try_into()?,
@@ -533,7 +535,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             "subscribing to market data"
         );
 
-        let contract = build_contract(contract);
+        let contract = build_contract(contract)?;
         let client = &self.connection(self.primary_account)?.client;
 
         // TODO Subscribe to tick-by-tick trades to receive every trade.
@@ -562,7 +564,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         Ok(market_depth_stream(
             self.connection(self.primary_account)?
                 .client
-                .market_depth(&build_contract(contract), levels.try_into()?)
+                .market_depth(&build_contract(contract)?, levels.try_into()?)
                 .smart_depth(SmartDepth::Yes)
                 .subscribe()
                 .await?,
@@ -599,7 +601,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
         contract_news_stream(
             self.connection(self.primary_account)?.client.clone(),
-            &build_contract(contract),
+            &build_contract(contract)?,
         )
         .await
     }
@@ -645,7 +647,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .client
             .place_order(
                 order_id,
-                &build_contract(contract),
+                &build_contract(contract)?,
                 &Self::build_order(
                     &connection.ib_account,
                     order.side(),
@@ -767,7 +769,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
                 .client
                 .analyze_order(
                     order_id,
-                    &build_contract(contract),
+                    &build_contract(contract)?,
                     &Self::build_order(
                         &connection.ib_account,
                         order.side(),
@@ -790,11 +792,17 @@ async fn connect(address: &str, client_id: i32, nagle: bool) -> Result<Client, i
         .await
 }
 
-fn build_contract(contract: &ContractValue) -> Contract {
-    // We ignore exchanges specified in orders for smart routing by IB.
-    Contract::stock(contract.symbol())
-        .in_currency(contract.currency().to_string())
-        .build()
+fn build_contract(contract: &ContractValue) -> Result<Contract, ExternalBrokerClientError> {
+    match contract.security_type() {
+        // We ignore exchanges specified in orders for smart routing by IB.
+        piccat_core::SecurityType::Stock => Ok(Contract::stock(contract.symbol())
+            .in_currency(contract.currency().to_string())
+            .build()),
+        security_type @ (piccat_core::SecurityType::Future { .. }
+        | piccat_core::SecurityType::Option { .. }) => Err(ExternalBrokerClientError::new(
+            format!("unsupported security type: {security_type}"),
+        )),
+    }
 }
 
 fn convert_order_state(
@@ -879,6 +887,56 @@ mod tests {
         #[test]
         fn detect_live_account() {
             assert!(!is_paper_account("U1234567"));
+        }
+    }
+
+    mod build_contract {
+        use super::*;
+        use jiff::civil::date;
+        use piccat_core::OptionRight;
+
+        fn contract(security_type: piccat_core::SecurityType) -> ContractValue {
+            ContractValue::new("SPX".into(), Currency::Usd, "CBOE".into(), security_type)
+        }
+
+        #[test]
+        fn build_stock() {
+            let contract = build_contract(&contract(piccat_core::SecurityType::Stock)).unwrap();
+
+            assert_eq!(contract.security_type, Some(SecurityType::Stock));
+            assert_eq!(contract.symbol.as_str(), "SPX");
+            assert_eq!(contract.currency.as_str(), "USD");
+            assert_eq!(contract.exchange.as_str(), "SMART");
+        }
+
+        #[test]
+        fn reject_future() {
+            assert_eq!(
+                build_contract(&contract(piccat_core::SecurityType::Future {
+                    expiry: date(2026, 12, 18),
+                    multiplier: Decimal::new(50, 0),
+                    trading_class: "ES".into(),
+                }))
+                .unwrap_err()
+                .to_string(),
+                "unsupported security type: future",
+            );
+        }
+
+        #[test]
+        fn reject_option() {
+            assert_eq!(
+                build_contract(&contract(piccat_core::SecurityType::Option {
+                    expiry: date(2026, 12, 17),
+                    strike: Decimal::new(6000, 0),
+                    right: OptionRight::Call,
+                    multiplier: Decimal::new(100, 0),
+                    trading_class: "SPX".into(),
+                }))
+                .unwrap_err()
+                .to_string(),
+                "unsupported security type: option",
+            );
         }
     }
 
@@ -1279,7 +1337,12 @@ mod tests {
         }
 
         fn create_contract(symbol: &str, currency: Currency) -> ContractValue {
-            ContractValue::new(symbol.into(), currency, "SMART".into())
+            ContractValue::new(
+                symbol.into(),
+                currency,
+                "SMART".into(),
+                piccat_core::SecurityType::Stock,
+            )
         }
 
         async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
@@ -1417,36 +1480,21 @@ mod tests {
             let (client, _) = create_client(111).await;
             let details = client.contract_details(&sample_contract()).await.unwrap();
 
-            assert_eq!(details.security_type(), piccat_core::SecurityType::Stock);
             assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
             assert_eq!(details.lot_size(), None);
-        }
-
-        #[tokio::test]
-        async fn fetch_etf_details() {
-            let (client, _) = create_client(112).await;
-
-            assert_eq!(
-                client
-                    .contract_details(&create_contract("SPY", Currency::Usd))
-                    .await
-                    .unwrap()
-                    .security_type(),
-                piccat_core::SecurityType::Etf,
-            );
         }
 
         #[tokio::test]
         async fn fetch_euro_stock_details() {
             let (client, _) = create_client(115).await;
 
-            assert_eq!(
-                client
+            assert!(
+                !client
                     .contract_details(&create_contract("SAP", Currency::Eur))
                     .await
                     .unwrap()
-                    .security_type(),
-                piccat_core::SecurityType::Stock,
+                    .price_increments()
+                    .is_empty()
             );
         }
 

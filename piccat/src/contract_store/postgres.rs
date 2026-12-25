@@ -1,9 +1,9 @@
 //! A PostgreSQL contract store.
 
-use super::ContractStore;
+use super::{ContractStore, invalid_security_type};
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use piccat_core::{ContractId, ContractValue, store::StoreError};
+use piccat_core::{ContractId, ContractValue, SecurityType, store::StoreError};
 use tokio_postgres::Row;
 
 /// A contract store by PostgreSQL.
@@ -26,8 +26,14 @@ impl ContractStore for PostgresContractStore {
             .query_one(
                 &client
                     .prepare_cached(
-                        "insert into contracts (symbol, currency, exchange) \
-                         values ($1, $2::text::currency, $3) \
+                        "insert into contracts \
+                         (symbol, currency, exchange, security_type, expiry, strike, \
+                          option_right, multiplier, trading_class) \
+                         values ($1, $2::text::currency, $3, $4::text::security_type, $5, $6, \
+                                 $7::text::option_right, $8, $9) \
+                         on conflict (symbol, currency, exchange, security_type, expiry, strike, \
+                                      option_right, multiplier, trading_class) \
+                         do update set symbol = excluded.symbol \
                          returning id",
                     )
                     .await?,
@@ -35,6 +41,12 @@ impl ContractStore for PostgresContractStore {
                     &value.symbol(),
                     &value.currency().to_string(),
                     &value.exchange(),
+                    &value.security_type().to_string(),
+                    &value.security_type().expiry(),
+                    &value.security_type().strike(),
+                    &value.security_type().right().map(|right| right.to_string()),
+                    &value.security_type().multiplier(),
+                    &value.security_type().trading_class(),
                 ],
             )
             .await?;
@@ -48,7 +60,10 @@ impl ContractStore for PostgresContractStore {
             .query_opt(
                 &client
                     .prepare_cached(
-                        "select id, symbol, currency::text, exchange from contracts where id = $1",
+                        "select id, symbol, currency::text, exchange, security_type::text, \
+                         expiry, strike, option_right::text, multiplier, trading_class \
+                         from contracts \
+                         where id = $1",
                     )
                     .await?,
                 &[&(id.value() as i32)],
@@ -69,7 +84,9 @@ impl ContractStore for PostgresContractStore {
             .query(
                 &client
                     .prepare_cached(
-                        "select id, symbol, currency::text, exchange from contracts \
+                        "select id, symbol, currency::text, exchange, security_type::text, \
+                         expiry, strike, option_right::text, multiplier, trading_class \
+                         from contracts \
                          where id = any($1)",
                     )
                     .await?,
@@ -89,13 +106,25 @@ impl ContractStore for PostgresContractStore {
                 &client
                     .prepare_cached(
                         "select id from contracts \
-                         where symbol = $1 and currency = $2::text::currency and exchange = $3",
+                         where symbol = $1 and currency = $2::text::currency and exchange = $3 \
+                           and security_type = $4::text::security_type \
+                           and expiry is not distinct from $5 \
+                           and strike is not distinct from $6 \
+                           and option_right is not distinct from $7::text::option_right \
+                           and multiplier is not distinct from $8 \
+                           and trading_class is not distinct from $9",
                     )
                     .await?,
                 &[
                     &value.symbol(),
                     &value.currency().to_string(),
                     &value.exchange(),
+                    &value.security_type().to_string(),
+                    &value.security_type().expiry(),
+                    &value.security_type().strike(),
+                    &value.security_type().right().map(|right| right.to_string()),
+                    &value.security_type().multiplier(),
+                    &value.security_type().trading_class(),
                 ],
             )
             .await?
@@ -113,7 +142,27 @@ fn value_from_row(row: &Row) -> Result<ContractValue, StoreError> {
         row.try_get("symbol")?,
         row.try_get::<_, String>("currency")?.parse()?,
         row.try_get("exchange")?,
+        security_type_from_row(row)?,
     ))
+}
+
+fn security_type_from_row(row: &Row) -> Result<SecurityType, StoreError> {
+    Ok(match row.try_get("security_type")? {
+        "future" => SecurityType::Future {
+            expiry: row.try_get("expiry")?,
+            multiplier: row.try_get("multiplier")?,
+            trading_class: row.try_get("trading_class")?,
+        },
+        "option" => SecurityType::Option {
+            expiry: row.try_get("expiry")?,
+            strike: row.try_get("strike")?,
+            right: row.try_get::<_, String>("option_right")?.parse()?,
+            multiplier: row.try_get("multiplier")?,
+            trading_class: row.try_get("trading_class")?,
+        },
+        "stock" => SecurityType::Stock,
+        name => return Err(invalid_security_type(name)),
+    })
 }
 
 #[cfg(all(test, feature = "postgres-test"))]

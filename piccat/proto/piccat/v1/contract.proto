@@ -4,11 +4,27 @@ package piccat.v1;
 
 import "piccat/v1/common.proto";
 
-enum SecurityType {
-  SECURITY_TYPE_UNSPECIFIED = 0;
-  SECURITY_TYPE_ETF = 1;
-  SECURITY_TYPE_STOCK = 2;
+enum OptionRight {
+  OPTION_RIGHT_UNSPECIFIED = 0;
+  OPTION_RIGHT_CALL = 1;
+  OPTION_RIGHT_PUT = 2;
 }
+
+message FutureContract {
+  Date expiry = 1;
+  Decimal multiplier = 2;
+  string trading_class = 3;
+}
+
+message OptionContract {
+  Date expiry = 1;
+  Decimal strike = 2;
+  OptionRight right = 3;
+  Decimal multiplier = 4;
+  string trading_class = 5;
+}
+
+message StockContract {}
 
 message PriceIncrement {
   Decimal lower_bound = 1;
@@ -20,7 +36,11 @@ message Contract {
   string symbol = 2;
   Currency currency = 3;
   string exchange = 4;
-  SecurityType security_type = 5;
-  repeated PriceIncrement price_increments = 6;
-  Decimal lot_size = 7;
+  oneof security_type {
+    FutureContract future = 5;
+    OptionContract option = 6;
+    StockContract stock = 7;
+  }
+  repeated PriceIncrement price_increments = 8;
+  Decimal lot_size = 9;
 }

@@ -1,8 +1,8 @@
 //! A store error.
 
 use crate::{
-    broker_kind::BrokerKindError, currency::CurrencyError, order::TimeInForceError,
-    tick_type::TickTypeError,
+    broker_kind::BrokerKindError, contract::OptionRightError, currency::CurrencyError,
+    order::TimeInForceError, tick_type::TickTypeError,
 };
 use core::{fmt::Display, num::TryFromIntError};
 use thiserror::Error;
@@ -96,6 +96,12 @@ impl From<TryFromIntError> for StoreError {
 impl From<CurrencyError> for StoreError {
     fn from(error: CurrencyError) -> Self {
         Self::new(format!("invalid currency in database: {error}"))
+    }
+}
+
+impl From<OptionRightError> for StoreError {
+    fn from(error: OptionRightError) -> Self {
+        Self::new(format!("invalid option right in database: {error}"))
     }
 }
 

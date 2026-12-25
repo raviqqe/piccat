@@ -3,7 +3,7 @@ macro_rules! bar_store_tests {
         use crate::{bar_store::BarStore, contract_store::ContractStore};
         use core::time::Duration;
         use jiff::Timestamp;
-        use piccat_core::{Bar, ContractId, ContractValue, Currency};
+        use piccat_core::{Bar, ContractId, ContractValue, Currency, SecurityType};
         use rust_decimal::Decimal;
 
         const fn time(days: i64) -> Timestamp {
@@ -30,6 +30,7 @@ macro_rules! bar_store_tests {
                     symbol.into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()

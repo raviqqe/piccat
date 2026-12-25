@@ -17,7 +17,7 @@ use piccat_core::{ContractId, ContractValue, store::StoreError};
 /// A store for tradeable contracts.
 #[async_trait]
 pub trait ContractStore {
-    /// Creates a contract.
+    /// Creates a contract, or returns an ID of an existing one.
     async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError>;
 
     /// Returns a contract by ID.
@@ -31,4 +31,9 @@ pub trait ContractStore {
 
     /// Finds a contract by value.
     async fn find(&self, value: &ContractValue) -> Result<Option<ContractId>, StoreError>;
+}
+
+#[cfg(any(test, feature = "postgres", feature = "turso"))]
+fn invalid_security_type(name: &str) -> StoreError {
+    StoreError::new(format!("invalid security type in database: {name}"))
 }

@@ -29,7 +29,7 @@ pub enum BrokerError {
         /// A contract ID.
         id: ContractId,
         /// A contract value.
-        value: ContractValue,
+        value: Box<ContractValue>,
         /// A broker client error.
         error: ExternalBrokerClientError,
     },
@@ -40,7 +40,7 @@ pub enum BrokerError {
         .0.currency(),
         .0.exchange(),
     )]
-    ContractNotAvailable(ContractValue),
+    ContractNotAvailable(Box<ContractValue>),
     /// A decimal conversion error.
     #[error("{0}")]
     Decimal(String),
@@ -85,7 +85,7 @@ impl From<StoreError> for BrokerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use piccat_core::Currency;
+    use piccat_core::{Currency, SecurityType};
 
     #[test]
     fn display_bar_builder() {
@@ -110,7 +110,13 @@ mod tests {
         assert_eq!(
             BrokerError::ContractDetails {
                 id: ContractId::new(1),
-                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                value: ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                    SecurityType::Stock,
+                )
+                .into(),
                 error: ExternalBrokerClientError::new("refused"),
             }
             .to_string(),
@@ -121,11 +127,15 @@ mod tests {
     #[test]
     fn display_contract_not_available() {
         assert_eq!(
-            BrokerError::ContractNotAvailable(ContractValue::new(
-                "AAPL".into(),
-                Currency::Usd,
-                "SMART".into(),
-            ))
+            BrokerError::ContractNotAvailable(
+                ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                    SecurityType::Stock,
+                )
+                .into(),
+            )
             .to_string(),
             "contract AAPL (USD/SMART) not available",
         );

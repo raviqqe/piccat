@@ -645,7 +645,7 @@ mod tests {
     };
     use jiff::Timestamp;
     use piccat_core::{
-        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
+        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position, SecurityType,
     };
     use rust_decimal::Decimal;
     use uuid::Uuid;
@@ -1650,6 +1650,7 @@ mod tests {
                             SAMPLE_SYMBOL.into(),
                             Currency::Usd,
                             SAMPLE_EXCHANGE.into(),
+                            SecurityType::Stock,
                         ),
                         Position::new(Decimal::new(10, 0), Decimal::new(15000, 2)),
                     )]

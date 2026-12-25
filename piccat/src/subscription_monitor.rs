@@ -74,7 +74,7 @@ mod tests {
         InMemoryMetricExporter,
         data::{AggregatedMetrics, MetricData},
     };
-    use piccat_core::{ContractId, ContractValue, Currency, StubTimer};
+    use piccat_core::{ContractId, ContractValue, Currency, SecurityType, StubTimer};
     use turso::Database;
 
     async fn create_contract(contract_store: &TursoContractStore, symbol: &str) -> ContractId {
@@ -83,6 +83,7 @@ mod tests {
                 symbol.into(),
                 Currency::Usd,
                 "SMART".into(),
+                SecurityType::Stock,
             ))
             .await
             .unwrap()

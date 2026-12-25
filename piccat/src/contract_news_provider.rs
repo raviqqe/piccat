@@ -217,7 +217,7 @@ mod tests {
         test::{sample_contract, sample_time},
     };
     use core::time::Duration;
-    use piccat_core::{ClockTimer, ContractValue, Currency};
+    use piccat_core::{ClockTimer, ContractValue, Currency, SecurityType};
     use tokio::{task::yield_now, time::timeout};
     use turso::Database;
 
@@ -237,6 +237,7 @@ mod tests {
                 "AAPL".into(),
                 Currency::Usd,
                 "SMART".into(),
+                SecurityType::Stock,
             ))
             .await
             .unwrap();
@@ -710,6 +711,7 @@ mod tests {
                     symbol.into(),
                     Currency::Usd,
                     "SMART".into(),
+                    SecurityType::Stock,
                 ))
                 .await
                 .unwrap()
@@ -998,6 +1000,7 @@ mod tests {
                         symbol.into(),
                         Currency::Usd,
                         "SMART".into(),
+                        SecurityType::Stock,
                     ))
                     .await
                     .unwrap();

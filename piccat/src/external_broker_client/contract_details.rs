@@ -1,6 +1,6 @@
 //! Contract details.
 
-use piccat_core::{PriceIncrement, SecurityType};
+use piccat_core::PriceIncrement;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -8,28 +8,17 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ContractDetails {
-    security_type: SecurityType,
     price_increments: Vec<PriceIncrement>,
     lot_size: Option<Decimal>,
 }
 
 impl ContractDetails {
     /// Creates contract details.
-    pub const fn new(
-        security_type: SecurityType,
-        price_increments: Vec<PriceIncrement>,
-        lot_size: Option<Decimal>,
-    ) -> Self {
+    pub const fn new(price_increments: Vec<PriceIncrement>, lot_size: Option<Decimal>) -> Self {
         Self {
-            security_type,
             price_increments,
             lot_size,
         }
-    }
-
-    /// Returns a security type.
-    pub const fn security_type(&self) -> SecurityType {
-        self.security_type
     }
 
     /// Returns price increments.
@@ -56,31 +45,22 @@ mod tests {
 
     #[test]
     fn create() {
-        let details = ContractDetails::new(
-            SecurityType::Stock,
-            create_increments(),
-            Some(Decimal::new(100, 0)),
-        );
+        let details = ContractDetails::new(create_increments(), Some(Decimal::new(100, 0)));
 
-        assert_eq!(details.security_type(), SecurityType::Stock);
         assert_eq!(details.price_increments(), create_increments());
         assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
     }
 
     #[test]
     fn omit_lot_size() {
-        let details = ContractDetails::new(SecurityType::Etf, create_increments(), None);
+        let details = ContractDetails::new(create_increments(), None);
 
         assert_eq!(details.lot_size(), None);
     }
 
     #[test]
     fn round_trip_json() {
-        let details = ContractDetails::new(
-            SecurityType::Stock,
-            create_increments(),
-            Some(Decimal::new(100, 0)),
-        );
+        let details = ContractDetails::new(create_increments(), Some(Decimal::new(100, 0)));
         let json = serde_json::to_string(&details).unwrap();
         let deserialized: ContractDetails = serde_json::from_str(&json).unwrap();
 
@@ -89,7 +69,7 @@ mod tests {
 
     #[test]
     fn round_trip_json_without_lot_size() {
-        let details = ContractDetails::new(SecurityType::Etf, create_increments(), None);
+        let details = ContractDetails::new(create_increments(), None);
         let json = serde_json::to_string(&details).unwrap();
         let deserialized: ContractDetails = serde_json::from_str(&json).unwrap();
 
