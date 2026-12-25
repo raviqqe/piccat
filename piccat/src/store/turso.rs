@@ -109,7 +109,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "create table contracts ( \
-                     id integer primary key autoincrement, \
+                     id integer primary key, \
                      symbol text not null, \
                      currency text not null, \
                      exchange text not null, \
