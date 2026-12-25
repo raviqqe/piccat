@@ -73,7 +73,10 @@ fn select_details(
     <[_; 1]>::try_from(details)
         .map(|[details]| details)
         .map_err(|details| {
-            ExternalBrokerClientError::new(format!("{} contracts found", details.len()))
+            ExternalBrokerClientError::new(format!(
+                "one contract expected but {} found",
+                details.len(),
+            ))
         })
 }
 
@@ -316,20 +319,20 @@ mod tests {
         }
 
         #[test]
-        fn reject_missing_contract() {
+        fn reject_no_contract() {
             assert_eq!(
                 select_details(vec![]).unwrap_err().to_string(),
-                "0 contracts found",
+                "one contract expected but 0 found",
             );
         }
 
         #[test]
-        fn reject_several_contracts() {
+        fn reject_multiple_contracts() {
             assert_eq!(
                 select_details(vec![ib_details(), ib_details()])
                     .unwrap_err()
                     .to_string(),
-                "2 contracts found",
+                "one contract expected but 2 found",
             );
         }
     }
