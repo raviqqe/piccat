@@ -28,6 +28,11 @@ service BrokerService {
   // TODO Return bars before subscriptions from historical data of brokers, adjusted for splits
   // and dividends, so that algorithms can warm up their indicators and be backtested.
   rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
+  // Streams stored and then new bars opened at or after the later of the given time and the start
+  // of the market data subscription. A bar completes only when a trade lands in a later one.
+  // Periods without a running subscription, such as server restarts, have no bars, and the first
+  // bar after them may be partial. Streams end only with errors. Clients resume them from just
+  // after their last bars.
   rpc StreamBars(StreamBarsRequest) returns (stream StreamBarsResponse);
 
   // Market depths

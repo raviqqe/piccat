@@ -35,9 +35,9 @@ pub fn next_minute() -> Timestamp {
     Timestamp::from_second((Timestamp::now().as_second() / 60 + 1) * 60).unwrap()
 }
 
-pub fn trade(price: i64, time: Timestamp) -> TickSet {
+pub fn trade(time: Timestamp) -> TickSet {
     TickSet::new(
-        vec![Tick::new(TickType::Last, Decimal::new(price, 0), time)],
+        vec![Tick::new(TickType::Last, Decimal::new(100, 0), time)],
         vec![Tick::new(TickType::Last, 1, time)],
     )
 }

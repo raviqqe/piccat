@@ -287,7 +287,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
-
     let shutdown = shutdown_signal().shared();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {

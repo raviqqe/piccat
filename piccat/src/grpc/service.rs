@@ -1470,7 +1470,11 @@ mod tests {
     mod bar_stream {
         use super::*;
         use core::time::Duration;
-        use futures::channel::{mpsc::unbounded, oneshot};
+        use futures::{
+            channel::{mpsc::unbounded, oneshot},
+            poll,
+        };
+        use tokio::time::timeout;
 
         fn request() -> proto::StreamBarsRequest {
             proto::StreamBarsRequest {
@@ -1490,10 +1494,37 @@ mod tests {
                 .code()
         }
 
+        async fn subscribe(service: &BrokerService) {
+            service
+                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+        }
+
+        async fn create_service_with_shutdown(
+            shutdown: impl Future<Output = ()> + Send + 'static,
+        ) -> BrokerService {
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .into(),
+                )
+                .await;
+
+            BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                shutdown,
+            )
+        }
+
         #[tokio::test]
         async fn yield_bar() {
             let (sender, receiver) = unbounded();
-            let time = next_minute();
             let (service, _) = create_service(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .enqueue_tick_stream(receiver)
@@ -1501,16 +1532,62 @@ mod tests {
             )
             .await;
 
-            service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
-                    contract_ids: vec![sample_contract_id()],
-                }))
-                .await
-                .unwrap();
+            subscribe(&service).await;
+
+            let time = next_minute();
 
             for time in [time, time + Duration::from_mins(1)] {
-                sender.unbounded_send(Ok(trade(100, time))).unwrap();
+                sender.unbounded_send(Ok(trade(time))).unwrap();
             }
+
+            assert_eq!(
+                timeout(
+                    Duration::from_secs(5),
+                    service
+                        .stream_bars(Request::new(request()))
+                        .await
+                        .unwrap()
+                        .into_inner()
+                        .next(),
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+                .bar
+                .unwrap()
+                .opened_at,
+                Some(encode_timestamp(time)),
+            );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_shutdown() {
+            let (sender, receiver) = oneshot::channel::<()>();
+            let service = create_service_with_shutdown(receiver.map(|_| ())).await;
+
+            subscribe(&service).await;
+
+            let mut stream = service
+                .stream_bars(Request::new(request()))
+                .await
+                .unwrap()
+                .into_inner();
+
+            assert!(poll!(stream.next()).is_pending());
+            sender.send(()).unwrap();
+            assert_eq!(
+                stream.next().await.unwrap().unwrap_err().code(),
+                tonic::Code::Unavailable,
+            );
+            assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn end_with_error_after_shutdown() {
+            let service = create_service_with_shutdown(ready(())).await;
+
+            subscribe(&service).await;
 
             assert_eq!(
                 service
@@ -1521,51 +1598,10 @@ mod tests {
                     .next()
                     .await
                     .unwrap()
-                    .unwrap()
-                    .bar
-                    .unwrap()
-                    .opened_at,
-                Some(encode_timestamp(time)),
-            );
-        }
-
-        #[tokio::test]
-        async fn end_with_error_on_shutdown() {
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .into(),
-                )
-                .await;
-            let (sender, receiver) = oneshot::channel::<()>();
-            let service = BrokerService::new(
-                broker,
-                contract_news_provider,
-                market_data_provider,
-                market_depth_provider,
-                receiver.map(|_| ()),
-            );
-
-            service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
-                    contract_ids: vec![sample_contract_id()],
-                }))
-                .await
-                .unwrap();
-
-            let mut stream = service
-                .stream_bars(Request::new(request()))
-                .await
-                .unwrap()
-                .into_inner();
-
-            assert!(futures::poll!(stream.next()).is_pending());
-            sender.send(()).unwrap();
-            assert_eq!(
-                stream.next().await.unwrap().unwrap_err().code(),
+                    .unwrap_err()
+                    .code(),
                 tonic::Code::Unavailable,
             );
-            assert!(stream.next().await.is_none());
         }
 
         #[tokio::test]
