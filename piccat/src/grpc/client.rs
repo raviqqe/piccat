@@ -588,6 +588,14 @@ mod tests {
         )
     }
 
+    fn status_code(error: Option<ClientError>) -> tonic::Code {
+        let Some(ClientError::Status(status)) = error else {
+            panic!("expected a status error");
+        };
+
+        status.code()
+    }
+
     async fn connect(
         broker: Broker,
         contract_news_provider: ContractNewsProvider,
@@ -953,14 +961,6 @@ mod tests {
 
         const INTERVAL: Duration = Duration::from_mins(1);
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-        fn status_code(error: Option<ClientError>) -> tonic::Code {
-            let Some(ClientError::Status(status)) = error else {
-                panic!("expected a status error");
-            };
-
-            status.code()
-        }
 
         async fn stream_bars(
             client: &BrokerClient,
@@ -1411,6 +1411,131 @@ mod tests {
             };
 
             assert_eq!(status.code(), tonic::Code::NotFound);
+        }
+    }
+
+    mod order_result_stream {
+        use super::*;
+        use crate::TursoTradeStore;
+        use alloc::sync::Arc;
+        use futures::channel::oneshot;
+        use tokio::time::timeout;
+
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        type OrderResultStream =
+            BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
+
+        async fn stream_order_results(client: &BrokerClient) -> OrderResultStream {
+            client.stream_order_results(sample_time()).await.unwrap()
+        }
+
+        async fn next(
+            stream: &mut OrderResultStream,
+        ) -> Result<(Order, Result<OrderFulfillment, String>), ClientError> {
+            timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
+        }
+
+        async fn connect_with_shutdown(
+            client: StubExternalBrokerClient,
+            stream_shutdown: impl Future<Output = ()> + Send + 'static,
+            server_shutdown: impl Future<Output = ()> + Send + 'static,
+        ) -> (BrokerClient, JoinHandle<()>, Arc<TursoTradeStore>) {
+            let (
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                trade_store,
+            ) = create_broker(client.into()).await;
+            let (client, server) = connect_service(
+                BrokerService::new(
+                    broker,
+                    contract_news_provider,
+                    market_data_provider,
+                    market_depth_provider,
+                    stream_shutdown,
+                ),
+                server_shutdown,
+            )
+            .await;
+
+            (client, server, trade_store)
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn yield_stored_and_live_results() {
+            let (client, _, trade_store) = connect_with_shutdown(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_submission(Ok(()))
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
+                pending(),
+                pending(),
+            )
+            .await;
+            let order = client
+                .submit_order(&sample_order_value(), "submitting an order")
+                .await
+                .unwrap();
+
+            trade_store
+                .update_order_result(order.id(), &Ok(sample_fulfillment()))
+                .await
+                .unwrap();
+
+            let mut stream = stream_order_results(&client).await;
+            let (stored, result) = next(&mut stream).await.unwrap();
+
+            assert_eq!(stored.id(), order.id());
+            assert_eq!(result, Ok(sample_fulfillment()));
+
+            client
+                .submit_order(&sample_order_value(), "expecting rejection")
+                .await
+                .unwrap_err();
+
+            let (rejected, result) = next(&mut stream).await.unwrap();
+
+            assert_ne!(rejected.id(), order.id());
+            assert_eq!(result, Err("rejected".into()));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn end_with_error_on_shutdown() {
+            let (sender, receiver) = oneshot::channel::<()>();
+            let shutdown = receiver.map(|_| ()).shared();
+            let (client, server, _) = connect_with_shutdown(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+                shutdown.clone(),
+                shutdown,
+            )
+            .await;
+            let mut stream = stream_order_results(&client).await;
+
+            sender.send(()).unwrap();
+
+            assert_eq!(
+                status_code(next(&mut stream).await.err()),
+                tonic::Code::Unavailable,
+            );
+            timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn release_stream_on_drop() {
+            let (sender, receiver) = oneshot::channel::<()>();
+            let (client, server, _) = connect_with_shutdown(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+                pending(),
+                receiver.map(|_| ()),
+            )
+            .await;
+
+            drop(stream_order_results(&client).await);
+            sender.send(()).unwrap();
+
+            // The server waits for open streams.
+            timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
         }
     }
 }
