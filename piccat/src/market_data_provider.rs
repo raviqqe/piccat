@@ -17,14 +17,17 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, sync::Arc};
 use core::time::Duration;
-use futures::StreamExt;
+use futures::{
+    StreamExt, TryStreamExt,
+    stream::{self, BoxStream},
+};
 use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
 };
 use piccat_core::{
-    Bar, ContractId, MarketData, MarketDataHistory, Tick, TickSet, TickType, Timer,
+    Bar, BarInterval, ContractId, MarketData, MarketDataHistory, Tick, TickSet, TickType, Timer,
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
@@ -225,6 +228,7 @@ impl MarketDataProvider {
 
         let mut occupied = entry.insert_entry(MarketDataSubscription::new(permit));
 
+        let sender = occupied.get().sender();
         let subscriptions = self.subscriptions.clone();
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
@@ -240,7 +244,12 @@ impl MarketDataProvider {
                         price_tick_store.create(contract_id, ticks.prices()).await?;
                         size_tick_store.create(contract_id, ticks.sizes()).await?;
                         metrics.record(&ticks, start.elapsed());
-                        bar_calculator.update(contract_id, &ticks).await?;
+
+                        if bar_calculator.update(contract_id, &ticks).await?
+                            && let Some(sender) = sender.upgrade()
+                        {
+                            sender.send_modify(|_| {});
+                        }
                     }
                     Some(Err(error)) => break error,
                     None => {
@@ -385,15 +394,74 @@ impl MarketDataProvider {
             .await?)
     }
 
+    /// Streams bars for a contract.
+    pub async fn stream_bars(
+        &self,
+        contract_id: ContractId,
+        interval: Duration,
+        since: Timestamp,
+    ) -> Result<BoxStream<'static, Result<Bar, MarketDataError>>, MarketDataError> {
+        if !BarInterval::ALL.map(Duration::from).contains(&interval) {
+            return Err(MarketDataError::UnsupportedInterval(interval));
+        }
+
+        let bar_store = self.bar_store.clone();
+        let receiver = self
+            .subscriptions
+            .read_async(&contract_id, |_, subscription| subscription.receiver())
+            .await
+            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?;
+        let since = self
+            .subscription(contract_id)
+            .await?
+            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?
+            .max(since);
+
+        Ok(
+            stream::try_unfold((receiver, since), move |(mut receiver, since)| {
+                let bar_store = bar_store.clone();
+
+                async move {
+                    loop {
+                        // Mark notifications as seen before reading bars so that later ones wake
+                        // the stream up.
+                        let error = receiver.borrow_and_update().clone();
+                        let bars = bar_store.history(contract_id, interval, since).await?;
+
+                        // Bars might belong to a newer subscription if the current one is removed.
+                        if receiver.is_closed() {
+                            return Err(receiver.borrow().clone().map_or(
+                                MarketDataError::ContractNotSubscribed(contract_id),
+                                Into::into,
+                            ));
+                        } else if let Some(bar) = bars.last() {
+                            let since = bar.opened_at() + interval;
+
+                            return Ok::<_, MarketDataError>(Some((
+                                stream::iter(bars.into_iter().map(Ok)),
+                                (receiver, since),
+                            )));
+                        } else if let Some(error) = error {
+                            return Err(error.into());
+                        }
+
+                        // The next iteration handles a closed channel.
+                        receiver.changed().await.ok();
+                    }
+                }
+            })
+            .try_flatten()
+            .boxed(),
+        )
+    }
+
     async fn subscription(
         &self,
         contract_id: ContractId,
     ) -> Result<Option<Timestamp>, MarketDataError> {
         match self
             .subscriptions
-            .read_async(&contract_id, |_, subscription| {
-                subscription.error().cloned()
-            })
+            .read_async(&contract_id, |_, subscription| subscription.error())
             .await
         {
             None => Ok(None),
@@ -461,7 +529,7 @@ mod tests {
         TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        test::{sample_contract, sample_time},
+        test::{next_minute, sample_contract, sample_time, trade},
     };
     use piccat_core::{ClockTimer, ContractValue, Currency};
     use rust_decimal::Decimal;
@@ -1251,16 +1319,17 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            for bar in [
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
-                sample_bar(Duration::from_hours(1), time + Duration::from_mins(3)),
-            ] {
-                bar_store
-                    .create(sample_contract().id(), &bar)
-                    .await
-                    .unwrap();
-            }
+            bar_store
+                .create(
+                    sample_contract().id(),
+                    &[
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
+                        sample_bar(Duration::from_hours(1), time + Duration::from_mins(3)),
+                    ],
+                )
+                .await
+                .unwrap();
 
             assert_eq!(
                 provider
@@ -1307,7 +1376,7 @@ mod tests {
             bar_store
                 .create(
                     sample_contract().id(),
-                    &sample_bar(Duration::from_mins(1), sample_time()),
+                    &[sample_bar(Duration::from_mins(1), sample_time())],
                 )
                 .await
                 .unwrap();
@@ -1360,16 +1429,17 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            for bar in [
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
-                sample_bar(Duration::from_hours(1), time + Duration::from_mins(1)),
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
-            ] {
-                bar_store
-                    .create(sample_contract().id(), &bar)
-                    .await
-                    .unwrap();
-            }
+            bar_store
+                .create(
+                    sample_contract().id(),
+                    &[
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                        sample_bar(Duration::from_hours(1), time + Duration::from_mins(1)),
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
+                    ],
+                )
+                .await
+                .unwrap();
 
             assert_eq!(
                 provider
@@ -1398,7 +1468,7 @@ mod tests {
             bar_store
                 .create(
                     sample_contract().id(),
-                    &sample_bar(Duration::from_mins(1), sample_time()),
+                    &[sample_bar(Duration::from_mins(1), sample_time())],
                 )
                 .await
                 .unwrap();
@@ -1433,15 +1503,16 @@ mod tests {
                 .subscribe(&[sample_contract().id()].into())
                 .await
                 .unwrap();
-            for bar in [
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
-                sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
-            ] {
-                bar_store
-                    .create(sample_contract().id(), &bar)
-                    .await
-                    .unwrap();
-            }
+            bar_store
+                .create(
+                    sample_contract().id(),
+                    &[
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(1)),
+                        sample_bar(Duration::from_mins(1), time + Duration::from_mins(2)),
+                    ],
+                )
+                .await
+                .unwrap();
 
             assert_eq!(
                 provider
@@ -1479,6 +1550,556 @@ mod tests {
                     sample_contract().id()
                 )),
             );
+        }
+    }
+
+    mod stream_bars {
+        use super::*;
+        use async_trait::async_trait;
+        use futures::{
+            FutureExt,
+            channel::mpsc::{UnboundedSender, unbounded},
+            future::BoxFuture,
+            poll,
+        };
+        use piccat_core::StoreError;
+        use tokio::{sync::Mutex, time::timeout};
+
+        const INTERVAL: Duration = Duration::from_mins(1);
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        type TickSender = UnboundedSender<Result<TickSet, ExternalBrokerClientError>>;
+
+        struct HookedBarStore {
+            store: TursoBarStore,
+            before_read: Mutex<Option<BoxFuture<'static, ()>>>,
+            after_read: Mutex<Option<BoxFuture<'static, ()>>>,
+        }
+
+        #[async_trait]
+        impl BarStore for HookedBarStore {
+            async fn create(
+                &self,
+                contract_id: ContractId,
+                bars: &[Bar],
+            ) -> Result<(), StoreError> {
+                self.store.create(contract_id, bars).await
+            }
+
+            async fn latest(
+                &self,
+                contract_id: ContractId,
+                interval: Duration,
+                since: Option<Timestamp>,
+            ) -> Result<Option<Bar>, StoreError> {
+                self.store.latest(contract_id, interval, since).await
+            }
+
+            async fn history(
+                &self,
+                contract_id: ContractId,
+                interval: Duration,
+                since: Timestamp,
+            ) -> Result<Vec<Bar>, StoreError> {
+                if let Some(hook) = self.before_read.lock().await.take() {
+                    hook.await;
+                }
+
+                let bars = self.store.history(contract_id, interval, since).await;
+
+                if let Some(hook) = self.after_read.lock().await.take() {
+                    hook.await;
+                }
+
+                bars
+            }
+        }
+
+        fn send_trades(sender: &TickSender, times: impl IntoIterator<Item = Timestamp>) {
+            for time in times {
+                sender.unbounded_send(Ok(trade(time))).unwrap();
+            }
+        }
+
+        fn create_client_with_tick_streams<const N: usize>()
+        -> (Arc<StubExternalBrokerClient>, [TickSender; N]) {
+            let (senders, receivers) = (0..N).map(|_| unbounded()).unzip::<_, _, Vec<_>, Vec<_>>();
+
+            (
+                receivers
+                    .into_iter()
+                    .fold(
+                        StubExternalBrokerClient::new(
+                            Default::default(),
+                            Default::default(),
+                            vec![],
+                        ),
+                        StubExternalBrokerClient::enqueue_tick_stream,
+                    )
+                    .into(),
+                senders.try_into().unwrap(),
+            )
+        }
+
+        async fn create_provider_with_hooks<const N: usize>() -> (
+            Arc<MarketDataProvider>,
+            Arc<HookedBarStore>,
+            [TickSender; N],
+        ) {
+            let database = create_database_with_sample_contract().await;
+            let (client, senders) = create_client_with_tick_streams();
+            let bar_store = Arc::new(HookedBarStore {
+                store: TursoBarStore::new(database.clone()),
+                before_read: Default::default(),
+                after_read: Default::default(),
+            });
+
+            (
+                MarketDataProvider::new(
+                    client,
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoPriceTickStore::new(database.clone())),
+                    Arc::new(TursoSizeTickStore::new(database.clone())),
+                    bar_store.clone(),
+                    BarCalculator::new(
+                        Arc::new(TursoBarStore::new(database.clone())),
+                        &opentelemetry::global::meter("piccat"),
+                    )
+                    .into(),
+                    Arc::new(TursoSubscriptionStore::new(database)),
+                    None,
+                    TransientJobProcessor::new().into(),
+                    Arc::new(ClockTimer::new()),
+                    &opentelemetry::global::meter("piccat"),
+                )
+                .into(),
+                bar_store,
+                senders,
+            )
+        }
+
+        async fn create_subscribed_provider<const N: usize>()
+        -> (MarketDataProvider, [TickSender; N]) {
+            let (client, senders) = create_client_with_tick_streams();
+            let provider = create_provider(
+                &create_database_with_sample_contract().await,
+                client,
+                TransientJobProcessor::new().into(),
+            );
+
+            subscribe(&provider).await;
+
+            (provider, senders)
+        }
+
+        async fn subscribe(provider: &MarketDataProvider) {
+            provider
+                .subscribe(&[sample_contract().id()].into())
+                .await
+                .unwrap();
+        }
+
+        async fn stream_bars(
+            provider: &MarketDataProvider,
+            since: Timestamp,
+        ) -> BoxStream<'static, Result<Bar, MarketDataError>> {
+            provider
+                .stream_bars(sample_contract().id(), INTERVAL, since)
+                .await
+                .unwrap()
+        }
+
+        async fn next(
+            stream: &mut BoxStream<'static, Result<Bar, MarketDataError>>,
+        ) -> Option<Result<Timestamp, MarketDataError>> {
+            timeout(TEST_TIMEOUT, stream.next())
+                .await
+                .unwrap()
+                .map(|result| result.map(|bar| bar.opened_at()))
+        }
+
+        async fn fail_subscription(provider: &MarketDataProvider, sender: &TickSender) {
+            sender
+                .unbounded_send(Err(ExternalBrokerClientError::new("stream broken")))
+                .unwrap();
+
+            timeout(TEST_TIMEOUT, async {
+                while provider.is_subscribed(sample_contract().id()).await {
+                    yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        async fn wait_for_bar(provider: &MarketDataProvider, opened_at: Timestamp) {
+            timeout(TEST_TIMEOUT, async {
+                while provider
+                    .latest_bar(sample_contract().id(), INTERVAL)
+                    .await
+                    .unwrap()
+                    .is_none_or(|bar| bar.opened_at() < opened_at)
+                {
+                    yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn yield_stored_bars_then_new_bars() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+
+            send_trades(&sender, [time, time + INTERVAL, time + 2 * INTERVAL]);
+            wait_for_bar(&provider, time + INTERVAL).await;
+
+            let mut stream = stream_bars(&provider, Timestamp::UNIX_EPOCH).await;
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+            assert_eq!(next(&mut stream).await, Some(Ok(time + INTERVAL)));
+
+            for index in 3..6 {
+                send_trades(&sender, [time + index * INTERVAL]);
+
+                assert_eq!(
+                    next(&mut stream).await,
+                    Some(Ok(time + (index - 1) * INTERVAL)),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn yield_bars_stored_before_first_poll() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            send_trades(&sender, [time, time + INTERVAL]);
+            wait_for_bar(&provider, time).await;
+            send_trades(&sender, [time + 2 * INTERVAL]);
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+            assert_eq!(next(&mut stream).await, Some(Ok(time + INTERVAL)));
+        }
+
+        #[tokio::test]
+        async fn yield_bar_stored_right_after_reading_bars() {
+            let (provider, bar_store, [sender]) = create_provider_with_hooks().await;
+
+            subscribe(&provider).await;
+
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            *bar_store.after_read.lock().await = Some(
+                async move {
+                    send_trades(&sender, [time, time + INTERVAL]);
+                    wait_for_bar(&provider, time).await;
+
+                    // Let the consumer notify the stream.
+                    for _ in 0..4 {
+                        yield_now().await;
+                    }
+                }
+                .boxed(),
+            );
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+        }
+
+        #[tokio::test]
+        async fn yield_bar_after_storing_following_empty_bars() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            send_trades(&sender, [time, time + 10 * INTERVAL]);
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+            assert_eq!(
+                provider
+                    .latest_bar(sample_contract().id(), INTERVAL)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .opened_at(),
+                time + 9 * INTERVAL,
+            );
+
+            for index in 1..10 {
+                assert_eq!(next(&mut stream).await, Some(Ok(time + index * INTERVAL)));
+            }
+        }
+
+        #[tokio::test]
+        async fn yield_every_bar_once_across_resubscription() {
+            let (provider, [sender, other_sender]) = create_subscribed_provider().await;
+            // Leave a margin not to open the first bar before the resubscription.
+            let time = next_minute() + INTERVAL;
+
+            send_trades(&sender, [time, time + INTERVAL]);
+            wait_for_bar(&provider, time).await;
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            subscribe(&provider).await;
+
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            send_trades(
+                &other_sender,
+                [
+                    time + INTERVAL + Duration::from_secs(30),
+                    time + 2 * INTERVAL,
+                    time + 3 * INTERVAL,
+                ],
+            );
+
+            for index in 0..3 {
+                assert_eq!(next(&mut stream).await, Some(Ok(time + index * INTERVAL)));
+            }
+        }
+
+        #[tokio::test]
+        async fn include_bar_opened_at_since() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+
+            send_trades(&sender, [time, time + INTERVAL, time + 2 * INTERVAL]);
+            wait_for_bar(&provider, time + INTERVAL).await;
+
+            assert_eq!(
+                next(&mut stream_bars(&provider, time + INTERVAL).await).await,
+                Some(Ok(time + INTERVAL)),
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_bars_opened_before_subscription() {
+            let before = current_second();
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+
+            send_trades(&sender, [time - 5 * INTERVAL, time, time + INTERVAL]);
+
+            assert!(
+                next(&mut stream_bars(&provider, Timestamp::MIN).await)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    >= before,
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_bars_of_other_intervals() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = provider
+                .stream_bars(
+                    sample_contract().id(),
+                    Duration::from_mins(5),
+                    Timestamp::MIN,
+                )
+                .await
+                .unwrap();
+
+            send_trades(&sender, (0..15).map(|index| time + index * INTERVAL));
+
+            for _ in 0..2 {
+                assert_eq!(
+                    timeout(TEST_TIMEOUT, stream.next())
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .unwrap()
+                        .interval(),
+                    Duration::from_mins(5),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn skip_bars_of_other_contracts() {
+            let database = create_database_with_sample_contract().await;
+            let other = TursoContractStore::new(database.clone())
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+            let (client, [sender, other_sender]) = create_client_with_tick_streams();
+            let provider = create_provider(&database, client, TransientJobProcessor::new().into());
+
+            subscribe(&provider).await;
+            provider.subscribe(&[other].into()).await.unwrap();
+
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+            let mut other_stream = provider
+                .stream_bars(other, INTERVAL, Timestamp::MIN)
+                .await
+                .unwrap();
+
+            send_trades(&other_sender, [time, time + INTERVAL]);
+            assert_eq!(next(&mut other_stream).await, Some(Ok(time)));
+
+            send_trades(&sender, [time + INTERVAL, time + 2 * INTERVAL]);
+            assert_eq!(next(&mut stream).await, Some(Ok(time + INTERVAL)));
+        }
+
+        #[tokio::test]
+        async fn fail_for_unsubscribed_contract() {
+            let (provider, ..) = create_provider_with_stores().await;
+
+            assert_eq!(
+                provider
+                    .stream_bars(sample_contract().id(), INTERVAL, Timestamp::MIN)
+                    .await
+                    .err(),
+                Some(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_unsupported_interval() {
+            let (provider, [_sender]) = create_subscribed_provider().await;
+
+            assert_eq!(
+                provider
+                    .stream_bars(
+                        sample_contract().id(),
+                        Duration::from_mins(2),
+                        Timestamp::MIN,
+                    )
+                    .await
+                    .err(),
+                Some(MarketDataError::UnsupportedInterval(Duration::from_mins(2))),
+            );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_unsubscription() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            send_trades(&sender, [time, time + INTERVAL]);
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_resubscription() {
+            let (provider, [_sender, other_sender]) = create_subscribed_provider().await;
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            subscribe(&provider).await;
+
+            let time = next_minute();
+
+            send_trades(&other_sender, [time, time + INTERVAL]);
+            wait_for_bar(&provider, time).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_resubscription_right_before_reading_bars() {
+            let (provider, bar_store, [_sender, other_sender]) = create_provider_with_hooks().await;
+
+            subscribe(&provider).await;
+
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            *bar_store.before_read.lock().await = Some(
+                async move {
+                    provider.unsubscribe(sample_contract().id()).await.unwrap();
+                    subscribe(&provider).await;
+
+                    let time = next_minute();
+
+                    send_trades(&other_sender, [time, time + INTERVAL]);
+                    wait_for_bar(&provider, time).await;
+                }
+                .boxed(),
+            );
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                ))),
+            );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_after_stored_bars_on_subscription_failure() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            send_trades(&sender, [time, time + INTERVAL]);
+            fail_subscription(&provider, &sender).await;
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::Client(
+                    ExternalBrokerClientError::new("stream broken")
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_original_error_on_resubscription_after_failure() {
+            let (provider, [sender, _other_sender]) = create_subscribed_provider().await;
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            fail_subscription(&provider, &sender).await;
+            subscribe(&provider).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::Client(
+                    ExternalBrokerClientError::new("stream broken")
+                ))),
+            );
+        }
+
+        #[tokio::test]
+        async fn release_store_on_drop() {
+            let (provider, [_sender]) = create_subscribed_provider().await;
+            let count = Arc::strong_count(&provider.bar_store);
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+            assert!(Arc::strong_count(&provider.bar_store) > count);
+
+            drop(stream);
+
+            assert_eq!(Arc::strong_count(&provider.bar_store), count);
         }
     }
 

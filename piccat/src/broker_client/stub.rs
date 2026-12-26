@@ -7,6 +7,10 @@ use alloc::{
 };
 use async_trait::async_trait;
 use core::time::Duration;
+use futures::{
+    StreamExt,
+    stream::{self, BoxStream},
+};
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
@@ -399,6 +403,22 @@ impl BrokerClient for StubBrokerClient {
             .filter(|bar| bar.interval() == interval && bar.opened_at() >= since)
             .copied()
             .collect())
+    }
+
+    async fn stream_bars(
+        &self,
+        contract_id: ContractId,
+        interval: Duration,
+        since: Timestamp,
+    ) -> Result<BoxStream<'static, Result<Bar, ClientError>>, ClientError> {
+        Ok(stream::iter(
+            self.bars(contract_id, interval, since)
+                .await?
+                .into_iter()
+                .map(Ok),
+        )
+        .chain(stream::pending())
+        .boxed())
     }
 
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError> {

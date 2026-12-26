@@ -23,33 +23,39 @@ impl PostgresBarStore {
 
 #[async_trait]
 impl BarStore for PostgresBarStore {
-    async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError> {
-        let client = self.pool.get().await?;
-
-        client
-            .execute(
-                &client
-                    .prepare_cached(
-                        "insert into bars \
-                         (contract_id, interval, opened_at, open, high, low, close, volume, \
-                          trade_count, vwap) \
-                         values ($1, make_interval(secs => $2), $3, $4, $5, $6, $7, $8, $9, $10)",
-                    )
-                    .await?,
-                &[
-                    &(contract_id.value() as i32),
-                    &bar.interval().as_secs_f64(),
-                    &bar.opened_at(),
-                    &bar.open(),
-                    &bar.high(),
-                    &bar.low(),
-                    &bar.close(),
-                    &i64::try_from(bar.volume())?,
-                    &(bar.trade_count() as i32),
-                    &bar.vwap(),
-                ],
+    async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError> {
+        let mut client = self.pool.get().await?;
+        let transaction = client.transaction().await?;
+        let statement = transaction
+            .prepare_cached(
+                "insert into bars \
+                 (contract_id, interval, opened_at, open, high, low, close, volume, \
+                  trade_count, vwap) \
+                 values ($1, make_interval(secs => $2), $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .await?;
+
+        for bar in bars {
+            transaction
+                .execute(
+                    &statement,
+                    &[
+                        &(contract_id.value() as i32),
+                        &bar.interval().as_secs_f64(),
+                        &bar.opened_at(),
+                        &bar.open(),
+                        &bar.high(),
+                        &bar.low(),
+                        &bar.close(),
+                        &i64::try_from(bar.volume())?,
+                        &(bar.trade_count() as i32),
+                        &bar.vwap(),
+                    ],
+                )
+                .await?;
+        }
+
+        transaction.commit().await?;
 
         Ok(())
     }

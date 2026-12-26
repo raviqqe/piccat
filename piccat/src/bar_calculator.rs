@@ -5,25 +5,14 @@ mod error;
 pub use self::error::BarCalculatorError;
 use crate::{bar_builder::BarBuilder, bar_store::BarStore};
 use alloc::{collections::BTreeMap, sync::Arc};
-use core::time::Duration;
 use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, Meter},
 };
-use piccat_core::{ContractId, Tick, TickSet, TickType};
+use piccat_core::{BarInterval, ContractId, Tick, TickSet, TickType};
 use scc::{HashMap, hash_map::Entry};
 use std::time::Instant;
-
-const INTERVALS: [Duration; 7] = [
-    Duration::from_mins(1),
-    Duration::from_mins(5),
-    Duration::from_mins(15),
-    Duration::from_mins(30),
-    Duration::from_hours(1),
-    Duration::from_hours(4),
-    Duration::from_hours(24),
-];
 
 struct Metrics {
     bars: Counter<u64>,
@@ -68,13 +57,14 @@ impl BarCalculator {
         self.builders.remove_async(&contract_id).await;
     }
 
-    /// Updates bars for a contract.
+    /// Updates bars for a contract and returns whether it created any bars.
     pub async fn update(
         &self,
         contract_id: ContractId,
         ticks: &TickSet,
-    ) -> Result<(), BarCalculatorError> {
+    ) -> Result<bool, BarCalculatorError> {
         let start = Instant::now();
+        let mut bars = vec![];
         let last_sizes = last_sizes_by_time(ticks.sizes());
 
         // TODO Build bars from every trade rather than sampled last trades.
@@ -82,35 +72,42 @@ impl BarCalculator {
             if tick.r#type() == TickType::Last
                 && let Some(&size) = last_sizes.get(&tick.time())
             {
-                let bars = match self.builders.entry_async(contract_id).await {
-                    Entry::Occupied(entry) => entry,
-                    Entry::Vacant(entry) => entry.insert_entry(
-                        INTERVALS
-                            .into_iter()
-                            .map(BarBuilder::new)
-                            .collect::<Result<_, _>>()?,
-                    ),
-                }
-                .get_mut()
-                .iter_mut()
-                .map(|builder| builder.update(tick.value(), size, tick.time()))
-                .collect::<Result<Vec<_>, _>>()?;
-
-                for bar in bars.into_iter().flatten() {
-                    self.bar_store.create(contract_id, &bar).await?;
-                    self.metrics.bars.add(
-                        1,
-                        &[KeyValue::new("interval", bar.interval().as_secs_f64())],
-                    );
-                }
+                bars.extend(
+                    match self.builders.entry_async(contract_id).await {
+                        Entry::Occupied(entry) => entry,
+                        Entry::Vacant(entry) => entry.insert_entry(
+                            BarInterval::ALL
+                                .into_iter()
+                                .map(|interval| BarBuilder::new(interval.into()))
+                                .collect::<Result<_, _>>()?,
+                        ),
+                    }
+                    .get_mut()
+                    .iter_mut()
+                    .map(|builder| builder.update(tick.value(), size, tick.time()))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .flatten(),
+                );
             }
+        }
+
+        if !bars.is_empty() {
+            self.bar_store.create(contract_id, &bars).await?;
+        }
+
+        for bar in &bars {
+            self.metrics.bars.add(
+                1,
+                &[KeyValue::new("interval", bar.interval().as_secs_f64())],
+            );
         }
 
         self.metrics
             .duration
             .record(start.elapsed().as_secs_f64(), &[]);
 
-        Ok(())
+        Ok(!bars.is_empty())
     }
 }
 
@@ -127,9 +124,10 @@ mod tests {
     use super::*;
     use crate::{
         bar_builder::BarBuilderError,
-        test::{counter_value, histogram_count, meter_provider},
+        test::{counter_value, histogram_count, meter_provider, trade},
     };
     use async_trait::async_trait;
+    use core::time::Duration;
     use jiff::{civil::datetime, tz::Offset};
     use opentelemetry::metrics::MeterProvider;
     use piccat_core::{Bar, store::StoreError};
@@ -138,34 +136,39 @@ mod tests {
 
     #[derive(Default)]
     struct RecordingBarStore {
-        bars: Mutex<Vec<(ContractId, Bar)>>,
+        batches: Mutex<Vec<(ContractId, Vec<Bar>)>>,
     }
 
     impl RecordingBarStore {
         fn bars(&self) -> Vec<Bar> {
-            self.bars
+            self.batches
                 .lock()
                 .unwrap()
                 .iter()
-                .map(|(_, bar)| *bar)
+                .flat_map(|(_, bars)| bars)
+                .copied()
                 .collect()
         }
 
         fn contract_bars(&self, contract_id: ContractId) -> Vec<Bar> {
-            self.bars
+            self.batches
                 .lock()
                 .unwrap()
                 .iter()
                 .filter(|(id, _)| *id == contract_id)
-                .map(|(_, bar)| *bar)
+                .flat_map(|(_, bars)| bars)
+                .copied()
                 .collect()
         }
     }
 
     #[async_trait]
     impl BarStore for RecordingBarStore {
-        async fn create(&self, contract_id: ContractId, bar: &Bar) -> Result<(), StoreError> {
-            self.bars.lock().unwrap().push((contract_id, *bar));
+        async fn create(&self, contract_id: ContractId, bars: &[Bar]) -> Result<(), StoreError> {
+            self.batches
+                .lock()
+                .unwrap()
+                .push((contract_id, bars.to_vec()));
 
             Ok(())
         }
@@ -279,6 +282,51 @@ mod tests {
             .unwrap();
 
         assert!(!store.bars().is_empty());
+    }
+
+    #[tokio::test]
+    async fn report_bar_creation() {
+        let calculator = BarCalculator::new(
+            Arc::new(RecordingBarStore::default()),
+            &opentelemetry::global::meter("piccat"),
+        );
+
+        for (time, created) in [
+            (time(14, 59, 0), false),
+            (time(14, 59, 30), false),
+            (time(15, 0, 0), true),
+        ] {
+            assert_eq!(
+                calculator
+                    .update(ContractId::new(1), &trade(time))
+                    .await
+                    .unwrap(),
+                created,
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn record_bars_for_empty_buckets_at_once() {
+        let store = Arc::new(RecordingBarStore::default());
+        let calculator = BarCalculator::new(store.clone(), &opentelemetry::global::meter("piccat"));
+
+        for time in [time(14, 0, 0), time(14, 10, 0)] {
+            calculator
+                .update(ContractId::new(1), &trade(time))
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(store.batches.lock().unwrap().len(), 1);
+        assert_eq!(
+            store
+                .bars()
+                .iter()
+                .filter(|bar| bar.interval() == Duration::from_mins(1))
+                .count(),
+            10,
+        );
     }
 
     #[tokio::test]

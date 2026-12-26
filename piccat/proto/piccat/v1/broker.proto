@@ -26,7 +26,7 @@ service BrokerService {
   // TODO Return bars before subscriptions from historical data of brokers, adjusted for splits
   // and dividends, so that algorithms can warm up their indicators and be backtested.
   rpc ListBars(ListBarsRequest) returns (ListBarsResponse);
-  // TODO Stream bars so that clients do not poll the bar RPCs.
+  rpc StreamBars(StreamBarsRequest) returns (stream StreamBarsResponse);
 
   // Market depths
 
