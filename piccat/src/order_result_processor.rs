@@ -5,7 +5,8 @@ mod error;
 pub use self::error::OrderResultProcessorError;
 use crate::{
     contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, telemetry::order_attributes, trade_store::TradeStore,
+    external_order_store::ExternalOrderStore, order_result_notifier::OrderResultNotifier,
+    telemetry::order_attributes, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use core::time::Duration;
@@ -42,6 +43,7 @@ pub struct OrderResultProcessor {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
+    order_result_notifier: OrderResultNotifier,
     metrics: Metrics,
 }
 
@@ -52,6 +54,7 @@ impl OrderResultProcessor {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        order_result_notifier: OrderResultNotifier,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -59,6 +62,7 @@ impl OrderResultProcessor {
             contract_store,
             external_order_store,
             trade_store,
+            order_result_notifier,
             metrics: Metrics::new(meter),
         }
     }
@@ -76,11 +80,14 @@ impl OrderResultProcessor {
             )
             .await?;
 
-            if !self
+            let created = self
                 .trade_store
                 .update_order_result(order_id, &entry.result)
-                .await?
-            {
+                .await?;
+
+            self.order_result_notifier.notify(entry.account, order_id);
+
+            if !created {
                 continue;
             }
 
@@ -158,6 +165,7 @@ mod tests {
         store::turso::create_test_database,
         test::{LIVE_ACCOUNT, sample_contract},
     };
+    use core::iter::from_fn;
     use piccat_core::{
         BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
         OrderValue, TimeInForce,
@@ -231,11 +239,28 @@ mod tests {
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
     ) -> OrderResultProcessor {
+        create_processor_with_notifier(
+            client,
+            database,
+            external_order_store,
+            trade_store,
+            OrderResultNotifier::new(),
+        )
+    }
+
+    fn create_processor_with_notifier(
+        client: Arc<StubExternalBrokerClient>,
+        database: &Database,
+        external_order_store: Arc<TursoExternalOrderStore>,
+        trade_store: Arc<TursoTradeStore>,
+        order_result_notifier: OrderResultNotifier,
+    ) -> OrderResultProcessor {
         OrderResultProcessor::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
+            order_result_notifier,
             &opentelemetry::global::meter("piccat"),
         )
     }
@@ -313,6 +338,91 @@ mod tests {
                 .unwrap()
                 .1,
             Some(Err("rejected".into())),
+        );
+    }
+
+    #[tokio::test]
+    async fn notify_new_result() {
+        let database = create_database_with_contract().await;
+        let timer = Arc::new(ClockTimer::new());
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
+        let order_id = register_external_order(&trade_store, &external_order_store, "ext-3").await;
+        let notifier = OrderResultNotifier::new();
+        let mut receiver = notifier.subscribe();
+        let processor = create_processor_with_notifier(
+            StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                .close_streams_after_items()
+                .enqueue_order_result(Ok(OrderResultEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: "ext-3".into(),
+                    result: Ok(sample_fulfillment()),
+                }))
+                .into(),
+            &database,
+            external_order_store,
+            trade_store,
+            notifier,
+        );
+
+        processor.run().await.unwrap_err();
+
+        assert_eq!(
+            from_fn(|| receiver.try_recv().ok()).collect::<Vec<_>>(),
+            [(LIVE_ACCOUNT, order_id)],
+        );
+    }
+
+    #[tokio::test]
+    async fn notify_replaced_result() {
+        let database = create_database_with_contract().await;
+        let timer = Arc::new(ClockTimer::new());
+        let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+        let external_order_store = Arc::new(TursoExternalOrderStore::new(
+            database.clone(),
+            timer.clone(),
+        ));
+        let order_id = register_external_order(&trade_store, &external_order_store, "ext-4").await;
+        let notifier = OrderResultNotifier::new();
+        let mut receiver = notifier.subscribe();
+        let processor = create_processor_with_notifier(
+            ["transient outage", "insufficient funds"]
+                .into_iter()
+                .fold(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .close_streams_after_items(),
+                    |client, message| {
+                        client.enqueue_order_result(Ok(OrderResultEntry {
+                            account: LIVE_ACCOUNT,
+                            external_id: "ext-4".into(),
+                            result: Err(message.into()),
+                        }))
+                    },
+                )
+                .into(),
+            &database,
+            external_order_store,
+            trade_store.clone(),
+            notifier,
+        );
+
+        processor.run().await.unwrap_err();
+
+        assert_eq!(
+            trade_store
+                .order_result(order_id, LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap()
+                .1,
+            Some(Err("insufficient funds".into())),
+        );
+        assert_eq!(
+            from_fn(|| receiver.try_recv().ok()).collect::<Vec<_>>(),
+            [(LIVE_ACCOUNT, order_id); 2],
         );
     }
 

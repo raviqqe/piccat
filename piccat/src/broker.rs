@@ -5,7 +5,8 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, news_store::NewsStore, telemetry::order_attributes,
+    external_order_store::ExternalOrderStore, news_store::NewsStore,
+    order_result_notifier::OrderResultNotifier, telemetry::order_attributes,
     trade_store::TradeStore,
 };
 use alloc::sync::Arc;
@@ -51,6 +52,7 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
+    order_result_notifier: OrderResultNotifier,
     metrics: Metrics,
 }
 
@@ -62,6 +64,7 @@ impl Broker {
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         news_store: Arc<dyn NewsStore + Send + Sync>,
+        order_result_notifier: OrderResultNotifier,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -70,6 +73,7 @@ impl Broker {
             external_order_store,
             trade_store,
             news_store,
+            order_result_notifier,
             metrics: Metrics::new(meter),
         }
     }
@@ -272,6 +276,7 @@ impl Broker {
                 self.trade_store
                     .update_order_result(order.id(), &Err(error.to_string()))
                     .await?;
+                self.order_result_notifier.notify(account, order.id());
 
                 self.metrics.orders_failed.add(1, &attributes);
                 self.metrics
@@ -464,6 +469,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer)),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             ),
             client,
@@ -504,6 +510,7 @@ mod tests {
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -689,6 +696,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -732,6 +740,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -775,6 +784,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -931,6 +941,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             )
         }
@@ -1362,6 +1373,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -1405,6 +1417,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -1481,6 +1494,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
