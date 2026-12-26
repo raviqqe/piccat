@@ -425,7 +425,10 @@ impl MarketDataProvider {
                     loop {
                         // Mark notifications as seen before reading bars so that later ones wake
                         // the stream up.
-                        let error = receiver.borrow_and_update().clone();
+                        if let Some(error) = receiver.borrow_and_update().clone() {
+                            return Err(error.into());
+                        }
+
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
                         // Bars might belong to a newer subscription if the current one is removed.
@@ -441,8 +444,6 @@ impl MarketDataProvider {
                                 stream::iter(bars.into_iter().map(Ok)),
                                 (receiver, since),
                             )));
-                        } else if let Some(error) = error {
-                            return Err(error.into());
                         }
 
                         // The next iteration handles a closed channel.
@@ -2054,7 +2055,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn end_with_error_after_stored_bars_on_subscription_failure() {
+        async fn end_with_error_before_stored_bars_on_subscription_failure() {
             let (provider, [sender]) = create_subscribed_provider().await;
             let time = next_minute();
             let mut stream = stream_bars(&provider, Timestamp::MIN).await;
@@ -2062,7 +2063,6 @@ mod tests {
             send_trades(&sender, [time, time + INTERVAL]);
             fail_subscription(&provider, &sender).await;
 
-            assert_eq!(next(&mut stream).await, Some(Ok(time)));
             assert_eq!(
                 next(&mut stream).await,
                 Some(Err(MarketDataError::Client(
