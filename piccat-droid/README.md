@@ -47,7 +47,7 @@ Piccat Droid runs an algorithm at most once for the latest completed bar with tr
 
 - Piccat Droid receives bars from a stream of Piccat, so it runs the algorithm as soon as a bar completes.
 - Piccat Droid receives order results from another stream of Piccat, so it checks its pending order as soon as the order has a result.
-- Piccat Droid still checks its pending order every `--poll-interval`, even when no new bar or order result is available, because the order can time out and a stream can break or stay silent. It also retries failed trades, resumes after a cooldown, and reopens broken streams on those polls: a bar stream from the latest bar, and an order result stream from the creation time of its pending order if any.
+- Piccat Droid still checks its pending order every `--poll-interval`, even when no new bar or order result is available, because the order can time out and a stream can break or stay silent. It also retries failed trades, resumes after a cooldown, and reopens streams on those polls. When either stream breaks, it reopens both: a bar stream from the latest bar, and an order result stream from the creation time of its pending order if any.
 - Piccat aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
 - Piccat completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.

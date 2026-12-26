@@ -9,7 +9,7 @@ use core::{
     future::{pending, ready},
     time::Duration,
 };
-use futures::{FutureExt, StreamExt, TryStreamExt, stream::BoxStream};
+use futures::{FutureExt, TryStreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
@@ -81,12 +81,12 @@ struct SubmissionFailure {
 /// A trader that trades a security with an algorithm.
 ///
 /// A trader receives bars and order results from streams. It checks its pending order when it
-/// receives a result of the order and on every poll, where it also reopens broken streams. While
-/// an order is pending or the trader is cooling down, it skips the algorithm. It also skips the
-/// algorithm for a poll interval after an order stops being pending or fails to be submitted
-/// because a portfolio might not reflect the order yet. Otherwise, it runs the algorithm at most
-/// once for the latest completed bar with trades and submits a market order to reach the target
-/// position.
+/// receives a result of the order and on every poll, where it also reopens both streams after
+/// either of them broke. While an order is pending or the trader is cooling down, it skips the
+/// algorithm. It also skips the algorithm for a poll interval after an order stops being pending
+/// or fails to be submitted because a portfolio might not reflect the order yet. Otherwise, it
+/// runs the algorithm at most once for the latest completed bar with trades and submits a market
+/// order to reach the target position.
 pub struct Trader {
     broker: Arc<dyn BrokerClient + Send + Sync>,
     algorithm: Arc<dyn Algorithm + Send + Sync>,
@@ -209,9 +209,7 @@ impl Trader {
             );
         }
 
-        while let Some(result) =
-            Self::receive_bar(&mut self.bar_stream, &mut self.latest_bar).now_or_never()
-        {
+        while let Some(result) = self.receive().now_or_never() {
             result?;
         }
 
@@ -276,62 +274,51 @@ impl Trader {
     }
 
     async fn receive(&mut self) -> Result<(), Error> {
-        select! {
-            result = Self::receive_bar(&mut self.bar_stream, &mut self.latest_bar) => result,
+        let result = select! {
+            result = Self::receive_bar(self.bar_stream.as_mut(), &mut self.latest_bar) => result,
             result = Self::receive_order_result(
-                &mut self.order_result_stream,
+                self.order_result_stream.as_mut(),
                 self.pending_order.map(|order| order.id),
             ) => result,
+        };
+
+        // The other stream likely broke too, and its failure would cost another poll interval.
+        if result.is_err() {
+            self.bar_stream = None;
+            self.latest_bar = None;
+            self.order_result_stream = None;
         }
+
+        result
     }
 
     async fn receive_bar(
-        bar_stream: &mut Option<BarStream>,
+        stream: Option<&mut BarStream>,
         latest_bar: &mut Option<Bar>,
     ) -> Result<(), Error> {
-        let Some(stream) = bar_stream else {
+        let Some(stream) = stream else {
             return pending().await;
         };
 
-        match stream.next().await {
-            Some(Ok(bar)) => {
-                *latest_bar = Some(bar);
+        *latest_bar = Some(stream.try_next().await?.ok_or(Error::BarStreamEnded)?);
 
-                Ok(())
-            }
-            result => {
-                *bar_stream = None;
-                *latest_bar = None;
-
-                Err(result
-                    .and_then(Result::err)
-                    .map_or(Error::BarStreamEnded, Into::into))
-            }
-        }
+        Ok(())
     }
 
     async fn receive_order_result(
-        order_result_stream: &mut Option<OrderResultStream>,
+        stream: Option<&mut OrderResultStream>,
         order_id: Option<Uuid>,
     ) -> Result<(), Error> {
-        let Some(stream) = order_result_stream else {
+        let Some(stream) = stream else {
             return pending().await;
         };
 
-        match stream
+        stream
             .try_filter(|(order, _)| ready(Some(order.id()) == order_id))
-            .next()
-            .await
-        {
-            Some(Ok(_)) => Ok(()),
-            result => {
-                *order_result_stream = None;
-
-                Err(result
-                    .and_then(Result::err)
-                    .map_or(Error::OrderResultStreamEnded, Into::into))
-            }
-        }
+            .try_next()
+            .await?
+            .map(drop)
+            .ok_or(Error::OrderResultStreamEnded)
     }
 
     fn combine_positions(&self, portfolio: &Portfolio, contracts: &[Contract]) -> Portfolio {
@@ -625,7 +612,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use async_trait::async_trait;
     use core::num::NonZeroU32;
-    use futures::stream;
+    use futures::{StreamExt, stream};
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
         InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
@@ -865,7 +852,7 @@ mod tests {
         );
         trader.metrics = Metrics::new(&provider.meter("piccat-droid"));
 
-        run_for(&mut trader, 9).await;
+        run_for(&mut trader, 19).await;
         provider.force_flush().unwrap();
 
         exporter
@@ -2435,7 +2422,10 @@ mod tests {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let stub = default_stub()
                 .with_pending_orders(vec![order.clone()])
-                .with_order_result_streams(vec![Ok(stream::empty().boxed())])
+                .with_order_result_streams(vec![Ok(delayed_stream(vec![(
+                    5,
+                    Err(Status::unavailable("shutdown").into()),
+                )]))])
                 .with_submitted_order(order.clone());
             let requests = stub.stream_order_results_requests();
             let mut trader = create_trader_with_timer(
@@ -2448,6 +2438,35 @@ mod tests {
             run_for(&mut trader, 11).await;
 
             assert_eq!(*requests.lock().await, [time(0), order.created_at()]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reopen_streams_broken_together_on_next_poll() {
+            let stub = default_stub()
+                .with_bar_streams(vec![
+                    Ok(delayed_stream(vec![(
+                        5,
+                        Err(Status::unavailable("shutdown").into()),
+                    )])),
+                    Ok(delayed_stream(vec![(1, Ok(traded_bar(4)))])),
+                ])
+                .with_order_result_streams(vec![Ok(delayed_stream(vec![(
+                    5,
+                    Err(Status::unavailable("shutdown").into()),
+                )]))]);
+            let requests = stub.stream_order_results_requests();
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            run_for(&mut trader, 12).await;
+
+            assert_eq!(*requests.lock().await, [time(0), time(10)]);
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
         }
 
         #[tokio::test(start_paused = true)]
@@ -2487,6 +2506,27 @@ mod tests {
                 assert_eq!(
                     count_failed_trades(
                         default_stub().with_order_result_streams(vec![Ok(broken_stream)])
+                    )
+                    .await,
+                    [1]
+                );
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn count_streams_broken_together_as_failed_trade() {
+            for (bar_stream, order_result_stream) in [
+                (stream::empty().boxed(), stream::empty().boxed()),
+                (
+                    delayed_stream(vec![(5, Err(Status::unavailable("shutdown").into()))]),
+                    delayed_stream(vec![(5, Err(Status::unavailable("shutdown").into()))]),
+                ),
+            ] {
+                assert_eq!(
+                    count_failed_trades(
+                        default_stub()
+                            .with_bar_streams(vec![Ok(bar_stream)])
+                            .with_order_result_streams(vec![Ok(order_result_stream)])
                     )
                     .await,
                     [1]
@@ -2537,14 +2577,12 @@ mod tests {
         async fn fail_on_ended_stream() {
             let mut trader = create_trader(
                 default_stub().with_order_result_streams(vec![Ok(stream::empty().boxed())]),
-                StubAlgorithm::new(Some(Default::default())),
+                StubAlgorithm::new(None),
                 default_config(),
             );
 
-            trader.trade().await.unwrap();
-
             assert!(matches!(
-                trader.receive().await,
+                trader.trade().await,
                 Err(Error::OrderResultStreamEnded)
             ));
             assert!(trader.order_result_stream.is_none());
@@ -2557,14 +2595,12 @@ mod tests {
                     Status::unavailable("shutdown").into(),
                 )])
                 .boxed())]),
-                StubAlgorithm::new(Some(Default::default())),
+                StubAlgorithm::new(None),
                 default_config(),
             );
 
-            trader.trade().await.unwrap();
-
             assert!(matches!(
-                trader.receive().await,
+                trader.trade().await,
                 Err(Error::Broker(ClientError::Status(status)))
                     if status.code() == Code::Unavailable
             ));
