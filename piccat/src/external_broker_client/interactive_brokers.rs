@@ -1422,6 +1422,21 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fetch_etf_rule() {
+            let (client, _) = create_client(112).await;
+
+            assert_eq!(
+                client
+                    .contract_rule(&create_contract("SPY", Currency::Usd))
+                    .await
+                    .unwrap()
+                    .price_increments()[0]
+                    .lower_bound(),
+                Decimal::ZERO,
+            );
+        }
+
+        #[tokio::test]
         async fn fetch_euro_stock_rule() {
             let (client, _) = create_client(115).await;
 
