@@ -508,6 +508,31 @@ impl crate::BrokerClient for BrokerClient {
             .collect::<Result<_, _>>()?)
     }
 
+    async fn stream_order_results(
+        &self,
+        since: Timestamp,
+    ) -> Result<
+        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
+        ClientError,
+    > {
+        Ok(self
+            .client
+            .clone()
+            .stream_order_results(proto::StreamOrderResultsRequest {
+                since: Some(encode_timestamp(since)),
+            })
+            .await?
+            .into_inner()
+            .map(|response| {
+                Ok(decode_completed_order_result(
+                    response?
+                        .result
+                        .ok_or(DecodeError::MissingField("result"))?,
+                )?)
+            })
+            .boxed())
+    }
+
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
         self.client
             .clone()

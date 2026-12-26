@@ -62,6 +62,8 @@ fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
 #[async_trait]
 impl proto::broker_service_server::BrokerService for BrokerService {
     type StreamBarsStream = BoxStream<'static, Result<proto::StreamBarsResponse, Status>>;
+    type StreamOrderResultsStream =
+        BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>>;
 
     async fn is_paper(
         &self,
@@ -636,6 +638,13 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 .map(|(order, result)| encode_order_result(order, Some(result)))
                 .collect::<Result<_, _>>()?,
         }))
+    }
+
+    async fn stream_order_results(
+        &self,
+        _request: Request<proto::StreamOrderResultsRequest>,
+    ) -> Result<Response<Self::StreamOrderResultsStream>, Status> {
+        Err(Status::unimplemented("order result stream not implemented"))
     }
 
     async fn cancel_order(

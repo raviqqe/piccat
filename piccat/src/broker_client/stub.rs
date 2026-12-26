@@ -509,6 +509,23 @@ impl BrokerClient for StubBrokerClient {
             .collect())
     }
 
+    async fn stream_order_results(
+        &self,
+        since: Timestamp,
+    ) -> Result<
+        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
+        ClientError,
+    > {
+        Ok(stream::iter(
+            self.order_results(since, Timestamp::MAX)
+                .await?
+                .into_iter()
+                .map(Ok),
+        )
+        .chain(stream::pending())
+        .boxed())
+    }
+
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError> {
         self.cancel_order_requests.lock().await.push(order_id);
 

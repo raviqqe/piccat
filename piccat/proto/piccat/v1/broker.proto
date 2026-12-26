@@ -54,7 +54,7 @@ service BrokerService {
   rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
   // TODO List pending orders so that clients can find their working orders after restarts.
   rpc ListOrderResults(ListOrderResultsRequest) returns (ListOrderResultsResponse);
-  // TODO Stream order results so that clients can react to fills, such as in grid trading.
+  rpc StreamOrderResults(StreamOrderResultsRequest) returns (stream StreamOrderResultsResponse);
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
 
   // Profile

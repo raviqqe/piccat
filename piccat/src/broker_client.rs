@@ -146,6 +146,15 @@ pub trait BrokerClient {
         to: Timestamp,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError>;
 
+    /// Streams order results.
+    async fn stream_order_results(
+        &self,
+        since: Timestamp,
+    ) -> Result<
+        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
+        ClientError,
+    >;
+
     /// Cancels an order.
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError>;
 
