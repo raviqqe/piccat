@@ -3513,10 +3513,13 @@ name = "piccat-droid"
 version = "0.2.8"
 dependencies = [
  "any-fn",
+ "async-trait",
  "clap",
  "duration-string",
+ "futures",
  "jiff",
  "opentelemetry",
+ "opentelemetry_sdk",
  "piccat",
  "piccat-core",
  "pretty_assertions",
