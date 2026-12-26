@@ -1,7 +1,8 @@
 use crate::{
     BarCalculator, Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    OrderResultNotifier, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{BrokerService, proto},
@@ -197,6 +198,7 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             news_store.clone(),
+            OrderResultNotifier::new(),
             &opentelemetry::global::meter("piccat"),
         ),
         ContractNewsProvider::new(

@@ -9,8 +9,8 @@ use futures::FutureExt;
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
-    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultNotifier, OrderResultProcessor,
+    PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
 };
 #[cfg(feature = "postgres")]
@@ -263,12 +263,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
+    let order_result_notifier = OrderResultNotifier::new();
+
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
+        order_result_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -281,6 +284,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store,
         external_order_store,
         trade_store,
+        order_result_notifier,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 

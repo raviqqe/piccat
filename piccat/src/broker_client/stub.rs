@@ -585,3 +585,94 @@ impl BrokerClient for StubBrokerClient {
             .ok_or_else(|| not_configured("order analysis"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test::sample_time;
+    use futures::poll;
+    use piccat_core::{OrderSide, OrderType, TimeInForce};
+    use rust_decimal::Decimal;
+
+    mod stream_order_results {
+        use super::*;
+
+        fn order(created_at: Timestamp) -> Order {
+            Order::new(
+                Uuid::now_v7(),
+                ContractId::new(1),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::ONE,
+                TimeInForce::FillOrKill,
+                created_at,
+            )
+        }
+
+        fn sample_fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
+                Decimal::new(15000, 2),
+                Decimal::ONE,
+                Decimal::new(125, 2),
+                Currency::Usd,
+            )
+        }
+
+        #[tokio::test]
+        async fn yield_results() {
+            let time = sample_time();
+            let fulfilled = order(time);
+            let rejected = order(time + Duration::from_secs(1));
+            let mut stream = StubBrokerClient::new()
+                .with_order_results(vec![
+                    (fulfilled.clone(), Ok(sample_fulfillment())),
+                    (rejected.clone(), Err("rejected".into())),
+                ])
+                .stream_order_results(time)
+                .await
+                .unwrap();
+
+            for (order, result) in [
+                (fulfilled, Ok(sample_fulfillment())),
+                (rejected, Err("rejected".into())),
+            ] {
+                assert_eq!(stream.next().await.unwrap().unwrap(), (order, result));
+            }
+
+            assert!(poll!(stream.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn skip_results_of_orders_before_since() {
+            let time = sample_time();
+            let order = order(time + Duration::from_secs(1));
+            let mut stream = StubBrokerClient::new()
+                .with_order_results(vec![
+                    (self::order(time), Err("rejected".into())),
+                    (order.clone(), Err("cancelled".into())),
+                ])
+                .stream_order_results(time + Duration::from_secs(1))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                stream.next().await.unwrap().unwrap(),
+                (order, Err("cancelled".into())),
+            );
+        }
+
+        #[tokio::test]
+        async fn stay_open_without_results() {
+            assert!(
+                poll!(
+                    StubBrokerClient::new()
+                        .stream_order_results(sample_time())
+                        .await
+                        .unwrap()
+                        .next()
+                )
+                .is_pending()
+            );
+        }
+    }
+}
