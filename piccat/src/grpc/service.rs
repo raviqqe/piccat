@@ -995,13 +995,10 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn propagate_details_query_failure_of_subscribed_contract() {
+        async fn propagate_rule_query_failure_of_subscribed_contract() {
             let (service, _) = create_service(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_contract_details(
-                        SAMPLE_SYMBOL,
-                        Err(ExternalBrokerClientError::new("foo")),
-                    )
+                    .with_contract_rule(SAMPLE_SYMBOL, Err(ExternalBrokerClientError::new("foo")))
                     .into(),
             )
             .await;

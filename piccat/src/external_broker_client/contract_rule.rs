@@ -1,19 +1,19 @@
-//! Contract details.
+//! A contract rule.
 
 use piccat_core::PriceIncrement;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-/// Contract details.
+/// A contract rule.
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct ContractDetails {
+pub struct ContractRule {
     price_increments: Vec<PriceIncrement>,
     lot_size: Option<Decimal>,
 }
 
-impl ContractDetails {
-    /// Creates contract details.
+impl ContractRule {
+    /// Creates a contract rule.
     pub const fn new(price_increments: Vec<PriceIncrement>, lot_size: Option<Decimal>) -> Self {
         Self {
             price_increments,
@@ -45,34 +45,34 @@ mod tests {
 
     #[test]
     fn create() {
-        let details = ContractDetails::new(create_increments(), Some(Decimal::new(100, 0)));
+        let rule = ContractRule::new(create_increments(), Some(Decimal::new(100, 0)));
 
-        assert_eq!(details.price_increments(), create_increments());
-        assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
+        assert_eq!(rule.price_increments(), create_increments());
+        assert_eq!(rule.lot_size(), Some(Decimal::new(100, 0)));
     }
 
     #[test]
     fn omit_lot_size() {
-        let details = ContractDetails::new(create_increments(), None);
+        let rule = ContractRule::new(create_increments(), None);
 
-        assert_eq!(details.lot_size(), None);
+        assert_eq!(rule.lot_size(), None);
     }
 
     #[test]
     fn round_trip_json() {
-        let details = ContractDetails::new(create_increments(), Some(Decimal::new(100, 0)));
-        let json = serde_json::to_string(&details).unwrap();
-        let deserialized: ContractDetails = serde_json::from_str(&json).unwrap();
+        let rule = ContractRule::new(create_increments(), Some(Decimal::new(100, 0)));
+        let json = serde_json::to_string(&rule).unwrap();
+        let deserialized: ContractRule = serde_json::from_str(&json).unwrap();
 
-        assert_eq!(deserialized, details);
+        assert_eq!(deserialized, rule);
     }
 
     #[test]
     fn round_trip_json_without_lot_size() {
-        let details = ContractDetails::new(create_increments(), None);
-        let json = serde_json::to_string(&details).unwrap();
-        let deserialized: ContractDetails = serde_json::from_str(&json).unwrap();
+        let rule = ContractRule::new(create_increments(), None);
+        let json = serde_json::to_string(&rule).unwrap();
+        let deserialized: ContractRule = serde_json::from_str(&json).unwrap();
 
-        assert_eq!(deserialized, details);
+        assert_eq!(deserialized, rule);
     }
 }

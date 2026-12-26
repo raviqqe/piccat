@@ -153,14 +153,14 @@ impl Broker {
         id: ContractId,
         value: ContractValue,
     ) -> Result<Contract, BrokerError> {
-        match self.client.contract_details(&value).await {
-            Ok(details) => Ok(Contract::new(
+        match self.client.contract_rule(&value).await {
+            Ok(rule) => Ok(Contract::new(
                 id,
                 value.symbol().into(),
                 value.currency(),
                 value.exchange().into(),
-                details.price_increments().into(),
-                details.lot_size(),
+                rule.price_increments().into(),
+                rule.lot_size(),
             )),
             Err(error) => {
                 warn!(
@@ -168,10 +168,10 @@ impl Broker {
                     symbol = value.symbol(),
                     currency = %value.currency(),
                     %error,
-                    "contract details query failed",
+                    "contract rule query failed",
                 );
 
-                Err(BrokerError::ContractDetails { id, value, error })
+                Err(BrokerError::ContractRule { id, value, error })
             }
         }
     }
@@ -390,11 +390,11 @@ mod tests {
     use crate::{
         TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoTradeStore,
         external_broker_client::{
-            ContractDetails, ExternalBrokerClientError, StubExternalBrokerClient,
+            ContractRule, ExternalBrokerClientError, StubExternalBrokerClient,
         },
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_details, sample_contract,
+            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, sample_contract,
             sample_trading_day,
         },
         trade_store::TradeStore,
@@ -418,8 +418,8 @@ mod tests {
         ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
     }
 
-    fn sample_details_without_lot_size() -> ContractDetails {
-        ContractDetails::new(
+    fn sample_rule_without_lot_size() -> ContractRule {
+        ContractRule::new(
             vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
             None,
         )
@@ -575,15 +575,15 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_contract_details() {
+        async fn skip_contract_rule() {
             let (broker, client, _) = create_broker().await;
 
             broker
-                .submit_order(&sample_order_value(), "skipping details", LIVE_ACCOUNT)
+                .submit_order(&sample_order_value(), "skipping rule", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
-            assert_eq!(client.contract_details_query_count(), 0);
+            assert_eq!(client.contract_rule_query_count(), 0);
         }
 
         #[tokio::test]
@@ -702,7 +702,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_contract_details() {
+        async fn skip_contract_rule() {
             let (broker, client, _) = create_broker().await;
 
             broker
@@ -710,7 +710,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(client.contract_details_query_count(), 0);
+            assert_eq!(client.contract_rule_query_count(), 0);
         }
 
         #[tokio::test]
@@ -1147,21 +1147,21 @@ mod tests {
                 broker.contract(sample_contract().id()).await.unwrap(),
                 sample_contract(),
             );
-            assert_eq!(client.contract_details_query_count(), 1);
+            assert_eq!(client.contract_rule_query_count(), 1);
         }
 
         #[tokio::test]
         async fn complete_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_details_without_lot_size()))
+                    .with_contract_rule("AAPL", Ok(sample_rule_without_lot_size()))
                     .into(),
             )
             .await;
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await.unwrap(),
-                create_contract_with_details(&sample_details_without_lot_size()),
+                create_contract_with_rule(&sample_rule_without_lot_size()),
             );
         }
 
@@ -1173,18 +1173,18 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn propagate_details_query_failure() {
+        async fn propagate_rule_query_failure() {
             let error = ExternalBrokerClientError::new("foo");
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Err(error.clone()))
+                    .with_contract_rule("AAPL", Err(error.clone()))
                     .into(),
             )
             .await;
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await,
-                Err(BrokerError::ContractDetails {
+                Err(BrokerError::ContractRule {
                     id: sample_contract().id(),
                     value: sample_contract_value(),
                     error,
@@ -1217,9 +1217,9 @@ mod tests {
                     .fold(
                         StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]),
                         |client, (symbol, &lot_size)| {
-                            client.with_contract_details(
+                            client.with_contract_rule(
                                 symbol,
-                                Ok(ContractDetails::new(vec![], Some(lot_size))),
+                                Ok(ContractRule::new(vec![], Some(lot_size))),
                             )
                         },
                     )
@@ -1250,11 +1250,11 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn propagate_any_details_query_failure() {
+        async fn propagate_any_rule_query_failure() {
             let error = ExternalBrokerClientError::new("foo");
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Err(error.clone()))
+                    .with_contract_rule("AAPL", Err(error.clone()))
                     .into(),
             )
             .await;
@@ -1266,7 +1266,7 @@ mod tests {
 
             assert_eq!(
                 broker.contracts(&[sample_contract().id(), id]).await,
-                Err(BrokerError::ContractDetails {
+                Err(BrokerError::ContractRule {
                     id: sample_contract().id(),
                     value: sample_contract_value(),
                     error,
@@ -1300,12 +1300,12 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_contract_details() {
+        async fn skip_contract_rule() {
             let (broker, client, _) = create_broker().await;
 
             broker.portfolio(LIVE_ACCOUNT).await.unwrap();
 
-            assert_eq!(client.contract_details_query_count(), 0);
+            assert_eq!(client.contract_rule_query_count(), 0);
         }
 
         #[tokio::test]
@@ -1510,7 +1510,7 @@ mod tests {
         async fn complete_registered_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("MSFT", Ok(sample_details_without_lot_size()))
+                    .with_contract_rule("MSFT", Ok(sample_rule_without_lot_size()))
                     .into(),
             )
             .await;
@@ -1523,17 +1523,17 @@ mod tests {
             assert_eq!(contracts[0].symbol(), "MSFT");
             assert_eq!(
                 contracts[0].price_increments(),
-                sample_details_without_lot_size().price_increments(),
+                sample_rule_without_lot_size().price_increments(),
             );
             assert_eq!(contracts[0].lot_size(), None);
         }
 
         #[tokio::test]
-        async fn propagate_details_query_failure() {
+        async fn propagate_rule_query_failure() {
             let error = ExternalBrokerClientError::new("foo");
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Err(error.clone()))
+                    .with_contract_rule("AAPL", Err(error.clone()))
                     .into(),
             )
             .await;
@@ -1542,7 +1542,7 @@ mod tests {
                 broker
                     .find_contracts("AAPL", Currency::Usd, Some("SMART"))
                     .await,
-                Err(BrokerError::ContractDetails {
+                Err(BrokerError::ContractRule {
                     id: sample_contract().id(),
                     value: sample_contract_value(),
                     error,
@@ -1570,12 +1570,12 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_contract_details() {
+        async fn skip_contract_rule() {
             let (broker, client, _) = create_broker().await;
 
             broker.trading_days(sample_contract().id()).await.unwrap();
 
-            assert_eq!(client.contract_details_query_count(), 0);
+            assert_eq!(client.contract_rule_query_count(), 0);
         }
 
         #[tokio::test]

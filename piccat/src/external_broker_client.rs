@@ -1,6 +1,6 @@
 //! An external broker client.
 
-mod contract_details;
+mod contract_rule;
 mod error;
 mod external_order;
 mod interactive_brokers;
@@ -11,8 +11,8 @@ mod stub;
 #[cfg(test)]
 pub use self::stub::StubExternalBrokerClient;
 pub use self::{
-    contract_details::ContractDetails, error::ExternalBrokerClientError,
-    external_order::ExternalOrder, interactive_brokers::InteractiveBrokersExternalBrokerClient,
+    contract_rule::ContractRule, error::ExternalBrokerClientError, external_order::ExternalOrder,
+    interactive_brokers::InteractiveBrokersExternalBrokerClient,
     order_result_entry::OrderResultEntry,
 };
 use alloc::collections::BTreeMap;
@@ -55,11 +55,11 @@ pub trait ExternalBrokerClient {
         exchange: Option<&str>,
     ) -> Result<Vec<ContractValue>, ExternalBrokerClientError>;
 
-    /// Returns contract details.
-    async fn contract_details(
+    /// Returns a contract rule.
+    async fn contract_rule(
         &self,
         contract: &ContractValue,
-    ) -> Result<ContractDetails, ExternalBrokerClientError>;
+    ) -> Result<ContractRule, ExternalBrokerClientError>;
 
     /// Returns trading days.
     async fn trading_days(

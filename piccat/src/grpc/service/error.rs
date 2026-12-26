@@ -10,7 +10,7 @@ impl From<BrokerError> for Status {
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
-            BrokerError::Client(_) | BrokerError::ContractDetails { .. } => {
+            BrokerError::Client(_) | BrokerError::ContractRule { .. } => {
                 Self::unavailable(error.to_string())
             }
             BrokerError::BarBuilder(_)
@@ -86,17 +86,6 @@ mod tests {
     }
 
     #[test]
-    fn map_contract_details_to_unavailable() {
-        let status = Status::from(BrokerError::ContractDetails {
-            id: ContractId::new(1),
-            value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-            error: ExternalBrokerClientError::new("refused"),
-        });
-
-        assert_eq!(status.code(), tonic::Code::Unavailable);
-    }
-
-    #[test]
     fn map_contract_not_available_to_failed_precondition() {
         let status = Status::from(BrokerError::ContractNotAvailable(ContractValue::new(
             "AAPL".into(),
@@ -105,6 +94,17 @@ mod tests {
         )));
 
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+    }
+
+    #[test]
+    fn map_contract_rule_to_unavailable() {
+        let status = Status::from(BrokerError::ContractRule {
+            id: ContractId::new(1),
+            value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+            error: ExternalBrokerClientError::new("refused"),
+        });
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
     }
 
     #[test]

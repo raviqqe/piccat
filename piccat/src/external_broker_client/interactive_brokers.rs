@@ -2,7 +2,7 @@
 
 mod account_summary;
 mod cache_key;
-mod contract_details;
+mod contract_rule;
 mod gap;
 mod market_depth;
 mod news;
@@ -12,7 +12,7 @@ mod trading_day;
 
 use self::{
     account_summary::{buying_power, cash_balance, settled_cash, subscribe_account_summary},
-    contract_details::contract_details,
+    contract_rule::contract_rule,
     gap::convert_gap,
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
@@ -20,7 +20,7 @@ use self::{
     order_result::convert_order_updates,
     trading_day::convert_trading_days,
 };
-use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     account_store::AccountStore,
     external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
@@ -394,17 +394,17 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .collect()
     }
 
-    async fn contract_details(
+    async fn contract_rule(
         &self,
         contract: &ContractValue,
-    ) -> Result<ContractDetails, ExternalBrokerClientError> {
+    ) -> Result<ContractRule, ExternalBrokerClientError> {
         debug!(
             symbol = contract.symbol(),
             currency = %contract.currency(),
-            "reading contract details",
+            "reading contract rule",
         );
 
-        contract_details(
+        contract_rule(
             &self.connection(self.primary_account)?.client,
             self.cache.as_ref(),
             contract,
@@ -1413,46 +1413,46 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fetch_stock_details() {
+        async fn fetch_stock_rule() {
             let (client, _) = create_client(111).await;
-            let details = client.contract_details(&sample_contract()).await.unwrap();
+            let rule = client.contract_rule(&sample_contract()).await.unwrap();
 
-            assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
-            assert_eq!(details.lot_size(), None);
+            assert_eq!(rule.price_increments()[0].lower_bound(), Decimal::ZERO);
+            assert_eq!(rule.lot_size(), None);
         }
 
         #[tokio::test]
-        async fn fetch_euro_stock_details() {
+        async fn fetch_euro_stock_rule() {
             let (client, _) = create_client(115).await;
 
             client
-                .contract_details(&create_contract("SAP", Currency::Eur))
+                .contract_rule(&create_contract("SAP", Currency::Eur))
                 .await
                 .unwrap();
         }
 
         #[tokio::test]
-        async fn fetch_details_with_lot_size() {
+        async fn fetch_rule_with_lot_size() {
             let (client, _) = create_client(113).await;
-            let details = client
-                .contract_details(&create_contract("7203", Currency::Jpy))
+            let rule = client
+                .contract_rule(&create_contract("7203", Currency::Jpy))
                 .await
                 .unwrap();
 
             assert_eq!(
-                details.price_increments()[1].lower_bound(),
+                rule.price_increments()[1].lower_bound(),
                 Decimal::new(10_000, 0),
             );
-            assert_eq!(details.lot_size(), Some(Decimal::new(100, 0)));
+            assert_eq!(rule.lot_size(), Some(Decimal::new(100, 0)));
         }
 
         #[tokio::test]
-        async fn reject_details_of_unknown_contract() {
+        async fn reject_rule_of_unknown_contract() {
             let (client, _) = create_client(114).await;
 
             assert!(
                 client
-                    .contract_details(&create_contract("PICCAT", Currency::Usd))
+                    .contract_rule(&create_contract("PICCAT", Currency::Usd))
                     .await
                     .unwrap_err()
                     .to_string()

@@ -639,11 +639,11 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn surface_details_query_failure_as_status_error() {
+        async fn surface_rule_query_failure_as_status_error() {
             let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
                 create_broker(
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .with_contract_details(
+                        .with_contract_rule(
                             SAMPLE_SYMBOL,
                             Err(ExternalBrokerClientError::new("foo")),
                         )
@@ -666,7 +666,7 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::Unavailable);
             assert_eq!(
                 status.message(),
-                "details of contract 1 (AAPL, USD/SMART): foo",
+                "rule of contract 1 (AAPL, USD/SMART): foo",
             );
         }
 
