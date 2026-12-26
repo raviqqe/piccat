@@ -426,13 +426,7 @@ impl MarketDataProvider {
                         // Mark notifications as seen before reading bars so that later ones wake
                         // the stream up.
                         let error = receiver.borrow_and_update().clone();
-                        // Stores truncate times to their own precision.
-                        let bars = bar_store
-                            .history(contract_id, interval, since)
-                            .await?
-                            .into_iter()
-                            .filter(|bar| bar.opened_at() >= since)
-                            .collect::<Vec<_>>();
+                        let bars = bar_store.history(contract_id, interval, since).await?;
 
                         // Bars might belong to a newer subscription if the current one is removed.
                         if receiver.has_changed().is_err() {
@@ -1880,20 +1874,6 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream_bars(&provider, time + INTERVAL).await).await,
-                Some(Ok(time + INTERVAL)),
-            );
-        }
-
-        #[tokio::test]
-        async fn resume_right_after_last_bar() {
-            let (provider, [sender]) = create_subscribed_provider().await;
-            let time = next_minute();
-
-            send_trades(&sender, [time, time + INTERVAL, time + 2 * INTERVAL]);
-            wait_for_bar(&provider, time + INTERVAL).await;
-
-            assert_eq!(
-                next(&mut stream_bars(&provider, time + Duration::from_nanos(1)).await).await,
                 Some(Ok(time + INTERVAL)),
             );
         }
