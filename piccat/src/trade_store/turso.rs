@@ -1,6 +1,7 @@
 //! A Turso trade store.
 
 use super::TradeStore;
+use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -40,7 +41,7 @@ impl TradeStore for TursoTradeStore {
         order_id: Uuid,
         result: &Result<OrderFulfillment, String>,
     ) -> Result<bool, StoreError> {
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let now = format_timestamp(self.timer.now().await);
 
         match result {
@@ -146,7 +147,7 @@ impl TradeStore for TursoTradeStore {
     ) -> Result<Vec<Order>, StoreError> {
         debug!(%from, %to, %account, "fetching orders");
 
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let mut rows = connection
             .query(
                 "select orders.id, orders.contract_id, orders.buy, \
@@ -181,7 +182,7 @@ impl TradeStore for TursoTradeStore {
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         debug!(%from, %to, %account, "fetching concluded order results");
 
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let mut rows = connection
             .query(
                 "select \
@@ -232,7 +233,7 @@ impl TradeStore for TursoTradeStore {
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
         debug!(%order_id, %account, "fetching order result by ID");
 
-        let connection = self.database.connect()?;
+        let connection = connect(&self.database)?;
         let mut rows = connection
             .query(
                 "select \
@@ -282,7 +283,7 @@ impl TradeStore for TursoTradeStore {
             self.timer.now().await,
         );
 
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         transaction
