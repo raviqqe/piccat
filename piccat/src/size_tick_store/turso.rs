@@ -1,6 +1,7 @@
 //! A Turso size tick store.
 
 use super::SizeTickStore;
+use crate::store::turso::connect;
 use async_trait::async_trait;
 use core::str::FromStr;
 use jiff::Timestamp;
@@ -31,7 +32,7 @@ impl TursoSizeTickStore {
 #[async_trait]
 impl SizeTickStore for TursoSizeTickStore {
     async fn create(&self, contract_id: ContractId, ticks: &[Tick<u64>]) -> Result<(), StoreError> {
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         for tick in ticks {
@@ -60,9 +61,7 @@ impl SizeTickStore for TursoSizeTickStore {
         contract_id: ContractId,
         since: Timestamp,
     ) -> Result<Vec<Tick<u64>>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select type, value, max(created_at) as created_at \
                  from size_ticks \
@@ -99,9 +98,7 @@ impl SizeTickStore for TursoSizeTickStore {
             .map(|index| format!("?{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 &format!(
                     "select type, value, created_at \

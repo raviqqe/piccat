@@ -1,7 +1,10 @@
 //! A Turso subscription store.
 
 use super::SubscriptionStore;
-use crate::subscription::{Subscription, SubscriptionKind};
+use crate::{
+    store::turso::connect,
+    subscription::{Subscription, SubscriptionKind},
+};
 use async_trait::async_trait;
 use piccat_core::{
     ContractId,
@@ -27,8 +30,7 @@ impl TursoSubscriptionStore {
 #[async_trait]
 impl SubscriptionStore for TursoSubscriptionStore {
     async fn create(&self, subscription: &Subscription) -> Result<(), StoreError> {
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "insert into subscriptions (contract_id, kind, subscribed_at) \
                  values (?1, ?2, ?3) \
@@ -50,8 +52,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
         contract_id: ContractId,
         kind: SubscriptionKind,
     ) -> Result<(), StoreError> {
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "delete from subscriptions where contract_id = ?1 and kind = ?2",
                 (i64::from(contract_id.value()), kind.to_string()),
@@ -66,9 +67,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
         contract_id: ContractId,
         kind: SubscriptionKind,
     ) -> Result<Option<Subscription>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select contract_id, kind, subscribed_at from subscriptions \
                  where contract_id = ?1 and kind = ?2",
@@ -88,9 +87,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
     }
 
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select contract_id, kind, subscribed_at from subscriptions \
                  where kind = ?1 \
@@ -113,9 +110,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
     }
 
     async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select count(*) from subscriptions where kind = ?1",
                 (kind.to_string(),),

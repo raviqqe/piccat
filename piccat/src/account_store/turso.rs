@@ -1,6 +1,7 @@
 //! A Turso account store.
 
 use super::AccountStore;
+use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use piccat_core::{
@@ -30,9 +31,7 @@ impl TursoAccountStore {
 impl AccountStore for TursoAccountStore {
     async fn get(&self, broker: BrokerKind, external_account: &str) -> Result<Uuid, StoreError> {
         text_column(
-            &self
-                .database
-                .connect()?
+            &connect(&self.database)?
                 .prepare(
                     "insert into accounts (id, broker, external_account, created_at) \
                      values (?1, ?2, ?3, ?4) \
