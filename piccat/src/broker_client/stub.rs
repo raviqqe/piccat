@@ -21,6 +21,8 @@ use tonic::Status;
 use uuid::Uuid;
 
 type BarStream = BoxStream<'static, Result<Bar, ClientError>>;
+type OrderResultStream =
+    BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
 
 /// A stub broker client.
 #[derive(Default)]
@@ -35,6 +37,7 @@ pub struct StubBrokerClient {
     analysis_error: Option<String>,
     pending_orders: Vec<Order>,
     order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
+    order_result_streams: Mutex<VecDeque<Result<OrderResultStream, Status>>>,
     cancel_order_error: Option<Status>,
     news_articles: Vec<NewsArticle>,
     contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
@@ -47,6 +50,7 @@ pub struct StubBrokerClient {
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
     stream_bars_requests: Arc<Mutex<Vec<(ContractId, Duration, Timestamp)>>>,
     submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
+    stream_order_results_requests: Arc<Mutex<Vec<Timestamp>>>,
     cancel_order_requests: Arc<Mutex<Vec<Uuid>>>,
 }
 
@@ -116,6 +120,15 @@ impl StubBrokerClient {
         order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
     ) -> Self {
         self.order_results = order_results;
+        self
+    }
+
+    /// Sets results of opening order result streams, used in order before configured order results.
+    pub fn with_order_result_streams(
+        mut self,
+        streams: Vec<Result<OrderResultStream, Status>>,
+    ) -> Self {
+        self.order_result_streams = Mutex::new(streams.into());
         self
     }
 
@@ -194,6 +207,11 @@ impl StubBrokerClient {
     /// Returns order submission requests with their rationales.
     pub fn submit_order_requests(&self) -> Arc<Mutex<Vec<(OrderValue, String)>>> {
         self.submit_order_requests.clone()
+    }
+
+    /// Returns order result stream requests.
+    pub fn stream_order_results_requests(&self) -> Arc<Mutex<Vec<Timestamp>>> {
+        self.stream_order_results_requests.clone()
     }
 
     /// Returns order cancellation requests.
@@ -512,10 +530,13 @@ impl BrokerClient for StubBrokerClient {
     async fn stream_order_results(
         &self,
         since: Timestamp,
-    ) -> Result<
-        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
-        ClientError,
-    > {
+    ) -> Result<OrderResultStream, ClientError> {
+        self.stream_order_results_requests.lock().await.push(since);
+
+        if let Some(result) = self.order_result_streams.lock().await.pop_front() {
+            return Ok(result?);
+        }
+
         Ok(stream::iter(
             self.order_results(since, Timestamp::MAX)
                 .await?
