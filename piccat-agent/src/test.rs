@@ -1,7 +1,5 @@
 use alloc::collections::BTreeMap;
-use piccat_core::{
-    Contract, ContractId, Currency, Money, Portfolio, Position, PriceIncrement, SecurityType,
-};
+use piccat_core::{Contract, ContractId, Currency, Money, Portfolio, Position, PriceIncrement};
 use rust_decimal::Decimal;
 
 pub fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str) -> Contract {
@@ -10,7 +8,6 @@ pub fn contract(id: ContractId, symbol: &str, currency: Currency, exchange: &str
         symbol.into(),
         currency,
         exchange.into(),
-        SecurityType::Stock,
         vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
         None,
     )

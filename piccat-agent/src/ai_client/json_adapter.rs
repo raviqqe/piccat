@@ -218,7 +218,7 @@ mod tests {
     use core::time::Duration;
     use piccat_core::{
         Bar, BarInterval, Contract, ContractId, Currency, Money, Portfolio, Position,
-        PriceIncrement, SecurityType, TickType,
+        PriceIncrement, TickType,
     };
     use rust_decimal::Decimal;
 
@@ -678,7 +678,6 @@ mod tests {
                 "7203".into(),
                 Currency::Jpy,
                 "TSEJ".into(),
-                SecurityType::Stock,
                 vec![
                     PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
                     PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
@@ -686,7 +685,7 @@ mod tests {
                 Some(Decimal::new(100, 0)),
             )])))
             .unwrap(),
-            r#"{"Ok":[{"id":1,"symbol":"7203","currency":"JPY","exchange":"TSEJ","security_type":"stock","price_increments":[{"lower_bound":"0","increment":"0.1"},{"lower_bound":"10000","increment":"0.5"}],"lot_size":"100"}]}"#,
+            r#"{"Ok":[{"id":1,"symbol":"7203","currency":"JPY","exchange":"TSEJ","price_increments":[{"lower_bound":"0","increment":"0.1"},{"lower_bound":"10000","increment":"0.5"}],"lot_size":"100"}]}"#,
         );
     }
 
@@ -699,13 +698,12 @@ mod tests {
                     "SPY".into(),
                     Currency::Usd,
                     "SMART".into(),
-                    SecurityType::Etf,
                     vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
                     None,
                 ),
             ))))
             .unwrap(),
-            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART","security_type":"etf","price_increments":[{"lower_bound":"0","increment":"0.01"}]}}"#,
+            r#"{"Ok":{"id":2,"symbol":"SPY","currency":"USD","exchange":"SMART","price_increments":[{"lower_bound":"0","increment":"0.01"}]}}"#,
         );
     }
 

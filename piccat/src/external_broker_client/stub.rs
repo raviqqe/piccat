@@ -1,11 +1,11 @@
 //! A stub broker client.
 
-use super::{ContractDetails, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
+use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     external_broker_client::{
         MarketDepthStream, NewsArticleStream, OrderResultEntry, OrderResultStream,
     },
-    test::{LIVE_ACCOUNT, sample_contract_details},
+    test::{LIVE_ACCOUNT, sample_contract_rule},
 };
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use async_trait::async_trait;
@@ -29,7 +29,7 @@ use uuid::Uuid;
 pub struct StubExternalBrokerClient {
     accounts: BTreeSet<Uuid>,
     paper_accounts: BTreeSet<Uuid>,
-    contract_details: BTreeMap<String, Result<ContractDetails, ExternalBrokerClientError>>,
+    contract_rules: BTreeMap<String, Result<ContractRule, ExternalBrokerClientError>>,
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
     settled_cash: Option<Money>,
@@ -53,7 +53,7 @@ pub struct StubExternalBrokerClient {
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
-    contract_details_query_count: AtomicUsize,
+    contract_rule_query_count: AtomicUsize,
     subscription_count: AtomicUsize,
     depth_subscription_count: AtomicUsize,
     news_subscription_count: AtomicUsize,
@@ -69,7 +69,7 @@ impl StubExternalBrokerClient {
         Self {
             accounts: [LIVE_ACCOUNT].into(),
             paper_accounts: BTreeSet::new(),
-            contract_details: Default::default(),
+            contract_rules: Default::default(),
             trading_days: vec![],
             cash,
             settled_cash: None,
@@ -93,7 +93,7 @@ impl StubExternalBrokerClient {
             contract_news_subscriptions: Default::default(),
             close_streams_after_items: false,
             skip_news_subscription: false,
-            contract_details_query_count: Default::default(),
+            contract_rule_query_count: Default::default(),
             subscription_count: Default::default(),
             depth_subscription_count: Default::default(),
             news_subscription_count: Default::default(),
@@ -114,18 +114,18 @@ impl StubExternalBrokerClient {
         self
     }
 
-    /// Sets a result of contract details for a symbol.
-    pub fn with_contract_details(
+    /// Sets a result of a contract rule for a symbol.
+    pub fn with_contract_rule(
         mut self,
         symbol: &str,
-        result: Result<ContractDetails, ExternalBrokerClientError>,
+        result: Result<ContractRule, ExternalBrokerClientError>,
     ) -> Self {
-        self.contract_details.insert(symbol.into(), result);
+        self.contract_rules.insert(symbol.into(), result);
         self
     }
 
-    pub fn contract_details_query_count(&self) -> usize {
-        self.contract_details_query_count.load(Ordering::Relaxed)
+    pub fn contract_rule_query_count(&self) -> usize {
+        self.contract_rule_query_count.load(Ordering::Relaxed)
     }
 
     /// Sets trading days.
@@ -385,17 +385,17 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         )])
     }
 
-    async fn contract_details(
+    async fn contract_rule(
         &self,
         contract: &ContractValue,
-    ) -> Result<ContractDetails, ExternalBrokerClientError> {
-        self.contract_details_query_count
+    ) -> Result<ContractRule, ExternalBrokerClientError> {
+        self.contract_rule_query_count
             .fetch_add(1, Ordering::Relaxed);
 
-        self.contract_details
+        self.contract_rules
             .get(contract.symbol())
             .cloned()
-            .unwrap_or_else(|| Ok(sample_contract_details()))
+            .unwrap_or_else(|| Ok(sample_contract_rule()))
     }
 
     async fn trading_days(

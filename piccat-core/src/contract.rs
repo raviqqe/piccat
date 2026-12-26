@@ -1,12 +1,9 @@
 //! A contract.
 
 mod price_increment;
-mod security_type;
 mod value;
 
-pub use self::{
-    price_increment::PriceIncrement, security_type::SecurityType, value::ContractValue,
-};
+pub use self::{price_increment::PriceIncrement, value::ContractValue};
 use crate::{ContractId, Currency};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -19,7 +16,6 @@ pub struct Contract {
     symbol: String,
     currency: Currency,
     exchange: String,
-    security_type: SecurityType,
     price_increments: Vec<PriceIncrement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lot_size: Option<Decimal>,
@@ -32,7 +28,6 @@ impl Contract {
         symbol: String,
         currency: Currency,
         exchange: String,
-        security_type: SecurityType,
         price_increments: Vec<PriceIncrement>,
         lot_size: Option<Decimal>,
     ) -> Self {
@@ -41,7 +36,6 @@ impl Contract {
             symbol,
             currency,
             exchange,
-            security_type,
             price_increments,
             lot_size,
         }
@@ -65,11 +59,6 @@ impl Contract {
     /// Returns an exchange.
     pub fn exchange(&self) -> &str {
         &self.exchange
-    }
-
-    /// Returns a security type.
-    pub const fn security_type(&self) -> SecurityType {
-        self.security_type
     }
 
     /// Returns price increments.
@@ -100,7 +89,6 @@ mod tests {
             "7203".into(),
             Currency::Jpy,
             "TSEJ".into(),
-            SecurityType::Stock,
             create_increments(),
             lot_size,
         )
@@ -114,7 +102,6 @@ mod tests {
         assert_eq!(contract.symbol(), "7203");
         assert_eq!(contract.currency(), Currency::Jpy);
         assert_eq!(contract.exchange(), "TSEJ");
-        assert_eq!(contract.security_type(), SecurityType::Stock);
         assert_eq!(contract.price_increments(), create_increments());
         assert_eq!(contract.lot_size(), Some(Decimal::new(100, 0)));
     }

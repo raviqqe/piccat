@@ -3,7 +3,7 @@ use crate::{
     TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
     TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
-    external_broker_client::{ContractDetails, StubExternalBrokerClient},
+    external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{BrokerService, proto},
     run_turso_migrations,
 };
@@ -16,7 +16,7 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue,
-    PriceIncrement, SecurityType, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    PriceIncrement, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -35,24 +35,22 @@ pub fn sample_contract_id() -> proto::ContractId {
 }
 
 pub fn sample_contract() -> Contract {
-    create_contract_with_details(&sample_contract_details())
+    create_contract_with_rule(&sample_contract_rule())
 }
 
-pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
+pub fn create_contract_with_rule(rule: &ContractRule) -> Contract {
     Contract::new(
         ContractId::new(1),
         SAMPLE_SYMBOL.into(),
         Currency::Usd,
         SAMPLE_EXCHANGE.into(),
-        details.security_type(),
-        details.price_increments().into(),
-        details.lot_size(),
+        rule.price_increments().into(),
+        rule.lot_size(),
     )
 }
 
-pub fn sample_contract_details() -> ContractDetails {
-    ContractDetails::new(
-        SecurityType::Stock,
+pub fn sample_contract_rule() -> ContractRule {
+    ContractRule::new(
         vec![
             PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
             PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),

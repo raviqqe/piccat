@@ -1,58 +1,57 @@
 use super::{build_contract, cache_key::cache_key};
-use crate::external_broker_client::{ContractDetails, ExternalBrokerClientError};
+use crate::external_broker_client::{ContractRule, ExternalBrokerClientError};
 use core::time::Duration;
 use ibapi::{
     Client,
-    contracts::{ContractDetails as IbContractDetails, MarketRule},
+    contracts::{ContractDetails, MarketRule},
 };
-use piccat_core::{Cache, ContractValue, PriceIncrement, SecurityType};
+use piccat_core::{Cache, ContractValue, PriceIncrement};
 use rust_decimal::Decimal;
 use tokio::time::timeout;
 use tracing::warn;
 
-const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
+const CONTRACT_RULE_KEY_KIND: &str = "contract_rule";
 const TTL: Duration = Duration::from_hours(1);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const SMART_EXCHANGE: &str = "SMART";
-const ETF_STOCK_TYPE: &str = "ETF";
 
-pub(super) async fn contract_details(
+pub(super) async fn contract_rule(
     client: &Client,
     cache: &(dyn Cache + Send + Sync),
     contract: &ContractValue,
-) -> Result<ContractDetails, ExternalBrokerClientError> {
-    cache_details(cache, &contract_details_key(contract), || {
-        fetch_details(client, contract)
+) -> Result<ContractRule, ExternalBrokerClientError> {
+    cache_contract_rule(cache, &contract_rule_key(contract), || {
+        fetch_contract_rule(client, contract)
     })
     .await
 }
 
-async fn cache_details(
+async fn cache_contract_rule(
     cache: &(dyn Cache + Send + Sync),
     key: &str,
-    fetch: impl AsyncFnOnce() -> Result<ContractDetails, ExternalBrokerClientError>,
-) -> Result<ContractDetails, ExternalBrokerClientError> {
-    if let Some(details) = cache.get(key).await?.and_then(|value| {
+    fetch: impl AsyncFnOnce() -> Result<ContractRule, ExternalBrokerClientError>,
+) -> Result<ContractRule, ExternalBrokerClientError> {
+    if let Some(rule) = cache.get(key).await?.and_then(|value| {
         serde_json::from_str(&value)
-            .inspect_err(|error| warn!(key, %error, "invalid cached contract details"))
+            .inspect_err(|error| warn!(key, %error, "invalid cached contract rule"))
             .ok()
     }) {
-        return Ok(details);
+        return Ok(rule);
     }
 
-    let details = timeout(FETCH_TIMEOUT, fetch()).await??;
+    let rule = timeout(FETCH_TIMEOUT, fetch()).await??;
 
     cache
-        .set(key, &serde_json::to_string(&details)?, Some(TTL))
+        .set(key, &serde_json::to_string(&rule)?, Some(TTL))
         .await?;
 
-    Ok(details)
+    Ok(rule)
 }
 
-async fn fetch_details(
+async fn fetch_contract_rule(
     client: &Client,
     contract: &ContractValue,
-) -> Result<ContractDetails, ExternalBrokerClientError> {
+) -> Result<ContractRule, ExternalBrokerClientError> {
     let details = select_details(
         client
             .contract_details(&build_contract(contract))
@@ -60,15 +59,15 @@ async fn fetch_details(
             .await?,
     )?;
 
-    convert_details(
+    convert_contract_rule(
         &details,
         &client.market_rule(market_rule_id(&details)?).await?,
     )
 }
 
 fn select_details(
-    details: Vec<IbContractDetails>,
-) -> Result<IbContractDetails, ExternalBrokerClientError> {
+    details: Vec<ContractDetails>,
+) -> Result<ContractDetails, ExternalBrokerClientError> {
     <[_; 1]>::try_from(details)
         .map(|[details]| details)
         .map_err(|details| {
@@ -79,9 +78,9 @@ fn select_details(
         })
 }
 
-// Orders are smart-routed, and TWS checks their prices against the rule of the
+// Orders are smart-routed, and TWS checks their prices against the market rule of the
 // exchange they are sent to rather than the one of the listing exchange.
-fn market_rule_id(details: &IbContractDetails) -> Result<i32, ExternalBrokerClientError> {
+fn market_rule_id(details: &ContractDetails) -> Result<i32, ExternalBrokerClientError> {
     details.market_rule_id(SMART_EXCHANGE).ok_or_else(|| {
         ExternalBrokerClientError::new(format!(
             "market rule not available for {} on {SMART_EXCHANGE}",
@@ -90,24 +89,20 @@ fn market_rule_id(details: &IbContractDetails) -> Result<i32, ExternalBrokerClie
     })
 }
 
-fn convert_details(
-    details: &IbContractDetails,
-    rule: &MarketRule,
-) -> Result<ContractDetails, ExternalBrokerClientError> {
-    if rule.price_increments.is_empty() {
+fn convert_contract_rule(
+    details: &ContractDetails,
+    market_rule: &MarketRule,
+) -> Result<ContractRule, ExternalBrokerClientError> {
+    if market_rule.price_increments.is_empty() {
         return Err(ExternalBrokerClientError::new(format!(
             "price increments not available in market rule {}",
-            rule.market_rule_id,
+            market_rule.market_rule_id,
         )));
     }
 
-    Ok(ContractDetails::new(
-        if details.stock_type == ETF_STOCK_TYPE {
-            SecurityType::Etf
-        } else {
-            SecurityType::Stock
-        },
-        rule.price_increments
+    Ok(ContractRule::new(
+        market_rule
+            .price_increments
             .iter()
             .map(|increment| {
                 Ok(PriceIncrement::new(
@@ -121,7 +116,7 @@ fn convert_details(
     ))
 }
 
-fn size_increment(details: &IbContractDetails) -> Result<Decimal, ExternalBrokerClientError> {
+fn size_increment(details: &ContractDetails) -> Result<Decimal, ExternalBrokerClientError> {
     details
         .size_increment
         .map(Decimal::try_from)
@@ -135,9 +130,9 @@ fn size_increment(details: &IbContractDetails) -> Result<Decimal, ExternalBroker
         })
 }
 
-fn contract_details_key(contract: &ContractValue) -> String {
+fn contract_rule_key(contract: &ContractValue) -> String {
     cache_key(&[
-        CONTRACT_DETAILS_KEY_KIND,
+        CONTRACT_RULE_KEY_KIND,
         contract.symbol(),
         &contract.currency().to_string(),
     ])
@@ -157,9 +152,8 @@ mod tests {
         ContractValue::new("7203".into(), Currency::Jpy, "TSEJ".into())
     }
 
-    fn sample_details() -> ContractDetails {
-        ContractDetails::new(
-            SecurityType::Stock,
+    fn sample_contract_rule() -> ContractRule {
+        ContractRule::new(
             vec![
                 PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
                 PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
@@ -168,9 +162,8 @@ mod tests {
         )
     }
 
-    fn ib_details() -> IbContractDetails {
-        IbContractDetails {
-            stock_type: "COMMON".into(),
+    fn sample_contract_details() -> ContractDetails {
+        ContractDetails {
             size_increment: Some(100.0),
             valid_exchanges: vec!["SMART".into(), "TSEJ".into()],
             market_rule_ids: vec![3407, 1460],
@@ -178,7 +171,7 @@ mod tests {
         }
     }
 
-    fn market_rule() -> MarketRule {
+    fn sample_market_rule() -> MarketRule {
         MarketRule {
             market_rule_id: 3407,
             price_increments: vec![
@@ -194,44 +187,44 @@ mod tests {
         }
     }
 
-    mod cache_details {
+    mod cache_contract_rule {
         use super::*;
 
         #[tokio::test]
-        async fn fetch_uncached_details() {
+        async fn fetch_uncached_rule() {
             let cache = MemoryCache::new();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || Ok(sample_details()))
+                cache_contract_rule(&cache, KEY, async || Ok(sample_contract_rule()))
                     .await
                     .unwrap(),
-                sample_details(),
+                sample_contract_rule(),
             );
         }
 
         #[tokio::test]
-        async fn read_cached_details_without_fetching() {
+        async fn read_cached_rule_without_fetching() {
             let cache = MemoryCache::new();
 
-            cache_details(&cache, KEY, async || Ok(sample_details()))
+            cache_contract_rule(&cache, KEY, async || Ok(sample_contract_rule()))
                 .await
                 .unwrap();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || {
+                cache_contract_rule(&cache, KEY, async || {
                     Err(ExternalBrokerClientError::new("fetched"))
                 })
                 .await
                 .unwrap(),
-                sample_details(),
+                sample_contract_rule(),
             );
         }
 
         #[tokio::test]
-        async fn cache_details_with_ttl() {
+        async fn cache_rule_with_ttl() {
             let cache = StubCache::default();
 
-            cache_details(&cache, KEY, async || Ok(sample_details()))
+            cache_contract_rule(&cache, KEY, async || Ok(sample_contract_rule()))
                 .await
                 .unwrap();
 
@@ -241,14 +234,14 @@ mod tests {
         #[tokio::test(start_paused = true)]
         async fn wait_for_slow_fetch() {
             assert_eq!(
-                cache_details(&MemoryCache::new(), KEY, async || {
+                cache_contract_rule(&MemoryCache::new(), KEY, async || {
                     sleep(FETCH_TIMEOUT - Duration::from_millis(1)).await;
 
-                    Ok(sample_details())
+                    Ok(sample_contract_rule())
                 })
                 .await
                 .unwrap(),
-                sample_details(),
+                sample_contract_rule(),
             );
         }
 
@@ -257,7 +250,7 @@ mod tests {
             let cache = MemoryCache::new();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || {
+                cache_contract_rule(&cache, KEY, async || {
                     Err(ExternalBrokerClientError::new("foo"))
                 })
                 .await
@@ -273,7 +266,7 @@ mod tests {
             let cache = MemoryCache::new();
 
             assert_eq!(
-                cache_details(&cache, KEY, pending)
+                cache_contract_rule(&cache, KEY, pending)
                     .await
                     .unwrap_err()
                     .to_string(),
@@ -283,24 +276,24 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn replace_invalid_details() {
+        async fn replace_invalid_rule() {
             let cache = MemoryCache::new();
 
             cache.set(KEY, "{}", None).await.unwrap();
 
             assert_eq!(
-                cache_details(&cache, KEY, async || Ok(sample_details()))
+                cache_contract_rule(&cache, KEY, async || Ok(sample_contract_rule()))
                     .await
                     .unwrap(),
-                sample_details(),
+                sample_contract_rule(),
             );
             assert_eq!(
-                cache_details(&cache, KEY, async || {
+                cache_contract_rule(&cache, KEY, async || {
                     Err(ExternalBrokerClientError::new("fetched"))
                 })
                 .await
                 .unwrap(),
-                sample_details(),
+                sample_contract_rule(),
             );
         }
     }
@@ -310,7 +303,10 @@ mod tests {
 
         #[test]
         fn select_single_contract() {
-            assert_eq!(select_details(vec![ib_details()]).unwrap(), ib_details());
+            assert_eq!(
+                select_details(vec![sample_contract_details()]).unwrap(),
+                sample_contract_details(),
+            );
         }
 
         #[test]
@@ -324,7 +320,7 @@ mod tests {
         #[test]
         fn reject_multiple_contracts() {
             assert_eq!(
-                select_details(vec![ib_details(), ib_details()])
+                select_details(vec![sample_contract_details(), sample_contract_details()])
                     .unwrap_err()
                     .to_string(),
                 "one contract expected but 2 found",
@@ -337,13 +333,13 @@ mod tests {
 
         #[test]
         fn select_smart_rule() {
-            assert_eq!(market_rule_id(&ib_details()).unwrap(), 3407);
+            assert_eq!(market_rule_id(&sample_contract_details()).unwrap(), 3407);
         }
 
         #[test]
         fn select_smart_rule_after_listing_exchange() {
             assert_eq!(
-                market_rule_id(&IbContractDetails {
+                market_rule_id(&ContractDetails {
                     valid_exchanges: vec!["TSEJ".into(), "SMART".into()],
                     market_rule_ids: vec![1460, 3407],
                     ..Default::default()
@@ -356,7 +352,7 @@ mod tests {
         #[test]
         fn reject_contract_without_smart_rule() {
             assert_eq!(
-                market_rule_id(&IbContractDetails {
+                market_rule_id(&ContractDetails {
                     contract: build_contract(&sample_contract()),
                     valid_exchanges: vec!["TSEJ".into()],
                     market_rule_ids: vec![1460],
@@ -371,7 +367,7 @@ mod tests {
         #[test]
         fn reject_rules_misaligned_with_exchanges() {
             assert!(
-                market_rule_id(&IbContractDetails {
+                market_rule_id(&ContractDetails {
                     valid_exchanges: vec!["SMART".into(), "TSEJ".into()],
                     market_rule_ids: vec![3407],
                     ..Default::default()
@@ -381,38 +377,22 @@ mod tests {
         }
     }
 
-    mod convert_details {
+    mod convert_contract_rule {
         use super::*;
 
         #[test]
-        fn convert_stock() {
+        fn convert_contract_details() {
             assert_eq!(
-                convert_details(&ib_details(), &market_rule()).unwrap(),
-                sample_details(),
-            );
-        }
-
-        #[test]
-        fn convert_etf() {
-            assert_eq!(
-                convert_details(
-                    &IbContractDetails {
-                        stock_type: "ETF".into(),
-                        ..ib_details()
-                    },
-                    &market_rule(),
-                )
-                .unwrap()
-                .security_type(),
-                SecurityType::Etf,
+                convert_contract_rule(&sample_contract_details(), &sample_market_rule()).unwrap(),
+                sample_contract_rule(),
             );
         }
 
         #[test]
         fn convert_fractional_price_increments() {
             assert_eq!(
-                convert_details(
-                    &ib_details(),
+                convert_contract_rule(
+                    &sample_contract_details(),
                     &MarketRule {
                         market_rule_id: 557,
                         price_increments: vec![
@@ -439,12 +419,12 @@ mod tests {
         #[test]
         fn skip_fractional_size_increment() {
             assert_eq!(
-                convert_details(
-                    &IbContractDetails {
+                convert_contract_rule(
+                    &ContractDetails {
                         size_increment: Some(0.0001),
-                        ..ib_details()
+                        ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap()
                 .lot_size(),
@@ -455,12 +435,12 @@ mod tests {
         #[test]
         fn skip_size_increment_of_one() {
             assert_eq!(
-                convert_details(
-                    &IbContractDetails {
+                convert_contract_rule(
+                    &ContractDetails {
                         size_increment: Some(1.0),
-                        ..ib_details()
+                        ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap()
                 .lot_size(),
@@ -471,13 +451,13 @@ mod tests {
         #[test]
         fn reject_missing_size_increment() {
             assert_eq!(
-                convert_details(
-                    &IbContractDetails {
+                convert_contract_rule(
+                    &ContractDetails {
                         contract: build_contract(&sample_contract()),
                         size_increment: None,
-                        ..ib_details()
+                        ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap_err()
                 .to_string(),
@@ -489,12 +469,12 @@ mod tests {
         fn reject_non_positive_size_increment() {
             for increment in [0.0, -1.0] {
                 assert!(
-                    convert_details(
-                        &IbContractDetails {
+                    convert_contract_rule(
+                        &ContractDetails {
                             size_increment: Some(increment),
-                            ..ib_details()
+                            ..sample_contract_details()
                         },
-                        &market_rule(),
+                        &sample_market_rule(),
                     )
                     .is_err(),
                 );
@@ -504,8 +484,8 @@ mod tests {
         #[test]
         fn reject_empty_price_increments() {
             assert_eq!(
-                convert_details(
-                    &ib_details(),
+                convert_contract_rule(
+                    &sample_contract_details(),
                     &MarketRule {
                         market_rule_id: 3407,
                         price_increments: vec![],
@@ -521,8 +501,8 @@ mod tests {
         fn reject_non_finite_price_increment() {
             for increment in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                 assert!(
-                    convert_details(
-                        &ib_details(),
+                    convert_contract_rule(
+                        &sample_contract_details(),
                         &MarketRule {
                             market_rule_id: 3407,
                             price_increments: vec![IbPriceIncrement {
@@ -540,12 +520,12 @@ mod tests {
         fn reject_non_finite_size_increment() {
             for increment in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                 assert!(
-                    convert_details(
-                        &IbContractDetails {
+                    convert_contract_rule(
+                        &ContractDetails {
                             size_increment: Some(increment),
-                            ..ib_details()
+                            ..sample_contract_details()
                         },
-                        &market_rule(),
+                        &sample_market_rule(),
                     )
                     .is_err(),
                 );
@@ -553,14 +533,14 @@ mod tests {
         }
     }
 
-    mod contract_details_key {
+    mod contract_rule_key {
         use super::*;
 
         #[test]
         fn join_symbol_and_currency() {
             assert_eq!(
-                contract_details_key(&sample_contract()),
-                "interactive_brokers:contract_details:7203:JPY",
+                contract_rule_key(&sample_contract()),
+                "interactive_brokers:contract_rule:7203:JPY",
             );
         }
     }
