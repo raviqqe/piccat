@@ -1,6 +1,6 @@
 //! A stub broker client.
 
-use crate::{BrokerClient, ClientError};
+use super::{BrokerClient, ClientError};
 use alloc::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,

@@ -1,4 +1,4 @@
-use super::{convert_gap, process_notice};
+use super::{cache_key::cache_key, convert_gap, process_notice};
 use crate::external_broker_client::ExternalBrokerClientError;
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::time::Duration;
@@ -13,7 +13,6 @@ use rust_decimal::Decimal;
 use std::sync::LazyLock;
 use tracing::debug;
 
-const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
 const CASH_BALANCE_KEY_KIND: &str = "cash";
 const SETTLED_CASH_KEY_KIND: &str = "settled_cash";
 const BUYING_POWER_KEY_KIND: &str = "buying_power";
@@ -150,20 +149,16 @@ async fn write_money(
         .await?)
 }
 
-fn key(parts: &[&str]) -> String {
-    [KEY_NAMESPACE, parts].concat().join(":")
-}
-
 fn balance_key(account: &str, currency: &str) -> String {
-    key(&[CASH_BALANCE_KEY_KIND, account, currency])
+    cache_key(&[CASH_BALANCE_KEY_KIND, account, currency])
 }
 
 fn settled_cash_key(account: &str) -> String {
-    key(&[SETTLED_CASH_KEY_KIND, account])
+    cache_key(&[SETTLED_CASH_KEY_KIND, account])
 }
 
 fn buying_power_key(account: &str) -> String {
-    key(&[BUYING_POWER_KEY_KIND, account])
+    cache_key(&[BUYING_POWER_KEY_KIND, account])
 }
 
 #[cfg(test)]
@@ -382,6 +377,19 @@ mod tests {
                 "$LEDGER:JPY",
                 "$LEDGER:USD",
             ],
+        );
+    }
+
+    #[test]
+    fn build_cache_keys() {
+        assert_eq!(balance_key("U1", "USD"), "interactive_brokers:cash:U1:USD");
+        assert_eq!(
+            settled_cash_key("U1"),
+            "interactive_brokers:settled_cash:U1",
+        );
+        assert_eq!(
+            buying_power_key("U1"),
+            "interactive_brokers:buying_power:U1",
         );
     }
 

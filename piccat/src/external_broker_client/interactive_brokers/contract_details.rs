@@ -1,4 +1,4 @@
-use super::build_contract;
+use super::{build_contract, cache_key::cache_key};
 use crate::external_broker_client::{ContractDetails, ExternalBrokerClientError};
 use core::time::Duration;
 use ibapi::{
@@ -10,7 +10,6 @@ use rust_decimal::Decimal;
 use tokio::time::timeout;
 use tracing::warn;
 
-const KEY_NAMESPACE: &[&str] = &["interactive_brokers"];
 const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
 const TTL: Duration = Duration::from_hours(1);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -136,12 +135,8 @@ fn size_increment(details: &IbContractDetails) -> Result<Decimal, ExternalBroker
         })
 }
 
-fn key(parts: &[&str]) -> String {
-    [KEY_NAMESPACE, parts].concat().join(":")
-}
-
 fn contract_details_key(contract: &ContractValue) -> String {
-    key(&[
+    cache_key(&[
         CONTRACT_DETAILS_KEY_KIND,
         contract.symbol(),
         &contract.currency().to_string(),
