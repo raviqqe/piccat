@@ -566,6 +566,12 @@ mod tests {
     use alloc::collections::BTreeMap;
     use async_trait::async_trait;
     use core::num::NonZeroU32;
+    use futures::stream;
+    use opentelemetry::metrics::MeterProvider;
+    use opentelemetry_sdk::metrics::{
+        InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
+        data::{AggregatedMetrics, MetricData},
+    };
     use piccat::StubBrokerClient;
     use piccat_core::{Bar, Money, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
@@ -766,12 +772,56 @@ mod tests {
             .collect()
     }
 
+    fn delayed_stream<T: Send + 'static>(
+        items: Vec<(u64, Result<T, ClientError>)>,
+    ) -> BoxStream<'static, Result<T, ClientError>> {
+        stream::iter(items)
+            .then(|(seconds, result)| async move {
+                sleep(Duration::from_secs(seconds)).await;
+                result
+            })
+            .chain(stream::pending())
+            .boxed()
+    }
+
     async fn run_for(trader: &mut Trader, seconds: u64) {
         assert!(
             timeout(Duration::from_secs(seconds), trader.run())
                 .await
                 .is_err()
         );
+    }
+
+    async fn count_failed_trades(stub: StubBrokerClient) -> Vec<u64> {
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_reader(PeriodicReader::builder(exporter.clone()).build())
+            .build();
+        let mut trader = create_trader_with_timer(
+            stub,
+            StubAlgorithm::new(Some(Default::default())),
+            default_config(),
+            TokioTimer::new(),
+        );
+        trader.metrics = Metrics::new(&provider.meter("piccat-droid"));
+
+        run_for(&mut trader, 9).await;
+        provider.force_flush().unwrap();
+
+        exporter
+            .get_finished_metrics()
+            .unwrap()
+            .iter()
+            .flat_map(|resource| resource.scope_metrics())
+            .flat_map(|scope| scope.metrics())
+            .filter(|metric| metric.name() == "trades.failed")
+            .map(|metric| match metric.data() {
+                AggregatedMetrics::U64(MetricData::Sum(sum)) => {
+                    sum.data_points().map(|point| point.value()).sum()
+                }
+                _ => 0,
+            })
+            .collect()
     }
 
     mod has_elapsed {
@@ -929,26 +979,9 @@ mod tests {
 
     mod bar_stream {
         use super::*;
-        use futures::{channel::mpsc::unbounded, stream};
-        use opentelemetry::metrics::MeterProvider;
-        use opentelemetry_sdk::metrics::{
-            InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
-            data::{AggregatedMetrics, MetricData},
-        };
+        use futures::channel::mpsc::unbounded;
         use pretty_assertions::assert_eq;
         use tokio::join;
-
-        fn delayed_stream(
-            items: Vec<(u64, Result<Bar, ClientError>)>,
-        ) -> BoxStream<'static, Result<Bar, ClientError>> {
-            stream::iter(items)
-                .then(|(seconds, result)| async move {
-                    sleep(Duration::from_secs(seconds)).await;
-                    result
-                })
-                .chain(stream::pending())
-                .boxed()
-        }
 
         #[tokio::test]
         async fn open_from_latest_bar() {
@@ -1210,42 +1243,18 @@ mod tests {
         #[tokio::test(start_paused = true)]
         async fn count_broken_stream_as_failed_trade() {
             for seconds in [0, 5] {
-                let exporter = InMemoryMetricExporter::default();
-                let provider = SdkMeterProvider::builder()
-                    .with_reader(PeriodicReader::builder(exporter.clone()).build())
-                    .build();
-                let mut trader = create_trader_with_timer(
-                    default_stub().with_bar_streams(vec![Ok(stream::once(async move {
-                        if seconds > 0 {
-                            sleep(Duration::from_secs(seconds)).await;
-                        }
-
-                        Err(Status::unavailable("shutdown").into())
-                    })
-                    .boxed())]),
-                    StubAlgorithm::new(None),
-                    default_config(),
-                    TokioTimer::new(),
-                );
-                trader.metrics = Metrics::new(&provider.meter("piccat-droid"));
-
-                run_for(&mut trader, 9).await;
-                provider.force_flush().unwrap();
-
                 assert_eq!(
-                    exporter
-                        .get_finished_metrics()
-                        .unwrap()
-                        .iter()
-                        .flat_map(|resource| resource.scope_metrics())
-                        .flat_map(|scope| scope.metrics())
-                        .filter(|metric| metric.name() == "trades.failed")
-                        .map(|metric| match metric.data() {
-                            AggregatedMetrics::U64(MetricData::Sum(sum)) =>
-                                sum.data_points().map(|point| point.value()).sum(),
-                            _ => 0,
-                        })
-                        .collect::<Vec<u64>>(),
+                    count_failed_trades(default_stub().with_bar_streams(vec![Ok(stream::once(
+                        async move {
+                            if seconds > 0 {
+                                sleep(Duration::from_secs(seconds)).await;
+                            }
+
+                            Err(Status::unavailable("shutdown").into())
+                        }
+                    )
+                    .boxed())]))
+                    .await,
                     [1]
                 );
             }
