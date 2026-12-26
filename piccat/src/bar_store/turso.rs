@@ -1,7 +1,6 @@
 //! A Turso bar store.
 
 use super::BarStore;
-use crate::store::turso::connect;
 use async_trait::async_trait;
 use core::time::Duration;
 use jiff::Timestamp;
@@ -9,7 +8,7 @@ use piccat_core::{
     Bar, ContractId,
     store::{
         StoreError,
-        turso::{format_timestamp, integer_column, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
 use turso::{

@@ -1,14 +1,14 @@
 //! A Turso external order store.
 
 use super::ExternalOrderStore;
-use crate::{external_broker_client::ExternalOrder, store::turso::connect};
+use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use piccat_core::{
     BrokerKind, Timer,
     store::{
         StoreError,
-        turso::{format_timestamp, text_column},
+        turso::{connect, format_timestamp, text_column},
     },
 };
 use turso::Database;

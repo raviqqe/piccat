@@ -1,14 +1,13 @@
 //! A Turso account store.
 
 use super::AccountStore;
-use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use piccat_core::{
     BrokerKind, Timer,
     store::{
         StoreError,
-        turso::{format_timestamp, text_column},
+        turso::{connect, format_timestamp, text_column},
     },
 };
 use turso::Database;
