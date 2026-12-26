@@ -1302,19 +1302,13 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn count_broken_stream_as_failed_trade() {
-            for seconds in [0, 5] {
+            for broken_stream in [
+                stream::iter([Err(Status::unavailable("shutdown").into())]).boxed(),
+                delayed_stream(vec![(5, Err(Status::unavailable("shutdown").into()))]),
+            ] {
                 assert_eq!(
-                    count_failed_trades(default_stub().with_bar_streams(vec![Ok(stream::once(
-                        async move {
-                            if seconds > 0 {
-                                sleep(Duration::from_secs(seconds)).await;
-                            }
-
-                            Err(Status::unavailable("shutdown").into())
-                        }
-                    )
-                    .boxed())]))
-                    .await,
+                    count_failed_trades(default_stub().with_bar_streams(vec![Ok(broken_stream)]))
+                        .await,
                     [1]
                 );
             }
@@ -2242,7 +2236,7 @@ mod tests {
         #[tokio::test]
         async fn open_from_order_creation_time() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
-            let stub = stub_with_bar(5).with_pending_orders(vec![order.clone()]);
+            let stub = default_stub().with_pending_orders(vec![order.clone()]);
             let requests = stub.stream_order_results_requests();
             let mut trader = create_trader_with_timer(
                 default_stub().with_submitted_order(order.clone()),
@@ -2335,7 +2329,7 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn ignore_result_without_pending_order() {
+        async fn skip_result_without_pending_order() {
             let mut trader = create_trader_with_timer(
                 default_stub().with_order_result_streams(vec![Ok(delayed_stream(vec![(
                     3,
@@ -2530,6 +2524,24 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn fail_to_open_stream() {
+            let stub = default_stub()
+                .with_order_result_streams(vec![Err(Status::unavailable("disconnected"))])
+                .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
+            let requests = stub.submit_order_requests();
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader(stub, algorithm.clone(), default_config());
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::Broker(ClientError::Status(status)))
+                    if status.code() == Code::Unavailable
+            ));
+            assert_eq!(algorithm.inputs(), []);
+            assert!(requests.lock().await.is_empty());
+        }
+
+        #[tokio::test]
         async fn conclude_order_before_opening_stream() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let mut trader = create_trader(
@@ -2548,24 +2560,6 @@ mod tests {
 
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
             assert!(trader.pending_order.is_none());
-        }
-
-        #[tokio::test]
-        async fn fail_to_open_stream() {
-            let stub = default_stub()
-                .with_order_result_streams(vec![Err(Status::unavailable("disconnected"))])
-                .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
-            let requests = stub.submit_order_requests();
-            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
-            let mut trader = create_trader(stub, algorithm.clone(), default_config());
-
-            assert!(matches!(
-                trader.trade().await,
-                Err(Error::Broker(ClientError::Status(status)))
-                    if status.code() == Code::Unavailable
-            ));
-            assert_eq!(algorithm.inputs(), []);
-            assert!(requests.lock().await.is_empty());
         }
 
         #[tokio::test]
