@@ -5,6 +5,7 @@ extern crate alloc;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
+use futures::FutureExt;
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
@@ -286,6 +287,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
+    let shutdown = shutdown_signal().shared();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
         info!(%address, "starting broker server with TLS");
@@ -300,10 +302,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_news_provider,
         market_data_provider,
         market_depth_provider,
+        shutdown.clone(),
     )));
 
     select! {
-        result = router.serve_with_shutdown(address, shutdown_signal()) => result?,
+        result = router.serve_with_shutdown(address, shutdown) => result?,
         result = transient_job_processor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,

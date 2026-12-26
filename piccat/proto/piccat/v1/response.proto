@@ -85,6 +85,10 @@ message ListBarsResponse {
   repeated Bar bars = 1;
 }
 
+message StreamBarsResponse {
+  Bar bar = 1;
+}
+
 message GetMarketDepthResponse {
   MarketDepth depth = 1;
 }

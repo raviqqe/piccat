@@ -45,6 +45,7 @@ impl From<MarketDataError> for Status {
                 Self::resource_exhausted(error.to_string())
             }
             MarketDataError::Client(_) => Self::unavailable(error.to_string()),
+            MarketDataError::UnsupportedInterval(_) => Self::invalid_argument(error.to_string()),
             MarketDataError::BarCalculator(_)
             | MarketDataError::Job(_)
             | MarketDataError::Join(_)
@@ -75,6 +76,7 @@ mod tests {
         bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
         external_broker_client::ExternalBrokerClientError,
     };
+    use core::time::Duration;
     use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
 
@@ -252,6 +254,13 @@ mod tests {
         )));
 
         assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn map_market_data_unsupported_interval_to_invalid_argument() {
+        let status = Status::from(MarketDataError::UnsupportedInterval(Duration::from_mins(2)));
+
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
     }
 
     #[test]

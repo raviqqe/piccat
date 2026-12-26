@@ -10,6 +10,7 @@ pub use self::stub::StubBrokerClient;
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;
+use futures::stream::BoxStream;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
@@ -116,6 +117,14 @@ pub trait BrokerClient {
         interval: Duration,
         since: Timestamp,
     ) -> Result<Vec<Bar>, ClientError>;
+
+    /// Streams bars.
+    async fn stream_bars(
+        &self,
+        contract_id: ContractId,
+        interval: Duration,
+        since: Timestamp,
+    ) -> Result<BoxStream<'static, Result<Bar, ClientError>>, ClientError>;
 
     /// Returns a market depth.
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError>;
