@@ -71,6 +71,7 @@
     "schemars",
     "serde",
     "sesv",
+    "signum",
     "splitn",
     "sqruff",
     "stak",
