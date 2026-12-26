@@ -1,6 +1,7 @@
 //! A Turso contract store.
 
 use super::ContractStore;
+use crate::store::turso::connect;
 use async_trait::async_trait;
 use piccat_core::{
     ContractId, ContractValue,
@@ -29,7 +30,7 @@ impl TursoContractStore {
 #[async_trait]
 impl ContractStore for TursoContractStore {
     async fn create(&self, value: &ContractValue) -> Result<ContractId, StoreError> {
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         transaction
@@ -51,9 +52,7 @@ impl ContractStore for TursoContractStore {
     }
 
     async fn get(&self, id: ContractId) -> Result<ContractValue, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select id, symbol, currency, exchange from contracts where id = ?1",
                 [i64::from(id.value())],
@@ -80,9 +79,7 @@ impl ContractStore for TursoContractStore {
             .map(|index| format!("?{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 &format!(
                     "select id, symbol, currency, exchange from contracts \
@@ -106,9 +103,7 @@ impl ContractStore for TursoContractStore {
     }
 
     async fn find(&self, value: &ContractValue) -> Result<Option<ContractId>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select id from contracts \
                  where symbol = ?1 and currency = ?2 and exchange = ?3",

@@ -1,6 +1,7 @@
 //! A Turso price tick store.
 
 use super::PriceTickStore;
+use crate::store::turso::connect;
 use async_trait::async_trait;
 use core::str::FromStr;
 use jiff::Timestamp;
@@ -36,7 +37,7 @@ impl PriceTickStore for TursoPriceTickStore {
         contract_id: ContractId,
         ticks: &[Tick<Decimal>],
     ) -> Result<(), StoreError> {
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         for tick in ticks {
@@ -65,9 +66,7 @@ impl PriceTickStore for TursoPriceTickStore {
         contract_id: ContractId,
         since: Timestamp,
     ) -> Result<Vec<Tick<Decimal>>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select type, value, max(created_at) as created_at \
                  from price_ticks \
@@ -104,9 +103,7 @@ impl PriceTickStore for TursoPriceTickStore {
             .map(|index| format!("?{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 &format!(
                     "select type, value, created_at \
