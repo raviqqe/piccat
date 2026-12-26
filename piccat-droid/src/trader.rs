@@ -319,7 +319,7 @@ impl Trader {
         };
 
         match stream
-            .try_skip_while(|(order, _)| ready(Ok(Some(order.id()) != order_id)))
+            .try_filter(|(order, _)| ready(Some(order.id()) == order_id))
             .next()
             .await
         {
