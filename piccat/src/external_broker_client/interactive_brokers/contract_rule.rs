@@ -171,7 +171,7 @@ mod tests {
         }
     }
 
-    fn market_rule() -> MarketRule {
+    fn sample_market_rule() -> MarketRule {
         MarketRule {
             market_rule_id: 3407,
             price_increments: vec![
@@ -381,9 +381,9 @@ mod tests {
         use super::*;
 
         #[test]
-        fn convert_stock() {
+        fn convert_contract_details() {
             assert_eq!(
-                convert_contract_rule(&sample_contract_details(), &market_rule()).unwrap(),
+                convert_contract_rule(&sample_contract_details(), &sample_market_rule()).unwrap(),
                 sample_contract_rule(),
             );
         }
@@ -424,7 +424,7 @@ mod tests {
                         size_increment: Some(0.0001),
                         ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap()
                 .lot_size(),
@@ -440,7 +440,7 @@ mod tests {
                         size_increment: Some(1.0),
                         ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap()
                 .lot_size(),
@@ -457,7 +457,7 @@ mod tests {
                         size_increment: None,
                         ..sample_contract_details()
                     },
-                    &market_rule(),
+                    &sample_market_rule(),
                 )
                 .unwrap_err()
                 .to_string(),
@@ -474,7 +474,7 @@ mod tests {
                             size_increment: Some(increment),
                             ..sample_contract_details()
                         },
-                        &market_rule(),
+                        &sample_market_rule(),
                     )
                     .is_err(),
                 );
@@ -525,7 +525,7 @@ mod tests {
                             size_increment: Some(increment),
                             ..sample_contract_details()
                         },
-                        &market_rule(),
+                        &sample_market_rule(),
                     )
                     .is_err(),
                 );
