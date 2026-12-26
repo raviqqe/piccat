@@ -1417,37 +1417,18 @@ mod tests {
             let (client, _) = create_client(111).await;
             let details = client.contract_details(&sample_contract()).await.unwrap();
 
-            assert_eq!(details.security_type(), piccat_core::SecurityType::Stock);
             assert_eq!(details.price_increments()[0].lower_bound(), Decimal::ZERO);
             assert_eq!(details.lot_size(), None);
-        }
-
-        #[tokio::test]
-        async fn fetch_etf_details() {
-            let (client, _) = create_client(112).await;
-
-            assert_eq!(
-                client
-                    .contract_details(&create_contract("SPY", Currency::Usd))
-                    .await
-                    .unwrap()
-                    .security_type(),
-                piccat_core::SecurityType::Etf,
-            );
         }
 
         #[tokio::test]
         async fn fetch_euro_stock_details() {
             let (client, _) = create_client(115).await;
 
-            assert_eq!(
-                client
-                    .contract_details(&create_contract("SAP", Currency::Eur))
-                    .await
-                    .unwrap()
-                    .security_type(),
-                piccat_core::SecurityType::Stock,
-            );
+            client
+                .contract_details(&create_contract("SAP", Currency::Eur))
+                .await
+                .unwrap();
         }
 
         #[tokio::test]

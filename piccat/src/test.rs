@@ -16,7 +16,7 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue,
-    PriceIncrement, SecurityType, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    PriceIncrement, TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -44,7 +44,6 @@ pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
         SAMPLE_SYMBOL.into(),
         Currency::Usd,
         SAMPLE_EXCHANGE.into(),
-        details.security_type(),
         details.price_increments().into(),
         details.lot_size(),
     )
@@ -52,7 +51,6 @@ pub fn create_contract_with_details(details: &ContractDetails) -> Contract {
 
 pub fn sample_contract_details() -> ContractDetails {
     ContractDetails::new(
-        SecurityType::Stock,
         vec![
             PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 4)),
             PriceIncrement::new(Decimal::ONE, Decimal::new(1, 2)),

@@ -5,7 +5,7 @@ use ibapi::{
     Client,
     contracts::{ContractDetails as IbContractDetails, MarketRule},
 };
-use piccat_core::{Cache, ContractValue, PriceIncrement, SecurityType};
+use piccat_core::{Cache, ContractValue, PriceIncrement};
 use rust_decimal::Decimal;
 use tokio::time::timeout;
 use tracing::warn;
@@ -14,7 +14,6 @@ const CONTRACT_DETAILS_KEY_KIND: &str = "contract_details";
 const TTL: Duration = Duration::from_hours(1);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const SMART_EXCHANGE: &str = "SMART";
-const ETF_STOCK_TYPE: &str = "ETF";
 
 pub(super) async fn contract_details(
     client: &Client,
@@ -102,11 +101,6 @@ fn convert_details(
     }
 
     Ok(ContractDetails::new(
-        if details.stock_type == ETF_STOCK_TYPE {
-            SecurityType::Etf
-        } else {
-            SecurityType::Stock
-        },
         rule.price_increments
             .iter()
             .map(|increment| {
@@ -159,7 +153,6 @@ mod tests {
 
     fn sample_details() -> ContractDetails {
         ContractDetails::new(
-            SecurityType::Stock,
             vec![
                 PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
                 PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
@@ -170,7 +163,6 @@ mod tests {
 
     fn ib_details() -> IbContractDetails {
         IbContractDetails {
-            stock_type: "COMMON".into(),
             size_increment: Some(100.0),
             valid_exchanges: vec!["SMART".into(), "TSEJ".into()],
             market_rule_ids: vec![3407, 1460],
@@ -389,22 +381,6 @@ mod tests {
             assert_eq!(
                 convert_details(&ib_details(), &market_rule()).unwrap(),
                 sample_details(),
-            );
-        }
-
-        #[test]
-        fn convert_etf() {
-            assert_eq!(
-                convert_details(
-                    &IbContractDetails {
-                        stock_type: "ETF".into(),
-                        ..ib_details()
-                    },
-                    &market_rule(),
-                )
-                .unwrap()
-                .security_type(),
-                SecurityType::Etf,
             );
         }
 

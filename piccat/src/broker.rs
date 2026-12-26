@@ -159,7 +159,6 @@ impl Broker {
                 value.symbol().into(),
                 value.currency(),
                 value.exchange().into(),
-                details.security_type(),
                 details.price_increments().into(),
                 details.lot_size(),
             )),
@@ -405,7 +404,7 @@ mod tests {
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
-        PriceIncrement, SecurityType, TimeInForce,
+        PriceIncrement, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -419,9 +418,8 @@ mod tests {
         ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into())
     }
 
-    fn sample_etf_details() -> ContractDetails {
+    fn sample_details_without_lot_size() -> ContractDetails {
         ContractDetails::new(
-            SecurityType::Etf,
             vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
             None,
         )
@@ -1156,14 +1154,14 @@ mod tests {
         async fn complete_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("AAPL", Ok(sample_etf_details()))
+                    .with_contract_details("AAPL", Ok(sample_details_without_lot_size()))
                     .into(),
             )
             .await;
 
             assert_eq!(
                 broker.contract(sample_contract().id()).await.unwrap(),
-                create_contract_with_details(&sample_etf_details()),
+                create_contract_with_details(&sample_details_without_lot_size()),
             );
         }
 
@@ -1221,11 +1219,7 @@ mod tests {
                         |client, (symbol, &lot_size)| {
                             client.with_contract_details(
                                 symbol,
-                                Ok(ContractDetails::new(
-                                    SecurityType::Stock,
-                                    vec![],
-                                    Some(lot_size),
-                                )),
+                                Ok(ContractDetails::new(vec![], Some(lot_size))),
                             )
                         },
                     )
@@ -1516,7 +1510,7 @@ mod tests {
         async fn complete_registered_contract() {
             let (broker, ..) = crate::test::create_broker(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .with_contract_details("MSFT", Ok(sample_etf_details()))
+                    .with_contract_details("MSFT", Ok(sample_details_without_lot_size()))
                     .into(),
             )
             .await;
@@ -1527,7 +1521,11 @@ mod tests {
 
             assert_eq!(contracts.len(), 1);
             assert_eq!(contracts[0].symbol(), "MSFT");
-            assert_eq!(contracts[0].security_type(), SecurityType::Etf);
+            assert_eq!(
+                contracts[0].price_increments(),
+                sample_details_without_lot_size().price_increments(),
+            );
+            assert_eq!(contracts[0].lot_size(), None);
         }
 
         #[tokio::test]
