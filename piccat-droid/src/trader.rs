@@ -5,7 +5,8 @@ mod config;
 pub use self::config::TraderConfig;
 use crate::{Algorithm, AlgorithmInput, AlgorithmOutput, Error, TargetPosition};
 use alloc::sync::Arc;
-use core::time::Duration;
+use core::{future::pending, time::Duration};
+use futures::{FutureExt, StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use opentelemetry::{
     KeyValue,
@@ -13,12 +14,12 @@ use opentelemetry::{
 };
 use piccat::{BrokerClient, ClientError};
 use piccat_core::{
-    Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
+    Bar, Contract, ContractId, Currency, OrderSide, OrderType, OrderValue, Portfolio, Position,
     TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use std::{collections::HashMap, time::Instant};
-use tokio::{task::spawn_blocking, try_join};
+use tokio::{select, task::spawn_blocking, try_join};
 use tonic::Code;
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -71,9 +72,12 @@ struct SubmissionFailure {
 
 /// A trader that trades a security with an algorithm.
 ///
-/// A trader checks its pending order on every poll. While an order is pending or the trader is
-/// cooling down, it skips the algorithm. Otherwise, it runs the algorithm at most once for the
-/// latest completed bar with trades and submits a market order to reach the target position.
+/// A trader receives bars from a stream. On every poll, it checks its pending order and reopens a
+/// broken stream. While an order is pending or the trader is cooling down, it skips the algorithm.
+/// It also skips the algorithm for a poll interval after an order stops being pending or fails to
+/// be submitted because a portfolio might not reflect the order yet. Otherwise, it runs the
+/// algorithm at most once for the latest completed bar with trades and submits a market order to
+/// reach the target position.
 pub struct Trader {
     broker: Arc<dyn BrokerClient + Send + Sync>,
     algorithm: Arc<dyn Algorithm + Send + Sync>,
@@ -81,9 +85,12 @@ pub struct Trader {
     contract: Contract,
     config: TraderConfig,
     metrics: Metrics,
+    bar_stream: Option<BoxStream<'static, Result<Bar, ClientError>>>,
+    latest_bar: Option<Bar>,
     bar_time: Option<Timestamp>,
     pending_order: Option<PendingOrder>,
     submission_failure: Option<SubmissionFailure>,
+    settling: bool,
 }
 
 impl Trader {
@@ -103,9 +110,12 @@ impl Trader {
             contract,
             config,
             metrics: Metrics::new(meter),
+            bar_stream: None,
+            latest_bar: None,
             bar_time: None,
             pending_order: None,
             submission_failure: None,
+            settling: false,
         }
     }
 
@@ -124,7 +134,29 @@ impl Trader {
                 error!(%error, "trade failed");
             }
 
-            self.timer.sleep(self.config.poll_interval()).await;
+            self.wait().await;
+        }
+    }
+
+    async fn wait(&mut self) {
+        let timer = self.timer.clone();
+        let mut sleep = timer.sleep(self.config.poll_interval());
+
+        if self.settling {
+            sleep.await;
+            self.settling = false;
+            return;
+        }
+
+        select! {
+            () = &mut sleep => {}
+            result = self.receive_bar() => {
+                if let Err(error) = result {
+                    self.metrics.trades_failed.add(1, &[]);
+                    error!(%error, "bar stream failed");
+                    sleep.await;
+                }
+            }
         }
     }
 
@@ -139,11 +171,30 @@ impl Trader {
             .subscribe_market_data(&[contract_id].into())
             .await?;
 
-        if self.pending_order.is_some() || self.is_cooling_down(now) {
+        if self.settling || self.pending_order.is_some() || self.is_cooling_down(now) {
             return Ok(());
         }
 
-        let Some(bar) = self.broker.latest_bar(contract_id, interval).await? else {
+        if self.bar_stream.is_none() {
+            self.bar_stream = Some(
+                self.broker
+                    .stream_bars(
+                        contract_id,
+                        interval,
+                        self.broker
+                            .latest_bar(contract_id, interval)
+                            .await?
+                            .map_or(Timestamp::UNIX_EPOCH, |bar| bar.opened_at()),
+                    )
+                    .await?,
+            );
+        }
+
+        while let Some(result) = self.receive_bar().now_or_never() {
+            result?;
+        }
+
+        let Some(bar) = self.latest_bar else {
             return Ok(());
         };
 
@@ -156,6 +207,12 @@ impl Trader {
                 .bars(contract_id, interval, self.look_back(bar.opened_at())?),
             self.broker.portfolio(),
         )?;
+
+        // A newer bar can still be on its way through the stream.
+        if bars.last().map(Bar::opened_at) != Some(bar.opened_at()) {
+            return Ok(());
+        }
+
         let contracts = self
             .broker
             .contracts(&portfolio.positions().keys().copied().collect::<Vec<_>>())
@@ -167,9 +224,7 @@ impl Trader {
         let output = self
             .run_algorithm(AlgorithmInput::new(
                 interval,
-                bars.into_iter()
-                    .filter(|other| other.opened_at() <= bar.opened_at())
-                    .collect(),
+                bars,
                 portfolio
                     .position(contract_id)
                     .map(|position| Position::new(position.quantity(), position.average_cost()))
@@ -197,6 +252,28 @@ impl Trader {
             target,
         )
         .await
+    }
+
+    async fn receive_bar(&mut self) -> Result<(), Error> {
+        let Some(stream) = &mut self.bar_stream else {
+            return pending().await;
+        };
+
+        match stream.next().await {
+            Some(Ok(bar)) => {
+                self.latest_bar = Some(bar);
+
+                Ok(())
+            }
+            result => {
+                self.bar_stream = None;
+                self.latest_bar = None;
+
+                Err(result
+                    .and_then(Result::err)
+                    .map_or(Error::BarStreamEnded, Into::into))
+            }
+        }
     }
 
     fn combine_positions(&self, portfolio: &Portfolio, contracts: &[Contract]) -> Portfolio {
@@ -290,6 +367,7 @@ impl Trader {
         }
 
         self.pending_order = None;
+        self.settling = true;
 
         Ok(())
     }
@@ -446,7 +524,10 @@ impl Trader {
             )
             .await;
         let now = self.timer.now().await;
-        let order = result.inspect_err(|_| self.fail_submission(now))?;
+        let order = result.inspect_err(|_| {
+            self.fail_submission(now);
+            self.settling = true;
+        })?;
 
         self.metrics
             .orders
@@ -483,17 +564,42 @@ mod tests {
         test::{bar, carry_forward_bar, contract},
     };
     use alloc::collections::BTreeMap;
+    use async_trait::async_trait;
     use core::num::NonZeroU32;
     use piccat::StubBrokerClient;
     use piccat_core::{Bar, Money, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
+    use tokio::time::{Instant, sleep, timeout};
     use tonic::Status;
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const AAPL_NASDAQ_ID: ContractId = ContractId::new(2);
     const AAPL_IBIS_ID: ContractId = ContractId::new(3);
     const MSFT_ID: ContractId = ContractId::new(4);
+
+    struct TokioTimer {
+        start: Instant,
+    }
+
+    impl TokioTimer {
+        fn new() -> Self {
+            Self {
+                start: Instant::now(),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Timer for TokioTimer {
+        async fn now(&self) -> Timestamp {
+            time(0) + self.start.elapsed()
+        }
+
+        async fn sleep(&self, duration: Duration) {
+            sleep(duration).await;
+        }
+    }
 
     struct StubAlgorithm {
         output: Option<AlgorithmOutput>,
@@ -544,10 +650,12 @@ mod tests {
         contract(MSFT_ID, "MSFT", Currency::Usd, "SMART")
     }
 
+    fn traded_bar(minute: u64) -> Bar {
+        bar(minute, Decimal::new(100, 0))
+    }
+
     fn bars() -> Vec<Bar> {
-        (0..5)
-            .map(|minute| bar(minute, Decimal::new(100, 0)))
-            .collect()
+        (0..5).map(traded_bar).collect()
     }
 
     fn cash() -> Portfolio {
@@ -597,7 +705,7 @@ mod tests {
     }
 
     fn stub_with_bar(minute: u64) -> StubBrokerClient {
-        default_stub().with_bars(AAPL_ID, vec![bar(minute, Decimal::new(100, 0))])
+        default_stub().with_bars(AAPL_ID, vec![traded_bar(minute)])
     }
 
     fn time(seconds: u64) -> Timestamp {
@@ -632,7 +740,7 @@ mod tests {
         stub: StubBrokerClient,
         algorithm: Arc<dyn Algorithm + Send + Sync>,
         config: TraderConfig,
-        timer: StubTimer,
+        timer: impl Timer + Send + Sync + 'static,
     ) -> Trader {
         Trader::new(
             Arc::new(stub),
@@ -642,6 +750,28 @@ mod tests {
             config,
             &opentelemetry::global::meter("piccat-droid"),
         )
+    }
+
+    fn replace_broker(trader: &mut Trader, stub: StubBrokerClient) {
+        trader.broker = Arc::new(stub);
+        trader.bar_stream = None;
+        trader.latest_bar = None;
+    }
+
+    fn last_input_times(algorithm: &StubAlgorithm) -> Vec<Timestamp> {
+        algorithm
+            .inputs()
+            .iter()
+            .map(|input| input.bars().last().unwrap().opened_at())
+            .collect()
+    }
+
+    async fn run_for(trader: &mut Trader, seconds: u64) {
+        assert!(
+            timeout(Duration::from_secs(seconds), trader.run())
+                .await
+                .is_err()
+        );
     }
 
     mod has_elapsed {
@@ -794,6 +924,362 @@ mod tests {
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs(), []);
+        }
+    }
+
+    mod bar_stream {
+        use super::*;
+        use futures::{channel::mpsc::unbounded, stream};
+        use opentelemetry::metrics::MeterProvider;
+        use opentelemetry_sdk::metrics::{
+            InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
+            data::{AggregatedMetrics, MetricData},
+        };
+        use pretty_assertions::assert_eq;
+        use tokio::join;
+
+        fn delayed_stream(
+            items: Vec<(u64, Result<Bar, ClientError>)>,
+        ) -> BoxStream<'static, Result<Bar, ClientError>> {
+            stream::iter(items)
+                .then(|(seconds, result)| async move {
+                    sleep(Duration::from_secs(seconds)).await;
+                    result
+                })
+                .chain(stream::pending())
+                .boxed()
+        }
+
+        #[tokio::test]
+        async fn open_from_latest_bar() {
+            let stub = default_stub();
+            let requests = stub.stream_bars_requests();
+            let mut trader = create_trader(
+                stub,
+                StubAlgorithm::new(Some(Default::default())),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                *requests.lock().await,
+                [(AAPL_ID, Duration::from_mins(1), traded_bar(4).opened_at())]
+            );
+        }
+
+        #[tokio::test]
+        async fn open_without_bars() {
+            let stub = StubBrokerClient::new();
+            let requests = stub.stream_bars_requests();
+            let mut trader = create_trader(stub, StubAlgorithm::new(None), default_config());
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                *requests.lock().await,
+                [(AAPL_ID, Duration::from_mins(1), Timestamp::UNIX_EPOCH)]
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn run_algorithm_before_next_poll() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_bar_streams(vec![Ok(delayed_stream(vec![(15, Ok(traded_bar(4)))]))]),
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            run_for(&mut trader, 16).await;
+
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+        }
+
+        #[tokio::test]
+        async fn collapse_ready_bars() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                default_stub().with_bar_streams(vec![Ok(stream::iter(bars())
+                    .map(Ok)
+                    .chain(stream::pending())
+                    .boxed())]),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skip_backlog_arriving_one_by_one() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader_with_timer(
+                default_stub().with_bar_streams(vec![Ok(delayed_stream(
+                    bars().into_iter().map(|bar| (1, Ok(bar))).collect(),
+                ))]),
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            run_for(&mut trader, 60).await;
+
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skip_bar_before_carry_forward_bar() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let carry_forward_bar = carry_forward_bar(5, Decimal::new(100, 0));
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_bars(
+                        AAPL_ID,
+                        bars().into_iter().chain([carry_forward_bar]).collect(),
+                    )
+                    .with_bar_streams(vec![Ok(delayed_stream(vec![
+                        (1, Ok(traded_bar(4))),
+                        (1, Ok(carry_forward_bar)),
+                    ]))]),
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            run_for(&mut trader, 60).await;
+
+            assert_eq!(algorithm.inputs(), []);
+        }
+
+        #[tokio::test]
+        async fn run_algorithm_with_latest_bar_after_pending_order() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let (sender, receiver) = unbounded();
+            let mut trader = create_trader(
+                default_stub()
+                    .with_bar_streams(vec![Ok(receiver.boxed())])
+                    .with_pending_orders(vec![order.clone()])
+                    .with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            sender.unbounded_send(Ok(traded_bar(4))).unwrap();
+            trader.trade().await.unwrap();
+            sender.unbounded_send(Ok(traded_bar(5))).unwrap();
+            trader.trade().await.unwrap();
+            sender.unbounded_send(Ok(traded_bar(6))).unwrap();
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_bars(AAPL_ID, (0..7).map(traded_bar).collect())
+                    .with_order_results(vec![(order.clone(), Err("rejected".into()))])
+                    .with_submitted_order(order),
+            );
+            trader.trade().await.unwrap();
+            trader.wait().await;
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                last_input_times(&algorithm),
+                [4, 6].map(|minute| traded_bar(minute).opened_at())
+            );
+        }
+
+        #[tokio::test]
+        async fn run_algorithm_with_latest_bar_after_cooldown() {
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let (sender, receiver) = unbounded();
+            let mut trader = create_trader_with_timer(
+                default_stub().with_bar_streams(vec![Ok(receiver.boxed())]),
+                algorithm.clone(),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(30), time(60)]),
+            );
+
+            sender.unbounded_send(Ok(traded_bar(4))).unwrap();
+            assert!(trader.trade().await.is_err());
+            trader.wait().await;
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_bars(AAPL_ID, (0..7).map(traded_bar).collect())
+                    .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+            );
+            sender.unbounded_send(Ok(traded_bar(5))).unwrap();
+            trader.trade().await.unwrap();
+            sender.unbounded_send(Ok(traded_bar(6))).unwrap();
+
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                last_input_times(&algorithm),
+                [4, 6].map(|minute| traded_bar(minute).opened_at())
+            );
+        }
+
+        #[tokio::test]
+        async fn retry_bar_after_portfolio_failure() {
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader(
+                StubBrokerClient::new().with_bars(AAPL_ID, bars()),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
+            trader.broker = Arc::new(default_stub());
+            trader.trade().await.unwrap();
+
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reopen_broken_stream_on_next_poll() {
+            for broken_stream in [
+                stream::iter([Ok(traded_bar(4))]).boxed(),
+                delayed_stream(vec![
+                    (0, Ok(traded_bar(4))),
+                    (5, Err(Status::not_found("not subscribed").into())),
+                ]),
+            ] {
+                let stub = default_stub().with_bar_streams(vec![
+                    Ok(broken_stream),
+                    Ok(delayed_stream(vec![(0, Ok(traded_bar(4)))])),
+                ]);
+                let requests = stub.stream_bars_requests();
+                let subscriptions = stub.subscribe_market_data_requests();
+                let algorithm = StubAlgorithm::new(Some(Default::default()));
+                let mut trader = create_trader_with_timer(
+                    stub,
+                    algorithm.clone(),
+                    default_config(),
+                    TokioTimer::new(),
+                );
+
+                join!(run_for(&mut trader, 60), async {
+                    sleep(Duration::from_secs(9)).await;
+                    assert_eq!(requests.lock().await.len(), 1);
+                    sleep(Duration::from_secs(2)).await;
+                    assert_eq!(requests.lock().await.len(), 2);
+                });
+
+                assert_eq!(
+                    *requests.lock().await,
+                    [(AAPL_ID, Duration::from_mins(1), traded_bar(4).opened_at()); 2]
+                );
+                assert!(subscriptions.lock().await.len() > 1);
+                assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn retry_opening_stream_once_per_poll() {
+            let stub = default_stub().with_bar_streams(
+                (0..3)
+                    .map(|_| Err(Status::unavailable("disconnected")))
+                    .collect(),
+            );
+            let requests = stub.stream_bars_requests();
+            let algorithm = StubAlgorithm::new(Some(Default::default()));
+            let mut trader = create_trader_with_timer(
+                stub,
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            run_for(&mut trader, 25).await;
+
+            assert_eq!(requests.lock().await.len(), 3);
+            assert_eq!(algorithm.inputs(), []);
+
+            run_for(&mut trader, 5).await;
+
+            assert_eq!(requests.lock().await.len(), 4);
+            assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn count_broken_stream_as_failed_trade() {
+            for seconds in [0, 5] {
+                let exporter = InMemoryMetricExporter::default();
+                let provider = SdkMeterProvider::builder()
+                    .with_reader(PeriodicReader::builder(exporter.clone()).build())
+                    .build();
+                let mut trader = create_trader_with_timer(
+                    default_stub().with_bar_streams(vec![Ok(stream::once(async move {
+                        if seconds > 0 {
+                            sleep(Duration::from_secs(seconds)).await;
+                        }
+
+                        Err(Status::unavailable("shutdown").into())
+                    })
+                    .boxed())]),
+                    StubAlgorithm::new(None),
+                    default_config(),
+                    TokioTimer::new(),
+                );
+                trader.metrics = Metrics::new(&provider.meter("piccat-droid"));
+
+                run_for(&mut trader, 9).await;
+                provider.force_flush().unwrap();
+
+                assert_eq!(
+                    exporter
+                        .get_finished_metrics()
+                        .unwrap()
+                        .iter()
+                        .flat_map(|resource| resource.scope_metrics())
+                        .flat_map(|scope| scope.metrics())
+                        .filter(|metric| metric.name() == "trades.failed")
+                        .map(|metric| match metric.data() {
+                            AggregatedMetrics::U64(MetricData::Sum(sum)) =>
+                                sum.data_points().map(|point| point.value()).sum(),
+                            _ => 0,
+                        })
+                        .collect::<Vec<u64>>(),
+                    [1]
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn fail_on_ended_stream() {
+            let mut trader = create_trader(
+                default_stub().with_bar_streams(vec![Ok(stream::empty().boxed())]),
+                StubAlgorithm::new(None),
+                default_config(),
+            );
+
+            assert!(matches!(trader.trade().await, Err(Error::BarStreamEnded)));
+            assert!(trader.bar_stream.is_none());
+        }
+
+        #[tokio::test]
+        async fn fail_on_stream_error() {
+            let mut trader = create_trader(
+                default_stub().with_bar_streams(vec![Ok(stream::iter([Err(
+                    Status::unavailable("shutdown").into(),
+                )])
+                .boxed())]),
+                StubAlgorithm::new(None),
+                default_config(),
+            );
+
+            assert!(matches!(
+                trader.trade().await,
+                Err(Error::Broker(ClientError::Status(status)))
+                    if status.code() == Code::Unavailable
+            ));
+            assert!(trader.bar_stream.is_none());
         }
     }
 
@@ -1189,7 +1675,9 @@ mod tests {
 
     mod pending_order {
         use super::*;
+        use futures::channel::mpsc::unbounded;
         use pretty_assertions::assert_eq;
+        use tokio::join;
 
         #[tokio::test]
         async fn wait() {
@@ -1205,7 +1693,7 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.broker = Arc::new(stub);
+            replace_broker(&mut trader, stub);
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
@@ -1240,7 +1728,8 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.broker = Arc::new(
+            replace_broker(
+                &mut trader,
                 stub_with_bar(5)
                     .with_order_results(vec![(
                         order,
@@ -1253,6 +1742,8 @@ mod tests {
                     )])
                     .with_portfolio(position(Decimal::new(10, 0))),
             );
+            trader.trade().await.unwrap();
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1269,11 +1760,14 @@ mod tests {
             );
 
             trader.trade().await.unwrap();
-            trader.broker = Arc::new(
+            replace_broker(
+                &mut trader,
                 stub_with_bar(5)
                     .with_order_results(vec![(order.clone(), Err("rejected".into()))])
                     .with_submitted_order(order),
             );
+            trader.trade().await.unwrap();
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1320,7 +1814,7 @@ mod tests {
                 let requests = stub.cancel_order_requests();
 
                 trader.trade().await.unwrap();
-                trader.broker = Arc::new(stub);
+                replace_broker(&mut trader, stub);
                 trader.trade().await.unwrap();
 
                 assert_eq!(algorithm.inputs().len(), 1);
@@ -1338,7 +1832,14 @@ mod tests {
                     .with_submitted_order(order.clone()),
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(0), time(300), time(310), time(360)]),
+                StubTimer::new(vec![
+                    time(0),
+                    time(0),
+                    time(300),
+                    time(310),
+                    time(360),
+                    time(370),
+                ]),
             );
 
             trader.trade().await.unwrap();
@@ -1347,11 +1848,14 @@ mod tests {
 
             assert_eq!(algorithm.inputs().len(), 1);
 
-            trader.broker = Arc::new(
+            replace_broker(
+                &mut trader,
                 stub_with_bar(5)
                     .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
                     .with_submitted_order(order),
             );
+            trader.trade().await.unwrap();
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1369,7 +1873,14 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(0), time(300), time(599), time(600)]),
+                StubTimer::new(vec![
+                    time(0),
+                    time(0),
+                    time(300),
+                    time(599),
+                    time(600),
+                    time(610),
+                ]),
             );
 
             trader.trade().await.unwrap();
@@ -1378,11 +1889,14 @@ mod tests {
 
             assert_eq!(algorithm.inputs().len(), 1);
 
-            trader.broker = Arc::new(
+            replace_broker(
+                &mut trader,
                 stub_with_bar(5)
                     .with_pending_orders(vec![order.clone()])
                     .with_submitted_order(order.clone()),
             );
+            trader.trade().await.unwrap();
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1447,7 +1961,14 @@ mod tests {
                 stub,
                 algorithm.clone(),
                 default_config(),
-                StubTimer::new(vec![time(0), time(0), time(300), time(310), time(600)]),
+                StubTimer::new(vec![
+                    time(0),
+                    time(0),
+                    time(300),
+                    time(310),
+                    time(600),
+                    time(610),
+                ]),
             );
 
             trader.trade().await.unwrap();
@@ -1456,7 +1977,12 @@ mod tests {
             assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
             assert_eq!(algorithm.inputs().len(), 1);
 
-            trader.broker = Arc::new(stub_with_bar(5).with_submitted_order(order.clone()));
+            replace_broker(
+                &mut trader,
+                stub_with_bar(5).with_submitted_order(order.clone()),
+            );
+            trader.trade().await.unwrap();
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1478,10 +2004,133 @@ mod tests {
             assert!(matches!(trader.trade().await, Err(Error::OrderNotFound(_))));
             assert_eq!(algorithm.inputs().len(), 1);
         }
+
+        #[tokio::test(start_paused = true)]
+        async fn poll_pending_order_with_silent_stream() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub()
+                .with_pending_orders(vec![order.clone()])
+                .with_submitted_order(order.clone());
+            let requests = stub.cancel_order_requests();
+            let subscriptions = stub.subscribe_market_data_requests();
+            let mut trader = create_trader_with_timer(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            join!(run_for(&mut trader, 305), async {
+                sleep(Duration::from_secs(299)).await;
+                assert!(requests.lock().await.is_empty());
+            });
+
+            assert_eq!(*requests.lock().await, [order.id()]);
+            assert_eq!(subscriptions.lock().await.len(), 31);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn run_algorithm_one_poll_after_order_conclusion() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+
+            for (results, submitted_at, cancellation) in [
+                (
+                    vec![(
+                        order.clone(),
+                        Ok(OrderFulfillment::new(
+                            Decimal::new(100, 0),
+                            Decimal::new(10, 0),
+                            Decimal::ONE,
+                            Currency::Usd,
+                        )),
+                    )],
+                    time(0),
+                    None,
+                ),
+                (vec![(order.clone(), Err("rejected".into()))], time(0), None),
+                (
+                    vec![(order.clone(), Err("cancelled".into()))],
+                    time(0),
+                    Some(Cancellation {
+                        requested_at: time(0),
+                        failed: false,
+                    }),
+                ),
+                (
+                    vec![],
+                    time(0) - Duration::from_mins(10),
+                    Some(Cancellation {
+                        requested_at: time(0) - Duration::from_mins(5),
+                        failed: false,
+                    }),
+                ),
+            ] {
+                let algorithm = StubAlgorithm::new(Some(Default::default()));
+                let mut trader = create_trader_with_timer(
+                    default_stub().with_order_results(results),
+                    algorithm.clone(),
+                    default_config(),
+                    TokioTimer::new(),
+                );
+                trader.pending_order = Some(PendingOrder {
+                    id: order.id(),
+                    submitted_at,
+                    cancellation,
+                });
+
+                join!(run_for(&mut trader, 60), async {
+                    sleep(Duration::from_secs(9)).await;
+                    assert_eq!(algorithm.inputs(), []);
+                    sleep(Duration::from_secs(2)).await;
+                    assert_eq!(algorithm.inputs().len(), 1);
+                });
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn wait_for_poll_with_buffered_bar_after_order_conclusion() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let (sender, receiver) = unbounded();
+            let mut trader = create_trader_with_timer(
+                default_stub()
+                    .with_bar_streams(vec![Ok(receiver.boxed())])
+                    .with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+                TokioTimer::new(),
+            );
+
+            sender.unbounded_send(Ok(traded_bar(4))).unwrap();
+            trader.trade().await.unwrap();
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_bars(AAPL_ID, (0..7).map(traded_bar).collect())
+                    .with_order_results(vec![(order.clone(), Err("rejected".into()))])
+                    .with_submitted_order(order),
+            );
+            sender.unbounded_send(Ok(traded_bar(5))).unwrap();
+            trader.trade().await.unwrap();
+            sender.unbounded_send(Ok(traded_bar(6))).unwrap();
+
+            let start = Instant::now();
+            trader.wait().await;
+
+            assert_eq!(start.elapsed(), Duration::from_secs(10));
+            assert_eq!(algorithm.inputs().len(), 1);
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                last_input_times(&algorithm),
+                [4, 6].map(|minute| traded_bar(minute).opened_at())
+            );
+        }
     }
 
     mod submission_cooldown {
         use super::*;
+        use futures::channel::mpsc::unbounded;
         use pretty_assertions::assert_eq;
 
         #[tokio::test]
@@ -1497,7 +2146,8 @@ mod tests {
             );
 
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
-            trader.broker = Arc::new(stub);
+            trader.wait().await;
+            replace_broker(&mut trader, stub);
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 1);
@@ -1526,9 +2176,11 @@ mod tests {
             );
 
             assert!(trader.trade().await.is_err());
-            trader.broker = Arc::new(stub_with_bar(5));
+            trader.wait().await;
+            replace_broker(&mut trader, stub_with_bar(5));
             assert!(trader.trade().await.is_err());
-            trader.broker = Arc::new(stub_with_bar(6));
+            trader.wait().await;
+            replace_broker(&mut trader, stub_with_bar(6));
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1570,7 +2222,8 @@ mod tests {
 
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
-            trader.broker = Arc::new(
+            replace_broker(
+                &mut trader,
                 stub_with_bar(5)
                     .with_order_results(vec![(order.clone(), Err("cancelled".into()))])
                     .with_submitted_order(order),
@@ -1580,6 +2233,7 @@ mod tests {
             assert!(trader.pending_order.is_none());
             assert_eq!(algorithm.inputs().len(), 1);
 
+            trader.wait().await;
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
@@ -1650,6 +2304,47 @@ mod tests {
             trader.trade().await.unwrap();
 
             assert!(trader.submission_failure.is_none());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn wait_for_poll_after_submission_failure_with_short_cooldown() {
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let (sender, receiver) = unbounded();
+            let mut trader = create_trader_with_timer(
+                default_stub().with_bar_streams(vec![Ok(receiver.boxed())]),
+                algorithm.clone(),
+                TraderConfig::new(
+                    Duration::from_mins(1),
+                    NonZeroU32::new(3).unwrap(),
+                    Duration::from_secs(10),
+                    Duration::from_mins(5),
+                    Duration::from_secs(1),
+                    Duration::from_secs(1),
+                    RiskLimit::new(Decimal::ONE, Decimal::ZERO).unwrap(),
+                ),
+                TokioTimer::new(),
+            );
+
+            sender.unbounded_send(Ok(traded_bar(4))).unwrap();
+            assert!(trader.trade().await.is_err());
+            trader.broker = Arc::new(
+                default_stub()
+                    .with_bars(AAPL_ID, (0..6).map(traded_bar).collect())
+                    .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
+            );
+            sender.unbounded_send(Ok(traded_bar(5))).unwrap();
+
+            let start = Instant::now();
+            trader.wait().await;
+
+            assert_eq!(start.elapsed(), Duration::from_secs(10));
+
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                last_input_times(&algorithm),
+                [4, 5].map(|minute| traded_bar(minute).opened_at())
+            );
         }
     }
 

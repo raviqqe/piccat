@@ -47,7 +47,7 @@ impl TraderConfig {
         self.bar_count
     }
 
-    /// Returns a polling interval.
+    /// Returns a polling interval of pending orders, retries, and broken bar streams.
     pub const fn poll_interval(&self) -> Duration {
         self.poll_interval
     }
