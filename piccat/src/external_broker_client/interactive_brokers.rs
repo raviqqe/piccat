@@ -443,14 +443,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         debug!("reading cash balances");
 
-        let connection = self.connection(account)?;
-        let balances = cash_balance(self.cache.as_ref(), &connection.ib_account).await?;
+        let balances =
+            cash_balance(self.cache.as_ref(), &self.connection(account)?.ib_account).await?;
 
         if balances.is_empty() {
-            Err(ExternalBrokerClientError::new(format!(
-                "cash balances not available for account {}",
-                connection.ib_account,
-            )))
+            Err(ExternalBrokerClientError::new(
+                "cash balances not available",
+            ))
         } else {
             Ok(balances)
         }
