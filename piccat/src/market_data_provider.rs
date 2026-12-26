@@ -429,23 +429,19 @@ impl MarketDataProvider {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
                         // Bars might belong to a newer subscription if the current one is removed.
-                        if receiver.has_changed().is_err() {
+                        if receiver.is_closed() {
                             return Err(receiver.borrow().clone().map_or(
                                 MarketDataError::ContractNotSubscribed(contract_id),
                                 Into::into,
                             ));
-                        }
-
-                        if let Some(bar) = bars.last() {
+                        } else if let Some(bar) = bars.last() {
                             let since = bar.opened_at() + interval;
 
                             return Ok::<_, MarketDataError>(Some((
                                 stream::iter(bars.into_iter().map(Ok)),
                                 (receiver, since),
                             )));
-                        }
-
-                        if let Some(error) = error {
+                        } else if let Some(error) = error {
                             return Err(error.into());
                         }
 
