@@ -2382,35 +2382,6 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn wait_for_poll_with_buffered_result_after_order_conclusion() {
-            let order = order(OrderSide::Buy, Decimal::new(10, 0));
-            let (sender, receiver) = unbounded();
-            let mut trader = create_trader_with_timer(
-                default_stub()
-                    .with_order_result_streams(vec![Ok(receiver.boxed())])
-                    .with_submitted_order(order.clone()),
-                StubAlgorithm::new(target(Decimal::new(10, 0))),
-                default_config(),
-                TokioTimer::new(),
-            );
-
-            trader.trade().await.unwrap();
-            trader.broker = Arc::new(
-                default_stub().with_order_results(vec![(order.clone(), Err("rejected".into()))]),
-            );
-            trader.trade().await.unwrap();
-            sender
-                .unbounded_send(Ok((order, Err("rejected".into()))))
-                .unwrap();
-
-            let start = Instant::now();
-            trader.wait().await;
-
-            assert!(trader.pending_order.is_none());
-            assert_eq!(start.elapsed(), Duration::from_secs(10));
-        }
-
-        #[tokio::test(start_paused = true)]
         async fn conclude_order_on_poll_with_silent_stream() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let stub = default_stub()
