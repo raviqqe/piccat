@@ -56,6 +56,9 @@ pub enum BrokerError {
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
+    /// An order result stream lagged.
+    #[error("order result stream lagged")]
+    OrderResultStreamLagged,
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
@@ -164,6 +167,14 @@ mod tests {
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
+        );
+    }
+
+    #[test]
+    fn display_order_result_stream_lagged() {
+        assert_eq!(
+            BrokerError::OrderResultStreamLagged.to_string(),
+            "order result stream lagged",
         );
     }
 
