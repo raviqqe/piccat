@@ -18,21 +18,6 @@ pub enum BrokerError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
-    /// A contract details query error.
-    #[error(
-        "details of contract {id} ({}, {}/{}): {error}",
-        .value.symbol(),
-        .value.currency(),
-        .value.exchange(),
-    )]
-    ContractDetails {
-        /// A contract ID.
-        id: ContractId,
-        /// A contract value.
-        value: ContractValue,
-        /// A broker client error.
-        error: ExternalBrokerClientError,
-    },
     /// A contract not available at the broker.
     #[error(
         "contract {} ({}/{}) not available",
@@ -41,6 +26,21 @@ pub enum BrokerError {
         .0.exchange(),
     )]
     ContractNotAvailable(ContractValue),
+    /// A contract rule query error.
+    #[error(
+        "rule of contract {id} ({}, {}/{}): {error}",
+        .value.symbol(),
+        .value.currency(),
+        .value.exchange(),
+    )]
+    ContractRule {
+        /// A contract ID.
+        id: ContractId,
+        /// A contract value.
+        value: ContractValue,
+        /// A broker client error.
+        error: ExternalBrokerClientError,
+    },
     /// A decimal conversion error.
     #[error("{0}")]
     Decimal(String),
@@ -106,19 +106,6 @@ mod tests {
     }
 
     #[test]
-    fn display_contract_details() {
-        assert_eq!(
-            BrokerError::ContractDetails {
-                id: ContractId::new(1),
-                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
-                error: ExternalBrokerClientError::new("refused"),
-            }
-            .to_string(),
-            "details of contract 1 (AAPL, USD/SMART): refused",
-        );
-    }
-
-    #[test]
     fn display_contract_not_available() {
         assert_eq!(
             BrokerError::ContractNotAvailable(ContractValue::new(
@@ -128,6 +115,19 @@ mod tests {
             ))
             .to_string(),
             "contract AAPL (USD/SMART) not available",
+        );
+    }
+
+    #[test]
+    fn display_contract_rule() {
+        assert_eq!(
+            BrokerError::ContractRule {
+                id: ContractId::new(1),
+                value: ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into()),
+                error: ExternalBrokerClientError::new("refused"),
+            }
+            .to_string(),
+            "rule of contract 1 (AAPL, USD/SMART): refused",
         );
     }
 

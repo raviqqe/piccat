@@ -1,31 +1,6 @@
 use super::{DecodeError, EncodeError, common::decode_currency};
 use crate::grpc::proto;
-use piccat_core::{Contract, PriceIncrement, SecurityType};
-
-impl From<SecurityType> for proto::SecurityType {
-    fn from(security_type: SecurityType) -> Self {
-        match security_type {
-            SecurityType::Etf => Self::Etf,
-            SecurityType::Stock => Self::Stock,
-        }
-    }
-}
-
-impl TryFrom<proto::SecurityType> for SecurityType {
-    type Error = DecodeError;
-
-    fn try_from(security_type: proto::SecurityType) -> Result<Self, Self::Error> {
-        Ok(match security_type {
-            proto::SecurityType::Etf => Self::Etf,
-            proto::SecurityType::Stock => Self::Stock,
-            proto::SecurityType::Unspecified => return Err(DecodeError::UnknownEnum(0)),
-        })
-    }
-}
-
-fn decode_security_type(tag: i32) -> Result<SecurityType, DecodeError> {
-    proto::SecurityType::try_from(tag)?.try_into()
-}
+use piccat_core::{Contract, PriceIncrement};
 
 impl TryFrom<PriceIncrement> for proto::PriceIncrement {
     type Error = EncodeError;
@@ -64,7 +39,6 @@ impl TryFrom<Contract> for proto::Contract {
             symbol: contract.symbol().into(),
             currency: proto::Currency::from(contract.currency()) as i32,
             exchange: contract.exchange().into(),
-            security_type: proto::SecurityType::from(contract.security_type()) as i32,
             price_increments: contract
                 .price_increments()
                 .iter()
@@ -89,7 +63,6 @@ impl TryFrom<proto::Contract> for Contract {
             message.symbol,
             decode_currency(message.currency)?,
             message.exchange,
-            decode_security_type(message.security_type)?,
             message
                 .price_increments
                 .into_iter()
@@ -105,36 +78,6 @@ mod tests {
     use super::*;
     use piccat_core::{ContractId, Currency};
     use rust_decimal::Decimal;
-
-    mod security_type {
-        use super::*;
-
-        #[test]
-        fn round_trip_each_variant() {
-            for security_type in [SecurityType::Etf, SecurityType::Stock] {
-                assert_eq!(
-                    SecurityType::try_from(proto::SecurityType::from(security_type)).unwrap(),
-                    security_type,
-                );
-            }
-        }
-
-        #[test]
-        fn reject_unspecified() {
-            assert_eq!(
-                SecurityType::try_from(proto::SecurityType::Unspecified).unwrap_err(),
-                DecodeError::UnknownEnum(0),
-            );
-        }
-
-        #[test]
-        fn decode_unknown_tag() {
-            assert_eq!(
-                decode_security_type(99).unwrap_err(),
-                DecodeError::UnknownEnum(99),
-            );
-        }
-    }
 
     mod price_increment {
         use super::*;
@@ -181,7 +124,6 @@ mod tests {
         use super::*;
 
         fn create_contract(
-            security_type: SecurityType,
             price_increments: Vec<PriceIncrement>,
             lot_size: Option<Decimal>,
         ) -> Contract {
@@ -190,7 +132,6 @@ mod tests {
                 "7203".into(),
                 Currency::Jpy,
                 "TSEJ".into(),
-                security_type,
                 price_increments,
                 lot_size,
             )
@@ -198,7 +139,6 @@ mod tests {
 
         fn sample() -> Contract {
             create_contract(
-                SecurityType::Stock,
                 vec![
                     PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 1)),
                     PriceIncrement::new(Decimal::new(10_000, 0), Decimal::new(5, 1)),
@@ -219,7 +159,6 @@ mod tests {
         #[test]
         fn round_trip_without_lot_size() {
             let contract = create_contract(
-                SecurityType::Etf,
                 vec![PriceIncrement::new(Decimal::ZERO, Decimal::new(1, 2))],
                 None,
             );
@@ -247,30 +186,6 @@ mod tests {
             assert_eq!(
                 Contract::try_from(proto::Contract {
                     currency: 99,
-                    ..sample_message()
-                })
-                .unwrap_err(),
-                DecodeError::UnknownEnum(99),
-            );
-        }
-
-        #[test]
-        fn reject_unspecified_security_type() {
-            assert_eq!(
-                Contract::try_from(proto::Contract {
-                    security_type: proto::SecurityType::Unspecified as i32,
-                    ..sample_message()
-                })
-                .unwrap_err(),
-                DecodeError::UnknownEnum(0),
-            );
-        }
-
-        #[test]
-        fn reject_unknown_security_type() {
-            assert_eq!(
-                Contract::try_from(proto::Contract {
-                    security_type: 99,
                     ..sample_message()
                 })
                 .unwrap_err(),
@@ -309,7 +224,6 @@ mod tests {
         fn reject_overflowing_price_increment() {
             assert!(matches!(
                 proto::Contract::try_from(create_contract(
-                    SecurityType::Stock,
                     vec![PriceIncrement::new(Decimal::ZERO, Decimal::MAX)],
                     None,
                 ))
@@ -321,12 +235,7 @@ mod tests {
         #[test]
         fn reject_overflowing_lot_size() {
             assert!(matches!(
-                proto::Contract::try_from(create_contract(
-                    SecurityType::Stock,
-                    vec![],
-                    Some(Decimal::MAX),
-                ))
-                .unwrap_err(),
+                proto::Contract::try_from(create_contract(vec![], Some(Decimal::MAX))).unwrap_err(),
                 EncodeError::Overflow(_),
             ));
         }
