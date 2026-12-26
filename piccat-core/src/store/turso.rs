@@ -1,8 +1,20 @@
 //! Turso utilities.
 
 use super::StoreError;
+use core::time::Duration;
 use jiff::{Timestamp, civil::DateTime, tz::Offset};
-use turso::{Row, Value};
+use turso::{Connection, Database, Row, Value};
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Connects to a database, waiting for locks held by other connections.
+pub fn connect(database: &Database) -> Result<Connection, StoreError> {
+    let connection = database.connect()?;
+
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+
+    Ok(connection)
+}
 
 /// Reads a text value from a column.
 pub fn text_column(row: &Row, index: usize) -> Result<String, StoreError> {
@@ -50,6 +62,37 @@ pub fn parse_timestamp(value: &str) -> Result<Timestamp, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::pin::pin;
+    use futures::poll;
+    use turso::Builder;
+
+    #[tokio::test]
+    async fn wait_for_locked_database() {
+        const STATEMENT: &str = "insert into foo (bar) values (?1)";
+
+        let database = Builder::new_local(":memory:").build().await.unwrap();
+        let mut connection = connect(&database).unwrap();
+
+        connection
+            .execute("create table foo (bar text)", ())
+            .await
+            .unwrap();
+
+        let transaction = connection.transaction().await.unwrap();
+
+        transaction.execute(STATEMENT, ["baz"]).await.unwrap();
+
+        let connection = connect(&database).unwrap();
+        let mut write = pin!(connection.execute(STATEMENT, ["qux"]));
+
+        for _ in 0..100 {
+            assert!(poll!(&mut write).is_pending());
+        }
+
+        transaction.commit().await.unwrap();
+
+        assert_eq!(write.await.unwrap(), 1);
+    }
 
     #[test]
     fn store_whole_seconds_in_utc() {

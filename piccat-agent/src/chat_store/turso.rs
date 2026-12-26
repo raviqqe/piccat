@@ -9,7 +9,7 @@ use piccat_core::{
     Timer,
     store::{
         StoreError,
-        turso::{format_timestamp, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, parse_timestamp, text_column},
     },
 };
 use turso::{Database, Row};
@@ -33,8 +33,7 @@ impl ChatStore for TursoChatStore {
     async fn create_group(&self, name: &str) -> Result<Uuid, StoreError> {
         let id = Uuid::now_v7();
 
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "insert into chat_groups (id, name, created_at) values (?1, ?2, ?3)",
                 (
@@ -49,9 +48,7 @@ impl ChatStore for TursoChatStore {
     }
 
     async fn find_group(&self, name: &str) -> Result<Option<Uuid>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select id from chat_groups where name = ?1",
                 [name.to_owned()],
@@ -72,9 +69,7 @@ impl ChatStore for TursoChatStore {
     ) -> Result<ChatMessage, StoreError> {
         let created_at = self.timer.now().await;
 
-        if self
-            .database
-            .connect()?
+        if connect(&self.database)?
             .execute(
                 "insert into chat_messages \
                  (id, group_id, sender, content, created_at) \
@@ -103,9 +98,7 @@ impl ChatStore for TursoChatStore {
     }
 
     async fn messages(&self, group_id: Uuid, limit: usize) -> Result<Vec<ChatMessage>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select group_id, sender, content, created_at from ( \
                      select id, group_id, sender, content, created_at \
@@ -133,9 +126,7 @@ impl ChatStore for TursoChatStore {
         since: Timestamp,
         limit: usize,
     ) -> Result<Vec<ChatMessage>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select group_id, sender, content, created_at from ( \
                      select id, group_id, sender, content, created_at \
