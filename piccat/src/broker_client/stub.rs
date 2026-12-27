@@ -593,6 +593,7 @@ mod tests {
     use futures::poll;
     use piccat_core::{OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
+    use tonic::Code;
 
     mod stream_order_results {
         use super::*;
@@ -664,6 +665,53 @@ mod tests {
                 )
                 .is_pending()
             );
+        }
+
+        #[tokio::test]
+        async fn use_streams_before_results() {
+            let time = sample_time();
+            let rejected = order(time);
+            let cancelled = order(time);
+            let client = StubBrokerClient::new()
+                .with_order_results(vec![(rejected.clone(), Err("rejected".into()))])
+                .with_order_result_streams(vec![
+                    Err(Status::unavailable("disconnected")),
+                    Ok(stream::iter([Ok((cancelled.clone(), Err("cancelled".into())))]).boxed()),
+                ]);
+
+            assert!(matches!(
+                client.stream_order_results(time).await,
+                Err(ClientError::Status(status)) if status.code() == Code::Unavailable
+            ));
+
+            for (order, result) in [
+                (cancelled, Err("cancelled".into())),
+                (rejected, Err("rejected".into())),
+            ] {
+                assert_eq!(
+                    client
+                        .stream_order_results(time)
+                        .await
+                        .unwrap()
+                        .next()
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                    (order, result),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn record_requests() {
+            let times = [sample_time(), sample_time() + Duration::from_secs(1)];
+            let client = StubBrokerClient::new();
+
+            for time in times {
+                assert!(client.stream_order_results(time).await.is_ok());
+            }
+
+            assert_eq!(*client.stream_order_results_requests().lock().await, times);
         }
     }
 }
