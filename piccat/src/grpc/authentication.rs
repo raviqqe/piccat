@@ -124,7 +124,6 @@ pub fn authenticated_client<T>(request: &tonic::Request<T>) -> Result<&Client, S
         .ok_or_else(unauthenticated)
 }
 
-// Clients must not learn why their authentication failed.
 fn unauthenticated() -> Status {
     Status::unauthenticated("authentication failed")
 }
