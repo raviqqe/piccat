@@ -1,7 +1,9 @@
 //! A broker error.
 
-use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use piccat_core::{AccountId, ContractId, ContractValue, JobError, PortfolioError, StoreError};
+use crate::{
+    AccountId, bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError,
+};
+use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
