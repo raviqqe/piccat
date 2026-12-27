@@ -15,7 +15,7 @@ pub enum ClientCommand<T> {
 }
 
 impl<T> ClientCommand<T> {
-    /// Prints a client ID if it is requested, or returns arguments of a client to run.
+    /// Executes a command.
     pub async fn execute(self) -> Result<Option<T>, ClientError> {
         Ok(match self {
             Self::ClientId(arguments) => {

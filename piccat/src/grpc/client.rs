@@ -41,8 +41,6 @@ pub struct BrokerClient {
 
 impl BrokerClient {
     /// Creates a gRPC broker client.
-    ///
-    /// It refreshes tokens in the background while the client is alive.
     pub async fn new(
         channel: Channel,
         signer: Arc<dyn Signer + Send + Sync>,

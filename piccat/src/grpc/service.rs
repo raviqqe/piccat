@@ -46,7 +46,7 @@ impl BrokerService {
         }
     }
 
-    /// Creates a server that authenticates every call.
+    /// Creates a server.
     pub fn into_server(
         self,
         authenticator: Authenticator,

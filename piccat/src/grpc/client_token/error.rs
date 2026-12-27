@@ -5,8 +5,6 @@ use piccat_core::PublicKeyError;
 use thiserror::Error;
 
 /// A client token error.
-///
-/// It never carries contents of tokens.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum ClientTokenError {
     /// An expired token.

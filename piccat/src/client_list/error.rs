@@ -3,8 +3,6 @@
 use thiserror::Error;
 
 /// A client list error.
-///
-/// It never carries account numbers.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum ClientListError {
     /// A client ID shared by multiple clients.
