@@ -1,6 +1,6 @@
 //! Static algorithms.
 
-use crate::DynamicAlgorithm;
+use crate::SchemeAlgorithm;
 use stak::{include_module, module::UniversalModule};
 
 static ALGORITHMS: [(&str, UniversalModule); 1] = [(
@@ -9,11 +9,11 @@ static ALGORITHMS: [(&str, UniversalModule); 1] = [(
 )];
 
 /// Returns a static algorithm.
-pub fn static_algorithm(name: &str) -> Option<DynamicAlgorithm> {
+pub fn static_algorithm(name: &str) -> Option<SchemeAlgorithm> {
     ALGORITHMS
         .iter()
         .find(|(algorithm_name, _)| *algorithm_name == name)
-        .map(|(name, module)| DynamicAlgorithm::new((*name).into(), module))
+        .map(|(name, module)| SchemeAlgorithm::new((*name).into(), module))
 }
 
 /// Returns names of static algorithms.

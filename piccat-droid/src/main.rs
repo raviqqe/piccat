@@ -110,7 +110,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let mut trader = Trader::new(
         broker,
-        // TODO Support dynamic algorithms.
+        // TODO Support scheme algorithms.
         Arc::new(
             static_algorithm(&arguments.algorithm)
                 .ok_or_else(|| format!("unknown algorithm: {}", arguments.algorithm))?,
