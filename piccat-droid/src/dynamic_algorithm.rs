@@ -88,6 +88,7 @@ impl Algorithm for DynamicAlgorithm {
             state
                 .target_position
                 .map(|(quantity, rationale)| {
+                    // TODO Handle conversion inside the native function?
                     Ok::<_, AlgorithmError>(TargetPosition::new(
                         Decimal::try_from(quantity)?,
                         rationale,
