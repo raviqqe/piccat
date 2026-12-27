@@ -428,9 +428,11 @@ impl MarketDataProvider {
                         if !receiver.is_closed()
                             && let Some(bar) = bars.last()
                         {
+                            let since = bar.opened_at() + interval;
+
                             return Ok::<_, MarketDataError>(Some((
                                 stream::iter(bars.into_iter().map(Ok)),
-                                (receiver, bar.opened_at() + interval),
+                                (receiver, since),
                             )));
                         }
                     }
