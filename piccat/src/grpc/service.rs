@@ -729,9 +729,7 @@ mod tests {
     };
     use core::future::pending;
     use jiff::Timestamp;
-    use piccat_core::{
-        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
-    };
+    use piccat_core::{ContractValue, Currency, OrderAnalysis, OrderType, Position};
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
@@ -2137,15 +2135,6 @@ mod tests {
     mod order_results {
         use super::*;
 
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
-            )
-        }
-
         #[tokio::test]
         async fn return_pending_result_for_submitted_order() {
             let service = create_default_service().await;
@@ -2332,15 +2321,6 @@ mod tests {
         use tokio::time::timeout;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
-            )
-        }
 
         fn request() -> proto::StreamOrderResultsRequest {
             proto::StreamOrderResultsRequest {

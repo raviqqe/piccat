@@ -568,7 +568,8 @@ mod tests {
         grpc::{BrokerService, BrokerServiceServer},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, next_minute,
-            sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
+            sample_contract, sample_fulfillment, sample_order_value, sample_time,
+            sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
@@ -578,15 +579,6 @@ mod tests {
     use rust_decimal::Decimal;
     use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
-
-    fn sample_fulfillment() -> OrderFulfillment {
-        OrderFulfillment::new(
-            Decimal::new(15000, 2),
-            Decimal::new(10, 0),
-            Decimal::new(125, 2),
-            Currency::Usd,
-        )
-    }
 
     fn status_code(error: Option<ClientError>) -> tonic::Code {
         let Some(ClientError::Status(status)) = error else {

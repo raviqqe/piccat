@@ -568,7 +568,7 @@ impl BrokerClient for StubBrokerClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::sample_time;
+    use crate::test::{sample_fulfillment, sample_time};
     use futures::poll;
     use piccat_core::{OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
@@ -585,15 +585,6 @@ mod tests {
                 Decimal::ONE,
                 TimeInForce::FillOrKill,
                 created_at,
-            )
-        }
-
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::ONE,
-                Decimal::new(125, 2),
-                Currency::Usd,
             )
         }
 
