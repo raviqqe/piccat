@@ -6,7 +6,10 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
-use piccat::{BrokerClient, grpc::BrokerClientArguments};
+use piccat::{
+    BrokerClient,
+    grpc::{BrokerClientArguments, ClientCommand},
+};
 use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check};
 use piccat_droid::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use rust_decimal::Decimal;
@@ -78,7 +81,14 @@ fn parse_bar_interval(value: &str) -> Result<Duration, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let arguments = Arguments::parse();
+    let arguments = match ClientCommand::<Arguments>::parse() {
+        ClientCommand::ClientId(arguments) => {
+            println!("{}", arguments.client_id().await?);
+
+            return Ok(());
+        }
+        ClientCommand::Run(arguments) => arguments,
+    };
 
     piccat_core::initialize_tracing();
 
@@ -103,7 +113,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing trader",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.piccat.connect().await?);
+    let timer = Arc::new(ClockTimer::new());
+    let broker: Arc<dyn BrokerClient + Send + Sync> =
+        Arc::new(arguments.piccat.connect(timer.clone()).await?);
 
     let mut trader = Trader::new(
         broker.clone(),
@@ -111,7 +123,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             static_algorithm(&arguments.algorithm)
                 .ok_or_else(|| format!("unknown algorithm: {}", arguments.algorithm))?,
         ),
-        Arc::new(ClockTimer::new()),
+        timer,
         broker
             .contract(ContractId::new(arguments.contract_id))
             .await?,
@@ -140,8 +152,9 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
-    const REQUIRED_ARGUMENTS: [&str; 3] = [
-        "--piccat-account=1",
+    const REQUIRED_ARGUMENTS: [&str; 4] = [
+        "--piccat-audience=piccat",
+        "--piccat-key-path=key.pem",
         "--algorithm=moving_average_crossover",
         "--contract-id=42",
     ];
@@ -157,7 +170,19 @@ mod tests {
 
     #[test]
     fn verify_arguments() {
-        Arguments::command().debug_assert();
+        ClientCommand::<Arguments>::command().debug_assert();
+    }
+
+    #[test]
+    fn print_client_id_without_other_arguments() {
+        assert!(matches!(
+            ClientCommand::<Arguments>::try_parse_from([
+                "piccat-droid",
+                "client-id",
+                "--piccat-key-path=key.pem",
+            ]),
+            Ok(ClientCommand::ClientId(_)),
+        ));
     }
 
     #[test]

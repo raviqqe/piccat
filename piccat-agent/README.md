@@ -33,3 +33,7 @@ graph TD
   broker --> ib
   store --> pg
 ```
+
+## Configuration
+
+Run `piccat-agent --help` for the options. Piccat accepts only registered clients. Run `piccat-agent client-id` with only the key option to print a client ID, and see [the README of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.

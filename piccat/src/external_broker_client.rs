@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    AccountId, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
-    OrderValue, Position, TickSet, TradingDay,
+    AccountId, BrokerKind, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order,
+    OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 
@@ -40,6 +40,9 @@ pub type NewsArticleStream =
 /// An external broker client.
 #[async_trait]
 pub trait ExternalBrokerClient {
+    /// Returns a configured account.
+    fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId>;
+
     /// Returns `true` if an account is a paper account.
     fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError>;
 

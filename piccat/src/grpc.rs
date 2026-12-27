@@ -1,16 +1,17 @@
 //! gRPC.
 
+mod authentication;
 mod client;
+mod client_token;
 mod conversion;
-mod metadata;
 mod metrics;
 pub(crate) mod proto;
 mod service;
 
 pub use self::{
-    client::{BrokerClient, BrokerClientArguments},
+    authentication::{AuthenticationError, AuthenticationService, Authenticator},
+    client::{BrokerClient, BrokerClientArguments, ClientCommand, SignerArguments},
     conversion::{DecodeError, EncodeError},
     metrics::MetricsLayer,
-    proto::broker_service_server::BrokerServiceServer,
     service::BrokerService,
 };

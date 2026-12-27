@@ -1,3 +1,52 @@
 # Piccat
 
 The broker.
+
+## Client authentication
+
+Piccat accepts calls only from registered clients. Each client signs short-lived tokens with its own private key, and Piccat finds the brokerage account of a client from its public key. Do not share a key between processes.
+
+Tokens in plain text can be copied and reused until they expire. Use TLS unless clients and Piccat run on the same trusted network.
+
+### Creating a key
+
+Piccat supports Ed25519 and ML-DSA-65 keys. Create one of them with OpenSSL. ML-DSA-65 requires OpenSSL 3.5 or later.
+
+```sh
+openssl genpkey -algorithm ed25519 -out key.pem
+openssl genpkey -algorithm ML-DSA-65 -out key.pem
+```
+
+Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ML_DSA_65` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
+
+### Registering a client
+
+Print the client ID of a key.
+
+```sh
+piccat-agent client-id --piccat-key-path key.pem
+```
+
+Then, add the client to the client list, which is a secret in the TOML format. Piccat reads it at startup from the `CLIENT_LIST` environment variable or, with the `aws` feature, from the AWS Secrets Manager secret named by the `CLIENT_LIST_SECRET_NAME` environment variable.
+
+```toml
+[clients.my_agent]
+id = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA"
+account = { broker = "interactive_brokers", id = "U1234567" }
+```
+
+Labels of clients, such as `my_agent`, appear only in logs. Several clients can use the same account.
+
+Finally, restart Piccat, and start the client with `--piccat-audience` equal to `--audience` of Piccat.
+
+### Development with Docker Compose
+
+Create a key at `piccat-agent.pem` in the root directory of the repository, and set the client list in `.env`.
+
+```sh
+CLIENT_LIST='
+[clients.agent]
+id = "<client ID>"
+account = { broker = "interactive_brokers", id = "<account number>" }
+'
+```

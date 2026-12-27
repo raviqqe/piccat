@@ -9,6 +9,8 @@ mod bar_calculator;
 mod bar_store;
 mod broker;
 mod broker_client;
+mod client_id;
+mod client_list;
 mod contract_news_provider;
 mod contract_store;
 mod external_broker_client;
@@ -22,6 +24,8 @@ mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
 mod price_tick_store;
+mod public_key;
+mod signer;
 mod size_tick_store;
 mod store;
 mod subscription;
@@ -34,12 +38,18 @@ mod trade_store;
 
 #[cfg(any(test, feature = "test"))]
 pub use self::broker_client::StubBrokerClient;
+#[cfg(feature = "aws")]
+pub use self::signer::KmsSigner;
+#[cfg(test)]
+pub(crate) use self::signer::StubSigner;
 pub use self::{
     account_store::AccountStore,
     bar_calculator::BarCalculator,
     bar_store::BarStore,
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},
+    client_id::{ClientId, ClientIdError},
+    client_list::{Client, ClientList, ClientListError},
     contract_news_provider::{ContractNewsError, ContractNewsProvider},
     contract_store::ContractStore,
     external_broker_client::InteractiveBrokersExternalBrokerClient,
@@ -50,6 +60,8 @@ pub use self::{
     news_subscriber::{NewsSubscriber, NewsSubscriptionError},
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::PriceTickStore,
+    public_key::{KeyAlgorithm, PublicKey, PublicKeyError},
+    signer::{LocalSigner, Signer, SignerError},
     size_tick_store::SizeTickStore,
     subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},
     subscription_store::SubscriptionStore,

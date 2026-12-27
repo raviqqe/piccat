@@ -1,72 +1,57 @@
 //! A gRPC broker client.
 
 mod arguments;
+mod client_command;
+mod signer_arguments;
+mod token_interceptor;
 
-pub use self::arguments::BrokerClientArguments;
+use self::token_interceptor::TokenInterceptor;
+pub use self::{
+    arguments::BrokerClientArguments, client_command::ClientCommand,
+    signer_arguments::SignerArguments,
+};
 use super::{
     conversion::{
         DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
         encode_timestamp,
     },
-    metadata::ACCOUNT_KEY,
     proto,
 };
-use crate::ClientError;
-use alloc::collections::BTreeSet;
+use crate::{ClientError, Signer, SignerError};
+use alloc::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use core::time::Duration;
 use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
-    AccountId, Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
-    TradingDay,
+    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, Timer, TradingDay,
 };
-use tonic::{
-    Request, Status,
-    metadata::{Ascii, MetadataValue},
-    service::{Interceptor, interceptor::InterceptedService},
-    transport::Channel,
-};
+use tonic::{service::interceptor::InterceptedService, transport::Channel};
 use uuid::Uuid;
-
-/// An account interceptor.
-#[derive(Clone, Debug)]
-pub struct AccountInterceptor {
-    account: MetadataValue<Ascii>,
-}
-
-impl Interceptor for AccountInterceptor {
-    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
-        request
-            .metadata_mut()
-            .insert(ACCOUNT_KEY, self.account.clone());
-
-        Ok(request)
-    }
-}
 
 /// A gRPC broker client.
 #[derive(Debug)]
 pub struct BrokerClient {
     client: proto::broker_service_client::BrokerServiceClient<
-        InterceptedService<Channel, AccountInterceptor>,
+        InterceptedService<Channel, TokenInterceptor>,
     >,
 }
 
 impl BrokerClient {
     /// Creates a gRPC broker client.
-    pub fn new(channel: Channel, account: AccountId) -> Result<Self, ClientError> {
+    ///
+    /// It signs the first token and refreshes the token in the background while the client is alive.
+    pub async fn new(
+        channel: Channel,
+        signer: Arc<dyn Signer + Send + Sync>,
+        audience: String,
+        timer: Arc<dyn Timer + Send + Sync>,
+    ) -> Result<Self, SignerError> {
         Ok(Self {
             client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,
-                AccountInterceptor {
-                    account: account.to_string().parse().map_err(|_| {
-                        ClientError::Status(Status::invalid_argument(format!(
-                            "invalid account: {account}"
-                        )))
-                    })?,
-                },
+                TokenInterceptor::new(signer, audience, timer).await?,
             ),
         })
     }
@@ -539,18 +524,20 @@ impl crate::BrokerClient for BrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
+        Broker, BrokerClient as _, ContractNewsProvider, LocalSigner, MarketDataProvider,
+        MarketDepthProvider,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
-        grpc::{BrokerService, BrokerServiceServer},
+        grpc::BrokerService,
         test::{
-            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, next_minute,
-            sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
+            AUDIENCE, ED25519_KEY, LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
+            create_authenticator, create_broker, next_minute, sample_contract, sample_order_value,
+            sample_time, sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
     use core::future::{Future, pending};
     use futures::FutureExt;
-    use piccat_core::Money;
+    use piccat_core::{ClockTimer, Money};
     use rust_decimal::Decimal;
     use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
@@ -593,7 +580,7 @@ mod tests {
 
         let server = spawn(async move {
             Server::builder()
-                .add_service(BrokerServiceServer::new(service))
+                .add_service(service.into_server(create_authenticator()))
                 .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();
@@ -606,8 +593,11 @@ mod tests {
                     .connect()
                     .await
                     .unwrap(),
-                LIVE_ACCOUNT,
+                Arc::new(LocalSigner::from_pem(ED25519_KEY).unwrap()),
+                AUDIENCE.into(),
+                Arc::new(ClockTimer::new()),
             )
+            .await
             .unwrap(),
             server,
         )

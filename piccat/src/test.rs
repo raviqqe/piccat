@@ -1,10 +1,11 @@
 use crate::{
-    BarCalculator, Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
-    TursoBarStore, TursoContractStore, TursoExternalOrderStore, TursoNewsStore,
-    TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
-    grpc::{BrokerService, proto},
+    grpc::{Authenticator, BrokerService, proto},
     run_turso_migrations,
 };
 use alloc::sync::Arc;
@@ -22,10 +23,41 @@ use piccat_core::{
 };
 use rust_decimal::Decimal;
 
+pub const ED25519_KEY: &[u8] = include_bytes!("test/ed25519.pem");
+pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
+pub const ML_DSA_65_KEY: &[u8] = include_bytes!("test/ml_dsa_65.pem");
+pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
+// OpenSSL calculates these client IDs from the keys:
+// openssl pkey -in <key> -pubout -outform der | openssl dgst -sha256 -binary | openssl base64
+pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA";
+pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;ZkPord_oaw3YB5cmIDbx_KmnPOwXX3P5G9qLbut0AHk";
+pub const AUDIENCE: &str = "piccat";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+
+pub fn sample_client_list() -> ClientList {
+    ClientList::parse(
+        &format!(
+            r#"
+            [clients.foo]
+            id = "{ED25519_CLIENT_ID}"
+            account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
+            "#
+        ),
+        &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+    )
+    .unwrap()
+}
+
+pub fn create_authenticator() -> Authenticator {
+    Authenticator::new(
+        sample_client_list().into(),
+        AUDIENCE.into(),
+        Arc::new(ClockTimer::new()),
+    )
+}
 
 pub fn sample_time() -> Timestamp {
     "2025-01-15T16:00:00Z".parse().unwrap()

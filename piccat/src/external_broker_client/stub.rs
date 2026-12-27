@@ -368,6 +368,18 @@ impl StubExternalBrokerClient {
 
 #[async_trait]
 impl ExternalBrokerClient for StubExternalBrokerClient {
+    // External accounts are the same as account IDs.
+    fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId> {
+        if broker != BrokerKind::Stub {
+            return None;
+        }
+
+        external_account
+            .parse()
+            .ok()
+            .filter(|account| self.accounts.contains(account))
+    }
+
     fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError> {
         if self.accounts.contains(&account) {
             Ok(self.paper_accounts.contains(&account))

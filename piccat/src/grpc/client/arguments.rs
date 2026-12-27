@@ -1,9 +1,11 @@
 //! gRPC broker client arguments.
 
-use super::BrokerClient;
+use super::{BrokerClient, SignerArguments};
 use crate::ClientError;
+use alloc::sync::Arc;
+use clap::builder::NonEmptyStringValueParser;
 use duration_string::DurationString;
-use piccat_core::AccountId;
+use piccat_core::Timer;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 
 const DEFAULT_PICCAT_ENDPOINT: &str = "http://localhost:50051";
@@ -36,9 +38,11 @@ pub struct BrokerClientArguments {
     /// An HTTP/2 keep-alive timeout for Piccat.
     #[arg(long, env, default_value = DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT)]
     piccat_keep_alive_timeout: DurationString,
-    /// The Piccat account.
-    #[arg(long, env)]
-    piccat_account: AccountId,
+    /// An audience of client tokens, which is the same as one of Piccat.
+    #[arg(long, env, value_parser = NonEmptyStringValueParser::new())]
+    piccat_audience: String,
+    #[command(flatten)]
+    signer: SignerArguments,
 }
 
 impl BrokerClientArguments {
@@ -48,11 +52,17 @@ impl BrokerClientArguments {
     }
 
     /// Connects a client.
-    pub async fn connect(&self) -> Result<BrokerClient, ClientError> {
-        BrokerClient::new(
+    pub async fn connect(
+        &self,
+        timer: Arc<dyn Timer + Send + Sync>,
+    ) -> Result<BrokerClient, ClientError> {
+        Ok(BrokerClient::new(
             self.create_endpoint()?.connect().await?,
-            self.piccat_account,
+            self.signer.signer().await?,
+            self.piccat_audience.clone(),
+            timer,
         )
+        .await?)
     }
 
     fn tls_config(&self) -> Option<ClientTlsConfig> {
@@ -89,8 +99,11 @@ impl BrokerClientArguments {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::AUDIENCE;
     use clap::{CommandFactory, Parser};
     use core::iter::once;
+
+    const KEY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test/ed25519.pem");
 
     #[derive(clap::Parser)]
     struct Arguments {
@@ -100,9 +113,13 @@ mod tests {
 
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> BrokerClientArguments {
         Arguments::parse_from(
-            ["piccat".to_owned(), "--piccat-account=1".to_owned()]
-                .into_iter()
-                .chain(options),
+            [
+                "piccat".to_owned(),
+                format!("--piccat-audience={AUDIENCE}"),
+                format!("--piccat-key-path={KEY_PATH}"),
+            ]
+            .into_iter()
+            .chain(options),
         )
         .piccat
     }
@@ -195,6 +212,7 @@ mod tests {
         use super::*;
         use crate::BrokerClient as _;
         use core::time::Duration;
+        use piccat_core::ClockTimer;
         use tokio::{net::TcpListener, time::timeout};
         use tonic::Code;
 
@@ -214,7 +232,7 @@ mod tests {
                     ))
                     .chain(options),
                 )
-                .connect()
+                .connect(Arc::new(ClockTimer::new()))
                 .await
                 .unwrap(),
                 listener,

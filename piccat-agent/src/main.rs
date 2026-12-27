@@ -11,7 +11,10 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use piccat::{BrokerClient, grpc::BrokerClientArguments};
+use piccat::{
+    BrokerClient,
+    grpc::{BrokerClientArguments, ClientCommand},
+};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, MemoryStore,
     PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
@@ -167,7 +170,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .install_default()
         .map_err(|_| "default crypto provider not available")?;
 
-    let arguments = Arguments::parse();
+    let arguments = match ClientCommand::<Arguments>::parse() {
+        ClientCommand::ClientId(arguments) => {
+            println!("{}", arguments.client_id().await?);
+
+            return Ok(());
+        }
+        ClientCommand::Run(arguments) => arguments,
+    };
 
     piccat_core::initialize_tracing();
 
@@ -226,7 +236,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.piccat.connect().await?);
+    let broker: Arc<dyn BrokerClient + Send + Sync> =
+        Arc::new(arguments.piccat.connect(timer.clone()).await?);
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -443,7 +454,11 @@ mod tests {
 
     // Ignore environment variables so that ambient ones do not affect the tests.
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
-        let mut arguments = vec!["piccat-agent".to_owned(), "--piccat-account=1".to_owned()];
+        let mut arguments = vec![
+            "piccat-agent".to_owned(),
+            "--piccat-audience=piccat".to_owned(),
+            "--piccat-key-path=key.pem".to_owned(),
+        ];
 
         #[cfg(feature = "aws")]
         arguments.extend([
@@ -463,7 +478,19 @@ mod tests {
 
     #[test]
     fn verify_arguments() {
-        Arguments::command().debug_assert();
+        ClientCommand::<Arguments>::command().debug_assert();
+    }
+
+    #[test]
+    fn print_client_id_without_other_arguments() {
+        assert!(matches!(
+            ClientCommand::<Arguments>::try_parse_from([
+                "piccat-agent",
+                "client-id",
+                "--piccat-key-path=key.pem",
+            ]),
+            Ok(ClientCommand::ClientId(_)),
+        ));
     }
 
     #[test]

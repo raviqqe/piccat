@@ -1,6 +1,9 @@
 //! A client error.
 
-use crate::grpc::{DecodeError, EncodeError};
+use crate::{
+    SignerError,
+    grpc::{DecodeError, EncodeError},
+};
 use thiserror::Error;
 
 /// A client error.
@@ -12,6 +15,9 @@ pub enum ClientError {
     /// A decode error.
     #[error(transparent)]
     Decode(#[from] DecodeError),
+    /// A signer error.
+    #[error(transparent)]
+    Signer(#[from] SignerError),
     /// A gRPC status error.
     #[error(transparent)]
     Status(#[from] tonic::Status),

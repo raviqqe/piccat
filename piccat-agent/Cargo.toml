@@ -19,6 +19,7 @@ aws = [
   "dep:aws-sdk-sesv2",
   "dep:aws-smithy-http-client",
   "piccat-core/aws",
+  "piccat/aws",
 ]
 claude = ["dep:reqwest"]
 otel = ["piccat-core/otel"]
