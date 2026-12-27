@@ -1,7 +1,7 @@
 //! A broker error.
 
 use crate::{bar_builder::BarBuilderError, external_broker_client::ExternalBrokerClientError};
-use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
+use piccat_core::{AccountId, ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 use uuid::Uuid;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 pub enum BrokerError {
     /// An account not found.
     #[error("account {0} not found")]
-    AccountNotFound(Uuid),
+    AccountNotFound(AccountId),
     /// A bar builder error.
     #[error(transparent)]
     BarBuilder(#[from] BarBuilderError),
@@ -181,8 +181,8 @@ mod tests {
     #[test]
     fn display_account_not_found() {
         assert_eq!(
-            BrokerError::AccountNotFound(Uuid::nil()).to_string(),
-            "account 00000000-0000-0000-0000-000000000000 not found",
+            BrokerError::AccountNotFound(AccountId::new(42)).to_string(),
+            "account 42 not found",
         );
     }
 

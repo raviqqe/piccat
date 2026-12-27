@@ -1,19 +1,45 @@
 //! Postgres test utilities.
 
 use crate::{
-    PostgresBarStore, PostgresPriceTickStore, PostgresSizeTickStore, bar_store::BarStore,
-    price_tick_store::PriceTickStore, run_postgres_migrations, size_tick_store::SizeTickStore,
+    PostgresAccountStore, PostgresBarStore, PostgresPriceTickStore, PostgresSizeTickStore,
+    account_store::AccountStore,
+    bar_store::BarStore,
+    price_tick_store::PriceTickStore,
+    run_postgres_migrations,
+    size_tick_store::SizeTickStore,
+    test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
 };
+use alloc::sync::Arc;
 use core::time::Duration;
 use deadpool_postgres::Pool;
 use jiff::Timestamp;
-use piccat_core::{ContractId, TickType, store::postgres::create_test_pool};
+use piccat_core::{
+    BrokerKind, ClockTimer, ContractId, TickType, store::postgres::create_test_pool,
+};
 
 /// Creates a test pool.
 pub async fn create_pool() -> Pool {
     let pool = create_test_pool().await;
 
     run_postgres_migrations(&pool).await.unwrap();
+
+    pool
+}
+
+/// Creates a test pool with live and paper accounts.
+pub async fn create_pool_with_accounts() -> Pool {
+    let pool = create_pool().await;
+    let store = PostgresAccountStore::new(pool.clone(), Arc::new(ClockTimer::new()));
+
+    for (external_account, account) in [("U1111111", LIVE_ACCOUNT), ("DU2222222", PAPER_ACCOUNT)] {
+        assert_eq!(
+            store
+                .get(BrokerKind::InteractiveBrokers, external_account)
+                .await
+                .unwrap(),
+            account,
+        );
+    }
 
     pool
 }

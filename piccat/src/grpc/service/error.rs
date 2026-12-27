@@ -78,7 +78,9 @@ mod tests {
         external_broker_client::ExternalBrokerClientError,
     };
     use core::time::Duration;
-    use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
+    use piccat_core::{
+        AccountId, ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError,
+    };
     use uuid::Uuid;
 
     #[test]
@@ -119,7 +121,7 @@ mod tests {
 
     #[test]
     fn map_account_not_found_to_not_found() {
-        let status = Status::from(BrokerError::AccountNotFound(Uuid::now_v7()));
+        let status = Status::from(BrokerError::AccountNotFound(AccountId::new(1)));
 
         assert_eq!(status.code(), tonic::Code::NotFound);
     }

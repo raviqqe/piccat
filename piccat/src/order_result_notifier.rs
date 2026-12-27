@@ -1,5 +1,6 @@
 //! An order result notifier.
 
+use piccat_core::AccountId;
 use tokio::sync::broadcast::{Receiver, Sender};
 use uuid::Uuid;
 
@@ -8,7 +9,7 @@ pub(crate) const CAPACITY: usize = 1024;
 /// An order result notifier.
 #[derive(Clone)]
 pub struct OrderResultNotifier {
-    sender: Sender<(Uuid, Uuid)>,
+    sender: Sender<(AccountId, Uuid)>,
 }
 
 impl OrderResultNotifier {
@@ -20,13 +21,13 @@ impl OrderResultNotifier {
     }
 
     /// Notifies an order result.
-    pub fn notify(&self, account: Uuid, order_id: Uuid) {
+    pub fn notify(&self, account: AccountId, order_id: Uuid) {
         // No one might be subscribing.
         self.sender.send((account, order_id)).ok();
     }
 
     /// Subscribes to accounts and order IDs of order results.
-    pub fn subscribe(&self) -> Receiver<(Uuid, Uuid)> {
+    pub fn subscribe(&self) -> Receiver<(AccountId, Uuid)> {
         self.sender.subscribe()
     }
 }

@@ -16,9 +16,8 @@ use futures::{
     future::{BoxFuture, Shared},
     stream::{self, BoxStream},
 };
-use piccat_core::OrderValue;
+use piccat_core::{AccountId, OrderValue};
 use tonic::{Request, Response, Status, async_trait};
-use uuid::Uuid;
 
 /// A gRPC broker service.
 pub struct BrokerService {
@@ -48,7 +47,7 @@ impl BrokerService {
     }
 }
 
-fn account<T>(request: &Request<T>) -> Result<Uuid, Status> {
+fn account<T>(request: &Request<T>) -> Result<AccountId, Status> {
     request
         .metadata()
         .get(ACCOUNT_KEY)
@@ -733,13 +732,13 @@ mod tests {
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
-    const TEST_ACCOUNT: Uuid = LIVE_ACCOUNT;
+    const TEST_ACCOUNT: AccountId = LIVE_ACCOUNT;
 
     fn account_request<T>(message: T) -> Request<T> {
         request_for_account(TEST_ACCOUNT, message)
     }
 
-    fn request_for_account<T>(account: Uuid, message: T) -> Request<T> {
+    fn request_for_account<T>(account: AccountId, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
         request
@@ -795,7 +794,7 @@ mod tests {
 
             request
                 .metadata_mut()
-                .insert(ACCOUNT_KEY, "not-a-uuid".parse().unwrap());
+                .insert(ACCOUNT_KEY, "foo".parse().unwrap());
 
             assert_eq!(
                 account(&request).unwrap_err().code(),
@@ -2361,7 +2360,7 @@ mod tests {
 
         async fn stream_order_results(
             service: &BrokerService,
-            account: Uuid,
+            account: AccountId,
         ) -> BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>> {
             service
                 .stream_order_results(request_for_account(account, request()))

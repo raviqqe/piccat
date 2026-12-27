@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use deadpool_postgres::Pool;
 use jiff::Timestamp;
 use piccat_core::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
+    AccountId, ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    Timer,
 };
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
@@ -150,7 +151,7 @@ impl TradeStore for PostgresTradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<Order>, StoreError> {
         debug!(%from, %to, %account, "fetching orders");
 
@@ -169,7 +170,7 @@ impl TradeStore for PostgresTradeStore {
                          order by orders.created_at",
                     )
                     .await?,
-                &[&from, &to, &account],
+                &[&from, &to, &i16::try_from(account.value())?],
             )
             .await?
             .iter()
@@ -181,7 +182,7 @@ impl TradeStore for PostgresTradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         debug!(%from, %to, %account, "fetching concluded order results");
 
@@ -215,7 +216,7 @@ impl TradeStore for PostgresTradeStore {
                          order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
                     )
                     .await?,
-                &[&from, &to, &account],
+                &[&from, &to, &i16::try_from(account.value())?],
             )
             .await?
             .iter()
@@ -229,7 +230,7 @@ impl TradeStore for PostgresTradeStore {
     async fn order_result(
         &self,
         order_id: Uuid,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
         debug!(%order_id, %account, "fetching order result by ID");
 
@@ -259,7 +260,7 @@ impl TradeStore for PostgresTradeStore {
                          where orders.id = $1 and orders.account = $2",
                     )
                     .await?,
-                &[&order_id, &account],
+                &[&order_id, &i16::try_from(account.value())?],
             )
             .await?;
 
@@ -273,7 +274,7 @@ impl TradeStore for PostgresTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
@@ -296,7 +297,7 @@ impl TradeStore for PostgresTradeStore {
                     &(order_value.side() == OrderSide::Buy),
                     &order_value.quantity(),
                     &order_value.time_in_force().to_string(),
-                    &account,
+                    &i16::try_from(account.value())?,
                     &created_at,
                 ],
             )
@@ -395,14 +396,56 @@ fn decode_order(row: &Row) -> Result<Order, StoreError> {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::trade_store_tests, *};
-    use crate::{PostgresContractStore, postgres_test::create_pool};
+    use crate::{
+        PostgresContractStore,
+        postgres_test::{create_pool, create_pool_with_accounts},
+    };
     use piccat_core::ClockTimer;
 
     trade_store_tests!({
-        let pool = create_pool().await;
+        let pool = create_pool_with_accounts().await;
         (
             PostgresContractStore::new(pool.clone()),
             PostgresTradeStore::new(pool, Arc::new(ClockTimer::new())),
         )
     });
+
+    #[tokio::test]
+    async fn reject_order_for_unknown_account() {
+        let pool = create_pool().await;
+
+        assert!(
+            PostgresTradeStore::new(pool.clone(), Arc::new(ClockTimer::new()))
+                .create_order(
+                    &OrderValue::new(
+                        PostgresContractStore::new(pool)
+                            .create(&ContractValue::new(
+                                "AAPL".into(),
+                                Currency::Usd,
+                                "SMART".into(),
+                            ))
+                            .await
+                            .unwrap(),
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::ONE,
+                        TimeInForce::Day,
+                    ),
+                    "momentum",
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_out_of_range_account() {
+        assert!(
+            PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
+                .order_result(Uuid::now_v7(), AccountId::new(32768))
+                .await
+                .is_err()
+        );
+    }
 }
