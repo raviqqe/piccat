@@ -26,15 +26,12 @@ use tokio::{
 };
 use tracing::warn;
 
-/// A map of subscriptions of one kind shared by clients.
-///
-/// Each contract has at most one stream from a broker, which lasts until its last client leaves.
+/// A map of subscriptions shared by clients.
 pub struct SharedSubscriptionMap<T> {
     kind: SubscriptionKind,
     limit: usize,
     permits: Arc<Semaphore>,
-    // Entries of the map must not be held across slow operations because each lock in the map
-    // covers multiple contracts.
+    // Entries block other contracts too. Hold these locks across slow operations instead.
     locks: Arc<ContractLockSet>,
     subscriptions: Arc<HashMap<ContractId, SharedSubscription<T>>>,
     store: Arc<dyn SubscriptionStore + Send + Sync>,
@@ -65,7 +62,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         }
     }
 
-    /// Restores stored subscriptions with a function that starts streams in slots.
+    /// Restores subscriptions.
     pub async fn restore<E: From<SharedSubscriptionError>>(
         &self,
         start: impl AsyncFn(SubscriptionSlot<T>) -> Result<(), E>,
@@ -106,7 +103,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         Ok(())
     }
 
-    /// Adds a client to a stream of a contract, or returns a slot for a new one if there is none.
+    /// Adds a client to a stream, or returns a slot for a new one.
     pub async fn join(
         &self,
         contract_id: ContractId,
@@ -124,7 +121,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         let map = self.clone();
         let lock = self.locks.lock(contract_id).await;
 
-        // Finish even if the caller is dropped so that the store always matches the memory.
+        // Keep the store and memory consistent on cancellation.
         let (joined, lock) = spawn(async move {
             Ok::<_, SharedSubscriptionError>((map.join_stream(contract_id, client).await?, lock))
         })
@@ -198,8 +195,8 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .await
             .unwrap_or_default();
 
-        // The stream has failed in the meantime. A client with an earlier error is still present, and
-        // its stored subscription must stay until it leaves.
+        // The stream has failed in the meantime. Clients with earlier errors stay subscribed in the
+        // store until they leave.
         if !present {
             self.store.delete(contract_id, self.kind, client).await?;
         }
@@ -207,7 +204,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         Ok(joined)
     }
 
-    /// Removes a client from a contract, and ends its stream if no other client uses it.
+    /// Removes a client from a contract, and stops its stream if unused.
     pub async fn leave(
         &self,
         contract_id: ContractId,
@@ -227,7 +224,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             return Err(SharedSubscriptionError::ContractNotSubscribed(contract_id));
         }
 
-        // Finish even if the caller is dropped so that the store always matches the memory.
+        // Keep the store and memory consistent on cancellation.
         spawn(async move {
             let _lock = lock;
 
@@ -242,8 +239,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
                 })
                 .await;
 
-            // Keep the contract locked until the consumer ends so that it never changes the state
-            // or data of a new stream.
+            // Keep the lock because the old consumer could change a new stream.
             if let Some(stream) = stream {
                 stream.stop().await;
             }
@@ -301,7 +297,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
 
     /// Returns a receiver of an error of a client.
     ///
-    /// It is closed when the client leaves or joins again after an error.
+    /// It is closed when the client leaves or joins again.
     pub async fn receiver(
         &self,
         contract_id: ContractId,
@@ -316,7 +312,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .ok_or(SharedSubscriptionError::ContractNotSubscribed(contract_id))
     }
 
-    /// Updates a state of a stream if any.
+    /// Updates a state of a stream.
     pub async fn update(&self, contract_id: ContractId, update: impl FnOnce(&mut T)) {
         self.subscriptions
             .update_async(&contract_id, |_, subscription| {
@@ -746,7 +742,7 @@ mod tests {
 
                 async move {
                     start_sender.send(()).unwrap();
-                    // Block the thread because tasks are cancelled only when they yield.
+                    // Block the thread to delay cancellation.
                     resume_receiver.recv().unwrap();
                     map.update(id, |state| *state = 42).await;
                     end_sender.send(()).unwrap();
@@ -772,7 +768,7 @@ mod tests {
                 }
             });
 
-            // Give the new stream time to start if nothing prevents it.
+            // Give the new stream a chance to start too early.
             sleep(BLOCK_TIMEOUT).await;
             resume_sender.send(()).unwrap();
             end_receiver.await.unwrap();

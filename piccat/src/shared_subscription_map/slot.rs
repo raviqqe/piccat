@@ -10,9 +10,7 @@ use piccat_core::ContractId;
 use tokio::{spawn, sync::OwnedSemaphorePermit, task::JoinError};
 use tokio_util::task::TaskTracker;
 
-/// A slot for a new stream of a contract under the subscription limit.
-///
-/// Dropping it without starting a stream changes nothing.
+/// A subscription slot.
 pub struct SubscriptionSlot<T> {
     map: SharedSubscriptionMap<T>,
     subscription: Subscription,
@@ -40,14 +38,13 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
         self.subscription.contract_id()
     }
 
-    /// Starts a stream whose consumer returns an error that ends it.
-    ///
-    /// It finishes even if its caller is dropped so that the store always matches the memory.
+    /// Starts a stream with a consumer that returns its final error.
     pub async fn start<E: Error + From<JoinError> + Send + 'static>(
         self,
         state: T,
         consumer: impl Future<Output = Result<ExternalBrokerClientError, E>> + Send + 'static,
     ) -> Result<(), SharedSubscriptionError> {
+        // Keep the store and memory consistent on cancellation.
         spawn(async move {
             let Self {
                 map,
@@ -59,7 +56,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
 
             map.store.create(&subscription).await?;
 
-            // Keep the entry until the end so that a failure of the stream waits for its client.
+            // Keep the entry so that an immediate failure reaches the client.
             let mut entry = map
                 .subscriptions
                 .entry_async(contract_id)

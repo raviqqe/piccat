@@ -8,12 +8,9 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 type LockMap = HashMap<ContractId, CountedLock>;
 
 /// A set of locks for contracts.
-///
-/// A lock can be held across slow operations on its contract without blocking other contracts.
 #[derive(Default)]
 pub struct ContractLockSet {
-    // Access the map only synchronously. A synchronous access on a drop can block a worker thread
-    // forever if it waits for an asynchronous one on the same thread.
+    // Mixing synchronous and asynchronous access can deadlock.
     locks: Arc<LockMap>,
 }
 

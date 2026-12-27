@@ -25,9 +25,6 @@ import "piccat/v1/response.proto";
 // Then, clients should submit it again later with the same ID. A new ID can place a second order.
 // After a crash of the service, the outcome can stay unknown until someone checks the order at the
 // external broker.
-//
-// Clients see, use, and remove only their own subscriptions. Clients subscribed to the same contract
-// share its data from the first of their subscriptions.
 service BrokerService {
   // Contracts
 

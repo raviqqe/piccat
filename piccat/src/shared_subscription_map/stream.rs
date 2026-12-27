@@ -14,7 +14,7 @@ pub struct SubscriptionStream<T> {
 }
 
 impl<T> SubscriptionStream<T> {
-    /// Creates a subscription stream with a consumer spawned on a tracker.
+    /// Creates a subscription stream.
     pub const fn new(
         state: T,
         subscribed_at: Timestamp,
@@ -46,7 +46,7 @@ impl<T> SubscriptionStream<T> {
         self.subscribed_at
     }
 
-    /// Stops a stream, and waits until its consumer ends.
+    /// Stops a stream and waits for its consumer.
     pub async fn stop(self) {
         self.handle.abort();
         self.tracker.close();

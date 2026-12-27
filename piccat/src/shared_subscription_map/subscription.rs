@@ -7,8 +7,7 @@ use tokio::sync::watch;
 
 /// A subscription shared by clients.
 ///
-/// It keeps a stream from a broker only while any client uses it. A failure of the stream stays
-/// visible to each of its clients until they subscribe again or unsubscribe.
+/// A failure of its stream stays visible to each client until they subscribe again or unsubscribe.
 pub struct SharedSubscription<T> {
     clients: BTreeMap<ClientId, watch::Sender<Option<ExternalBrokerClientError>>>,
     stream: Option<SubscriptionStream<T>>,
@@ -40,7 +39,7 @@ impl<T> SharedSubscription<T> {
 
     /// Returns a receiver of an error of a client.
     ///
-    /// It is closed when the client unsubscribes or subscribes again after an error.
+    /// It is closed when the client unsubscribes or subscribes again.
     pub fn client_receiver(
         &self,
         client: ClientId,
@@ -68,7 +67,7 @@ impl<T> SharedSubscription<T> {
         self.stream = Some(stream);
     }
 
-    /// Adds a client to a stream, and returns whether there is a stream.
+    /// Adds a client if there is a stream, and returns whether it does.
     pub fn add_client(&mut self, client: ClientId) -> bool {
         if self.stream.is_some() {
             self.clients.insert(client, watch::Sender::new(None));
@@ -77,7 +76,7 @@ impl<T> SharedSubscription<T> {
         self.stream.is_some()
     }
 
-    /// Removes a client, and returns a removed stream if no other client uses it.
+    /// Removes a client, and returns its stream if unused.
     pub fn remove_client(&mut self, client: ClientId) -> Option<SubscriptionStream<T>> {
         self.clients.remove(&client);
 

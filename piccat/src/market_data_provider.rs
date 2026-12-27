@@ -312,7 +312,7 @@ impl MarketDataProvider {
         }
 
         let bar_store = self.bar_store.clone();
-        // The receiver is closed if the client subscribes again before the following read.
+        // Resubscription before the next read closes this receiver.
         let receiver = self.subscriptions.receiver(contract_id, client).await?;
         let (bar_receiver, subscribed_at) = self
             .subscriptions
@@ -338,8 +338,8 @@ impl MarketDataProvider {
 
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
-                        // Bars might belong to a newer subscription if the current one has failed
-                        // or is removed. An error is set before the receiver is closed.
+                        // Bars might belong to a newer subscription. Check closure first because
+                        // errors precede it.
                         let closed = receiver.is_closed();
                         let error = receiver.borrow().clone();
 
@@ -357,7 +357,7 @@ impl MarketDataProvider {
                             )));
                         }
 
-                        // The next iteration handles an error and a closed channel.
+                        // The next iteration handles errors and closure.
                         select! {
                             _ = receiver.changed() => {}
                             _ = bar_receiver.changed() => {}
