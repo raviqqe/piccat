@@ -147,6 +147,10 @@ pub trait BrokerClient {
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError>;
 
     /// Streams order results.
+    ///
+    /// Results stored since the time come first. Then, the stream yields the
+    /// current result of an order every time one is stored for it. So the same
+    /// order can arrive more than once, and the last one received is current.
     async fn stream_order_results(
         &self,
         since: Timestamp,
