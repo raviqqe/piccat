@@ -110,7 +110,7 @@ Run `piccat-droid --help` for the options. Every option can also be set by an en
 - `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
 - `--contract-id`: contract ID of a security
 
-Piccat accepts only registered clients. Run `piccat-droid client-id` with only the key option to print a client ID, and see [the README of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.
+Piccat accepts only registered clients. Run `piccat-droid client-id` with only the key option to print a client ID, and see [the readme file of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.
 
 ## Limitations
 
