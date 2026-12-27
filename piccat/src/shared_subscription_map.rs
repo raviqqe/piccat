@@ -229,12 +229,21 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             let _lock = lock;
 
             map.store.delete(contract_id, map.kind, client).await?;
+
+            let mut stream = None;
+
             map.subscriptions
                 .remove_if_async(&contract_id, |subscription| {
-                    subscription.remove_client(client);
+                    stream = subscription.remove_client(client);
                     subscription.is_empty()
                 })
                 .await;
+
+            // Keep the contract locked until the consumer ends so that it never changes the state
+            // or data of a new stream.
+            if let Some(stream) = stream {
+                stream.stop().await;
+            }
 
             Ok(())
         })
@@ -344,10 +353,11 @@ mod tests {
     use alloc::collections::BTreeSet;
     use core::{cell::Cell, future::pending, time::Duration};
     use piccat_core::{ClockTimer, ContractValue, Currency};
+    use std::sync::mpsc::channel;
     use tokio::{
         sync::oneshot,
         task::{JoinHandle, yield_now},
-        time::timeout,
+        time::{sleep, timeout},
     };
 
     const KIND: SubscriptionKind = SubscriptionKind::MarketData;
@@ -380,10 +390,10 @@ mod tests {
         )
     }
 
-    fn create_map_with_limit(
+    fn create_map_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
         limit: Option<usize>,
-    ) -> SharedSubscriptionMap<()> {
+    ) -> SharedSubscriptionMap<T> {
         SharedSubscriptionMap::new(
             KIND,
             limit,
@@ -719,6 +729,61 @@ mod tests {
             .unwrap();
         }
 
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn keep_consumer_from_changing_new_stream() {
+            let (store, [id]) = create_store().await;
+            let map = create_map_with_limit::<usize>(Arc::new(store), None);
+            let (start_sender, start_receiver) = oneshot::channel();
+            let (resume_sender, resume_receiver) = channel();
+            let (end_sender, end_receiver) = oneshot::channel();
+            let slot = map.join(id, CLIENT).await.unwrap().unwrap();
+
+            slot.start(0, {
+                let map = map.clone();
+
+                async move {
+                    start_sender.send(()).unwrap();
+                    // Block the thread because tasks are cancelled only when they yield.
+                    resume_receiver.recv().unwrap();
+                    map.update(id, |state| *state = 42).await;
+                    end_sender.send(()).unwrap();
+
+                    pending::<Result<_, SharedSubscriptionError>>().await
+                }
+            })
+            .await
+            .unwrap();
+            start_receiver.await.unwrap();
+
+            let resubscription = spawn({
+                let map = map.clone();
+
+                async move {
+                    map.leave(id, CLIENT).await.unwrap();
+
+                    let slot = map.join(id, OTHER_CLIENT).await.unwrap().unwrap();
+
+                    slot.start(0, pending::<Result<_, SharedSubscriptionError>>())
+                        .await
+                        .unwrap();
+                }
+            });
+
+            // Give the new stream time to start if nothing prevents it.
+            sleep(BLOCK_TIMEOUT).await;
+            resume_sender.send(()).unwrap();
+            end_receiver.await.unwrap();
+            timeout(TEST_TIMEOUT, resubscription)
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(
+                map.read(id, OTHER_CLIENT, |stream| *stream.state()).await,
+                Ok(0),
+            );
+        }
+
         #[tokio::test]
         async fn take_start_time_after_locking_contract() {
             let (map, _, [id]) = create_map(None).await;
@@ -896,6 +961,33 @@ mod tests {
 
             wait_until(async || !map.is_subscribed(id, CLIENT).await).await;
             assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn unlock_contract_during_opening_of_stream() {
+            let (map, _, [id]) = create_map(None).await;
+            let subscription = spawn({
+                let map = map.clone();
+
+                async move {
+                    let _slot = map.join(id, CLIENT).await.unwrap().unwrap();
+
+                    pending::<()>().await;
+                }
+            });
+            let mut other_subscription = spawn_subscription(&map, id, OTHER_CLIENT);
+
+            assert_blocked(&mut other_subscription).await;
+            subscription.abort();
+
+            assert!(
+                timeout(TEST_TIMEOUT, other_subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some(),
+            );
         }
 
         #[tokio::test]

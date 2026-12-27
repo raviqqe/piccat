@@ -77,8 +77,8 @@ impl<T> SharedSubscription<T> {
         self.stream.is_some()
     }
 
-    /// Removes a client, and a stream if no other client uses it.
-    pub fn remove_client(&mut self, client: ClientId) {
+    /// Removes a client, and returns a removed stream if no other client uses it.
+    pub fn remove_client(&mut self, client: ClientId) -> Option<SubscriptionStream<T>> {
         self.clients.remove(&client);
 
         if self
@@ -86,7 +86,9 @@ impl<T> SharedSubscription<T> {
             .values()
             .all(|sender| sender.borrow().is_some())
         {
-            self.stream = None;
+            self.stream.take()
+        } else {
+            None
         }
     }
 
@@ -120,16 +122,19 @@ mod tests {
     use crate::test::{CLIENT, OTHER_CLIENT, sample_time};
     use alloc::sync::Arc;
     use core::future::pending;
-    use tokio::{spawn, sync::Semaphore, task::JoinHandle};
+    use tokio::{sync::Semaphore, task::JoinHandle};
+    use tokio_util::task::TaskTracker;
 
     fn create_stream(semaphore: &Arc<Semaphore>) -> (SubscriptionStream<()>, JoinHandle<()>) {
-        let handle = spawn(pending());
+        let tracker = TaskTracker::new();
+        let handle = tracker.spawn(pending());
 
         (
             SubscriptionStream::new(
                 (),
                 sample_time(),
                 handle.abort_handle(),
+                tracker,
                 semaphore.clone().try_acquire_owned().unwrap(),
             ),
             handle,

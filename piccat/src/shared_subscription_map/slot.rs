@@ -8,6 +8,7 @@ use crate::{
 use core::{error::Error, future::Future};
 use piccat_core::ContractId;
 use tokio::{spawn, sync::OwnedSemaphorePermit, task::JoinError};
+use tokio_util::task::TaskTracker;
 
 /// A slot for a new stream of a contract under the subscription limit.
 ///
@@ -51,7 +52,8 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
                 .await
                 .or_default();
             let subscriptions = map.subscriptions.clone();
-            let consumer = spawn(async move {
+            let tracker = TaskTracker::new();
+            let consumer = tracker.spawn(async move {
                 let error = consumer.await?;
 
                 subscriptions
@@ -65,6 +67,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
                 state,
                 subscription.subscribed_at(),
                 consumer.abort_handle(),
+                tracker,
                 permit,
             ));
             entry.get_mut().add_client(subscription.client());
