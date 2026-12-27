@@ -287,8 +287,10 @@ pub(crate) fn tools() -> [Tool; 31] {
                           An error with an order ID can mean a live order, so check the order \
                           result and the portfolio before submitting the order again. If the \
                           result is pending or not found, do not submit again. Wait and check \
-                          again. A pending result does not prove that the order was sent to the \
-                          broker. Any other error means that no order was submitted.",
+                          again. The only exception is the error `broker shutting down`, which \
+                          means that the order was not submitted. A pending result does not prove \
+                          that the order was sent to the broker. Any error without an order ID \
+                          means that no order was submitted.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
