@@ -135,6 +135,7 @@ impl TryFrom<&Bar> for AlgorithmBar {
 }
 
 fn unix_seconds(time: Timestamp) -> i64 {
+    // TODO How can `time.subsec_nanosecond()` be negative?
     time.as_second() - i64::from(time.subsec_nanosecond() < 0)
 }
 
