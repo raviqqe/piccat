@@ -1,7 +1,7 @@
 //! A signer error.
 
 use crate::PublicKeyError;
-use std::io;
+use core::fmt::Display;
 use thiserror::Error;
 
 /// A signer error.
@@ -26,8 +26,8 @@ pub enum SignerError {
     Sign,
 }
 
-impl From<io::Error> for SignerError {
-    fn from(error: io::Error) -> Self {
+impl SignerError {
+    pub(super) fn read(error: impl Display) -> Self {
         Self::Read(error.to_string())
     }
 }
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn display_read_error() {
         assert_eq!(
-            SignerError::from(io::Error::other("foo")).to_string(),
+            SignerError::read("foo").to_string(),
             "failed to read private key: foo",
         );
     }

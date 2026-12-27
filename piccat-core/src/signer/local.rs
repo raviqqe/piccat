@@ -26,7 +26,7 @@ pub struct LocalSigner {
 impl LocalSigner {
     /// Reads a signer from a file of a private key in the PKCS#8 PEM format.
     pub async fn read(path: &Path) -> Result<Self, SignerError> {
-        Self::from_pem(&read(path).await?)
+        Self::from_pem(&read(path).await.map_err(SignerError::read)?)
     }
 
     /// Creates a signer from a private key in the PKCS#8 PEM format.
