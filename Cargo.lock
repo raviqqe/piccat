@@ -396,6 +396,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-kms"
+version = "1.138.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f90ae5aa64cc07013a14d4d54047f635af9d02fac20006b5ff2637219b2435f6"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-secretsmanager"
 version = "1.133.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3480,8 +3503,11 @@ version = "0.2.8"
 dependencies = [
  "async-trait",
  "aws-config",
+ "aws-lc-rs",
+ "aws-sdk-kms",
  "aws-sdk-secretsmanager",
  "aws-smithy-http-client",
+ "base64 0.23.1",
  "branches",
  "deadpool-postgres",
  "futures",
@@ -3495,9 +3521,11 @@ dependencies = [
  "refinery",
  "rust_decimal",
  "rustls",
+ "rustls-pki-types",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-postgres",

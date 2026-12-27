@@ -4,7 +4,7 @@ mod error;
 
 pub use self::error::OrderResultProcessorError;
 use crate::{
-    contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
+    AccountId, contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
     external_order_store::ExternalOrderStore, order_result_notifier::OrderResultNotifier,
     telemetry::order_attributes, trade_store::TradeStore,
 };
@@ -12,7 +12,6 @@ use alloc::sync::Arc;
 use core::time::Duration;
 use futures::StreamExt;
 use opentelemetry::metrics::{Counter, Meter};
-use piccat_core::AccountId;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use uuid::Uuid;

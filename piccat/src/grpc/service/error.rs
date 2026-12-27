@@ -74,13 +74,11 @@ impl From<MarketDepthError> for Status {
 mod tests {
     use super::*;
     use crate::{
-        bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
+        AccountId, bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
         external_broker_client::ExternalBrokerClientError,
     };
     use core::time::Duration;
-    use piccat_core::{
-        AccountId, ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError,
-    };
+    use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
     use uuid::Uuid;
 
     #[test]

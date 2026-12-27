@@ -11,9 +11,10 @@ mod turso;
 pub use self::postgres::PostgresTradeStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoTradeStore;
+use crate::AccountId;
 use async_trait::async_trait;
 use jiff::Timestamp;
-use piccat_core::{AccountId, Order, OrderFulfillment, OrderValue, store::StoreError};
+use piccat_core::{Order, OrderFulfillment, OrderValue, store::StoreError};
 use uuid::Uuid;
 
 /// A trade store.

@@ -1,9 +1,8 @@
 //! gRPC broker client arguments.
 
 use super::BrokerClient;
-use crate::ClientError;
+use crate::{AccountId, ClientError};
 use duration_string::DurationString;
-use piccat_core::AccountId;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 
 const DEFAULT_PICCAT_ENDPOINT: &str = "http://localhost:50051";
