@@ -134,14 +134,15 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             return Ok(None);
         }
 
-        Ok(Some(SubscriptionSlot {
-            map: self.clone(),
-            permit: self
-                .permits
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| SharedSubscriptionError::LimitReached(self.limit))?,
-            subscription: Subscription::new(
+        let permit = self
+            .permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SharedSubscriptionError::LimitReached(self.limit))?;
+
+        Ok(Some(SubscriptionSlot::new(
+            self.clone(),
+            Subscription::new(
                 client,
                 contract_id,
                 self.kind,
@@ -150,8 +151,9 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
                     None => self.timer.now().await,
                 },
             ),
+            permit,
             lock,
-        }))
+        )))
     }
 
     async fn join_stream(
@@ -196,7 +198,8 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .await
             .unwrap_or_default();
 
-        // The stream has failed in the meantime.
+        // The stream has failed in the meantime. A client with an earlier error is still present, and
+        // its stored subscription must stay until it leaves.
         if !present {
             self.store.delete(contract_id, self.kind, client).await?;
         }
@@ -805,6 +808,17 @@ mod tests {
     mod failure_while_joining {
         use super::*;
 
+        // Returns whether a client gets a slot.
+        fn spawn_join(
+            map: &SharedSubscriptionMap<()>,
+            contract_id: ContractId,
+            client: ClientId,
+        ) -> JoinHandle<Result<bool, SharedSubscriptionError>> {
+            let map = map.clone();
+
+            spawn(async move { Ok(map.join(contract_id, client).await?.is_some()) })
+        }
+
         // Fails a stream of the first client while the other client is joining it.
         async fn fail_stream_while_joining<const N: usize>(
             limit: Option<usize>,
@@ -823,11 +837,7 @@ mod tests {
             store.resume();
 
             let sender = subscription.await.unwrap().unwrap().unwrap();
-            let join = spawn({
-                let map = map.clone();
-
-                async move { Ok(map.join(id, OTHER_CLIENT).await?.is_some()) }
-            });
+            let join = spawn_join(&map, id, OTHER_CLIENT);
 
             store.wait_pause().await;
             fail(&map, id, CLIENT, sender).await;
@@ -884,11 +894,7 @@ mod tests {
             fail(&map, id, CLIENT, subscribe(CLIENT).await.unwrap()).await;
 
             let sender = subscribe(OTHER_CLIENT).await.unwrap();
-            let join = spawn({
-                let map = map.clone();
-
-                async move { map.join(id, CLIENT).await.map(|slot| slot.is_some()) }
-            });
+            let join = spawn_join(&map, id, CLIENT);
 
             store.wait_pause().await;
             fail(&map, id, OTHER_CLIENT, sender).await;

@@ -14,13 +14,27 @@ use tokio_util::task::TaskTracker;
 ///
 /// Dropping it without starting a stream changes nothing.
 pub struct SubscriptionSlot<T> {
-    pub(super) map: SharedSubscriptionMap<T>,
-    pub(super) subscription: Subscription,
-    pub(super) permit: OwnedSemaphorePermit,
-    pub(super) lock: ContractLock,
+    map: SharedSubscriptionMap<T>,
+    subscription: Subscription,
+    permit: OwnedSemaphorePermit,
+    lock: ContractLock,
 }
 
 impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
+    pub(super) const fn new(
+        map: SharedSubscriptionMap<T>,
+        subscription: Subscription,
+        permit: OwnedSemaphorePermit,
+        lock: ContractLock,
+    ) -> Self {
+        Self {
+            map,
+            subscription,
+            permit,
+            lock,
+        }
+    }
+
     /// Returns a contract ID.
     pub const fn contract_id(&self) -> ContractId {
         self.subscription.contract_id()
