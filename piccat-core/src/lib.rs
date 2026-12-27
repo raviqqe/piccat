@@ -80,7 +80,7 @@ pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
 pub use self::secret_store::AwsSecretStore;
 #[cfg(feature = "aws")]
-pub use self::signer::KmsSigner;
+pub use self::signer::AwsKmsSigner;
 #[cfg(any(test, feature = "test"))]
 pub use self::signer::StubSigner;
 #[cfg(feature = "otel")]
