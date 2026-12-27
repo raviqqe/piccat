@@ -14,8 +14,6 @@ use piccat_core::PublicKey;
 const PREFIX: &str = "ni:///sha-256;";
 
 /// A client ID.
-///
-/// It is the SHA-256 digest of a public key in the DER encoding as an `ni` URI of RFC 6920.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClientId([u8; 32]);
 

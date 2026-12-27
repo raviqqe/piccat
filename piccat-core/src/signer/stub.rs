@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use core::future::pending;
 use tokio::sync::Mutex;
 
-/// A stub signer that waits forever after returning all results.
+/// A stub signer.
 pub struct StubSigner {
     public_key: PublicKey,
     results: Mutex<VecDeque<Result<Vec<u8>, SignerError>>>,

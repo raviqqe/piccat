@@ -6,7 +6,7 @@ use clap::{ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, er
 
 const CLIENT_ID_SUBCOMMAND: &str = "client-id";
 
-/// A command of a client process.
+/// A client command.
 pub enum ClientCommand<T> {
     /// Prints a client ID.
     ClientId(SignerArguments),

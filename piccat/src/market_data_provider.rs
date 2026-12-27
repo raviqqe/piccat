@@ -422,22 +422,12 @@ impl MarketDataProvider {
                 let bar_store = bar_store.clone();
 
                 async move {
-                    loop {
-                        // Mark notifications as seen before reading bars so that later ones wake
-                        // the stream up.
-                        if let Some(error) = receiver.borrow_and_update().clone() {
-                            return Err(error.into());
-                        }
-
+                    while receiver.borrow().is_none() && {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
-                        // Bars might belong to a newer subscription if the current one is removed.
-                        if receiver.is_closed() {
-                            return Err(receiver.borrow().clone().map_or(
-                                MarketDataError::ContractNotSubscribed(contract_id),
-                                Into::into,
-                            ));
-                        } else if let Some(bar) = bars.last() {
+                        if !receiver.is_closed()
+                            && let Some(bar) = bars.last()
+                        {
                             let since = bar.opened_at() + interval;
 
                             return Ok::<_, MarketDataError>(Some((
@@ -446,9 +436,13 @@ impl MarketDataProvider {
                             )));
                         }
 
-                        // The next iteration handles a closed channel.
-                        receiver.changed().await.ok();
-                    }
+                        receiver.changed().await.is_ok()
+                    } {}
+
+                    Err(receiver.borrow().clone().map_or(
+                        MarketDataError::ContractNotSubscribed(contract_id),
+                        Into::into,
+                    ))
                 }
             })
             .try_flatten()
@@ -2052,6 +2046,24 @@ mod tests {
                     sample_contract().id()
                 ))),
             );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_subscription_failure() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            fail_subscription(&provider, &sender).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::Client(
+                    ExternalBrokerClientError::new("stream broken")
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
         }
 
         #[tokio::test]

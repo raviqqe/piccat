@@ -15,7 +15,7 @@ use tracing::error;
 
 const REFRESH_INTERVAL: Duration = Duration::from_mins(1);
 
-/// An interceptor that attaches a token to every request.
+/// A token interceptor.
 #[derive(Clone, Debug)]
 pub struct TokenInterceptor {
     token: watch::Receiver<MetadataValue<Ascii>>,
