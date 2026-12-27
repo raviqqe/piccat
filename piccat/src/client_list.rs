@@ -19,7 +19,7 @@ pub struct ClientList {
 }
 
 impl ClientList {
-    /// Parses a client list in the TOML format and resolves accounts of clients.
+    /// Parses a client list.
     pub fn parse(
         source: &str,
         broker_client: &(dyn ExternalBrokerClient + Send + Sync),

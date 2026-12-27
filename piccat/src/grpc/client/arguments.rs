@@ -25,7 +25,7 @@ pub struct BrokerClientArguments {
     /// A CA certificate for Piccat.
     #[arg(long, env)]
     piccat_tls_ca: Option<String>,
-    /// A TLS domain of Piccat, which requires a CA certificate.
+    /// A TLS domain of Piccat.
     #[arg(long, env, requires = "piccat_tls_ca")]
     piccat_tls_domain: Option<String>,
     /// A timeout for connecting to Piccat.

@@ -4,8 +4,6 @@ use crate::{ClientId, grpc::client_token::ClientTokenError};
 use thiserror::Error;
 
 /// An authentication error.
-///
-/// It never carries contents of tokens except IDs of clients with valid signatures.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum AuthenticationError {
     /// A client token error.

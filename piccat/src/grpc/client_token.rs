@@ -38,8 +38,6 @@ pub async fn sign_token(
 }
 
 /// Verifies a token.
-///
-/// The returned client is not necessarily registered.
 pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientTokenError> {
     let token = proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token)?.as_slice())?;
     let payload = proto::ClientTokenPayload::decode(token.payload.as_slice())?;
