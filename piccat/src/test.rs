@@ -30,7 +30,6 @@ use std::sync::LazyLock;
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
 // ```
-// spell-checker: ignoreRegExp /sha-256;[\w-]+/
 pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
 pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
