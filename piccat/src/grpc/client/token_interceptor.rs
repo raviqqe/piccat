@@ -28,16 +28,15 @@ impl TokenInterceptor {
     /// Creates an interceptor and refreshes its token in the background until all its clones drop.
     pub async fn new(
         signer: Arc<dyn Signer + Send + Sync>,
-        audience: String,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Result<Self, SignerError> {
         let (sender, token) =
-            watch::channel(create_metadata(signer.as_ref(), &audience, timer.as_ref()).await?);
+            watch::channel(create_metadata(signer.as_ref(), timer.as_ref()).await?);
 
         spawn(async move {
             select! {
                 () = sender.closed() => {}
-                () = refresh_token(&sender, signer.as_ref(), &audience, timer.as_ref()) => {}
+                () = refresh_token(&sender, signer.as_ref(), timer.as_ref()) => {}
             }
         });
 
@@ -58,13 +57,12 @@ impl Interceptor for TokenInterceptor {
 async fn refresh_token(
     sender: &watch::Sender<MetadataValue<Ascii>>,
     signer: &(dyn Signer + Send + Sync),
-    audience: &str,
     timer: &(dyn Timer + Send + Sync),
 ) {
     loop {
         timer.sleep(REFRESH_INTERVAL).await;
 
-        match create_metadata(signer, audience, timer).await {
+        match create_metadata(signer, timer).await {
             Ok(token) => {
                 sender.send_replace(token);
             }
@@ -75,12 +73,11 @@ async fn refresh_token(
 
 async fn create_metadata(
     signer: &(dyn Signer + Send + Sync),
-    audience: &str,
     timer: &(dyn Timer + Send + Sync),
 ) -> Result<MetadataValue<Ascii>, SignerError> {
     let mut value = MetadataValue::try_from(format!(
         "{TOKEN_PREFIX}{}",
-        sign_token(signer, audience, timer.now().await).await?
+        sign_token(signer, timer.now().await).await?
     ))
     .expect("ASCII token");
 
@@ -95,7 +92,7 @@ mod tests {
     use crate::{
         LocalSigner, StubSigner,
         grpc::client_token::verify_token,
-        test::{AUDIENCE, ED25519_KEY, issue_time},
+        test::{ED25519_KEY, issue_time},
     };
     use jiff::Timestamp;
     use piccat_core::StubTimer;
@@ -132,13 +129,9 @@ mod tests {
     async fn expected_token(signature: &[u8], time: Timestamp) -> String {
         format!(
             "Bearer {}",
-            sign_token(
-                create_signer([Ok(signature.into())]).as_ref(),
-                AUDIENCE,
-                time
-            )
-            .await
-            .unwrap()
+            sign_token(create_signer([Ok(signature.into())]).as_ref(), time)
+                .await
+                .unwrap()
         )
     }
 
@@ -158,7 +151,6 @@ mod tests {
                 token(
                     &TokenInterceptor::new(
                         signer.clone(),
-                        AUDIENCE.into(),
                         Arc::new(StubTimer::new(vec![issue_time()])),
                     )
                     .await
@@ -166,7 +158,6 @@ mod tests {
                 )
                 .strip_prefix("Bearer ")
                 .unwrap(),
-                AUDIENCE,
                 issue_time(),
             ),
             Ok(signer.public_key().client_id()),
@@ -177,7 +168,6 @@ mod tests {
     async fn hide_token_from_debug_output() {
         let interceptor = TokenInterceptor::new(
             create_signer([Ok(b"foo".into())]),
-            AUDIENCE.into(),
             Arc::new(StubTimer::new(vec![])),
         )
         .await
@@ -191,7 +181,6 @@ mod tests {
         assert_eq!(
             TokenInterceptor::new(
                 create_signer([Err(SignerError::Sign)]),
-                AUDIENCE.into(),
                 Arc::new(StubTimer::new(vec![])),
             )
             .await
@@ -206,7 +195,6 @@ mod tests {
         let timer = Arc::new(StubTimer::new(times.into()));
         let mut interceptor = TokenInterceptor::new(
             create_signer([Ok(b"foo".into()), Ok(b"bar".into())]),
-            AUDIENCE.into(),
             timer.clone(),
         )
         .await
@@ -230,7 +218,6 @@ mod tests {
                 Err(SignerError::Sign),
                 Ok(b"bar".into()),
             ]),
-            AUDIENCE.into(),
             Arc::new(StubTimer::new(times.into())),
         )
         .await
@@ -249,7 +236,6 @@ mod tests {
         // The signer never finishes its second signature.
         let interceptor = TokenInterceptor::new(
             create_signer([Ok(b"foo".into())]),
-            AUDIENCE.into(),
             Arc::new(StubTimer::new(vec![issue_time()])),
         )
         .await
@@ -268,13 +254,9 @@ mod tests {
         let signer = create_signer([Ok(b"foo".into())]);
 
         drop(
-            TokenInterceptor::new(
-                signer.clone(),
-                AUDIENCE.into(),
-                Arc::new(StubTimer::new(vec![])),
-            )
-            .await
-            .unwrap(),
+            TokenInterceptor::new(signer.clone(), Arc::new(StubTimer::new(vec![])))
+                .await
+                .unwrap(),
         );
 
         timeout(TEST_TIMEOUT, async {

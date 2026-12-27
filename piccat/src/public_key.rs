@@ -89,7 +89,7 @@ mod tests {
         assert_eq!(
             PublicKey::from_der(
                 STANDARD
-                    .decode("MCowBQYDK2VwAyEAux9ca7BMo/MhHafWgPwVyfiCLTgbfgzXLFJ8HqrpwUU=")
+                    .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
                     .unwrap()
             )
             .unwrap()

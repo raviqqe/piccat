@@ -23,22 +23,13 @@ const MAX_TOKEN_LENGTH: usize = 8192;
 /// A client authenticator.
 pub struct Authenticator {
     client_list: Arc<ClientList>,
-    audience: String,
     timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl Authenticator {
     /// Creates an authenticator.
-    pub const fn new(
-        client_list: Arc<ClientList>,
-        audience: String,
-        timer: Arc<dyn Timer + Send + Sync>,
-    ) -> Self {
-        Self {
-            client_list,
-            audience,
-            timer,
-        }
+    pub const fn new(client_list: Arc<ClientList>, timer: Arc<dyn Timer + Send + Sync>) -> Self {
+        Self { client_list, timer }
     }
 
     async fn authenticate(&self, headers: &HeaderMap) -> Result<Arc<Client>, AuthenticationError> {
@@ -54,7 +45,7 @@ impl Authenticator {
             return Err(AuthenticationError::TokenTooLong);
         }
 
-        let id = verify_token(token, &self.audience, self.timer.now().await)?;
+        let id = verify_token(token, self.timer.now().await)?;
 
         self.client_list
             .client(&id)
@@ -64,8 +55,6 @@ impl Authenticator {
 }
 
 /// A gRPC service that authenticates every call before an inner service.
-///
-/// The inner service finds a client in extensions of requests.
 #[derive(Clone)]
 pub struct AuthenticationService<S> {
     inner: S,
@@ -147,8 +136,8 @@ mod tests {
         LocalSigner, PublicKeyError, Signer,
         grpc::client_token::{ClientTokenError, sign_token},
         test::{
-            AUDIENCE, ED25519_KEY, ED25519_TOKEN, LIVE_ACCOUNT, ML_DSA_65_KEY,
-            create_authenticator, create_default_service, issue_time, sample_client_list,
+            ED25519_KEY, ED25519_TOKEN, LIVE_ACCOUNT, ML_DSA_65_KEY, create_authenticator,
+            create_default_service, issue_time, sample_client_list,
         },
     };
     use core::time::Duration;
@@ -160,13 +149,9 @@ mod tests {
     use tonic::{Code, body::Body};
 
     async fn create_token(pem: &[u8]) -> String {
-        sign_token(
-            &LocalSigner::from_pem(pem).unwrap(),
-            AUDIENCE,
-            Timestamp::now(),
-        )
-        .await
-        .unwrap()
+        sign_token(&LocalSigner::from_pem(pem).unwrap(), Timestamp::now())
+            .await
+            .unwrap()
     }
 
     fn headers(authorization: &str) -> HeaderMap {
@@ -204,7 +189,6 @@ mod tests {
             assert_eq!(
                 Authenticator::new(
                     sample_client_list().into(),
-                    AUDIENCE.into(),
                     Arc::new(StubTimer::new(vec![time])),
                 )
                 .authenticate(&headers(&format!("Bearer {ED25519_TOKEN}")))
@@ -305,7 +289,7 @@ mod tests {
         // Lists all calls in the protocol so that the tests cover new ones too.
         fn paths() -> Vec<String> {
             let paths = FileDescriptorSet::decode(
-                include_bytes!(concat!(env!("OUT_DIR"), "/descriptor_set.bin")).as_slice(),
+                include_bytes!(concat!(env!("OUT_DIR"), "/descriptors.bin")).as_slice(),
             )
             .unwrap()
             .file

@@ -6,7 +6,7 @@ mod shutdown;
 
 use self::shutdown::run_until_shutdown;
 use alloc::{collections::BTreeSet, sync::Arc};
-use clap::{ArgGroup, Parser, builder::NonEmptyStringValueParser};
+use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
@@ -59,9 +59,6 @@ struct Arguments {
     /// A gRPC server port.
     #[arg(long, env, default_value_t = DEFAULT_PORT)]
     port: u16,
-    /// An audience that client tokens must have.
-    #[arg(long, env, value_parser = NonEmptyStringValueParser::new())]
-    audience: String,
     /// The live IB Gateway address.
     #[arg(long, env, default_value = DEFAULT_IB_LIVE_GATEWAY_ADDRESS)]
     live_ib_gateway_address: String,
@@ -328,7 +325,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             market_depth_provider,
             shutdown.clone().cancelled_owned(),
         )
-        .into_server(Authenticator::new(client_list, arguments.audience, timer)),
+        .into_server(Authenticator::new(client_list, timer)),
     );
 
     run_until_shutdown(
@@ -473,16 +470,13 @@ async fn server_tls_config(
 mod tests {
     use super::*;
     use clap::{CommandFactory, FromArgMatches, error::ErrorKind};
+    use core::iter::once;
 
     // Ignore environment variables so that ambient ones do not affect the tests.
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
         Arguments::command()
             .mut_args(|argument| argument.env(None))
-            .try_get_matches_from(
-                ["piccat".to_owned(), "--audience=piccat".to_owned()]
-                    .into_iter()
-                    .chain(options),
-            )
+            .try_get_matches_from(once("piccat".to_owned()).chain(options))
             .and_then(|matches| Arguments::from_arg_matches(&matches))
             .map_err(|error| error.kind())
     }
@@ -497,17 +491,6 @@ mod tests {
         assert_eq!(
             parse_arguments([]).err(),
             Some(ErrorKind::MissingRequiredArgument)
-        );
-    }
-
-    #[test]
-    fn reject_empty_audience() {
-        assert_eq!(
-            Arguments::command()
-                .try_get_matches_from(["piccat", "--audience="])
-                .map_err(|error| error.kind())
-                .err(),
-            Some(ErrorKind::InvalidValue)
         );
     }
 

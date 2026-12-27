@@ -41,7 +41,6 @@ services:
       valkey:
         condition: service_healthy
     environment:
-      AUDIENCE: piccat-development
       CLIENT_LIST: ${CLIENT_LIST}
       LIVE_IB_GATEWAY_ADDRESS: ib-gateway:4004
       POSTGRES_URL: postgres://postgres@postgres/piccat
@@ -75,7 +74,6 @@ services:
         condition: service_healthy
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      PICCAT_AUDIENCE: piccat-development
       PICCAT_ENDPOINT: http://piccat:50051
       PICCAT_KEY_PATH: /run/secrets/piccat-agent-key
       POSTGRES_URL: postgres://postgres@postgres/piccat_agent

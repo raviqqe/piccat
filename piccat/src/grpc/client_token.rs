@@ -23,14 +23,12 @@ const MAX_CLOCK_DIFFERENCE: SignedDuration = SignedDuration::from_secs(30);
 /// Signs a token.
 pub async fn sign_token(
     signer: &(dyn Signer + Send + Sync),
-    audience: &str,
     now: Timestamp,
 ) -> Result<String, SignerError> {
     sign_payload(
         signer,
         &proto::ClientTokenPayload {
             public_key: signer.public_key().der().into(),
-            audience: audience.into(),
             issued_at: Some(encode_timestamp(now)),
             expires_at: Some(encode_timestamp(now + LIFETIME)),
         },
@@ -41,20 +39,12 @@ pub async fn sign_token(
 /// Verifies a token.
 ///
 /// The returned client is not necessarily registered.
-pub fn verify_token(
-    token: &str,
-    audience: &str,
-    now: Timestamp,
-) -> Result<ClientId, ClientTokenError> {
+pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientTokenError> {
     let token = proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token)?.as_slice())?;
     let payload = proto::ClientTokenPayload::decode(token.payload.as_slice())?;
     let public_key = PublicKey::from_der(payload.public_key)?;
 
     public_key.verify(&signed_message(&token.payload), &token.signature)?;
-
-    if payload.audience != audience {
-        return Err(ClientTokenError::WrongAudience);
-    }
 
     let issued_at = decode_timestamp(payload.issued_at.ok_or(ClientTokenError::Malformed)?)?;
     let expires_at = decode_timestamp(payload.expires_at.ok_or(ClientTokenError::Malformed)?)?;
@@ -94,8 +84,8 @@ mod tests {
     use crate::{
         LocalSigner, PublicKeyError, StubSigner,
         test::{
-            AUDIENCE, ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID,
-            ML_DSA_65_KEY, ML_DSA_65_TOKEN, issue_time,
+            ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY,
+            ML_DSA_65_TOKEN, issue_time,
         },
     };
 
@@ -106,7 +96,6 @@ mod tests {
     fn sample_payload() -> proto::ClientTokenPayload {
         proto::ClientTokenPayload {
             public_key: signer().public_key().der().into(),
-            audience: AUDIENCE.into(),
             issued_at: Some(encode_timestamp(issue_time())),
             expires_at: Some(encode_timestamp(issue_time() + LIFETIME)),
         }
@@ -121,7 +110,7 @@ mod tests {
     }
 
     fn verify(token: &str) -> Result<ClientId, ClientTokenError> {
-        verify_token(token, AUDIENCE, issue_time())
+        verify_token(token, issue_time())
     }
 
     async fn verify_payload(
@@ -136,13 +125,12 @@ mod tests {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
             assert_eq!(
-                verify(&sign_token(&signer, AUDIENCE, issue_time()).await.unwrap()),
+                verify(&sign_token(&signer, issue_time()).await.unwrap()),
                 Ok(signer.public_key().client_id()),
             );
         }
     }
 
-    // The tokens are encoded by `protoc` and signed by OpenSSL.
     #[test]
     fn verify_token_of_openssl() {
         for (token, id) in [
@@ -169,22 +157,11 @@ mod tests {
                         .unwrap(),
                         [Ok(signature)],
                     ),
-                    AUDIENCE,
                     issue_time(),
                 )
                 .await
                 .unwrap(),
                 token,
-            );
-        }
-    }
-
-    #[test]
-    fn reject_other_audience() {
-        for audience in ["", "Piccat", "piccat ", "foo"] {
-            assert_eq!(
-                verify_token(ED25519_TOKEN, audience, issue_time()),
-                Err(ClientTokenError::WrongAudience),
             );
         }
     }
@@ -199,7 +176,7 @@ mod tests {
                 issue_time() + LIFETIME,
                 issue_time() + LIFETIME + seconds(29),
             ] {
-                assert!(verify_token(ED25519_TOKEN, AUDIENCE, time).is_ok());
+                assert!(verify_token(ED25519_TOKEN, time).is_ok());
             }
         }
 
@@ -210,7 +187,7 @@ mod tests {
                 Timestamp::MIN,
             ] {
                 assert_eq!(
-                    verify_token(ED25519_TOKEN, AUDIENCE, time),
+                    verify_token(ED25519_TOKEN, time),
                     Err(ClientTokenError::NotYetValid),
                 );
             }
@@ -220,7 +197,7 @@ mod tests {
         fn reject_expired_token() {
             for time in [issue_time() + LIFETIME + seconds(30), Timestamp::MAX] {
                 assert_eq!(
-                    verify_token(ED25519_TOKEN, AUDIENCE, time),
+                    verify_token(ED25519_TOKEN, time),
                     Err(ClientTokenError::Expired),
                 );
             }
@@ -313,7 +290,7 @@ mod tests {
 
                 for payload in [
                     proto::ClientTokenPayload {
-                        audience: "foo".into(),
+                        issued_at: Some(encode_timestamp(issue_time() + seconds(1))),
                         ..payload.clone()
                     },
                     proto::ClientTokenPayload {

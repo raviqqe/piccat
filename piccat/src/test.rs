@@ -46,13 +46,17 @@ pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
 });
 
 // OpenSSL signs these tokens and calculates these client IDs with keys other than the ones above.
-// The client IDs are digests of the public keys in the tokens:
+// The client IDs are digests of the public keys in the tokens, but in the URL-safe alphabet without
+// padding:
+//
+// ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
+// ```
 pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
 pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
-pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA";
-pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;ZkPord_oaw3YB5cmIDbx_KmnPOwXX3P5G9qLbut0AHk";
-pub const AUDIENCE: &str = "piccat";
+// spell-checker: ignoreRegExp /sha-256;[\w-]+/
+pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
+pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
@@ -102,12 +106,10 @@ pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
                 .to_string(),
         )
         .into(),
-        AUDIENCE.into(),
         Arc::new(ClockTimer::new()),
     )
 }
 
-// The tokens of OpenSSL are issued at this time.
 pub fn issue_time() -> Timestamp {
     "2026-01-01T00:00:00Z".parse().unwrap()
 }

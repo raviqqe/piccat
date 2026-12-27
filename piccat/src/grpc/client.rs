@@ -41,18 +41,16 @@ pub struct BrokerClient {
 impl BrokerClient {
     /// Creates a gRPC broker client.
     ///
-    /// It signs the first token and refreshes the token in the background while the client is
-    /// alive.
+    /// It refreshes tokens in the background while the client is alive.
     pub async fn new(
         channel: Channel,
         signer: Arc<dyn Signer + Send + Sync>,
-        audience: String,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Result<Self, SignerError> {
         Ok(Self {
             client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,
-                TokenInterceptor::new(signer, audience, timer).await?,
+                TokenInterceptor::new(signer, timer).await?,
             ),
         })
     }
@@ -532,7 +530,7 @@ mod tests {
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{Authenticator, BrokerService},
         test::{
-            AUDIENCE, ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
+            ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
             create_authenticator, create_authenticator_with_key, create_broker,
             create_default_service, next_minute, sample_contract, sample_order_value, sample_time,
             sample_trading_day, trade,
@@ -607,7 +605,6 @@ mod tests {
                     .await
                     .unwrap(),
                 Arc::new(LocalSigner::from_pem(key).unwrap()),
-                AUDIENCE.into(),
                 Arc::new(ClockTimer::new()),
             )
             .await
