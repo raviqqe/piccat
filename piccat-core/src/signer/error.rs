@@ -7,14 +7,14 @@ use thiserror::Error;
 /// A signer error.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum SignerError {
-    /// An AWS KMS error.
-    #[error("AWS KMS: {0}")]
-    AwsKms(String),
     /// An invalid private key.
     ///
     /// It never carries any details because parse errors might contain parts of private keys.
     #[error("invalid private key")]
     InvalidPrivateKey,
+    /// A key management service error.
+    #[error("key management service: {0}")]
+    Kms(String),
     /// A public key error.
     #[error(transparent)]
     PublicKey(#[from] PublicKeyError),
@@ -37,18 +37,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_aws_kms_error() {
-        assert_eq!(
-            SignerError::AwsKms("foo".into()).to_string(),
-            "AWS KMS: foo",
-        );
-    }
-
-    #[test]
     fn display_invalid_private_key() {
         assert_eq!(
             SignerError::InvalidPrivateKey.to_string(),
             "invalid private key",
+        );
+    }
+
+    #[test]
+    fn display_kms_error() {
+        assert_eq!(
+            SignerError::Kms("foo".into()).to_string(),
+            "key management service: foo",
         );
     }
 
