@@ -32,7 +32,7 @@ impl Algorithm for DynamicAlgorithm {
         let bars = input
             .bars()
             .iter()
-            .map(SchemeBar::try_from)
+            .map(AlgorithmBar::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         let position_quantity = f64::try_from(input.position().quantity())?;
         let position_average_cost = f64::try_from(input.position().average_cost())?;
@@ -108,7 +108,7 @@ struct State {
 }
 
 // TODO Split this into its own module.
-struct SchemeBar {
+struct AlgorithmBar {
     opened_at: i64,
     open: f64,
     high: f64,
@@ -118,7 +118,7 @@ struct SchemeBar {
     trade_count: u32,
 }
 
-impl TryFrom<&Bar> for SchemeBar {
+impl TryFrom<&Bar> for AlgorithmBar {
     type Error = AlgorithmError;
 
     fn try_from(bar: &Bar) -> Result<Self, Self::Error> {
@@ -139,9 +139,9 @@ fn unix_seconds(time: Timestamp) -> i64 {
 }
 
 fn bar_field<'a, T: Default + 'a>(
-    bars: &'a [SchemeBar],
+    bars: &'a [AlgorithmBar],
     state: &'a RefCell<State>,
-    field: fn(&SchemeBar) -> T,
+    field: fn(&AlgorithmBar) -> T,
 ) -> impl FnMut(i64) -> T + 'a {
     move |index| {
         usize::try_from(index)
