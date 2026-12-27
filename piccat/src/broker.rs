@@ -1,8 +1,10 @@
 //! A broker.
 
 mod error;
+mod submission_tracker;
 
 pub use self::error::BrokerError;
+use self::submission_tracker::SubmissionTracker;
 use crate::{
     Client,
     contract_store::ContractStore,
@@ -13,6 +15,7 @@ use crate::{
     trade_store::{OrderSubmission, TradeStore},
 };
 use alloc::sync::Arc;
+use core::time::Duration;
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
@@ -20,12 +23,12 @@ use piccat_core::{
     AccountId, Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
-use tokio::try_join;
-use tokio_util::task::TaskTracker;
+use tokio::{time::timeout, try_join};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
 const MAX_CONCURRENT_QUERIES: usize = 8;
+const SUBMISSION_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
 struct Metrics {
@@ -58,7 +61,7 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    submissions: TaskTracker,
+    submissions: SubmissionTracker,
     metrics: Metrics,
 }
 
@@ -78,7 +81,7 @@ impl Broker {
             external_order_store,
             trade_store,
             news_store,
-            submissions: TaskTracker::new(),
+            submissions: SubmissionTracker::new(),
             metrics: Metrics::new(meter),
         }
     }
@@ -272,26 +275,46 @@ impl Broker {
         let contract = self.contract_store.get(order.contract_id()).await?;
         let broker = self.clone();
         let rationale = rationale.to_owned();
+        let client_id = client.id();
         let client = client.clone();
 
         self.submissions
-            .spawn(async move {
+            .spawn(id, async move {
                 broker
                     .process_submission(id, &order, &rationale, &client, &contract)
                     .await
-                    .inspect_err(|error| warn!(order_id = %id, %error, "order submission failed"))
+                    .inspect_err(|error| {
+                        warn!(
+                            order_id = %id,
+                            %client_id,
+                            contract_id = %order.contract_id(),
+                            quantity = %order.quantity(),
+                            side = %order.side(),
+                            type = %order.r#type(),
+                            %error,
+                            "order submission failed",
+                        );
+                    })
             })
+            .ok_or(BrokerError::ShuttingDown)?
             .await
-            .inspect_err(|error| error!(order_id = %id, %error, "order submission aborted"))?
+            .map_err(|error| {
+                error!(order_id = %id, %client_id, %error, "order submission aborted");
+
+                BrokerError::Join("order submission aborted".into())
+            })?
     }
 
-    /// Waits for ongoing order submissions.
-    pub fn wait_for_submissions(&self) -> impl Future<Output = ()> + Send + use<> {
-        let submissions = self.submissions.clone();
-
-        async move {
-            submissions.close();
-            submissions.wait().await;
+    /// Stops accepting orders and waits for ongoing order submissions.
+    pub async fn wait_for_submissions(&self) {
+        if timeout(SUBMISSION_TIMEOUT, self.submissions.close())
+            .await
+            .is_err()
+        {
+            error!(
+                order_ids = ?self.submissions.unfinished_order_ids(),
+                "order submissions unfinished",
+            );
         }
     }
 
@@ -329,16 +352,6 @@ impl Broker {
                     .order_quantity_failed
                     .add(quantity, &attributes);
 
-                warn!(
-                    order_id = %order.id(),
-                    contract_id = %order.contract_id(),
-                    quantity = %order.quantity(),
-                    side = %order.side(),
-                    type = %order.r#type(),
-                    %error,
-                    "order failed",
-                );
-
                 return Err(error.into());
             }
         };
@@ -350,6 +363,7 @@ impl Broker {
         info!(
             contract_id = %order.contract_id(),
             order_id = %order.id(),
+            client_id = %client.id(),
             quantity = %order.quantity(),
             side = %order.side(),
             type = %order.r#type(),
@@ -406,7 +420,7 @@ impl Broker {
             return Err(BrokerError::OrderOutcomeUnknown(id));
         }
 
-        info!(order_id = %id, "order already submitted");
+        info!(order_id = %id, client_id = %client.id(), "order already submitted");
 
         Ok(submission.into_order())
     }
@@ -502,7 +516,6 @@ mod tests {
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
-    use core::time::Duration;
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
@@ -582,7 +595,7 @@ mod tests {
         use core::pin::pin;
         use futures::{future::join_all, poll};
         use opentelemetry::metrics::MeterProvider;
-        use tokio::{sync::Semaphore, task::yield_now};
+        use tokio::{sync::Semaphore, task::yield_now, time::Instant};
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -624,6 +637,19 @@ mod tests {
             );
 
             (broker, trade_store, external_order_store)
+        }
+
+        // Drops a request once a condition holds.
+        async fn drop_request(
+            request: impl Future<Output = Result<Order, BrokerError>>,
+            condition: impl AsyncFn() -> bool,
+        ) {
+            let mut request = pin!(request);
+
+            while !condition().await {
+                assert!(poll!(&mut request).is_pending());
+                yield_now().await;
+            }
         }
 
         #[tokio::test]
@@ -866,24 +892,11 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .submit_order(id, sample_order_value(), "resubmitting", &registered_client,)
+                    .submit_order(id, sample_order_value(), "resubmitting", &registered_client)
                     .await,
                 Err(BrokerError::OrderOutcomeUnknown(id)),
             );
             assert!(client.submitted_orders().await.is_empty());
-        }
-
-        // Drops a request once a condition holds.
-        async fn drop_request(
-            request: impl Future<Output = Result<Order, BrokerError>>,
-            condition: impl AsyncFn() -> bool,
-        ) {
-            let mut request = pin!(request);
-
-            while !condition().await {
-                assert!(poll!(&mut request).is_pending());
-                yield_now().await;
-            }
         }
 
         #[tokio::test]
@@ -909,9 +922,11 @@ mod tests {
             assert_eq!(submit().await, Err(BrokerError::OrderOutcomeUnknown(id)));
 
             gate.add_permits(2);
-            broker.wait_for_submissions().await;
 
-            assert!(external_order_store.get(id).await.unwrap().is_some());
+            while external_order_store.get(id).await.unwrap().is_none() {
+                yield_now().await;
+            }
+
             assert_eq!(submit().await.unwrap().id(), id);
             assert_eq!(client.submitted_orders().await.len(), 1);
         }
@@ -938,9 +953,11 @@ mod tests {
             assert_eq!(submit().await, Err(BrokerError::OrderOutcomeUnknown(id)));
 
             gate.add_permits(1);
-            broker.wait_for_submissions().await;
 
-            assert!(external_order_store.get(id).await.unwrap().is_some());
+            while external_order_store.get(id).await.unwrap().is_none() {
+                yield_now().await;
+            }
+
             assert_eq!(submit().await.unwrap().id(), id);
             assert_eq!(client.submitted_orders().await.len(), 1);
         }
@@ -967,9 +984,6 @@ mod tests {
             .await;
 
             let mut completion = pin!(broker.wait_for_submissions());
-
-            // A server drops its services on a shutdown.
-            drop(broker);
 
             assert!(poll!(&mut completion).is_pending());
 
@@ -1001,8 +1015,56 @@ mod tests {
                         &client_for_account(LIVE_ACCOUNT),
                     )
                     .await,
-                Err(BrokerError::Join(_)),
+                Err(BrokerError::Join(message)) if message == "order submission aborted",
             ));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn time_out_waiting_for_submission() {
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(Semaphore::new(1).into()),
+            );
+            let (broker, ..) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+
+            drop_request(
+                broker.submit_order(
+                    id,
+                    sample_order_value(),
+                    "shutting down",
+                    &client_for_account(LIVE_ACCOUNT),
+                ),
+                async || !client.submitted_orders().await.is_empty(),
+            )
+            .await;
+
+            let start = Instant::now();
+
+            broker.wait_for_submissions().await;
+
+            assert_eq!(start.elapsed().as_secs(), SUBMISSION_TIMEOUT.as_secs());
+            assert_eq!(broker.submissions.unfinished_order_ids(), [id].into());
+        }
+
+        #[tokio::test]
+        async fn reject_order_on_shutdown() {
+            let (broker, client, _) = create_broker().await;
+
+            broker.wait_for_submissions().await;
+
+            assert_eq!(
+                broker
+                    .submit_order(
+                        Uuid::now_v7(),
+                        sample_order_value(),
+                        "shutting down",
+                        &client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await,
+                Err(BrokerError::ShuttingDown),
+            );
+            assert!(client.submitted_orders().await.is_empty());
         }
 
         #[tokio::test]

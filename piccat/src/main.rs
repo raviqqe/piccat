@@ -34,16 +34,17 @@ use piccat_core::{
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use std::path::PathBuf;
-use tokio::{select, signal};
+use tokio::{select, signal, time::sleep};
 #[cfg(feature = "postgres")]
 use tokio_postgres::Config;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 const SCOPE_NAME: &str = "piccat";
 const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
+const SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SUBSCRIPTION_MONITOR_INTERVAL: Duration = Duration::from_secs(60);
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
@@ -304,7 +305,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
-    let submissions = broker.wait_for_submissions();
+    let submission_broker = broker.clone();
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
     let shutdown = shutdown_signal().shared();
 
@@ -327,23 +328,28 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .into_server(Authenticator::new(client_list, arguments.audience, timer)),
     );
 
-    select! {
-        result = async {
-            let result = router.serve_with_shutdown(address, shutdown).await;
+    let result = async {
+        select! {
+            result = router.serve_with_shutdown(address, shutdown.clone()) => result?,
+            () = async {
+                shutdown.await;
+                sleep(SERVER_SHUTDOWN_TIMEOUT).await;
+            } => warn!("server shutdown timed out"),
+            result = transient_job_processor.run() => result?,
+            result = permanent_job_processor.run() => result?,
+            result = order_result_processor.run() => result?,
+            result = news_subscriber.run() => result?,
+            result = subscription_monitor.run() => result?,
+            result = health_check::serve(arguments.health_check_port) => result?,
+        }
 
-            submissions.await;
-
-            result
-        } => result?,
-        result = transient_job_processor.run() => result?,
-        result = permanent_job_processor.run() => result?,
-        result = order_result_processor.run() => result?,
-        result = news_subscriber.run() => result?,
-        result = subscription_monitor.run() => result?,
-        result = health_check::serve(arguments.health_check_port) => result?,
+        Ok::<_, Box<dyn Error>>(())
     }
+    .await;
 
-    Ok(())
+    submission_broker.wait_for_submissions().await;
+
+    result
 }
 
 #[cfg(feature = "postgres")]
