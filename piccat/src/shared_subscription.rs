@@ -61,7 +61,7 @@ impl<T> SharedSubscription<T> {
     }
 
     /// Returns whether no client is present.
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.clients.is_empty()
     }
 
