@@ -1582,7 +1582,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_results_of_other_accounts() {
+        async fn skip_results_of_other_account() {
             let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let other = create_order(&trade_store, PAPER_ACCOUNT).await;
