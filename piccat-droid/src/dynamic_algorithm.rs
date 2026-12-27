@@ -139,6 +139,7 @@ fn unix_seconds(time: Timestamp) -> i64 {
     time.as_second() - i64::from(time.subsec_nanosecond() < 0)
 }
 
+// TODO Return a `Result` from the function?
 fn bar_field<'a, T: Default + 'a>(
     bars: &'a [AlgorithmBar],
     state: &'a RefCell<State>,
