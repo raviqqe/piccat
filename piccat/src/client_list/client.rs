@@ -1,9 +1,9 @@
-//! A registered client.
+//! A client.
 
 use crate::ClientId;
 use piccat_core::AccountId;
 
-/// A registered client.
+/// A client.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Client {
     id: ClientId,

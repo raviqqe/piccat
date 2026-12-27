@@ -2,7 +2,7 @@
 
 mod error;
 
-pub use self::error::AuthenticationError;
+use self::error::AuthenticationError;
 use super::client_token::{TOKEN_PREFIX, verify_token};
 use crate::{Client, ClientList};
 use alloc::sync::Arc;
@@ -54,7 +54,7 @@ impl Authenticator {
     }
 }
 
-/// A gRPC service that authenticates every call before an inner service.
+/// An authentication service.
 #[derive(Clone)]
 pub struct AuthenticationService<S> {
     inner: S,
