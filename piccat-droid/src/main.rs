@@ -147,8 +147,7 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
-    const REQUIRED_ARGUMENTS: [&str; 4] = [
-        "--piccat-audience=piccat",
+    const REQUIRED_ARGUMENTS: [&str; 3] = [
         "--piccat-key-path=key.pem",
         "--algorithm=moving_average_crossover",
         "--contract-id=42",

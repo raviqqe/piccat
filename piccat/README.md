@@ -39,9 +39,9 @@ account = { broker = "interactive_brokers", id = "U1234567" }
 
 Labels of clients, such as `my_agent`, appear only in logs. Several clients can use the same account.
 
-Finally, restart Piccat, and start the client with `--piccat-audience` equal to `--audience` of Piccat.
+Finally, restart Piccat, and start the client with its key.
 
-Give each deployment of Piccat its own audience, such as `piccat-production` and `piccat-staging`. Otherwise, one deployment accepts tokens for another if the same client is registered in both.
+Use a different key for each deployment of Piccat. Otherwise, one deployment accepts tokens for another if the same client is registered in both.
 
 ### Development with Docker Compose
 

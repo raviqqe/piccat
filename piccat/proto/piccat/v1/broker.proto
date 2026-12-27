@@ -13,8 +13,8 @@ import "piccat/v1/response.proto";
 // The payload of a token is a serialized `ClientTokenPayload` message. Its signature covers
 // `piccat client token v1`, a null byte, and the payload in this order. The public key is subject
 // public key info in the DER encoding and decides the signature algorithm of either Ed25519 or
-// ML-DSA-65. A token must have the audience of the service and expire within five minutes after its
-// issue. Calls without valid tokens of registered clients fail as unauthenticated.
+// ML-DSA-65. A token must expire within five minutes after its issue. Calls without valid tokens of
+// registered clients fail as unauthenticated.
 service BrokerService {
   // Contracts
 
