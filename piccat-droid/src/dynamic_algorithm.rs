@@ -14,19 +14,19 @@ const HEAP_SIZE: usize = 1 << 18;
 ///
 /// A Scheme program reads its inputs and records its outputs through procedures of the
 /// `(stak rust)` library. See the README for the procedures.
-pub struct SchemeAlgorithm {
+pub struct DynamicAlgorithm {
     name: String,
     module: &'static UniversalModule,
 }
 
-impl SchemeAlgorithm {
+impl DynamicAlgorithm {
     /// Creates an algorithm.
     pub const fn new(name: String, module: &'static UniversalModule) -> Self {
         Self { name, module }
     }
 }
 
-impl Algorithm for SchemeAlgorithm {
+impl Algorithm for DynamicAlgorithm {
     fn name(&self) -> &str {
         &self.name
     }
@@ -168,15 +168,15 @@ mod tests {
     use stak::include_module;
 
     static BAR_INDEX_MODULE: UniversalModule =
-        include_module!("scheme_algorithm/test/bar_index.scm");
-    static EMPTY_MODULE: UniversalModule = include_module!("scheme_algorithm/test/empty.scm");
-    static ERROR_MODULE: UniversalModule = include_module!("scheme_algorithm/test/error.scm");
-    static INPUT_MODULE: UniversalModule = include_module!("scheme_algorithm/test/input.scm");
-    static LOG_MODULE: UniversalModule = include_module!("scheme_algorithm/test/log.scm");
+        include_module!("dynamic_algorithm/test/bar_index.scm");
+    static EMPTY_MODULE: UniversalModule = include_module!("dynamic_algorithm/test/empty.scm");
+    static ERROR_MODULE: UniversalModule = include_module!("dynamic_algorithm/test/error.scm");
+    static INPUT_MODULE: UniversalModule = include_module!("dynamic_algorithm/test/input.scm");
+    static LOG_MODULE: UniversalModule = include_module!("dynamic_algorithm/test/log.scm");
     static TARGET_POSITION_MODULE: UniversalModule =
-        include_module!("scheme_algorithm/test/target_position.scm");
+        include_module!("dynamic_algorithm/test/target_position.scm");
     static TARGET_POSITIONS_MODULE: UniversalModule =
-        include_module!("scheme_algorithm/test/target_positions.scm");
+        include_module!("dynamic_algorithm/test/target_positions.scm");
 
     fn sample_input() -> AlgorithmInput {
         AlgorithmInput::new(
@@ -211,13 +211,13 @@ mod tests {
     }
 
     fn run(module: &'static UniversalModule) -> Result<AlgorithmOutput, AlgorithmError> {
-        SchemeAlgorithm::new("test".into(), module).run(&sample_input())
+        DynamicAlgorithm::new("test".into(), module).run(&sample_input())
     }
 
     #[test]
     fn return_name() {
         assert_eq!(
-            SchemeAlgorithm::new("foo".into(), &EMPTY_MODULE).name(),
+            DynamicAlgorithm::new("foo".into(), &EMPTY_MODULE).name(),
             "foo"
         );
     }
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn fail_on_negative_bar_index() {
         assert!(matches!(
-            SchemeAlgorithm::new("test".into(), &INPUT_MODULE).run(&AlgorithmInput::new(
+            DynamicAlgorithm::new("test".into(), &INPUT_MODULE).run(&AlgorithmInput::new(
                 Duration::from_mins(1),
                 vec![],
                 Position::new(Decimal::ZERO, Decimal::ZERO),

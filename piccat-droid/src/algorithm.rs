@@ -11,9 +11,6 @@ pub use self::{
 };
 
 /// A trading algorithm.
-///
-/// An algorithm decides a target position of a security from its recent bars and the current
-/// portfolio.
 pub trait Algorithm {
     /// Returns a name.
     fn name(&self) -> &str;

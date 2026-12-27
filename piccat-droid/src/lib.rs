@@ -5,7 +5,7 @@ extern crate alloc;
 
 mod algorithm;
 mod error;
-mod scheme_algorithm;
+mod dynamic_algorithm;
 mod static_algorithm;
 #[cfg(test)]
 mod test;
@@ -14,7 +14,7 @@ mod trader;
 pub use self::{
     algorithm::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition},
     error::Error,
-    scheme_algorithm::SchemeAlgorithm,
+    dynamic_algorithm::DynamicAlgorithm,
     static_algorithm::{static_algorithm, static_algorithm_names},
     trader::{Trader, TraderConfig},
 };

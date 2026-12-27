@@ -70,14 +70,7 @@ struct SubmissionFailure {
     failed_at: Timestamp,
 }
 
-/// A trader that trades a security with an algorithm.
-///
-/// A trader receives bars from a stream. On every poll, it checks its pending order and reopens a
-/// broken stream. While an order is pending or the trader is cooling down, it skips the algorithm.
-/// It also skips the algorithm for a poll interval after an order stops being pending or fails to
-/// be submitted because a portfolio might not reflect the order yet. Otherwise, it runs the
-/// algorithm at most once for the latest completed bar with trades and submits a market order to
-/// reach the target position.
+/// A trader.
 pub struct Trader {
     broker: Arc<dyn BrokerClient + Send + Sync>,
     algorithm: Arc<dyn Algorithm + Send + Sync>,
@@ -493,6 +486,7 @@ impl Trader {
             } else {
                 OrderSide::Sell
             },
+            // TODO Support limit orders.
             OrderType::Market,
             difference.abs(),
             TimeInForce::Day,

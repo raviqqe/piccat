@@ -1,6 +1,6 @@
 //! Static algorithms.
 
-use crate::SchemeAlgorithm;
+use crate::DynamicAlgorithm;
 use stak::{include_module, module::UniversalModule};
 
 static ALGORITHMS: [(&str, UniversalModule); 1] = [(
@@ -8,12 +8,12 @@ static ALGORITHMS: [(&str, UniversalModule); 1] = [(
     include_module!("static_algorithm/moving_average_crossover.scm"),
 )];
 
-/// Returns a static algorithm built into a service.
-pub fn static_algorithm(name: &str) -> Option<SchemeAlgorithm> {
+/// Returns a static algorithm.
+pub fn static_algorithm(name: &str) -> Option<DynamicAlgorithm> {
     ALGORITHMS
         .iter()
         .find(|(algorithm_name, _)| *algorithm_name == name)
-        .map(|(name, module)| SchemeAlgorithm::new((*name).into(), module))
+        .map(|(name, module)| DynamicAlgorithm::new((*name).into(), module))
 }
 
 /// Returns names of static algorithms.
