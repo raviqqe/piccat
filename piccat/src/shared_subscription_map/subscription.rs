@@ -1,8 +1,6 @@
 //! A subscription shared by clients.
 
-mod stream;
-
-pub use self::stream::SubscriptionStream;
+use super::SubscriptionStream;
 use crate::{ClientId, external_broker_client::ExternalBrokerClientError};
 use alloc::collections::BTreeMap;
 use tokio::sync::watch;

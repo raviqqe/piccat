@@ -21,6 +21,30 @@ macro_rules! subscription_store_tests {
                 .unwrap()
         }
 
+        async fn subscribe_clients(store: &impl SubscriptionStore, contract_id: ContractId) {
+            for client in [CLIENT, OTHER_CLIENT] {
+                store
+                    .create(&Subscription::new(
+                        client,
+                        contract_id,
+                        SubscriptionKind::MarketData,
+                        sample_time(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+        }
+
+        async fn clients(store: &impl SubscriptionStore) -> BTreeSet<ClientId> {
+            store
+                .list(SubscriptionKind::MarketData)
+                .await
+                .unwrap()
+                .iter()
+                .map(Subscription::client)
+                .collect()
+        }
+
         #[tokio::test]
         async fn list_none() {
             let (_contract_store, store) = $create_stores;
@@ -85,28 +109,9 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
-            assert_eq!(
-                store
-                    .list(SubscriptionKind::MarketData)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(Subscription::client)
-                    .collect::<BTreeSet<_>>(),
-                [CLIENT, OTHER_CLIENT].into(),
-            );
+            assert_eq!(clients(&store).await, [CLIENT, OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -199,17 +204,7 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
             assert_eq!(store.count(SubscriptionKind::MarketData).await.unwrap(), 1);
         }
@@ -310,33 +305,14 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
             store
                 .delete(contract_id, SubscriptionKind::MarketData, CLIENT)
                 .await
                 .unwrap();
 
-            assert_eq!(
-                store
-                    .list(SubscriptionKind::MarketData)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(Subscription::client)
-                    .collect::<BTreeSet<_>>(),
-                [OTHER_CLIENT].into(),
-            );
+            assert_eq!(clients(&store).await, [OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -355,30 +331,11 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
             store.retain_clients(&[CLIENT, OTHER_CLIENT]).await.unwrap();
 
-            assert_eq!(
-                store
-                    .list(SubscriptionKind::MarketData)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(Subscription::client)
-                    .collect::<BTreeSet<_>>(),
-                [CLIENT, OTHER_CLIENT].into(),
-            );
+            assert_eq!(clients(&store).await, [CLIENT, OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -386,30 +343,11 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
             store.retain_clients(&[OTHER_CLIENT]).await.unwrap();
 
-            assert_eq!(
-                store
-                    .list(SubscriptionKind::MarketData)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(Subscription::client)
-                    .collect::<BTreeSet<_>>(),
-                [OTHER_CLIENT].into(),
-            );
+            assert_eq!(clients(&store).await, [OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -417,30 +355,11 @@ macro_rules! subscription_store_tests {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
 
-            for client in [CLIENT, OTHER_CLIENT] {
-                store
-                    .create(&Subscription::new(
-                        client,
-                        contract_id,
-                        SubscriptionKind::MarketData,
-                        sample_time(),
-                    ))
-                    .await
-                    .unwrap();
-            }
+            subscribe_clients(&store, contract_id).await;
 
             store.retain_clients(&[]).await.unwrap();
 
-            assert_eq!(
-                store
-                    .list(SubscriptionKind::MarketData)
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(Subscription::client)
-                    .collect::<BTreeSet<_>>(),
-                [].into(),
-            );
+            assert_eq!(clients(&store).await, [].into());
         }
     };
 }

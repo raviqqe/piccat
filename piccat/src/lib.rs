@@ -26,7 +26,7 @@ mod order_result_processor;
 mod postgres_test;
 mod price_tick_store;
 mod public_key;
-mod shared_subscription;
+mod shared_subscription_map;
 mod signer;
 mod size_tick_store;
 mod store;

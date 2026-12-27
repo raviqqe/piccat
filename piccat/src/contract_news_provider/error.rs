@@ -1,6 +1,9 @@
 //! A contract news provider error.
 
-use crate::external_broker_client::ExternalBrokerClientError;
+use crate::{
+    external_broker_client::ExternalBrokerClientError,
+    shared_subscription_map::SharedSubscriptionError,
+};
 use piccat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
@@ -31,6 +34,19 @@ pub enum ContractNewsError {
 impl From<JoinError> for ContractNewsError {
     fn from(error: JoinError) -> Self {
         Self::Join(error.to_string())
+    }
+}
+
+impl From<SharedSubscriptionError> for ContractNewsError {
+    fn from(error: SharedSubscriptionError) -> Self {
+        match error {
+            SharedSubscriptionError::Client(error) => error.into(),
+            SharedSubscriptionError::ContractNotSubscribed(id) => Self::ContractNotSubscribed(id),
+            SharedSubscriptionError::Job(error) => error.into(),
+            SharedSubscriptionError::Join(error) => Self::Join(error),
+            SharedSubscriptionError::LimitReached(limit) => Self::SubscriptionLimitReached(limit),
+            SharedSubscriptionError::Store(error) => error.into(),
+        }
     }
 }
 

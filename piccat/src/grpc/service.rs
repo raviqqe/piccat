@@ -757,11 +757,20 @@ mod tests {
     }
 
     fn request_for_account<T>(account: AccountId, message: T) -> Request<T> {
+        request_for_client(client_for_account(account), message)
+    }
+
+    fn other_client_request<T>(message: T) -> Request<T> {
+        request_for_client(
+            Client::new(OTHER_CLIENT, "bar".into(), TEST_ACCOUNT),
+            message,
+        )
+    }
+
+    fn request_for_client<T>(client: Client, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
-        request
-            .extensions_mut()
-            .insert(Arc::new(client_for_account(account)));
+        request.extensions_mut().insert(Arc::new(client));
 
         request
     }
@@ -1156,18 +1165,6 @@ mod tests {
 
     mod subscription_clients {
         use super::*;
-
-        fn other_client_request<T>(message: T) -> Request<T> {
-            let mut request = Request::new(message);
-
-            request.extensions_mut().insert(Arc::new(Client::new(
-                OTHER_CLIENT,
-                "bar".into(),
-                TEST_ACCOUNT,
-            )));
-
-            request
-        }
 
         async fn create_subscribed_service() -> BrokerService {
             let service = create_default_service().await;

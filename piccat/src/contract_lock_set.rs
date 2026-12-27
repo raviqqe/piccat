@@ -1,40 +1,47 @@
 //! A set of locks for contracts.
 
-use alloc::{collections::BTreeMap, sync::Arc};
+use alloc::sync::Arc;
 use piccat_core::ContractId;
-use std::sync::{Mutex, PoisonError};
-use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+use scc::HashMap;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
-type LockMap = Mutex<BTreeMap<ContractId, Arc<AsyncMutex<()>>>>;
+type LockMap = HashMap<ContractId, CountedLock>;
 
 /// A set of locks for contracts.
 ///
 /// A lock can be held across slow operations on its contract without blocking other contracts.
 #[derive(Default)]
 pub struct ContractLockSet {
+    // Access the map only synchronously. A synchronous access on a drop can block a worker thread
+    // forever if it waits for an asynchronous one on the same thread.
     locks: Arc<LockMap>,
 }
 
 impl ContractLockSet {
     /// Locks a contract.
     pub async fn lock(&self, contract_id: ContractId) -> ContractLock {
+        let lock = {
+            let mut entry = self.locks.entry_sync(contract_id).or_default();
+
+            entry.count += 1;
+            entry.lock.clone()
+        };
         let reference = LockReference {
             contract_id,
-            lock: self
-                .locks
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(contract_id)
-                .or_default()
-                .clone(),
             locks: self.locks.clone(),
         };
 
         ContractLock {
-            _guard: reference.lock.clone().lock_owned().await,
+            _guard: lock.lock_owned().await,
             _reference: reference,
         }
     }
+}
+
+#[derive(Default)]
+struct CountedLock {
+    lock: Arc<Mutex<()>>,
+    count: usize,
 }
 
 /// A lock of a contract.
@@ -46,32 +53,30 @@ pub struct ContractLock {
 
 struct LockReference {
     contract_id: ContractId,
-    lock: Arc<AsyncMutex<()>>,
     locks: Arc<LockMap>,
 }
 
 impl Drop for LockReference {
     fn drop(&mut self) {
-        let mut locks = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
-
-        // Only the set and this reference have the lock.
-        if Arc::strong_count(&self.lock) == 2 {
-            locks.remove(&self.contract_id);
-        }
+        self.locks.remove_if_sync(&self.contract_id, |lock| {
+            lock.count -= 1;
+            lock.count == 0
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::sync::atomic::{AtomicBool, Ordering};
     use futures::{FutureExt, poll};
-    use tokio::pin;
+    use tokio::{pin, spawn, task::yield_now};
 
     const CONTRACT: ContractId = ContractId::new(1);
     const OTHER_CONTRACT: ContractId = ContractId::new(2);
 
     fn count(locks: &ContractLockSet) -> usize {
-        locks.locks.lock().unwrap().len()
+        locks.locks.len()
     }
 
     #[tokio::test]
@@ -127,5 +132,52 @@ mod tests {
         drop(other_lock);
 
         assert_eq!(count(&locks), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn exclude_concurrent_locks_of_contract() {
+        let locks = Arc::new(ContractLockSet::default());
+        let locked = Arc::new(AtomicBool::new(false));
+
+        for task in (0..8)
+            .map(|_| {
+                let locks = locks.clone();
+                let locked = locked.clone();
+
+                spawn(async move {
+                    for _ in 0..10_000 {
+                        let _lock = locks.lock(CONTRACT).await;
+
+                        assert!(!locked.swap(true, Ordering::Relaxed));
+                        yield_now().await;
+                        locked.store(false, Ordering::Relaxed);
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+        {
+            task.await.unwrap();
+        }
+
+        assert_eq!(count(&locks), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn remove_lock_after_concurrent_cancelled_waits() {
+        let locks = Arc::new(ContractLockSet::default());
+
+        for _ in 0..10_000 {
+            for task in [0; 4].map(|_| {
+                let locks = locks.clone();
+
+                spawn(async move {
+                    drop(locks.lock(CONTRACT).now_or_never());
+                })
+            }) {
+                task.await.unwrap();
+            }
+
+            assert_eq!(count(&locks), 0);
+        }
     }
 }
