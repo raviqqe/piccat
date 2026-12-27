@@ -148,9 +148,10 @@ pub trait BrokerClient {
 
     /// Streams order results.
     ///
-    /// Results stored since the time come first. Then, the stream yields the
-    /// current result of an order every time one is stored for it. So the same
-    /// order can arrive more than once, and the last one received is current.
+    /// Results stored since the given time come first. Then, the stream yields
+    /// the current result of an order every time a result is stored for it. So
+    /// the same order can arrive more than once, and the last result received
+    /// for an order is its current one.
     async fn stream_order_results(
         &self,
         since: Timestamp,
