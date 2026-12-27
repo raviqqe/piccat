@@ -6,16 +6,6 @@ import "piccat/v1/request.proto";
 import "piccat/v1/response.proto";
 
 // A broker service.
-//
-// Clients choose order IDs, which are version 7 UUIDs. Submitting an order again with the same ID
-// and content never sends it to an external broker again. It returns the stored order if the first
-// submission succeeded or failed, which the order result tells. Any other submission with a used ID
-// fails as already existing.
-//
-// If the outcome of the first submission is unknown, submitting the order again fails as aborted.
-// Then, clients should submit it again later with the same ID. A new ID can place a second order.
-// After a crash of the service, the outcome can stay unknown until someone checks the order at the
-// external broker.
 service BrokerService {
   // Contracts
 

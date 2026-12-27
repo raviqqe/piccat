@@ -6,7 +6,6 @@ use tokio::task::{AbortHandle, JoinHandle};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-/// An order submission tracker.
 #[derive(Clone, Default)]
 pub struct SubmissionTracker {
     tasks: TaskTracker,
@@ -14,12 +13,10 @@ pub struct SubmissionTracker {
 }
 
 impl SubmissionTracker {
-    /// Creates an order submission tracker.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Spawns an order submission unless the tracker is closed.
     pub fn spawn<T: Send + 'static>(
         &self,
         order_id: Uuid,
@@ -39,7 +36,6 @@ impl SubmissionTracker {
         Some(handle)
     }
 
-    /// Closes the tracker and waits for order submissions.
     pub async fn close(&self) {
         {
             // Hold the lock so that no submission starts after closing.
@@ -51,7 +47,6 @@ impl SubmissionTracker {
         self.tasks.wait().await;
     }
 
-    /// Returns IDs of unfinished orders.
     pub fn unfinished_order_ids(&self) -> BTreeSet<Uuid> {
         self.submissions()
             .iter()
