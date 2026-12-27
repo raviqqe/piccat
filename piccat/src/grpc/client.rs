@@ -527,7 +527,7 @@ mod tests {
         Broker, BrokerClient as _, ContractNewsProvider, LocalSigner, MarketDataProvider,
         MarketDepthProvider,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
-        grpc::BrokerService,
+        grpc::{Authenticator, BrokerService},
         test::{
             AUDIENCE, ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
             create_authenticator, create_authenticator_with_key, create_broker,
@@ -576,12 +576,21 @@ mod tests {
         service: BrokerService,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> (BrokerClient, JoinHandle<()>) {
+        connect_service_with_key(service, create_authenticator(), &ED25519_KEY, shutdown).await
+    }
+
+    async fn connect_service_with_key(
+        service: BrokerService,
+        authenticator: Authenticator,
+        key: &[u8],
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> (BrokerClient, JoinHandle<()>) {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
         let server = spawn(async move {
             Server::builder()
-                .add_service(service.into_server(create_authenticator()))
+                .add_service(service.into_server(authenticator))
                 .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();
@@ -594,7 +603,7 @@ mod tests {
                     .connect()
                     .await
                     .unwrap(),
-                Arc::new(LocalSigner::from_pem(&ED25519_KEY).unwrap()),
+                Arc::new(LocalSigner::from_pem(key).unwrap()),
                 AUDIENCE.into(),
                 Arc::new(ClockTimer::new()),
             )
@@ -628,33 +637,15 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn authenticate_with_every_key_algorithm() {
             for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
-                let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
-                let address = incoming.local_addr().unwrap();
-                let service = create_default_service()
-                    .await
-                    .into_server(create_authenticator_with_key(key));
-
-                spawn(async move {
-                    Server::builder()
-                        .add_service(service)
-                        .serve_with_incoming(incoming)
-                        .await
-                        .unwrap();
-                });
-
                 assert!(
-                    !BrokerClient::new(
-                        Channel::from_shared(format!("http://{address}"))
-                            .unwrap()
-                            .connect()
-                            .await
-                            .unwrap(),
-                        Arc::new(LocalSigner::from_pem(key).unwrap()),
-                        AUDIENCE.into(),
-                        Arc::new(ClockTimer::new()),
+                    !connect_service_with_key(
+                        create_default_service().await,
+                        create_authenticator_with_key(key),
+                        key,
+                        pending(),
                     )
                     .await
-                    .unwrap()
+                    .0
                     .paper()
                     .await
                     .unwrap()

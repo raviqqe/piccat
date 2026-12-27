@@ -1,7 +1,9 @@
 //! A client token.
 
+mod error;
+
+pub use self::error::ClientTokenError;
 use super::{
-    authentication::AuthenticationError,
     conversion::{decode_timestamp, encode_timestamp},
     proto,
 };
@@ -9,6 +11,9 @@ use crate::{ClientId, PublicKey, Signer, SignerError};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
 use prost::Message;
+
+/// A prefix of a token in authorization metadata.
+pub const TOKEN_PREFIX: &str = "Bearer ";
 
 // Signatures cover this tag so that nobody can pass off signatures for other purposes as tokens.
 const DOMAIN_TAG: &[u8] = b"piccat client token v1\0";
@@ -40,7 +45,7 @@ pub fn verify_token(
     token: &str,
     audience: &str,
     now: Timestamp,
-) -> Result<ClientId, AuthenticationError> {
+) -> Result<ClientId, ClientTokenError> {
     let token = proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token)?.as_slice())?;
     let payload = proto::ClientTokenPayload::decode(token.payload.as_slice())?;
     let public_key = PublicKey::from_der(payload.public_key)?;
@@ -48,26 +53,18 @@ pub fn verify_token(
     public_key.verify(&signed_message(&token.payload), &token.signature)?;
 
     if payload.audience != audience {
-        return Err(AuthenticationError::WrongAudience);
+        return Err(ClientTokenError::WrongAudience);
     }
 
-    let issued_at = decode_timestamp(
-        payload
-            .issued_at
-            .ok_or(AuthenticationError::MalformedToken)?,
-    )?;
-    let expires_at = decode_timestamp(
-        payload
-            .expires_at
-            .ok_or(AuthenticationError::MalformedToken)?,
-    )?;
+    let issued_at = decode_timestamp(payload.issued_at.ok_or(ClientTokenError::Malformed)?)?;
+    let expires_at = decode_timestamp(payload.expires_at.ok_or(ClientTokenError::Malformed)?)?;
 
     if expires_at <= issued_at || expires_at.duration_since(issued_at) > LIFETIME {
-        Err(AuthenticationError::InvalidLifetime)
+        Err(ClientTokenError::InvalidLifetime)
     } else if issued_at.duration_since(now) > MAX_CLOCK_DIFFERENCE {
-        Err(AuthenticationError::TokenNotYetValid)
+        Err(ClientTokenError::NotYetValid)
     } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
-        Err(AuthenticationError::TokenExpired)
+        Err(ClientTokenError::Expired)
     } else {
         Ok(public_key.client_id())
     }
@@ -97,16 +94,10 @@ mod tests {
     use crate::{
         LocalSigner, PublicKeyError, StubSigner,
         test::{
-            ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY,
-            ML_DSA_65_TOKEN,
+            AUDIENCE, ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID,
+            ML_DSA_65_KEY, ML_DSA_65_TOKEN, issue_time,
         },
     };
-
-    const AUDIENCE: &str = "piccat";
-
-    fn issue_time() -> Timestamp {
-        "2026-01-01T00:00:00Z".parse().unwrap()
-    }
 
     fn seconds(seconds: i64) -> SignedDuration {
         SignedDuration::from_secs(seconds)
@@ -129,13 +120,13 @@ mod tests {
         proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token).unwrap().as_slice()).unwrap()
     }
 
-    fn verify(token: &str) -> Result<ClientId, AuthenticationError> {
+    fn verify(token: &str) -> Result<ClientId, ClientTokenError> {
         verify_token(token, AUDIENCE, issue_time())
     }
 
     async fn verify_payload(
         payload: &proto::ClientTokenPayload,
-    ) -> Result<ClientId, AuthenticationError> {
+    ) -> Result<ClientId, ClientTokenError> {
         verify(&sign_payload(&signer(), payload).await.unwrap())
     }
 
@@ -193,7 +184,7 @@ mod tests {
         for audience in ["", "Piccat", "piccat ", "foo"] {
             assert_eq!(
                 verify_token(ED25519_TOKEN, audience, issue_time()),
-                Err(AuthenticationError::WrongAudience),
+                Err(ClientTokenError::WrongAudience),
             );
         }
     }
@@ -220,7 +211,7 @@ mod tests {
             ] {
                 assert_eq!(
                     verify_token(ED25519_TOKEN, AUDIENCE, time),
-                    Err(AuthenticationError::TokenNotYetValid),
+                    Err(ClientTokenError::NotYetValid),
                 );
             }
         }
@@ -230,7 +221,7 @@ mod tests {
             for time in [issue_time() + LIFETIME + seconds(30), Timestamp::MAX] {
                 assert_eq!(
                     verify_token(ED25519_TOKEN, AUDIENCE, time),
-                    Err(AuthenticationError::TokenExpired),
+                    Err(ClientTokenError::Expired),
                 );
             }
         }
@@ -261,7 +252,7 @@ mod tests {
                         ..sample_payload()
                     })
                     .await,
-                    Err(AuthenticationError::InvalidLifetime),
+                    Err(ClientTokenError::InvalidLifetime),
                 );
             }
         }
@@ -291,7 +282,7 @@ mod tests {
                 ] {
                     assert_eq!(
                         verify_payload(&payload).await,
-                        Err(AuthenticationError::MalformedToken),
+                        Err(ClientTokenError::Malformed),
                     );
                 }
             }
@@ -301,8 +292,8 @@ mod tests {
     mod signature {
         use super::*;
 
-        const INVALID_SIGNATURE: AuthenticationError =
-            AuthenticationError::PublicKey(PublicKeyError::InvalidSignature);
+        const INVALID_SIGNATURE: ClientTokenError =
+            ClientTokenError::PublicKey(PublicKeyError::InvalidSignature);
 
         #[test]
         fn reject_tampered_signature() {
@@ -403,9 +394,7 @@ mod tests {
                         ..sample_payload()
                     })
                     .await,
-                    Err(AuthenticationError::PublicKey(
-                        PublicKeyError::UnsupportedKey
-                    )),
+                    Err(ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey)),
                 );
             }
         }
@@ -422,7 +411,7 @@ mod tests {
                     signature: vec![],
                 }),
             ] {
-                assert_eq!(verify(&token), Err(AuthenticationError::MalformedToken));
+                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
             }
         }
 
@@ -430,9 +419,7 @@ mod tests {
         fn reject_empty_token() {
             assert_eq!(
                 verify(""),
-                Err(AuthenticationError::PublicKey(
-                    PublicKeyError::UnsupportedKey
-                )),
+                Err(ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey)),
             );
         }
     }

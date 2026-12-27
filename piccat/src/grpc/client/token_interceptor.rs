@@ -1,6 +1,9 @@
 //! A token interceptor.
 
-use crate::{Signer, SignerError, grpc::client_token::sign_token};
+use crate::{
+    Signer, SignerError,
+    grpc::client_token::{TOKEN_PREFIX, sign_token},
+};
 use alloc::sync::Arc;
 use core::time::Duration;
 use http::header::AUTHORIZATION;
@@ -76,7 +79,7 @@ async fn create_metadata(
     timer: &(dyn Timer + Send + Sync),
 ) -> Result<MetadataValue<Ascii>, SignerError> {
     let mut value = MetadataValue::try_from(format!(
-        "Bearer {}",
+        "{TOKEN_PREFIX}{}",
         sign_token(signer, audience, timer.now().await).await?
     ))
     .expect("ASCII token");
@@ -92,17 +95,13 @@ mod tests {
     use crate::{
         LocalSigner, StubSigner,
         grpc::client_token::verify_token,
-        test::{AUDIENCE, ED25519_KEY},
+        test::{AUDIENCE, ED25519_KEY, issue_time},
     };
     use jiff::Timestamp;
     use piccat_core::StubTimer;
     use tokio::{task::yield_now, time::timeout};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-    fn issue_time() -> Timestamp {
-        "2026-01-01T00:00:00Z".parse().unwrap()
-    }
 
     fn create_signer(
         results: impl IntoIterator<Item = Result<Vec<u8>, SignerError>>,

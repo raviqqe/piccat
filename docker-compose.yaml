@@ -126,6 +126,6 @@ configs:
       create database piccat;
 secrets:
   piccat-agent-key:
-    file: ${PICCAT_AGENT_KEY_PATH:-piccat-agent.pem}
+    file: piccat-agent.pem
 volumes:
   postgres-data:

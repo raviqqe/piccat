@@ -170,13 +170,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .install_default()
         .map_err(|_| "default crypto provider not available")?;
 
-    let arguments = match ClientCommand::<Arguments>::parse() {
-        ClientCommand::ClientId(arguments) => {
-            println!("{}", arguments.client_id().await?);
-
-            return Ok(());
-        }
-        ClientCommand::Run(arguments) => arguments,
+    let Some(arguments) = ClientCommand::<Arguments>::parse().execute().await? else {
+        return Ok(());
     };
 
     piccat_core::initialize_tracing();

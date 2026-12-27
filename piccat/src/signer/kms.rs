@@ -1,7 +1,7 @@
 //! A signer with a key in AWS KMS.
 
 use super::{Signer, SignerError};
-use crate::{PublicKey, public_key::KeyAlgorithm};
+use crate::{KeyAlgorithm, PublicKey};
 use async_trait::async_trait;
 use aws_config::{BehaviorVersion, timeout::TimeoutConfig};
 use aws_sdk_kms::{

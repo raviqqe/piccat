@@ -156,6 +156,19 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn read_file() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("key.pem");
+
+        write(&path, &*ED25519_KEY).await.unwrap();
+
+        assert_eq!(
+            LocalSigner::read(&path).await.unwrap().public_key(),
+            LocalSigner::from_pem(&ED25519_KEY).unwrap().public_key(),
+        );
+    }
+
     #[test]
     fn reject_unsupported_key_type() {
         for key in [
@@ -187,19 +200,6 @@ mod tests {
                 Some(SignerError::InvalidPrivateKey),
             );
         }
-    }
-
-    #[tokio::test]
-    async fn read_file() {
-        let directory = tempdir().unwrap();
-        let path = directory.path().join("key.pem");
-
-        write(&path, &*ED25519_KEY).await.unwrap();
-
-        assert_eq!(
-            LocalSigner::read(&path).await.unwrap().public_key(),
-            LocalSigner::from_pem(&ED25519_KEY).unwrap().public_key(),
-        );
     }
 
     #[tokio::test]

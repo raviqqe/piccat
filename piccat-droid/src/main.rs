@@ -81,13 +81,8 @@ fn parse_bar_interval(value: &str) -> Result<Duration, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let arguments = match ClientCommand::<Arguments>::parse() {
-        ClientCommand::ClientId(arguments) => {
-            println!("{}", arguments.client_id().await?);
-
-            return Ok(());
-        }
-        ClientCommand::Run(arguments) => arguments,
+    let Some(arguments) = ClientCommand::<Arguments>::parse().execute().await? else {
+        return Ok(());
     };
 
     piccat_core::initialize_tracing();

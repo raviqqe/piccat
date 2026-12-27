@@ -9,7 +9,7 @@ pub(crate) mod proto;
 mod service;
 
 pub use self::{
-    authentication::{AuthenticationError, AuthenticationService, Authenticator},
+    authentication::Authenticator,
     client::{BrokerClient, BrokerClientArguments, ClientCommand, SignerArguments},
     conversion::{DecodeError, EncodeError},
     metrics::MetricsLayer,
