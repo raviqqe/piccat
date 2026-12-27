@@ -28,7 +28,7 @@ impl AccountStore for PostgresAccountStore {
     ) -> Result<AccountId, StoreError> {
         let client = self.pool.get().await?;
 
-        // Conflicting inserts consume IDs too.
+        // Look up accounts first because conflicting inserts consume IDs too.
         if let Some(id) = find(&client, broker, external_account).await? {
             return Ok(id);
         }

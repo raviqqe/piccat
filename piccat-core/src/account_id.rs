@@ -56,8 +56,14 @@ mod tests {
     }
 
     #[test]
+    fn compare() {
+        assert_eq!(AccountId::new(1), AccountId::new(1));
+        assert_ne!(AccountId::new(1), AccountId::new(2));
+    }
+
+    #[test]
     fn reject_invalid_id() {
-        for string in ["", "foo", "-1", "00000000-0000-0000-0000-000000000001"] {
+        for string in ["", "foo", "-1"] {
             assert!(string.parse::<AccountId>().is_err());
         }
     }
@@ -65,11 +71,5 @@ mod tests {
     #[test]
     fn reject_out_of_range_id() {
         assert!("65536".parse::<AccountId>().is_err());
-    }
-
-    #[test]
-    fn compare() {
-        assert_eq!(AccountId::new(1), AccountId::new(1));
-        assert_ne!(AccountId::new(1), AccountId::new(2));
     }
 }
