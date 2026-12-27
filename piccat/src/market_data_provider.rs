@@ -422,33 +422,23 @@ impl MarketDataProvider {
                 let bar_store = bar_store.clone();
 
                 async move {
-                    loop {
-                        // Mark notifications as seen before reading bars so that later ones wake
-                        // the stream up.
-                        if let Some(error) = receiver.borrow_and_update().clone() {
-                            return Err(error.into());
-                        }
-
+                    while receiver.changed().await.is_ok() {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
-                        // Bars might belong to a newer subscription if the current one is removed.
-                        if receiver.is_closed() {
-                            return Err(receiver.borrow().clone().map_or(
-                                MarketDataError::ContractNotSubscribed(contract_id),
-                                Into::into,
-                            ));
-                        } else if let Some(bar) = bars.last() {
-                            let since = bar.opened_at() + interval;
-
+                        if !receiver.is_closed()
+                            && let Some(bar) = bars.last()
+                        {
                             return Ok::<_, MarketDataError>(Some((
                                 stream::iter(bars.into_iter().map(Ok)),
-                                (receiver, since),
+                                (receiver, bar.opened_at() + interval),
                             )));
                         }
-
-                        // The next iteration handles a closed channel.
-                        receiver.changed().await.ok();
                     }
+
+                    Err(receiver.borrow().clone().map_or(
+                        MarketDataError::ContractNotSubscribed(contract_id),
+                        Into::into,
+                    ))
                 }
             })
             .try_flatten()
