@@ -6,8 +6,6 @@ use alloc::collections::BTreeMap;
 use tokio::sync::watch;
 
 /// A shared subscription.
-///
-/// A failure of its stream stays visible to each client until they subscribe again or unsubscribe.
 pub struct SharedSubscription<T> {
     clients: BTreeMap<ClientId, watch::Sender<Option<ExternalBrokerClientError>>>,
     stream: Option<SubscriptionStream<T>>,
@@ -38,8 +36,6 @@ impl<T> SharedSubscription<T> {
     }
 
     /// Returns a receiver of an error of a client.
-    ///
-    /// It is closed when the client unsubscribes or subscribes again.
     pub fn client_receiver(
         &self,
         client: ClientId,

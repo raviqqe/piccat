@@ -296,8 +296,6 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
     }
 
     /// Returns a receiver of an error of a client.
-    ///
-    /// It is closed when the client leaves or joins again.
     pub async fn receiver(
         &self,
         contract_id: ContractId,

@@ -38,7 +38,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
         self.subscription.contract_id()
     }
 
-    /// Starts a stream with a consumer that returns its final error.
+    /// Starts a stream with a consumer.
     pub async fn start<E: Error + From<JoinError> + Send + 'static>(
         self,
         state: T,
