@@ -2,7 +2,7 @@
 
 use super::StoreError;
 use crate::{
-    ClientId,
+    AccountId, ClientId,
     trade_store::{OrderSubmission, TradeStore},
 };
 use alloc::sync::Arc;
@@ -10,8 +10,7 @@ use async_trait::async_trait;
 use deadpool_postgres::Pool;
 use jiff::Timestamp;
 use piccat_core::{
-    AccountId, ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
-    Timer,
+    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
