@@ -305,7 +305,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
-    let submission_broker = broker.clone();
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
     let shutdown = CancellationToken::new();
 
@@ -319,7 +318,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
     .add_service(
         BrokerService::new(
-            broker,
+            broker.clone(),
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
@@ -346,7 +345,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
             Ok(())
         },
-        submission_broker.wait_for_submissions(),
+        broker.wait_for_submissions(),
         shutdown_signal(),
         shutdown.clone(),
     )

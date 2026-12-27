@@ -818,9 +818,15 @@ mod tests {
         async fn submit_order_once_concurrently() {
             let (broker, client, _) = create_broker().await;
             let id = Uuid::now_v7();
-            let registered_client = client_for_account(LIVE_ACCOUNT);
-            let submit = || {
-                broker.submit_order(id, sample_order_value(), "resubmitting", &registered_client)
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        &client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
             };
 
             for result in join_all((0..8).map(|_| submit())).await {
@@ -871,7 +877,6 @@ mod tests {
         async fn reject_resubmitted_order_with_unknown_outcome() {
             let (broker, client, trade_store) = create_broker().await;
             let id = Uuid::now_v7();
-            let registered_client = client_for_account(LIVE_ACCOUNT);
 
             // Simulate a broker stopped before recording the outcome.
             trade_store
@@ -879,7 +884,7 @@ mod tests {
                     id,
                     &sample_order_value(),
                     "resubmitting",
-                    registered_client.id(),
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
@@ -888,7 +893,12 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .submit_order(id, sample_order_value(), "resubmitting", &registered_client)
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        &client_for_account(LIVE_ACCOUNT)
+                    )
                     .await,
                 Err(BrokerError::OrderOutcomeUnknown(id)),
             );
@@ -905,9 +915,16 @@ mod tests {
             let (broker, trade_store, external_order_store) =
                 create_broker_with_client(client.clone()).await;
             let id = Uuid::now_v7();
-            let registered_client = client_for_account(LIVE_ACCOUNT);
-            let submit =
-                || broker.submit_order(id, sample_order_value(), "dropping", &registered_client);
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "dropping",
+                        &client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
 
             drop_request(submit(), async || {
                 trade_store.order_submission(id).await.unwrap().is_some()
@@ -936,9 +953,16 @@ mod tests {
             );
             let (broker, _, external_order_store) = create_broker_with_client(client.clone()).await;
             let id = Uuid::now_v7();
-            let registered_client = client_for_account(LIVE_ACCOUNT);
-            let submit =
-                || broker.submit_order(id, sample_order_value(), "dropping", &registered_client);
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "dropping",
+                        &client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
 
             drop_request(submit(), async || {
                 !client.submitted_orders().await.is_empty()
@@ -1083,7 +1107,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            for (order, rationale, registered_client) in [
+            for (order, rationale, client) in [
                 (
                     OrderValue::new(
                         sample_contract().id(),
@@ -1112,9 +1136,7 @@ mod tests {
                 ),
             ] {
                 assert_eq!(
-                    broker
-                        .submit_order(id, order, rationale, &registered_client)
-                        .await,
+                    broker.submit_order(id, order, rationale, &client).await,
                     Err(BrokerError::OrderAlreadyExists(id)),
                 );
             }

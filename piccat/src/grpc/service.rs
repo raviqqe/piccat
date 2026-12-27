@@ -1996,17 +1996,19 @@ mod tests {
                 .await
                 .unwrap();
 
-            let mut other_request = Request::new(request("submitting a sample order"));
-
-            other_request.extensions_mut().insert(Arc::new(Client::new(
-                OTHER_CLIENT_ID.parse().unwrap(),
-                "bar".into(),
-                TEST_ACCOUNT,
-            )));
-
             for request in [
+                {
+                    let mut request = Request::new(request("submitting a sample order"));
+
+                    request.extensions_mut().insert(Arc::new(Client::new(
+                        OTHER_CLIENT_ID.parse().unwrap(),
+                        "bar".into(),
+                        TEST_ACCOUNT,
+                    )));
+
+                    request
+                },
                 account_request(request("changing a rationale")),
-                other_request,
             ] {
                 let status = service.submit_order(request).await.unwrap_err();
 
