@@ -69,6 +69,7 @@ mod tests {
         for value in [
             "",
             "ni:///sha-256;",
+            "ni:///sha-256;<digest>",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             // Hosts, parameters, and other algorithms
             "ni://foo/sha-256;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",

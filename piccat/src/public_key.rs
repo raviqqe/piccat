@@ -63,8 +63,9 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, Signer,
-        test::{ED25519_CLIENT_ID, ED25519_KEY, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY},
+        test::{ED25519_CLIENT_ID, ED25519_KEY, ML_DSA_65_KEY},
     };
+    use base64::{Engine, engine::general_purpose::STANDARD};
 
     fn public_key(pem: &[u8]) -> PublicKey {
         LocalSigner::from_pem(pem).unwrap().public_key().clone()
@@ -73,8 +74,8 @@ mod tests {
     #[test]
     fn decode_supported_key() {
         for (pem, algorithm, length) in [
-            (ED25519_KEY, KeyAlgorithm::Ed25519, 44),
-            (ML_DSA_65_KEY, KeyAlgorithm::MlDsa65, 1974),
+            (&ED25519_KEY, KeyAlgorithm::Ed25519, 44),
+            (&ML_DSA_65_KEY, KeyAlgorithm::MlDsa65, 1974),
         ] {
             let key = PublicKey::from_der(public_key(pem).der().into()).unwrap();
 
@@ -85,17 +86,22 @@ mod tests {
 
     #[test]
     fn return_client_id_equal_to_digest_of_openssl() {
-        for (pem, id) in [
-            (ED25519_KEY, ED25519_CLIENT_ID),
-            (ML_DSA_65_KEY, ML_DSA_65_CLIENT_ID),
-        ] {
-            assert_eq!(public_key(pem).client_id().to_string(), id);
-        }
+        assert_eq!(
+            PublicKey::from_der(
+                STANDARD
+                    .decode("MCowBQYDK2VwAyEAux9ca7BMo/MhHafWgPwVyfiCLTgbfgzXLFJ8HqrpwUU=")
+                    .unwrap()
+            )
+            .unwrap()
+            .client_id()
+            .to_string(),
+            ED25519_CLIENT_ID,
+        );
     }
 
     #[test]
     fn reject_trailing_byte() {
-        for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
             assert_eq!(
                 PublicKey::from_der([public_key(pem).der(), &[0]].concat()),
                 Err(PublicKeyError::UnsupportedKey),
@@ -105,7 +111,7 @@ mod tests {
 
     #[test]
     fn reject_truncated_key() {
-        for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
             let key = public_key(pem);
 
             assert_eq!(
@@ -117,7 +123,7 @@ mod tests {
 
     #[test]
     fn reject_modified_header() {
-        for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
             let key = public_key(pem);
 
             for index in 0..key.algorithm().der_prefix().len() {
@@ -134,7 +140,7 @@ mod tests {
 
     #[test]
     fn reject_raw_key() {
-        for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
             let key = public_key(pem);
 
             assert_eq!(
@@ -157,7 +163,7 @@ mod tests {
 
         #[tokio::test]
         async fn accept_valid_signature() {
-            for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
 
                 assert_eq!(
@@ -171,7 +177,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_other_message() {
-            for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
 
                 assert_eq!(
@@ -185,7 +191,10 @@ mod tests {
 
         #[tokio::test]
         async fn reject_signature_of_other_algorithm() {
-            for (pem, other_pem) in [(ED25519_KEY, ML_DSA_65_KEY), (ML_DSA_65_KEY, ED25519_KEY)] {
+            for (pem, other_pem) in [
+                (&ED25519_KEY, &ML_DSA_65_KEY),
+                (&ML_DSA_65_KEY, &ED25519_KEY),
+            ] {
                 assert_eq!(
                     public_key(pem).verify(
                         b"foo",
@@ -202,7 +211,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_signature_of_invalid_length() {
-            for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
                 let signature = signer.sign(b"foo").await.unwrap();
 

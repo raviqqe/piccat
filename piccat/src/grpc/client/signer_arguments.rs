@@ -40,3 +40,49 @@ impl SignerArguments {
         Ok(self.signer().await?.public_key().client_id())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::{CommandFactory, error::ErrorKind};
+
+    #[derive(clap::Parser)]
+    struct Arguments {
+        #[command(flatten)]
+        _signer: SignerArguments,
+    }
+
+    // Ignore environment variables so that ambient ones do not affect the tests.
+    fn parse(arguments: &[&str]) -> Result<(), ErrorKind> {
+        Arguments::command()
+            .mut_args(|argument| argument.env(None))
+            .try_get_matches_from(["piccat"].iter().chain(arguments))
+            .map(|_| ())
+            .map_err(|error| error.kind())
+    }
+
+    #[test]
+    fn accept_key_path() {
+        assert_eq!(parse(&["--piccat-key-path=key.pem"]), Ok(()));
+    }
+
+    #[cfg(feature = "aws")]
+    #[test]
+    fn accept_kms_key_id() {
+        assert_eq!(parse(&["--piccat-kms-key-id=foo"]), Ok(()));
+    }
+
+    #[test]
+    fn reject_missing_key() {
+        assert_eq!(parse(&[]), Err(ErrorKind::MissingRequiredArgument));
+    }
+
+    #[cfg(feature = "aws")]
+    #[test]
+    fn reject_both_keys() {
+        assert_eq!(
+            parse(&["--piccat-key-path=key.pem", "--piccat-kms-key-id=foo"]),
+            Err(ErrorKind::ArgumentConflict),
+        );
+    }
+}

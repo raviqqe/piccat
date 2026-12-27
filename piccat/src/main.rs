@@ -167,8 +167,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         _ => { piccat_core::EnvironmentSecretStore::new() }
     };
 
-    let client_list = secret_store.get("client_list").await?;
-
     let timer = Arc::new(ClockTimer::new());
 
     let StoreSet {
@@ -231,7 +229,10 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .await?,
     );
 
-    let client_list = Arc::new(ClientList::parse(&client_list, client.as_ref())?);
+    let client_list = Arc::new(ClientList::parse(
+        &secret_store.get("client_list").await?,
+        client.as_ref(),
+    )?);
 
     let market_data_provider = MarketDataProvider::new(
         client.clone(),

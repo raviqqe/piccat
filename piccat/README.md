@@ -8,6 +8,8 @@ Piccat accepts calls only from registered clients. Each client signs short-lived
 
 Tokens in plain text can be copied and reused until they expire. Use TLS unless clients and Piccat run on the same trusted network.
 
+Clients log a warning when they send tokens in plain text to another host, and an error when they fail to refresh tokens. Both logs come from the `piccat` crate, so include it in `RUST_LOG`, such as `piccat=warn,piccat_agent=info`. Only errors are logged when `RUST_LOG` is unset.
+
 ### Creating a key
 
 Piccat supports Ed25519 and ML-DSA-65 keys. Create one of them with OpenSSL. ML-DSA-65 requires OpenSSL 3.5 or later.
@@ -31,13 +33,15 @@ Then, add the client to the client list, which is a secret in the TOML format. P
 
 ```toml
 [clients.my_agent]
-id = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA"
+id = "ni:///sha-256;<digest>"
 account = { broker = "interactive_brokers", id = "U1234567" }
 ```
 
 Labels of clients, such as `my_agent`, appear only in logs. Several clients can use the same account.
 
 Finally, restart Piccat, and start the client with `--piccat-audience` equal to `--audience` of Piccat.
+
+Give each deployment of Piccat its own audience, such as `piccat-production` and `piccat-staging`. Otherwise, one deployment accepts tokens for another if the same client is registered in both.
 
 ### Development with Docker Compose
 

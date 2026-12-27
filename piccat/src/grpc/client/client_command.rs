@@ -1,6 +1,7 @@
 //! A client command.
 
 use super::SignerArguments;
+use crate::SignerError;
 use clap::{ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, error::Result};
 
 const CLIENT_ID_SUBCOMMAND: &str = "client-id";
@@ -11,6 +12,20 @@ pub enum ClientCommand<T> {
     ClientId(SignerArguments),
     /// Runs a client.
     Run(T),
+}
+
+impl<T> ClientCommand<T> {
+    /// Prints a client ID if it is requested, or returns arguments of a client to run.
+    pub async fn execute(self) -> Result<Option<T>, SignerError> {
+        Ok(match self {
+            Self::ClientId(arguments) => {
+                println!("{}", arguments.client_id().await?);
+
+                None
+            }
+            Self::Run(arguments) => Some(arguments),
+        })
+    }
 }
 
 impl<T: Parser> Parser for ClientCommand<T> {}
@@ -105,5 +120,56 @@ mod tests {
             parse(&["client-id"]).err(),
             Some(ErrorKind::MissingRequiredArgument)
         );
+    }
+
+    mod execution {
+        use super::*;
+        use crate::test::ED25519_KEY;
+        use tempfile::NamedTempFile;
+        use tokio::fs::write;
+
+        #[tokio::test]
+        async fn return_arguments_of_client() {
+            assert_eq!(
+                parse(&["--foo=bar"])
+                    .unwrap()
+                    .execute()
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .foo,
+                "bar",
+            );
+        }
+
+        #[tokio::test]
+        async fn return_nothing_for_client_id() {
+            let file = NamedTempFile::new().unwrap();
+
+            write(file.path(), &*ED25519_KEY).await.unwrap();
+
+            assert!(
+                parse(&[
+                    "client-id",
+                    &format!("--piccat-key-path={}", file.path().display()),
+                ])
+                .unwrap()
+                .execute()
+                .await
+                .unwrap()
+                .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_on_missing_key_file() {
+            assert!(matches!(
+                parse(&["client-id", "--piccat-key-path=missing.pem"])
+                    .unwrap()
+                    .execute()
+                    .await,
+                Err(SignerError::Read(_)),
+            ));
+        }
     }
 }
