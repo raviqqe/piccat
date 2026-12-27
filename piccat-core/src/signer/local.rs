@@ -17,7 +17,7 @@ enum PrivateKey {
     MlDsa65(PqdsaKeyPair),
 }
 
-/// A signer with a local key.
+/// A local signer.
 pub struct LocalSigner {
     private_key: PrivateKey,
     public_key: PublicKey,
