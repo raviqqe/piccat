@@ -283,13 +283,11 @@ impl Trader {
         };
 
         // The other stream likely broke too, and its failure would cost another poll interval.
-        if result.is_err() {
+        result.inspect_err(|_| {
             self.bar_stream = None;
             self.latest_bar = None;
             self.order_result_stream = None;
-        }
-
-        result
+        })
     }
 
     async fn receive_bar(
