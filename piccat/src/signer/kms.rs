@@ -1,7 +1,7 @@
 //! A signer with a key in AWS KMS.
 
 use super::{Signer, SignerError};
-use crate::{PublicKey, public_key::KeyAlgorithm};
+use crate::{KeyAlgorithm, PublicKey};
 use async_trait::async_trait;
 use aws_config::{BehaviorVersion, timeout::TimeoutConfig};
 use aws_sdk_kms::{
@@ -22,7 +22,7 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug)]
 pub struct KmsSigner {
     client: Client,
-    key_id: String,
+    key_arn: String,
     public_key: PublicKey,
 }
 
@@ -37,11 +37,7 @@ impl KmsSigner {
                             .tls_provider(tls::Provider::Rustls(CryptoMode::AwsLc))
                             .build_https(),
                     )
-                    .timeout_config(
-                        TimeoutConfig::builder()
-                            .operation_timeout(OPERATION_TIMEOUT)
-                            .build(),
-                    )
+                    .timeout_config(timeout_config(OPERATION_TIMEOUT))
                     .load()
                     .await,
             ),
@@ -51,19 +47,21 @@ impl KmsSigner {
     }
 
     async fn with_client(client: Client, key_id: &str) -> Result<Self, SignerError> {
+        let output = client.get_public_key().key_id(key_id).send().await?;
+
         Ok(Self {
+            client,
+            // Aliases can move to other keys, but the ARN always refers to the key of the
+            // public key.
+            key_arn: output
+                .key_id
+                .ok_or_else(|| SignerError::Kms("missing key ARN".into()))?,
             public_key: PublicKey::from_der(
-                client
-                    .get_public_key()
-                    .key_id(key_id)
-                    .send()
-                    .await?
+                output
                     .public_key
                     .ok_or_else(|| SignerError::Kms("missing public key".into()))?
                     .into_inner(),
             )?,
-            client,
-            key_id: key_id.into(),
         })
     }
 }
@@ -78,7 +76,7 @@ impl Signer for KmsSigner {
         Ok(self
             .client
             .sign()
-            .key_id(&self.key_id)
+            .key_id(&self.key_arn)
             .message(Blob::new(message))
             .message_type(MessageType::Raw)
             .signing_algorithm(match self.public_key.algorithm() {
@@ -91,6 +89,10 @@ impl Signer for KmsSigner {
             .ok_or_else(|| SignerError::Kms("missing signature".into()))?
             .into_inner())
     }
+}
+
+fn timeout_config(timeout: Duration) -> TimeoutConfig {
+    TimeoutConfig::builder().operation_timeout(timeout).build()
 }
 
 impl<E: Error + 'static, R: Debug> From<SdkError<E, R>> for SignerError {
@@ -114,24 +116,32 @@ mod tests {
         net::TcpListener,
         spawn,
         task::JoinHandle,
+        time::timeout,
     };
 
-    const KEY_ID: &str = "foo";
+    const KEY_ID: &str = "alias/foo";
+    const KEY_ARN: &str = "arn:aws:kms:us-east-1:111122223333:key/foo";
+    const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+    fn create_client(listener: &TcpListener, timeout: Duration) -> Client {
+        Client::from_conf(
+            aws_sdk_kms::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .credentials_provider(Credentials::new("foo", "bar", None, None, "test"))
+                .endpoint_url(format!("http://{}", listener.local_addr().unwrap()))
+                .http_client(Builder::new().build_http())
+                .region(Region::new("us-east-1"))
+                .timeout_config(timeout_config(timeout))
+                .build(),
+        )
+    }
 
     // Serves responses in order and returns targets and bodies of their requests.
     async fn serve(responses: Vec<(u16, Value)>) -> (Client, JoinHandle<Vec<(String, Value)>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 
         (
-            Client::from_conf(
-                aws_sdk_kms::Config::builder()
-                    .behavior_version(BehaviorVersion::latest())
-                    .credentials_provider(Credentials::new("foo", "bar", None, None, "test"))
-                    .endpoint_url(format!("http://{}", listener.local_addr().unwrap()))
-                    .http_client(Builder::new().build_http())
-                    .region(Region::new("us-east-1"))
-                    .build(),
-            ),
+            create_client(&listener, OPERATION_TIMEOUT),
             spawn(async move {
                 let mut requests = vec![];
 
@@ -186,7 +196,7 @@ mod tests {
         (
             200,
             json!({
-                "KeyId": KEY_ID,
+                "KeyId": KEY_ARN,
                 "PublicKey": STANDARD.encode(
                     LocalSigner::from_pem(pem).unwrap().public_key().der()
                 ),
@@ -197,8 +207,8 @@ mod tests {
     #[tokio::test]
     async fn sign_message() {
         for (pem, algorithm) in [
-            (ED25519_KEY, "ED25519_SHA_512"),
-            (ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
+            (&ED25519_KEY, "ED25519_SHA_512"),
+            (&ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
         ] {
             let (client, server) = serve(vec![
                 public_key_response(pem),
@@ -222,7 +232,7 @@ mod tests {
                     (
                         "TrentService.Sign".to_owned(),
                         json!({
-                            "KeyId": KEY_ID,
+                            "KeyId": KEY_ARN,
                             "Message": STANDARD.encode("baz"),
                             "MessageType": "RAW",
                             "SigningAlgorithm": algorithm,
@@ -237,7 +247,7 @@ mod tests {
     async fn reject_unsupported_public_key() {
         let (client, _) = serve(vec![(
             200,
-            json!({ "KeyId": KEY_ID, "PublicKey": STANDARD.encode("foo") }),
+            json!({ "KeyId": KEY_ARN, "PublicKey": STANDARD.encode("foo") }),
         )])
         .await;
 
@@ -248,8 +258,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_missing_key_arn() {
+        let (client, _) = serve(vec![(200, json!({ "PublicKey": STANDARD.encode("foo") }))]).await;
+
+        assert_eq!(
+            KmsSigner::with_client(client, KEY_ID).await.err(),
+            Some(SignerError::Kms("missing key ARN".into())),
+        );
+    }
+
+    #[tokio::test]
     async fn reject_missing_public_key() {
-        let (client, _) = serve(vec![(200, json!({ "KeyId": KEY_ID }))]).await;
+        let (client, _) = serve(vec![(200, json!({ "KeyId": KEY_ARN }))]).await;
 
         assert_eq!(
             KmsSigner::with_client(client, KEY_ID).await.err(),
@@ -260,8 +280,8 @@ mod tests {
     #[tokio::test]
     async fn reject_missing_signature() {
         let (client, _) = serve(vec![
-            public_key_response(ED25519_KEY),
-            (200, json!({ "KeyId": KEY_ID })),
+            public_key_response(&ED25519_KEY),
+            (200, json!({ "KeyId": KEY_ARN })),
         ])
         .await;
 
@@ -286,6 +306,25 @@ mod tests {
         assert!(matches!(
             KmsSigner::with_client(client, KEY_ID).await,
             Err(SignerError::Kms(message)) if message.contains("not authorized"),
+        ));
+    }
+
+    #[tokio::test]
+    async fn time_out_unresponsive_service() {
+        // This listener never accepts connections.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+
+        assert!(matches!(
+            timeout(
+                TEST_TIMEOUT,
+                KmsSigner::with_client(
+                    create_client(&listener, Duration::from_millis(10)),
+                    KEY_ID,
+                ),
+            )
+            .await
+            .unwrap(),
+            Err(SignerError::Kms(message)) if message.contains("timeout"),
         ));
     }
 }

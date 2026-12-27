@@ -83,18 +83,40 @@ impl Signer for LocalSigner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::{ED25519_KEY, ML_DSA_65_KEY};
+    use crate::test::{ED25519_KEY, ML_DSA_65_KEY, encode_pem, encode_private_key};
+    use aws_lc_rs::{
+        encoding::AsRawBytes,
+        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, ML_DSA_44_SIGNING},
+    };
     use tempfile::tempdir;
     use tokio::fs::write;
 
-    const SEED_ML_DSA_65_KEY: &[u8] = include_bytes!("../test/ml_dsa_65_seed.pem");
-    const EXPANDED_ML_DSA_65_KEY: &[u8] = include_bytes!("../test/ml_dsa_65_expanded.pem");
-    const ML_DSA_44_KEY: &[u8] = include_bytes!("../test/ml_dsa_44.pem");
-    const P256_KEY: &[u8] = include_bytes!("../test/p256.pem");
+    // This supports only lengths in one byte or two bytes after a prefix.
+    fn encode_der(tag: u8, content: &[u8]) -> Vec<u8> {
+        let length = u16::try_from(content.len()).unwrap().to_be_bytes();
+
+        if content.len() < 0x80 {
+            [&[tag, length[1]], content].concat()
+        } else {
+            [&[tag, 0x82, length[0], length[1]], content].concat()
+        }
+    }
+
+    fn encode_ml_dsa_65_key(key: &[u8]) -> Vec<u8> {
+        encode_private_key(&encode_der(
+            0x30,
+            &[
+                // The version 0 and the object identifier of ML-DSA-65
+                b"\x02\x01\x00\x30\x0b\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x12".as_slice(),
+                &encode_der(0x04, key),
+            ]
+            .concat(),
+        ))
+    }
 
     #[tokio::test]
     async fn sign_message() {
-        for pem in [ED25519_KEY, ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
             assert_eq!(
@@ -107,39 +129,29 @@ mod tests {
     }
 
     #[test]
-    fn parse_all_ml_dsa_65_formats_of_openssl() {
-        let key = LocalSigner::from_pem(ML_DSA_65_KEY).unwrap();
+    fn parse_all_ml_dsa_65_formats() {
+        let key = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
+        let seed = key.seed().unwrap();
+        let expanded_key = key.private_key().as_raw_bytes().unwrap();
 
-        for pem in [SEED_ML_DSA_65_KEY, EXPANDED_ML_DSA_65_KEY] {
-            assert_eq!(
-                LocalSigner::from_pem(pem).unwrap().public_key(),
-                key.public_key(),
-            );
-        }
-    }
-
-    #[test]
-    fn reject_unsupported_key_type() {
-        for pem in [ML_DSA_44_KEY, P256_KEY] {
-            assert_eq!(
-                LocalSigner::from_pem(pem).err(),
-                Some(SignerError::InvalidPrivateKey),
-            );
-        }
-    }
-
-    #[test]
-    fn reject_malformed_key() {
-        for pem in [
-            "",
-            "foo",
-            "-----BEGIN PRIVATE KEY-----\nfoo\n-----END PRIVATE KEY-----\n",
-            "-----BEGIN PRIVATE KEY-----\nZm9v\n-----END PRIVATE KEY-----\n",
-            "-----BEGIN PUBLIC KEY-----\nZm9v\n-----END PUBLIC KEY-----\n",
+        for encoded_key in [
+            encode_der(0x80, seed.as_ref()),
+            encode_der(0x04, expanded_key.as_ref()),
+            encode_der(
+                0x30,
+                &[
+                    encode_der(0x04, seed.as_ref()),
+                    encode_der(0x04, expanded_key.as_ref()),
+                ]
+                .concat(),
+            ),
         ] {
             assert_eq!(
-                LocalSigner::from_pem(pem.as_bytes()).err(),
-                Some(SignerError::InvalidPrivateKey),
+                LocalSigner::from_pem(&encode_ml_dsa_65_key(&encoded_key))
+                    .unwrap()
+                    .public_key()
+                    .der(),
+                key.public_key().as_der().unwrap().as_ref(),
             );
         }
     }
@@ -149,12 +161,45 @@ mod tests {
         let directory = tempdir().unwrap();
         let path = directory.path().join("key.pem");
 
-        write(&path, ED25519_KEY).await.unwrap();
+        write(&path, &*ED25519_KEY).await.unwrap();
 
         assert_eq!(
             LocalSigner::read(&path).await.unwrap().public_key(),
-            LocalSigner::from_pem(ED25519_KEY).unwrap().public_key(),
+            LocalSigner::from_pem(&ED25519_KEY).unwrap().public_key(),
         );
+    }
+
+    #[test]
+    fn reject_unsupported_key_type() {
+        for key in [
+            PqdsaKeyPair::generate(&ML_DSA_44_SIGNING)
+                .unwrap()
+                .to_pkcs8v1(),
+            EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING)
+                .unwrap()
+                .to_pkcs8v1(),
+        ] {
+            assert_eq!(
+                LocalSigner::from_pem(&encode_private_key(key.unwrap().as_ref())).err(),
+                Some(SignerError::InvalidPrivateKey),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_malformed_key() {
+        for pem in [
+            vec![],
+            b"foo".into(),
+            encode_pem("PRIVATE KEY", "foo"),
+            encode_pem("PRIVATE KEY", "Zm9v"),
+            encode_pem("PUBLIC KEY", "Zm9v"),
+        ] {
+            assert_eq!(
+                LocalSigner::from_pem(&pem).err(),
+                Some(SignerError::InvalidPrivateKey),
+            );
+        }
     }
 
     #[tokio::test]

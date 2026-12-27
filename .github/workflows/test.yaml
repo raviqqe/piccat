@@ -33,6 +33,7 @@ jobs:
       matrix:
         features:
           -
+          - --features aws
           - --no-default-features --features postgres
     steps:
       - uses: actions/checkout@v7.0.1

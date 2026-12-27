@@ -301,6 +301,7 @@ impl Broker {
             .map_err(|error| {
                 error!(order_id = %id, %client_id, %error, "order submission aborted");
 
+                // Do not send panic messages to clients.
                 BrokerError::Join("order submission aborted".into())
             })?
     }
@@ -994,7 +995,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn propagate_panic() {
+        async fn report_aborted_submission() {
             let gate = Arc::new(Semaphore::new(0));
             let (broker, ..) = create_broker_with_client(
                 StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
@@ -1043,7 +1044,7 @@ mod tests {
 
             broker.wait_for_submissions().await;
 
-            assert_eq!(start.elapsed().as_secs(), SUBMISSION_TIMEOUT.as_secs());
+            assert_eq!(start.elapsed(), SUBMISSION_TIMEOUT);
             assert_eq!(broker.submissions.unfinished_order_ids(), [id].into());
         }
 
