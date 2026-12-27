@@ -1,4 +1,4 @@
-//! A map of subscriptions shared by clients.
+//! A shared subscription map.
 
 mod error;
 mod slot;
@@ -26,7 +26,7 @@ use tokio::{
 };
 use tracing::warn;
 
-/// A map of subscriptions shared by clients.
+/// A shared subscription map.
 pub struct SharedSubscriptionMap<T> {
     kind: SubscriptionKind,
     limit: usize,

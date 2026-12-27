@@ -1,11 +1,11 @@
-//! A subscription shared by clients.
+//! A shared subscription.
 
 use super::SubscriptionStream;
 use crate::{ClientId, external_broker_client::ExternalBrokerClientError};
 use alloc::collections::BTreeMap;
 use tokio::sync::watch;
 
-/// A subscription shared by clients.
+/// A shared subscription.
 ///
 /// A failure of its stream stays visible to each client until they subscribe again or unsubscribe.
 pub struct SharedSubscription<T> {

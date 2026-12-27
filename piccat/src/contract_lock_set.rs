@@ -1,4 +1,4 @@
-//! A set of locks for contracts.
+//! A contract lock set.
 
 use alloc::sync::Arc;
 use piccat_core::ContractId;
@@ -7,7 +7,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 type LockMap = HashMap<ContractId, CountedLock>;
 
-/// A set of locks for contracts.
+/// A contract lock set.
 #[derive(Default)]
 pub struct ContractLockSet {
     // Mixing synchronous and asynchronous access can deadlock.
@@ -41,7 +41,7 @@ struct CountedLock {
     count: usize,
 }
 
-/// A lock of a contract.
+/// A contract lock.
 pub struct ContractLock {
     // Release the lock before its reference.
     _guard: OwnedMutexGuard<()>,
