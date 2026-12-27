@@ -260,7 +260,6 @@ mod tests {
             headers(&token),
             headers(&format!("bearer {token}")),
             headers(&format!("Basic {token}")),
-            headers(&format!("Bearer  {token}")),
             [(
                 AUTHORIZATION,
                 HeaderValue::from_bytes(b"Bearer \xff").unwrap(),
@@ -271,6 +270,18 @@ mod tests {
             assert_eq!(
                 authenticate(&headers).await,
                 Err(AuthenticationError::MalformedMetadata),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reject_malformed_token() {
+        let token = create_token(&ED25519_KEY).await;
+
+        for token in ["foo", &format!(" {token}")] {
+            assert_eq!(
+                authenticate(&headers(&format!("Bearer {token}"))).await,
+                Err(ClientTokenError::Malformed.into()),
             );
         }
     }
