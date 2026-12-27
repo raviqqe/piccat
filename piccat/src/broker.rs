@@ -297,7 +297,6 @@ impl Broker {
             .map_err(|error| {
                 error!(order_id = %id, %client_id, %error, "order submission aborted");
 
-                // Do not send panic messages to clients.
                 BrokerError::Join("order submission aborted".into())
             })?
     }
