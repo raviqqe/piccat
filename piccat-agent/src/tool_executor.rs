@@ -607,7 +607,11 @@ impl ToolExecutor {
             order: self
                 .broker
                 .submit_order(id, &input.order, &input.rationale)
-                .await?,
+                .await
+                .map_err(|error| ToolError::OrderSubmission {
+                    order_id: id,
+                    error: error.to_string(),
+                })?,
             result: None,
         }
         .into())
@@ -1698,20 +1702,20 @@ mod tests {
 
     #[tokio::test]
     async fn propagate_order_submission_failure() {
-        let executor = create_executor(default_stub(), default_executor_config()).await;
+        let stub = default_stub();
+        let ids = stub.submitted_order_ids();
+        let executor = create_executor(stub, default_executor_config()).await;
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Err(error)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Err(ToolError::OrderSubmission { order_id, error })) =
+            output.value()
+        else {
             panic!("expected submission failure");
         };
 
-        assert!(matches!(error, ToolError::Broker(_)));
-        assert!(
-            error
-                .to_string()
-                .contains("order submission not configured")
-        );
+        assert_eq!(*ids.lock().await, [*order_id]);
+        assert!(error.contains("order submission not configured"));
     }
 
     #[tokio::test]

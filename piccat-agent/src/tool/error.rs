@@ -35,6 +35,14 @@ pub enum ToolError {
     /// A look-back duration overflowed when subtracted from the current time.
     #[error("look-back duration overflow")]
     LookBackOverflow,
+    /// An order submission error.
+    #[error("submission of order {order_id} failed: {error}")]
+    OrderSubmission {
+        /// An order ID.
+        order_id: Uuid,
+        /// An error message.
+        error: String,
+    },
     /// An out-of-range value error.
     #[error("{0}")]
     OutOfRange(String),
