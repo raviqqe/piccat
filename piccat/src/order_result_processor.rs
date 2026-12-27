@@ -113,6 +113,7 @@ impl OrderResultProcessor {
 
                     info!(
                         order_id = %order.id(),
+                        client_id = %submission.client(),
                         price = %fulfillment.price(),
                         quantity = %fulfillment.quantity(),
                         commission = %fulfillment.commission(),
@@ -126,7 +127,12 @@ impl OrderResultProcessor {
                         .order_quantity_cancelled
                         .add(order.quantity().try_into()?, &attributes);
 
-                    warn!(order_id = %order.id(), %error, "order cancelled");
+                    warn!(
+                        order_id = %order.id(),
+                        client_id = %submission.client(),
+                        %error,
+                        "order cancelled",
+                    );
                 }
             }
         }
