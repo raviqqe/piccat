@@ -2,10 +2,12 @@
 
 extern crate alloc;
 
+mod shutdown;
+
+use self::shutdown::run_until_shutdown;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::{ArgGroup, Parser, builder::NonEmptyStringValueParser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
-use futures::FutureExt;
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
@@ -34,17 +36,17 @@ use piccat_core::{
 use rustls::crypto::aws_lc_rs::default_provider;
 #[cfg(feature = "postgres")]
 use std::path::PathBuf;
-use tokio::{select, signal, time::sleep};
+use tokio::{select, signal};
 #[cfg(feature = "postgres")]
 use tokio_postgres::Config;
+use tokio_util::sync::CancellationToken;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 const SCOPE_NAME: &str = "piccat";
 const DEFAULT_PORT: u16 = 50051;
 const DEFAULT_IB_LIVE_GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 const DEFAULT_IB_CLIENT_ID: i32 = 1;
-const SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SUBSCRIPTION_MONITOR_INTERVAL: Duration = Duration::from_secs(60);
 #[cfg(feature = "postgres")]
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: usize = 50;
@@ -307,7 +309,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let submission_broker = broker.clone();
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
-    let shutdown = shutdown_signal().shared();
+    let shutdown = CancellationToken::new();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
         info!(%address, "starting broker server with TLS");
@@ -323,33 +325,34 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
-            shutdown.clone(),
+            shutdown.clone().cancelled_owned(),
         )
         .into_server(Authenticator::new(client_list, arguments.audience, timer)),
     );
 
-    let result = async {
-        select! {
-            result = router.serve_with_shutdown(address, shutdown.clone()) => result?,
-            () = async {
-                shutdown.await;
-                sleep(SERVER_SHUTDOWN_TIMEOUT).await;
-            } => warn!("server shutdown timed out"),
-            result = transient_job_processor.run() => result?,
-            result = permanent_job_processor.run() => result?,
-            result = order_result_processor.run() => result?,
-            result = news_subscriber.run() => result?,
-            result = subscription_monitor.run() => result?,
-            result = health_check::serve(arguments.health_check_port) => result?,
-        }
+    run_until_shutdown(
+        async {
+            Ok(router
+                .serve_with_shutdown(address, shutdown.cancelled())
+                .await?)
+        },
+        async { Ok(order_result_processor.run().await?) },
+        async {
+            select! {
+                result = transient_job_processor.run() => result?,
+                result = permanent_job_processor.run() => result?,
+                result = news_subscriber.run() => result?,
+                result = subscription_monitor.run() => result?,
+                result = health_check::serve(arguments.health_check_port) => result?,
+            }
 
-        Ok::<_, Box<dyn Error>>(())
-    }
-    .await;
-
-    submission_broker.wait_for_submissions().await;
-
-    result
+            Ok(())
+        },
+        submission_broker.wait_for_submissions(),
+        shutdown_signal(),
+        shutdown.clone(),
+    )
+    .await
 }
 
 #[cfg(feature = "postgres")]
