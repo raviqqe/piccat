@@ -164,13 +164,12 @@ impl MarketDataProvider {
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self.client.subscribe_market_data(&contract).await?;
         let sender = Arc::new(watch::Sender::new(()));
-        let bar_sender = sender.clone();
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
         let bar_calculator = self.bar_calculator.clone();
         let metrics = self.metrics.clone();
 
-        slot.start(sender, async move {
+        slot.start(sender.clone(), async move {
             bar_calculator.reset(contract_id).await;
 
             loop {
@@ -182,7 +181,7 @@ impl MarketDataProvider {
                         metrics.record(&ticks, start.elapsed());
 
                         if bar_calculator.update(contract_id, &ticks).await? {
-                            bar_sender.send_replace(());
+                            sender.send_replace(());
                         }
                     }
                     Some(Err(error)) => return Ok::<_, MarketDataError>(error),
