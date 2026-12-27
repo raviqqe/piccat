@@ -1,6 +1,7 @@
 //! A client token error.
 
-use crate::{PublicKeyError, grpc::DecodeError};
+use crate::grpc::DecodeError;
+use piccat_core::PublicKeyError;
 use thiserror::Error;
 
 /// A client token error.
@@ -23,9 +24,6 @@ pub enum ClientTokenError {
     /// A public key error.
     #[error(transparent)]
     PublicKey(#[from] PublicKeyError),
-    /// A token for another audience.
-    #[error("wrong token audience")]
-    WrongAudience,
 }
 
 impl From<base64::DecodeError> for ClientTokenError {
@@ -81,14 +79,6 @@ mod tests {
         assert_eq!(
             ClientTokenError::from(PublicKeyError::InvalidSignature).to_string(),
             "invalid signature",
-        );
-    }
-
-    #[test]
-    fn display_wrong_audience() {
-        assert_eq!(
-            ClientTokenError::WrongAudience.to_string(),
-            "wrong token audience",
         );
     }
 }

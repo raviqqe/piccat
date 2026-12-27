@@ -25,9 +25,7 @@ mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
 mod price_tick_store;
-mod public_key;
 mod shared_subscription_map;
-mod signer;
 mod size_tick_store;
 mod store;
 mod subscription;
@@ -40,10 +38,6 @@ mod trade_store;
 
 #[cfg(any(test, feature = "test"))]
 pub use self::broker_client::StubBrokerClient;
-#[cfg(feature = "aws")]
-pub use self::signer::KmsSigner;
-#[cfg(test)]
-pub(crate) use self::signer::StubSigner;
 pub use self::{
     account_store::AccountStore,
     bar_calculator::BarCalculator,
@@ -62,8 +56,6 @@ pub use self::{
     news_subscriber::{NewsSubscriber, NewsSubscriptionError},
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::PriceTickStore,
-    public_key::{KeyAlgorithm, PublicKey, PublicKeyError},
-    signer::{LocalSigner, Signer, SignerError},
     size_tick_store::SizeTickStore,
     subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},
     subscription_store::SubscriptionStore,

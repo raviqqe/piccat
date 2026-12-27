@@ -1,16 +1,14 @@
 use crate::{
-    BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider, LocalSigner,
-    MarketDataProvider, MarketDepthProvider, Signer, TursoBarStore, TursoContractStore,
-    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoSubscriptionStore, TursoTradeStore,
+    BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, proto},
     run_turso_migrations,
 };
 use alloc::sync::Arc;
-use aws_lc_rs::signature::{Ed25519KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
@@ -19,54 +17,30 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    AccountId, ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType,
-    OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
-    TransientJobProcessor,
+    AccountId, ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderSide,
+    OrderType, OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
 };
 use rust_decimal::Decimal;
-use std::sync::LazyLock;
 
-pub static ED25519_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    encode_private_key(
-        Ed25519KeyPair::generate()
-            .unwrap()
-            .to_pkcs8v1()
-            .unwrap()
-            .as_ref(),
-    )
-});
-pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    encode_private_key(
-        PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
-            .unwrap()
-            .to_pkcs8v1()
-            .unwrap()
-            .as_ref(),
-    )
-});
-
-// OpenSSL signs these tokens and calculates these client IDs with keys other than the ones above.
-// The client IDs are digests of the public keys in the tokens:
+// OpenSSL signs these tokens and calculates these client IDs with keys other than generated ones.
+// The client IDs are digests of the public keys in the tokens, but in the URL-safe alphabet without
+// padding:
+//
+// ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
+// ```
 pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
 pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
-pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA";
-pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;ZkPord_oaw3YB5cmIDbx_KmnPOwXX3P5G9qLbut0AHk";
-pub const AUDIENCE: &str = "piccat";
+// spell-checker: ignoreRegExp /sha-256;[\w-]+/
+pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
+pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 pub const CLIENT: ClientId = ClientId::new([1; 32]);
 pub const OTHER_CLIENT: ClientId = ClientId::new([2; 32]);
-
-pub fn encode_pem(label: &str, body: &str) -> Vec<u8> {
-    format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n").into()
-}
-
-pub fn encode_private_key(der: &[u8]) -> Vec<u8> {
-    encode_pem("PRIVATE KEY", &STANDARD.encode(der))
-}
 
 pub fn client_for_account(account: AccountId) -> Client {
     Client::new(ED25519_CLIENT_ID.parse().unwrap(), "foo".into(), account)
@@ -96,20 +70,12 @@ pub fn create_authenticator() -> Authenticator {
 
 pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list(
-            &LocalSigner::from_pem(key)
-                .unwrap()
-                .public_key()
-                .client_id()
-                .to_string(),
-        )
-        .into(),
-        AUDIENCE.into(),
+        client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
+            .into(),
         Arc::new(ClockTimer::new()),
     )
 }
 
-// The tokens of OpenSSL are issued at this time.
 pub fn issue_time() -> Timestamp {
     "2026-01-01T00:00:00Z".parse().unwrap()
 }

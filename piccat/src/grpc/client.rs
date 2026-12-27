@@ -17,7 +17,7 @@ use super::{
     },
     proto,
 };
-use crate::{ClientError, Signer, SignerError};
+use crate::ClientError;
 use alloc::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use core::time::Duration;
@@ -25,7 +25,8 @@ use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, Timer, TradingDay,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Signer, SignerError, TickType,
+    Timer, TradingDay,
 };
 use tonic::{service::interceptor::InterceptedService, transport::Channel};
 use uuid::Uuid;
@@ -41,18 +42,16 @@ pub struct BrokerClient {
 impl BrokerClient {
     /// Creates a gRPC broker client.
     ///
-    /// It signs the first token and refreshes the token in the background while the client is
-    /// alive.
+    /// It refreshes tokens in the background while the client is alive.
     pub async fn new(
         channel: Channel,
         signer: Arc<dyn Signer + Send + Sync>,
-        audience: String,
         timer: Arc<dyn Timer + Send + Sync>,
     ) -> Result<Self, SignerError> {
         Ok(Self {
             client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,
-                TokenInterceptor::new(signer, audience, timer).await?,
+                TokenInterceptor::new(signer, timer).await?,
             ),
         })
     }
@@ -527,21 +526,22 @@ impl crate::BrokerClient for BrokerClient {
 mod tests {
     use super::*;
     use crate::{
-        Broker, BrokerClient as _, ContractNewsProvider, LocalSigner, MarketDataProvider,
-        MarketDepthProvider,
+        Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{Authenticator, BrokerService},
         test::{
-            AUDIENCE, ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
-            create_authenticator, create_authenticator_with_key, create_broker,
-            create_default_service, next_minute, sample_contract, sample_order_value, sample_time,
-            sample_trading_day, trade,
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
+            create_authenticator_with_key, create_broker, create_default_service, next_minute,
+            sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
     use core::future::{Future, pending};
     use futures::FutureExt;
-    use piccat_core::{ClockTimer, Money};
+    use piccat_core::{
+        ClockTimer, LocalSigner, Money,
+        test::{ED25519_KEY, ML_DSA_65_KEY},
+    };
     use rust_decimal::Decimal;
     use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
@@ -607,7 +607,6 @@ mod tests {
                     .await
                     .unwrap(),
                 Arc::new(LocalSigner::from_pem(key).unwrap()),
-                AUDIENCE.into(),
                 Arc::new(ClockTimer::new()),
             )
             .await

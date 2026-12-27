@@ -51,8 +51,7 @@ impl KmsSigner {
 
         Ok(Self {
             client,
-            // Aliases can move to other keys, but the ARN always refers to the key of the
-            // public key.
+            // Aliases can move to other keys, but ARNs cannot.
             key_arn: output
                 .key_id
                 .ok_or_else(|| SignerError::Kms("missing key ARN".into()))?,

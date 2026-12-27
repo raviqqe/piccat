@@ -3,7 +3,6 @@
 use super::{BrokerClient, SignerArguments};
 use crate::ClientError;
 use alloc::sync::Arc;
-use clap::builder::NonEmptyStringValueParser;
 use core::net::IpAddr;
 use duration_string::DurationString;
 use http::{Uri, uri::Scheme};
@@ -41,9 +40,6 @@ pub struct BrokerClientArguments {
     /// An HTTP/2 keep-alive timeout for Piccat.
     #[arg(long, env, default_value = DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT)]
     piccat_keep_alive_timeout: DurationString,
-    /// An audience of client tokens, which is the same as one of Piccat.
-    #[arg(long, env, value_parser = NonEmptyStringValueParser::new())]
-    piccat_audience: String,
     #[command(flatten)]
     signer: SignerArguments,
 }
@@ -71,7 +67,6 @@ impl BrokerClientArguments {
         Ok(BrokerClient::new(
             endpoint.connect().await?,
             self.signer.signer().await?,
-            self.piccat_audience.clone(),
             timer,
         )
         .await?)
@@ -122,7 +117,6 @@ fn is_exposed(uri: &Uri) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::AUDIENCE;
     use clap::{CommandFactory, Parser, error::ErrorKind};
     use core::iter::once;
 
@@ -141,13 +135,9 @@ mod tests {
         options: impl IntoIterator<Item = String>,
     ) -> BrokerClientArguments {
         Arguments::parse_from(
-            [
-                "piccat".to_owned(),
-                format!("--piccat-audience={AUDIENCE}"),
-                format!("--piccat-key-path={path}"),
-            ]
-            .into_iter()
-            .chain(options),
+            ["piccat".to_owned(), format!("--piccat-key-path={path}")]
+                .into_iter()
+                .chain(options),
         )
         .piccat
     }
@@ -216,7 +206,6 @@ mod tests {
                     .mut_args(|argument| argument.env(None))
                     .try_get_matches_from([
                         "piccat",
-                        "--piccat-audience=foo",
                         "--piccat-key-path=key.pem",
                         "--piccat-tls-domain=piccat",
                     ])
@@ -275,9 +264,9 @@ mod tests {
 
     mod connection {
         use super::*;
-        use crate::{BrokerClient as _, test::ED25519_KEY};
+        use crate::BrokerClient as _;
         use core::time::Duration;
-        use piccat_core::ClockTimer;
+        use piccat_core::{ClockTimer, test::ED25519_KEY};
         use tempfile::NamedTempFile;
         use tokio::{fs::write, net::TcpListener, time::timeout};
         use tonic::Code;

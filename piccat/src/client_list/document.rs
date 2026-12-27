@@ -4,7 +4,7 @@ use super::ClientListError;
 use alloc::collections::BTreeMap;
 use serde::Deserialize;
 
-// These types must not implement `Debug` to keep account numbers out of logs.
+// These types omit debug formatting to keep account numbers out of logs.
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

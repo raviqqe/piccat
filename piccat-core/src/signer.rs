@@ -4,12 +4,12 @@ mod error;
 #[cfg(feature = "aws")]
 mod kms;
 mod local;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 mod stub;
 
 #[cfg(feature = "aws")]
 pub use self::kms::KmsSigner;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 pub use self::stub::StubSigner;
 pub use self::{error::SignerError, local::LocalSigner};
 use crate::PublicKey;

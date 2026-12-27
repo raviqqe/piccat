@@ -451,7 +451,6 @@ mod tests {
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
         let mut arguments = vec![
             "piccat-agent".to_owned(),
-            "--piccat-audience=piccat".to_owned(),
             "--piccat-key-path=key.pem".to_owned(),
         ];
 
