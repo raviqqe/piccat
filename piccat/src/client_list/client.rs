@@ -4,7 +4,7 @@ use crate::ClientId;
 use piccat_core::AccountId;
 
 /// A registered client.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Client {
     id: ClientId,
     label: String,

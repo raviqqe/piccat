@@ -53,6 +53,9 @@ pub enum BrokerError {
     /// An order has already completed.
     #[error("order {0} already completed")]
     OrderAlreadyCompleted(Uuid),
+    /// An order ID is already used by another submission.
+    #[error("order {0} already exists")]
+    OrderAlreadyExists(Uuid),
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
@@ -154,6 +157,16 @@ mod tests {
         assert_eq!(
             BrokerError::OrderAlreadyCompleted(id).to_string(),
             format!("order {id} already completed"),
+        );
+    }
+
+    #[test]
+    fn display_order_already_exists() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderAlreadyExists(id).to_string(),
+            format!("order {id} already exists"),
         );
     }
 

@@ -6,7 +6,7 @@ use crate::grpc::proto;
 use piccat_core::{
     Money, Order, OrderAnalysis, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
 };
-use uuid::Uuid;
+use uuid::{Uuid, Variant, Version};
 
 impl From<OrderSide> for proto::OrderSide {
     fn from(side: OrderSide) -> Self {
@@ -183,6 +183,19 @@ impl TryFrom<proto::OrderValue> for OrderValue {
             decode_time_in_force(message.time_in_force)?,
         ))
     }
+}
+
+/// Decodes an order ID chosen by a client.
+pub fn decode_order_id(message: proto::Uuid) -> Result<Uuid, DecodeError> {
+    let id = Uuid::try_from(message)?;
+
+    if id.get_variant() != Variant::RFC4122 || id.get_version() != Some(Version::SortRand) {
+        return Err(DecodeError::InvalidUuid(format!(
+            "version 7 expected: {id}"
+        )));
+    }
+
+    Ok(id)
 }
 
 impl TryFrom<OrderAnalysis> for proto::OrderAnalysis {
@@ -536,6 +549,44 @@ mod tests {
                 .unwrap_err(),
                 DecodeError::MissingField("contract_id"),
             );
+        }
+    }
+
+    mod order_id {
+        use super::*;
+
+        #[test]
+        fn decode() {
+            let id = Uuid::now_v7();
+
+            assert_eq!(decode_order_id(id.into()), Ok(id));
+        }
+
+        #[test]
+        fn reject_invalid_length() {
+            assert!(matches!(
+                decode_order_id(proto::Uuid { value: vec![0; 15] }),
+                Err(DecodeError::InvalidUuid(_)),
+            ));
+        }
+
+        #[test]
+        fn reject_other_version_or_variant() {
+            for id in [
+                Uuid::nil(),
+                Uuid::max(),
+                // Version 4
+                Uuid::from_u128(0x0123_4567_89ab_4def_8123_4567_89ab_cdef),
+                // Version 7 in the Microsoft variant
+                Uuid::from_u128(0x0123_4567_89ab_7def_c123_4567_89ab_cdef),
+            ] {
+                assert_eq!(
+                    decode_order_id(id.into()),
+                    Err(DecodeError::InvalidUuid(format!(
+                        "version 7 expected: {id}"
+                    ))),
+                );
+            }
         }
     }
 

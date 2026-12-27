@@ -7,6 +7,7 @@ impl From<BrokerError> for Status {
             BrokerError::AccountNotFound(_) | BrokerError::OrderNotFound(_) => {
                 Self::not_found(error.to_string())
             }
+            BrokerError::OrderAlreadyExists(_) => Self::already_exists(error.to_string()),
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
@@ -87,6 +88,13 @@ mod tests {
         let status = Status::from(BrokerError::OrderNotFound(Uuid::now_v7()));
 
         assert_eq!(status.code(), tonic::Code::NotFound);
+    }
+
+    #[test]
+    fn map_order_already_exists_to_already_exists() {
+        let status = Status::from(BrokerError::OrderAlreadyExists(Uuid::now_v7()));
+
+        assert_eq!(status.code(), tonic::Code::AlreadyExists);
     }
 
     #[test]

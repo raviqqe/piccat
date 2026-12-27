@@ -47,6 +47,7 @@ pub struct StubBrokerClient {
     subscribe_market_data_requests: Arc<Mutex<Vec<BTreeSet<ContractId>>>>,
     stream_bars_requests: Arc<Mutex<Vec<(ContractId, Duration, Timestamp)>>>,
     submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
+    submitted_order_ids: Arc<Mutex<Vec<Uuid>>>,
     cancel_order_requests: Arc<Mutex<Vec<Uuid>>>,
 }
 
@@ -194,6 +195,11 @@ impl StubBrokerClient {
     /// Returns order submission requests with their rationales.
     pub fn submit_order_requests(&self) -> Arc<Mutex<Vec<(OrderValue, String)>>> {
         self.submit_order_requests.clone()
+    }
+
+    /// Returns IDs of submitted orders.
+    pub fn submitted_order_ids(&self) -> Arc<Mutex<Vec<Uuid>>> {
+        self.submitted_order_ids.clone()
     }
 
     /// Returns order cancellation requests.
@@ -461,9 +467,11 @@ impl BrokerClient for StubBrokerClient {
 
     async fn submit_order(
         &self,
+        id: Uuid,
         order: &OrderValue,
         rationale: &str,
     ) -> Result<Order, ClientError> {
+        self.submitted_order_ids.lock().await.push(id);
         self.submit_order_requests
             .lock()
             .await

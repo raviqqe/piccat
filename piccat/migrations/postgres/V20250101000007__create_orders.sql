@@ -1,6 +1,7 @@
 create table orders (
-    id uuid primary key default uuidv7(),
+    id uuid primary key,
     account uuid not null,
+    client text not null,
     contract_id integer not null references contracts(id),
     buy boolean not null,
     quantity numeric not null,

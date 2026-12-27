@@ -1,6 +1,6 @@
 macro_rules! external_order_store_tests {
     ($create_stores:expr) => {
-        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::{LIVE_ACCOUNT, PAPER_ACCOUNT}, trade_store::TradeStore};
+        use crate::{contract_store::ContractStore, external_broker_client::ExternalOrder, external_order_store::ExternalOrderStore, test::{LIVE_ACCOUNT, PAPER_ACCOUNT, client_for_account}, trade_store::TradeStore};
         use piccat_core::{BrokerKind, ContractValue, Currency, OrderSide, OrderType, OrderValue, TimeInForce};
         use rust_decimal::Decimal;
         use serde_json::json;
@@ -20,6 +20,7 @@ macro_rules! external_order_store_tests {
 
             let order = trade_store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -28,9 +29,11 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let external_order = ExternalOrder::new(
@@ -65,6 +68,7 @@ macro_rules! external_order_store_tests {
 
             let order = trade_store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -73,9 +77,11 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "intraday momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             store
@@ -124,12 +130,26 @@ macro_rules! external_order_store_tests {
             );
 
             let live_order = trade_store
-                .create_order(&order_value, "live momentum", LIVE_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &order_value,
+                    "live momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
             let paper_order = trade_store
-                .create_order(&order_value, "paper momentum", PAPER_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &order_value,
+                    "paper momentum",
+                    client_for_account(PAPER_ACCOUNT).id(),
+                    PAPER_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
 
             for order_id in [live_order.id(), paper_order.id()] {
@@ -170,6 +190,7 @@ macro_rules! external_order_store_tests {
 
             let order = trade_store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -178,9 +199,11 @@ macro_rules! external_order_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "live only",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             store

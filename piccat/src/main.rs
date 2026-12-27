@@ -298,6 +298,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store,
         external_order_store,
         trade_store,
+        client_list.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 

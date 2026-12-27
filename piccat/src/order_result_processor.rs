@@ -4,7 +4,7 @@ mod error;
 
 pub use self::error::OrderResultProcessorError;
 use crate::{
-    contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
+    ClientList, contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
     external_order_store::ExternalOrderStore, telemetry::order_attributes, trade_store::TradeStore,
 };
 use alloc::sync::Arc;
@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
+const UNKNOWN_CLIENT_LABEL: &str = "unknown";
 
 struct Metrics {
     orders_fulfilled: Counter<u64>,
@@ -43,6 +44,7 @@ pub struct OrderResultProcessor {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
+    client_list: Arc<ClientList>,
     metrics: Metrics,
 }
 
@@ -53,6 +55,7 @@ impl OrderResultProcessor {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        client_list: Arc<ClientList>,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -60,6 +63,7 @@ impl OrderResultProcessor {
             contract_store,
             external_order_store,
             trade_store,
+            client_list,
             metrics: Metrics::new(meter),
         }
     }
@@ -85,15 +89,19 @@ impl OrderResultProcessor {
                 continue;
             }
 
-            let (order, _) = self
+            let submission = self
                 .trade_store
-                .order_result(order_id, entry.account)
+                .order_submission(order_id)
                 .await?
                 .ok_or(OrderResultProcessorError::OrderNotFound(order_id))?;
+            let order = submission.order();
             let attributes = order_attributes(
                 &self.contract_store.get(order.contract_id()).await?,
-                &order,
+                order,
                 entry.account,
+                self.client_list
+                    .client(&submission.client())
+                    .map_or(UNKNOWN_CLIENT_LABEL, |client| client.label()),
             );
 
             match &entry.result {
@@ -152,13 +160,17 @@ async fn resolve_order_id(
 mod tests {
     use super::*;
     use crate::{
-        TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
+        ClientId, TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
         external_broker_client::{
             ExternalBrokerClientError, ExternalOrder, OrderResultEntry, StubExternalBrokerClient,
         },
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, sample_contract},
+        test::{
+            ED25519_CLIENT_ID, LIVE_ACCOUNT, ML_DSA_65_CLIENT_ID, counter_value, meter_provider,
+            sample_client_list, sample_contract,
+        },
     };
+    use opentelemetry::{KeyValue, metrics::MeterProvider};
     use piccat_core::{
         BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
         OrderValue, TimeInForce,
@@ -196,8 +208,24 @@ mod tests {
         external_order_store: &TursoExternalOrderStore,
         external_id: &str,
     ) -> Uuid {
+        register_external_order_for_client(
+            trade_store,
+            external_order_store,
+            external_id,
+            ED25519_CLIENT_ID.parse().unwrap(),
+        )
+        .await
+    }
+
+    async fn register_external_order_for_client(
+        trade_store: &TursoTradeStore,
+        external_order_store: &TursoExternalOrderStore,
+        external_id: &str,
+        client: ClientId,
+    ) -> Uuid {
         let order = trade_store
             .create_order(
+                Uuid::now_v7(),
                 &OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Buy,
@@ -206,9 +234,11 @@ mod tests {
                     TimeInForce::FillOrKill,
                 ),
                 "registering for external order lookup",
+                client,
                 LIVE_ACCOUNT,
             )
             .await
+            .unwrap()
             .unwrap();
 
         external_order_store
@@ -237,6 +267,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
+            sample_client_list().into(),
             &opentelemetry::global::meter("piccat"),
         )
     }
@@ -315,6 +346,57 @@ mod tests {
                 .1,
             Some(Err("rejected".into())),
         );
+    }
+
+    #[tokio::test]
+    async fn tag_metrics_with_client_label() {
+        for (client_id, label) in [(ED25519_CLIENT_ID, "foo"), (ML_DSA_65_CLIENT_ID, "unknown")] {
+            let database = create_database_with_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let external_order_store =
+                Arc::new(TursoExternalOrderStore::new(database.clone(), timer));
+            let (provider, exporter) = meter_provider();
+
+            register_external_order_for_client(
+                &trade_store,
+                &external_order_store,
+                "ext-1",
+                client_id.parse().unwrap(),
+            )
+            .await;
+
+            OrderResultProcessor::new(
+                Arc::new(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .close_streams_after_items()
+                        .enqueue_order_result(Ok(OrderResultEntry {
+                            account: LIVE_ACCOUNT,
+                            external_id: "ext-1".into(),
+                            result: Ok(sample_fulfillment()),
+                        })),
+                ),
+                Arc::new(TursoContractStore::new(database)),
+                external_order_store,
+                trade_store,
+                sample_client_list().into(),
+                &provider.meter("test"),
+            )
+            .run()
+            .await
+            .unwrap_err();
+
+            provider.force_flush().unwrap();
+
+            assert_eq!(
+                counter_value(
+                    &exporter,
+                    "orders.fulfilled",
+                    &[KeyValue::new("client", label)],
+                ),
+                Some(1),
+            );
+        }
     }
 
     #[tokio::test]

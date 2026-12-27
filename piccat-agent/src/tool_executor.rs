@@ -590,7 +590,10 @@ impl ToolExecutor {
         &self,
         input: &OrderSubmissionInput,
     ) -> Result<Box<OrderResultOutput>, ToolError> {
+        let id = Uuid::now_v7();
+
         info!(
+            order_id = %id,
             contract_id = %input.order.contract_id(),
             side = %input.order.side(),
             type = %input.order.r#type(),
@@ -603,7 +606,7 @@ impl ToolExecutor {
         Ok(OrderResultOutput {
             order: self
                 .broker
-                .submit_order(&input.order, &input.rationale)
+                .submit_order(id, &input.order, &input.rationale)
                 .await?,
             result: None,
         }
@@ -1633,6 +1636,23 @@ mod tests {
         assert_eq!(status.order.id(), canned_id);
         assert_eq!(status.order.contract_id(), AAPL_ID);
         assert_eq!(status.order.side(), OrderSide::Buy);
+    }
+
+    #[tokio::test]
+    async fn identify_orders_uniquely() {
+        let stub = default_stub().with_submitted_order(canned_buy_order());
+        let ids = stub.submitted_order_ids();
+        let executor = create_executor(stub, default_executor_config()).await;
+
+        for _ in 0..2 {
+            executor.execute(&submit_limit_order_input()).await;
+        }
+
+        let ids = ids.lock().await;
+
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert!(ids.iter().all(|id| id.get_version_num() == 7));
     }
 
     #[tokio::test]

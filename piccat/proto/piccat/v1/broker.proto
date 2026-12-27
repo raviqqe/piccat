@@ -15,6 +15,11 @@ import "piccat/v1/response.proto";
 // public key info in the DER encoding and decides the signature algorithm of either Ed25519 or
 // ML-DSA-65. A token must have the audience of the service and expire within five minutes after its
 // issue. Calls without valid tokens of registered clients fail as unauthenticated.
+//
+// Clients choose order IDs, which are version 7 UUIDs. Submitting an order again with the same ID
+// and content returns the stored order without sending it to a broker again, whether or not the
+// first submission succeeded. The order result tells its outcome. Any other submission with a used
+// ID fails as already existing.
 service BrokerService {
   // Contracts
 
@@ -55,10 +60,6 @@ service BrokerService {
   // Orders
 
   rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
-  // TODO Tag orders with their clients, such as algorithms and agents, so that clients sharing
-  // an account can attribute orders and positions to themselves.
-  // TODO Accept order IDs from clients so that clients can retry submissions idempotently after
-  // ambiguous failures, such as timeouts and connection resets.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
   rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
   // TODO List pending orders so that clients can find their working orders after restarts.

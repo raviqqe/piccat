@@ -440,6 +440,7 @@ impl crate::BrokerClient for BrokerClient {
 
     async fn submit_order(
         &self,
+        id: Uuid,
         order: &OrderValue,
         rationale: &str,
     ) -> Result<Order, ClientError> {
@@ -449,6 +450,7 @@ impl crate::BrokerClient for BrokerClient {
             .submit_order(proto::SubmitOrderRequest {
                 order: Some(order.try_into()?),
                 rationale: rationale.into(),
+                order_id: Some(id.into()),
             })
             .await?
             .into_inner()
@@ -1269,7 +1271,7 @@ mod tests {
             let client = connect_default().await;
 
             let order = client
-                .submit_order(&sample_order_value(), "submitting an order")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "submitting an order")
                 .await
                 .unwrap();
 
@@ -1320,7 +1322,7 @@ mod tests {
             .await;
 
             let order = client
-                .submit_order(&sample_order_value(), "submitting an order")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "submitting an order")
                 .await
                 .unwrap();
 

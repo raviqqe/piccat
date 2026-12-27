@@ -1,7 +1,10 @@
 //! A PostgreSQL trade store.
 
 use super::StoreError;
-use crate::trade_store::TradeStore;
+use crate::{
+    ClientId, ClientIdError,
+    trade_store::{OrderSubmission, TradeStore},
+};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
@@ -270,48 +273,103 @@ impl TradeStore for PostgresTradeStore {
         }
     }
 
-    async fn create_order(
+    async fn order_submission(
         &self,
-        order_value: &OrderValue,
-        rationale: &str,
-        account: AccountId,
-    ) -> Result<Order, StoreError> {
-        debug!(contract_id = %order_value.contract_id(), %account, "creating order");
+        order_id: Uuid,
+    ) -> Result<Option<OrderSubmission>, StoreError> {
+        debug!(%order_id, "fetching order submission");
 
-        let created_at = self.timer.now().await;
-        let mut client = self.pool.get().await?;
-        let transaction = client.transaction().await?;
+        let client = self.pool.get().await?;
 
-        let order_row = transaction
-            .query_one(
-                &transaction
+        client
+            .query_opt(
+                &client
                     .prepare_cached(
-                        "insert into orders \
-                             (contract_id, buy, quantity, time_in_force, account, created_at) \
-                         values ($1, $2, $3, $4::text::time_in_force, $5, $6) \
-                         returning id",
+                        "select \
+                             orders.id, \
+                             orders.contract_id, \
+                             orders.buy, \
+                             limit_orders.price as limit_price, \
+                             orders.quantity, \
+                             orders.time_in_force::text, \
+                             orders.created_at, \
+                             order_actions.rationale, \
+                             orders.client, \
+                             orders.account \
+                         from orders \
+                         join order_actions on order_actions.order_id = orders.id \
+                         left join limit_orders on limit_orders.order_id = orders.id \
+                         where orders.id = $1",
                     )
                     .await?,
-                &[
-                    &(order_value.contract_id().value() as i32),
-                    &(order_value.side() == OrderSide::Buy),
-                    &order_value.quantity(),
-                    &order_value.time_in_force().to_string(),
-                    &i16::try_from(account.value())?,
-                    &created_at,
-                ],
+                &[&order_id],
             )
-            .await?;
+            .await?
+            .map(|row| {
+                Ok(OrderSubmission::new(
+                    decode_order(&row)?,
+                    row.try_get("rationale")?,
+                    row.try_get::<_, String>("client")?
+                        .parse()
+                        .map_err(|error: ClientIdError| StoreError::new(error))?,
+                    AccountId::new(row.try_get::<_, i16>("account")?.try_into()?),
+                ))
+            })
+            .transpose()
+    }
+
+    async fn create_order(
+        &self,
+        id: Uuid,
+        order_value: &OrderValue,
+        rationale: &str,
+        client: ClientId,
+        account: AccountId,
+    ) -> Result<Option<Order>, StoreError> {
+        debug!(order_id = %id, contract_id = %order_value.contract_id(), %account, "creating order");
 
         let order = Order::new(
-            order_row.try_get("id")?,
+            id,
             order_value.contract_id(),
             order_value.side(),
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            created_at,
+            self.timer.now().await,
         );
+
+        let mut connection = self.pool.get().await?;
+        let transaction = connection.transaction().await?;
+
+        if transaction
+            .execute(
+                &transaction
+                    .prepare_cached(
+                        "insert into orders \
+                             (id, contract_id, buy, quantity, time_in_force, client, account, \
+                              created_at) \
+                         values ($1, $2, $3, $4, $5::text::time_in_force, $6, $7, $8) \
+                         on conflict (id) do nothing",
+                    )
+                    .await?,
+                &[
+                    &order.id(),
+                    &(order.contract_id().value() as i32),
+                    &(order.side() == OrderSide::Buy),
+                    &order.quantity(),
+                    &order.time_in_force().to_string(),
+                    &client.to_string(),
+                    &i16::try_from(account.value())?,
+                    &order.created_at(),
+                ],
+            )
+            .await?
+            == 0
+        {
+            transaction.rollback().await?;
+
+            return Ok(None);
+        }
 
         if let OrderType::Limit { price } = order.r#type() {
             transaction
@@ -339,7 +397,7 @@ impl TradeStore for PostgresTradeStore {
 
         transaction.commit().await?;
 
-        Ok(order)
+        Ok(Some(order))
     }
 }
 
@@ -417,6 +475,7 @@ mod tests {
         assert!(
             PostgresTradeStore::new(pool.clone(), Arc::new(ClockTimer::new()))
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         PostgresContractStore::new(pool)
                             .create(&ContractValue::new(
@@ -432,6 +491,7 @@ mod tests {
                         TimeInForce::Day,
                     ),
                     "momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await

@@ -508,7 +508,10 @@ impl Trader {
             )?;
         }
 
+        let id = Uuid::now_v7();
+
         info!(
+            order_id = %id,
             %contract_id,
             side = %order.side(),
             quantity = %order.quantity(),
@@ -519,6 +522,7 @@ impl Trader {
         let result = self
             .broker
             .submit_order(
+                id,
                 &order,
                 &format!("{}: {}", self.algorithm.name(), target.rationale()),
             )
@@ -1418,6 +1422,32 @@ mod tests {
                     "stub: reason".into()
                 )],
             );
+        }
+
+        #[tokio::test]
+        async fn identify_orders_uniquely() {
+            let mut ids = vec![];
+
+            for _ in 0..2 {
+                let stub =
+                    default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
+                let submitted_ids = stub.submitted_order_ids();
+
+                create_trader(
+                    stub,
+                    StubAlgorithm::new(target(Decimal::new(10, 0))),
+                    default_config(),
+                )
+                .trade()
+                .await
+                .unwrap();
+
+                ids.extend(submitted_ids.lock().await.iter().copied());
+            }
+
+            assert_eq!(ids.len(), 2);
+            assert_ne!(ids[0], ids[1]);
+            assert!(ids.iter().all(|id| id.get_version_num() == 7));
         }
 
         #[tokio::test]

@@ -7,12 +7,14 @@ pub fn order_attributes(
     contract: &ContractValue,
     order: &Order,
     account: AccountId,
-) -> [KeyValue; 4] {
+    client: &str,
+) -> [KeyValue; 5] {
     [
         KeyValue::new("symbol", contract.symbol().to_owned()),
         KeyValue::new("exchange", contract.exchange().to_owned()),
         KeyValue::new("side", order.side().to_string()),
         KeyValue::new("account", account.to_string()),
+        KeyValue::new("client", client.to_owned()),
     ]
 }
 
@@ -39,12 +41,13 @@ mod tests {
         );
 
         assert_eq!(
-            order_attributes(&contract, &order, account),
+            order_attributes(&contract, &order, account, "foo"),
             [
                 KeyValue::new("symbol", "AAPL"),
                 KeyValue::new("exchange", "SMART"),
                 KeyValue::new("side", "buy"),
                 KeyValue::new("account", account.to_string()),
+                KeyValue::new("client", "foo"),
             ],
         );
     }

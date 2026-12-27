@@ -1,6 +1,7 @@
 //! A Turso trade store.
 
-use super::TradeStore;
+use super::{OrderSubmission, TradeStore};
+use crate::{ClientId, ClientIdError};
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -266,16 +267,59 @@ impl TradeStore for TursoTradeStore {
         }
     }
 
+    async fn order_submission(
+        &self,
+        order_id: Uuid,
+    ) -> Result<Option<OrderSubmission>, StoreError> {
+        debug!(%order_id, "fetching order submission");
+
+        connect(&self.database)?
+            .query(
+                "select \
+                     orders.id, \
+                     orders.contract_id, \
+                     orders.buy, \
+                     limit_orders.price as limit_price, \
+                     orders.quantity, \
+                     orders.time_in_force, \
+                     orders.created_at, \
+                     order_actions.rationale, \
+                     orders.client, \
+                     orders.account \
+                 from orders \
+                 join order_actions on order_actions.order_id = orders.id \
+                 left join limit_orders on limit_orders.order_id = orders.id \
+                 where orders.id = ?1",
+                [order_id.to_string()],
+            )
+            .await?
+            .next()
+            .await?
+            .map(|row| {
+                Ok(OrderSubmission::new(
+                    order_from_row(&row)?,
+                    text_column(&row, 7)?,
+                    text_column(&row, 8)?
+                        .parse()
+                        .map_err(|error: ClientIdError| StoreError::new(error))?,
+                    AccountId::new(integer_column(&row, 9)?.try_into()?),
+                ))
+            })
+            .transpose()
+    }
+
     async fn create_order(
         &self,
+        id: Uuid,
         order_value: &OrderValue,
         rationale: &str,
+        client: ClientId,
         account: AccountId,
-    ) -> Result<Order, StoreError> {
-        debug!(contract_id = %order_value.contract_id(), %account, "creating order");
+    ) -> Result<Option<Order>, StoreError> {
+        debug!(order_id = %id, contract_id = %order_value.contract_id(), %account, "creating order");
 
         let order = Order::new(
-            Uuid::now_v7(),
+            id,
             order_value.contract_id(),
             order_value.side(),
             order_value.r#type(),
@@ -287,22 +331,30 @@ impl TradeStore for TursoTradeStore {
         let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
-        transaction
+        if transaction
             .execute(
                 "insert into orders \
-                     (id, contract_id, buy, quantity, time_in_force, account, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     (id, contract_id, buy, quantity, time_in_force, client, account, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+                 on conflict (id) do nothing",
                 (
                     order.id().to_string(),
                     i64::from(order.contract_id().value()),
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
                     order.time_in_force().to_string(),
+                    client.to_string(),
                     i64::from(account.value()),
                     format_timestamp(order.created_at()),
                 ),
             )
-            .await?;
+            .await?
+            == 0
+        {
+            transaction.rollback().await?;
+
+            return Ok(None);
+        }
 
         if let OrderType::Limit { price } = order.r#type() {
             transaction
@@ -322,7 +374,7 @@ impl TradeStore for TursoTradeStore {
 
         transaction.commit().await?;
 
-        Ok(order)
+        Ok(Some(order))
     }
 }
 

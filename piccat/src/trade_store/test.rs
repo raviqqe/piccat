@@ -2,15 +2,16 @@ macro_rules! trade_store_tests {
     ($create_stores:expr) => {
         use crate::{
             contract_store::ContractStore,
-            test::{LIVE_ACCOUNT, PAPER_ACCOUNT},
-            trade_store::TradeStore,
+            test::{LIVE_ACCOUNT, PAPER_ACCOUNT, client_for_account},
+            trade_store::{OrderSubmission, TradeStore},
         };
         use jiff::Timestamp;
         use piccat_core::{
-            ContractValue, Currency, OrderFulfillment, OrderSide, OrderType, OrderValue,
+            ContractValue, Currency, Order, OrderFulfillment, OrderSide, OrderType, OrderValue,
             TimeInForce,
         };
         use rust_decimal::Decimal;
+        use tokio::task::JoinSet;
         use uuid::Uuid;
 
         #[tokio::test]
@@ -28,6 +29,7 @@ macro_rules! trade_store_tests {
             let before = Timestamp::now();
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -36,9 +38,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert_eq!(order.contract_id(), contract_id);
@@ -69,6 +73,7 @@ macro_rules! trade_store_tests {
             let before = Timestamp::now();
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -77,9 +82,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(PAPER_ACCOUNT).id(),
                     PAPER_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let orders = store
@@ -112,12 +119,26 @@ macro_rules! trade_store_tests {
 
             let before = Timestamp::now();
             let live_order = store
-                .create_order(&order_value, "live momentum", LIVE_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &order_value,
+                    "live momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
             let paper_order = store
-                .create_order(&order_value, "paper momentum", PAPER_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &order_value,
+                    "paper momentum",
+                    client_for_account(PAPER_ACCOUNT).id(),
+                    PAPER_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
 
             let live_orders = store
@@ -151,6 +172,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -159,9 +181,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(PAPER_ACCOUNT).id(),
                     PAPER_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             store
@@ -200,6 +224,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Sell,
@@ -210,9 +235,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "valuation stretched beyond fair value",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert_eq!(order.side(), OrderSide::Sell);
@@ -239,6 +266,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -247,9 +275,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             store
@@ -280,6 +310,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -288,9 +319,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             store
@@ -313,6 +346,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -323,9 +357,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::ImmediateOrCancel,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let before = Timestamp::now();
@@ -375,6 +411,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -383,9 +420,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let before = Timestamp::now();
@@ -419,6 +458,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -427,9 +467,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert!(
@@ -492,6 +534,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -500,9 +543,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert!(
@@ -541,6 +586,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -551,9 +597,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "rebuilding a long-term core position",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert!(
@@ -608,6 +656,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -616,9 +665,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let (queried, result) = store
@@ -645,6 +696,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -653,9 +705,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
             store
                 .update_order_result(
@@ -714,6 +768,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -722,9 +777,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert_eq!(
@@ -762,6 +819,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Sell,
@@ -770,9 +828,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::FillOrKill,
                     ),
                     "taking profit after recent rally",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let orders = store
@@ -801,6 +861,7 @@ macro_rules! trade_store_tests {
 
             let order = store
                 .create_order(
+                    Uuid::now_v7(),
                     &OrderValue::new(
                         contract_id,
                         OrderSide::Buy,
@@ -811,9 +872,11 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "rebuilding a long-term core position after drawdown",
+                    client_for_account(LIVE_ACCOUNT).id(),
                     LIVE_ACCOUNT,
                 )
                 .await
+                .unwrap()
                 .unwrap();
 
             let (queried, _) = store
@@ -823,6 +886,187 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             assert_eq!(queried.time_in_force(), TimeInForce::Day);
+        }
+
+        #[tokio::test]
+        async fn query_order_submission() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            for r#type in [
+                OrderType::Market,
+                OrderType::Limit {
+                    price: Decimal::new(15000, 2),
+                },
+            ] {
+                let id = Uuid::now_v7();
+                let client = client_for_account(PAPER_ACCOUNT).id();
+
+                store
+                    .create_order(
+                        id,
+                        &OrderValue::new(
+                            contract_id,
+                            OrderSide::Buy,
+                            r#type,
+                            Decimal::new(10, 0),
+                            TimeInForce::Day,
+                        ),
+                        "strong earnings momentum",
+                        client,
+                        PAPER_ACCOUNT,
+                    )
+                    .await
+                    .unwrap()
+                    .unwrap();
+
+                let submission = store.order_submission(id).await.unwrap().unwrap();
+
+                assert_eq!(
+                    submission,
+                    OrderSubmission::new(
+                        Order::new(
+                            id,
+                            contract_id,
+                            OrderSide::Buy,
+                            r#type,
+                            Decimal::new(10, 0),
+                            TimeInForce::Day,
+                            submission.order().created_at(),
+                        ),
+                        "strong earnings momentum".into(),
+                        client,
+                        PAPER_ACCOUNT,
+                    ),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn query_order_submission_not_found() {
+            let (_contract_store, store) = $create_stores;
+
+            assert_eq!(store.order_submission(Uuid::now_v7()).await.unwrap(), None);
+        }
+
+        #[tokio::test]
+        async fn keep_order_with_used_id() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+            let id = Uuid::now_v7();
+            let client = client_for_account(LIVE_ACCOUNT).id();
+
+            store
+                .create_order(
+                    id,
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::Day,
+                    ),
+                    "live momentum",
+                    client,
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+
+            let submission = store.order_submission(id).await.unwrap();
+
+            assert_eq!(
+                store
+                    .create_order(
+                        id,
+                        &OrderValue::new(
+                            contract_id,
+                            OrderSide::Sell,
+                            OrderType::Limit {
+                                price: Decimal::new(200, 0),
+                            },
+                            Decimal::new(5, 0),
+                            TimeInForce::FillOrKill,
+                        ),
+                        "paper momentum",
+                        client,
+                        PAPER_ACCOUNT,
+                    )
+                    .await
+                    .unwrap(),
+                None,
+            );
+            assert_eq!(store.order_submission(id).await.unwrap(), submission);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn create_order_once_concurrently() {
+            let (contract_store, store) = $create_stores;
+            let order = OrderValue::new(
+                contract_store
+                    .create(&ContractValue::new(
+                        "AAPL".into(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
+                    .await
+                    .unwrap(),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(10, 0),
+                TimeInForce::Day,
+            );
+            let id = Uuid::now_v7();
+            let store = Arc::new(store);
+            let mut tasks = JoinSet::new();
+
+            for _ in 0..8 {
+                let (store, order) = (store.clone(), order.clone());
+
+                tasks.spawn(async move {
+                    let created = store
+                        .create_order(
+                            id,
+                            &order,
+                            "strong earnings momentum",
+                            client_for_account(LIVE_ACCOUNT).id(),
+                            LIVE_ACCOUNT,
+                        )
+                        .await
+                        .unwrap()
+                        .is_some();
+
+                    // The losers must see the order of the winner at once.
+                    assert!(store.order_submission(id).await.unwrap().is_some());
+
+                    created
+                });
+            }
+
+            assert_eq!(
+                tasks
+                    .join_all()
+                    .await
+                    .into_iter()
+                    .filter(|created| *created)
+                    .count(),
+                1,
+            );
         }
     };
 }
