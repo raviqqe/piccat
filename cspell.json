@@ -1,4 +1,5 @@
 {
+  "ignoreRegExpList": ["/ni:\\/\\/\\/sha-256;[\\w-]+/g"],
   "overrides": [
     {
       "filename": "**/*.proto",
