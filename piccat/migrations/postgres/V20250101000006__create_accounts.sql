@@ -1,5 +1,5 @@
 create table accounts (
-    id uuid primary key default uuidv4(),
+    id smallint generated always as identity primary key,
     broker broker not null,
     external_account text not null,
     created_at timestamptz not null default now(),
