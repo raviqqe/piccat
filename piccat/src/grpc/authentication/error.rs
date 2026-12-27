@@ -28,7 +28,7 @@ pub enum AuthenticationError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::ED25519_CLIENT_ID;
+    use crate::test::SAMPLE_CLIENT_ID;
 
     #[test]
     fn display_client_token() {
@@ -65,8 +65,8 @@ mod tests {
     #[test]
     fn display_unknown_client() {
         assert_eq!(
-            AuthenticationError::UnknownClient(ED25519_CLIENT_ID.parse().unwrap()).to_string(),
-            format!("unknown client: {ED25519_CLIENT_ID}"),
+            AuthenticationError::UnknownClient(SAMPLE_CLIENT_ID.parse().unwrap()).to_string(),
+            format!("unknown client: {SAMPLE_CLIENT_ID}"),
         );
     }
 }

@@ -5,7 +5,7 @@ use crate::{
     TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
-    grpc::{Authenticator, BrokerService, proto},
+    grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
     run_turso_migrations,
 };
 use alloc::sync::Arc;
@@ -23,29 +23,26 @@ use piccat_core::{
 };
 use rust_decimal::Decimal;
 
-// OpenSSL signs these tokens and calculates these client IDs with keys other than generated ones.
-// The client IDs are digests of the public keys in the tokens, but in the URL-safe alphabet without
+// The sample client ID is equal to a digest by OpenSSL, but in the URL-safe alphabet without
 // padding:
 //
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
 // ```
-pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
-pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
 // spell-checker: ignoreRegExp /sha-256;[\w-]+/
-pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
-pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
+pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
+pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
 pub fn client_for_account(account: AccountId) -> Client {
-    Client::new(ED25519_CLIENT_ID.parse().unwrap(), "foo".into(), account)
+    Client::new(SAMPLE_CLIENT_ID.parse().unwrap(), "foo".into(), account)
 }
 
 pub fn sample_client_list() -> ClientList {
-    client_list(ED25519_CLIENT_ID)
+    client_list(SAMPLE_CLIENT_ID)
 }
 
 fn client_list(id: &str) -> ClientList {
@@ -62,16 +59,25 @@ fn client_list(id: &str) -> ClientList {
     .unwrap()
 }
 
+pub fn client_list_with_key(key: &[u8]) -> ClientList {
+    client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
+}
+
 pub fn create_authenticator() -> Authenticator {
     create_authenticator_with_key(&ED25519_KEY)
 }
 
 pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
-            .into(),
+        client_list_with_key(key).into(),
         Arc::new(ClockTimer::new()),
     )
+}
+
+pub async fn create_token(key: &[u8], time: Timestamp) -> String {
+    sign_token(&LocalSigner::from_pem(key).unwrap(), time)
+        .await
+        .unwrap()
 }
 
 pub fn issue_time() -> Timestamp {

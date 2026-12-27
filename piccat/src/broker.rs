@@ -587,7 +587,7 @@ mod tests {
         use super::*;
         use crate::{
             external_order_store::ExternalOrderStore,
-            test::{ML_DSA_65_CLIENT_ID, counter_value, meter_provider},
+            test::{OTHER_CLIENT_ID, counter_value, meter_provider},
         };
         use core::pin::pin;
         use futures::{future::join_all, poll};
@@ -1108,11 +1108,7 @@ mod tests {
                 (
                     sample_order_value(),
                     "submitting first",
-                    Client::new(
-                        ML_DSA_65_CLIENT_ID.parse().unwrap(),
-                        "bar".into(),
-                        LIVE_ACCOUNT,
-                    ),
+                    Client::new(OTHER_CLIENT_ID.parse().unwrap(), "bar".into(), LIVE_ACCOUNT),
                 ),
             ] {
                 assert_eq!(

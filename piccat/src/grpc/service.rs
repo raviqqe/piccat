@@ -1999,7 +1999,7 @@ mod tests {
             let mut other_request = Request::new(request("submitting a sample order"));
 
             other_request.extensions_mut().insert(Arc::new(Client::new(
-                ML_DSA_65_CLIENT_ID.parse().unwrap(),
+                OTHER_CLIENT_ID.parse().unwrap(),
                 "bar".into(),
                 TEST_ACCOUNT,
             )));

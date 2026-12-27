@@ -172,7 +172,7 @@ mod tests {
         },
         store::turso::create_test_database,
         test::{
-            ED25519_CLIENT_ID, LIVE_ACCOUNT, ML_DSA_65_CLIENT_ID, counter_value, meter_provider,
+            LIVE_ACCOUNT, OTHER_CLIENT_ID, SAMPLE_CLIENT_ID, counter_value, meter_provider,
             sample_client_list, sample_contract,
         },
     };
@@ -218,7 +218,7 @@ mod tests {
             trade_store,
             external_order_store,
             external_id,
-            ED25519_CLIENT_ID.parse().unwrap(),
+            SAMPLE_CLIENT_ID.parse().unwrap(),
         )
         .await
     }
@@ -372,7 +372,7 @@ mod tests {
 
     #[tokio::test]
     async fn tag_metrics_with_client_label() {
-        for (client_id, label) in [(ED25519_CLIENT_ID, "foo"), (ML_DSA_65_CLIENT_ID, "unknown")] {
+        for (client_id, label) in [(SAMPLE_CLIENT_ID, "foo"), (OTHER_CLIENT_ID, "unknown")] {
             let database = create_database_with_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));

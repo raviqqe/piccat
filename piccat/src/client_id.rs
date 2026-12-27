@@ -48,7 +48,7 @@ impl FromStr for ClientId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::ED25519_CLIENT_ID;
+    use crate::test::SAMPLE_CLIENT_ID;
     use base64::engine::general_purpose::STANDARD;
 
     #[test]
@@ -71,15 +71,15 @@ mod tests {
                 .unwrap()
             )
             .to_string(),
-            ED25519_CLIENT_ID,
+            SAMPLE_CLIENT_ID,
         );
     }
 
     #[test]
     fn round_trip() {
         assert_eq!(
-            ED25519_CLIENT_ID.parse::<ClientId>().unwrap().to_string(),
-            ED25519_CLIENT_ID,
+            SAMPLE_CLIENT_ID.parse::<ClientId>().unwrap().to_string(),
+            SAMPLE_CLIENT_ID,
         );
     }
 

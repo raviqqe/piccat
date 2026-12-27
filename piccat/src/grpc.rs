@@ -2,7 +2,7 @@
 
 mod authentication;
 mod client;
-mod client_token;
+pub(crate) mod client_token;
 mod conversion;
 mod metrics;
 pub(crate) mod proto;
