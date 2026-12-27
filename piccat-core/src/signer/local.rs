@@ -1,4 +1,4 @@
-//! A signer with a local key.
+//! A local signer.
 
 use super::{Signer, SignerError};
 use crate::PublicKey;
