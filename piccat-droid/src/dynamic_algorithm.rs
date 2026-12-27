@@ -70,7 +70,7 @@ impl Algorithm for DynamicAlgorithm {
                     }),
                 ),
                 (
-                    "log!",
+                    "log",
                     r#fn(|message: String| state.borrow_mut().logs.push(message)),
                 ),
             ],
