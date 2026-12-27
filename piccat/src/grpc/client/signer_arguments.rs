@@ -23,7 +23,7 @@ impl SignerArguments {
     pub async fn signer(&self) -> Result<Arc<dyn Signer + Send + Sync>, ClientError> {
         #[cfg(feature = "aws")]
         if let Some(id) = &self.piccat_kms_key_id {
-            return Ok(Arc::new(piccat_core::KmsSigner::try_new(id).await?));
+            return Ok(Arc::new(piccat_core::AwsKmsSigner::try_new(id).await?));
         }
 
         Ok(Arc::new(

@@ -2027,6 +2027,24 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn end_with_error_on_subscription_failure() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            fail_subscription(&provider, &sender).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::Client(
+                    ExternalBrokerClientError::new("stream broken")
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
         async fn end_with_error_before_stored_bars_on_subscription_failure() {
             let (provider, [sender]) = create_subscribed_provider().await;
             let time = next_minute();

@@ -14,13 +14,12 @@ use piccat_core::PublicKey;
 const PREFIX: &str = "ni:///sha-256;";
 
 /// A client ID.
-///
-/// It is the SHA-256 digest of a public key in the DER encoding as an `ni` URI of RFC 6920.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClientId([u8; 32]);
 
 impl ClientId {
     /// Creates a client ID.
+    #[cfg(test)]
     pub const fn new(digest: [u8; 32]) -> Self {
         Self(digest)
     }
@@ -63,7 +62,7 @@ mod tests {
     #[test]
     fn display() {
         assert_eq!(
-            ClientId::new([0; 32]).to_string(),
+            ClientId([0; 32]).to_string(),
             "ni:///sha-256;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         );
     }

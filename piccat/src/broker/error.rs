@@ -52,13 +52,13 @@ pub enum BrokerError {
     /// An order has already completed.
     #[error("order {0} already completed")]
     OrderAlreadyCompleted(Uuid),
-    /// An order ID is already used by another submission.
+    /// A used order ID.
     #[error("order {0} already exists")]
     OrderAlreadyExists(Uuid),
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
-    /// An order whose outcome is unknown.
+    /// An unknown order outcome.
     #[error(
         "outcome of order {0} unknown; submitting it again with the same ID is safe, \
          but a new ID can place a second order"

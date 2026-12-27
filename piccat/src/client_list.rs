@@ -12,7 +12,7 @@ use alloc::{
     sync::Arc,
 };
 
-/// A list of registered clients.
+/// A client list.
 #[derive(Debug)]
 pub struct ClientList {
     clients: BTreeMap<ClientId, Arc<Client>>,
