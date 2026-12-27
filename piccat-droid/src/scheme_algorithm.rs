@@ -1,4 +1,4 @@
-//! A scheme algorithm.
+//! A Scheme algorithm.
 
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
