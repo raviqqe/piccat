@@ -70,9 +70,13 @@ impl<T> SharedSubscription<T> {
         self.stream = Some(stream);
     }
 
-    /// Adds a client to a stream.
-    pub fn add_client(&mut self, client: ClientId) {
-        self.clients.insert(client, watch::Sender::new(None));
+    /// Adds a client to a stream, and returns whether there is a stream.
+    pub fn add_client(&mut self, client: ClientId) -> bool {
+        if self.stream.is_some() {
+            self.clients.insert(client, watch::Sender::new(None));
+        }
+
+        self.stream.is_some()
     }
 
     /// Removes a client, and a stream if no other client uses it.
@@ -167,6 +171,14 @@ mod tests {
         assert!(!subscription.has_client(OTHER_CLIENT));
         assert!(!subscription.is_subscribed(OTHER_CLIENT));
         assert!(subscription.client_receiver(OTHER_CLIENT).is_none());
+    }
+
+    #[test]
+    fn add_no_client_without_stream() {
+        let mut subscription = SharedSubscription::<()>::default();
+
+        assert!(!subscription.add_client(CLIENT));
+        assert!(subscription.is_empty());
     }
 
     #[tokio::test]

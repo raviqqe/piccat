@@ -5,6 +5,7 @@ mod error;
 pub use self::error::ContractNewsError;
 use crate::{
     ClientId,
+    contract_lock_set::ContractLockSet,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     news_store::NewsStore,
@@ -16,7 +17,7 @@ use alloc::sync::Arc;
 use futures::StreamExt;
 use jiff::Timestamp;
 use piccat_core::{ContractId, NewsArticle, Timer, TransientJobProcessor};
-use scc::{HashMap, hash_map::Entry};
+use scc::HashMap;
 use tokio::{spawn, sync::Semaphore};
 use tracing::warn;
 
@@ -32,6 +33,7 @@ pub struct ContractNewsProvider {
     subscription_permits: Arc<Semaphore>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
+    subscription_locks: ContractLockSet,
     subscriptions: Arc<HashMap<ContractId, SharedSubscription<()>>>,
 }
 
@@ -59,6 +61,7 @@ impl ContractNewsProvider {
             subscription_permits: Semaphore::new(subscription_limit).into(),
             transient_job_processor,
             timer,
+            subscription_locks: Default::default(),
             subscriptions: Default::default(),
         }
     }
@@ -114,25 +117,46 @@ impl ContractNewsProvider {
         subscription: &Subscription,
     ) -> Result<(), ContractNewsError> {
         let contract_id = subscription.contract_id();
+        let client = subscription.client();
 
-        let mut entry = self.subscriptions.entry_async(contract_id).await;
+        // Do not hold entries of the map across slow operations because each of its locks covers
+        // multiple contracts.
+        let _lock = self.subscription_locks.lock(contract_id).await;
 
-        if let Entry::Occupied(entry) = &mut entry
-            && let Some(subscribed_at) = entry.get().stream().map(SubscriptionStream::subscribed_at)
+        if let Some((subscribed, subscribed_at)) = self
+            .subscriptions
+            .read_async(&contract_id, |_, subscription| {
+                subscription
+                    .stream()
+                    .map(|stream| (subscription.is_subscribed(client), stream.subscribed_at()))
+            })
+            .await
+            .flatten()
         {
-            if !entry.get().is_subscribed(subscription.client()) {
-                self.subscription_store
-                    .create(&Subscription::new(
-                        subscription.client(),
-                        contract_id,
-                        SubscriptionKind::ContractNews,
-                        subscribed_at,
-                    ))
-                    .await?;
-                entry.get_mut().add_client(subscription.client());
+            if subscribed {
+                return Ok(());
             }
 
-            return Ok(());
+            self.subscription_store
+                .create(&Subscription::new(
+                    client,
+                    contract_id,
+                    SubscriptionKind::ContractNews,
+                    subscribed_at,
+                ))
+                .await?;
+
+            // Start a new stream if the current one has failed in the meantime.
+            if self
+                .subscriptions
+                .update_async(&contract_id, |_, subscription| {
+                    subscription.add_client(client)
+                })
+                .await
+                .unwrap_or(false)
+            {
+                return Ok(());
+            }
         }
 
         let permit = self
@@ -146,6 +170,13 @@ impl ContractNewsProvider {
             .await?;
 
         self.subscription_store.create(subscription).await?;
+
+        // Keep the entry until the end so that a failure of the stream waits for its clients.
+        let mut entry = self
+            .subscriptions
+            .entry_async(contract_id)
+            .await
+            .or_default();
 
         let subscriptions = self.subscriptions.clone();
         let news_store = self.news_store.clone();
@@ -171,14 +202,13 @@ impl ContractNewsProvider {
             Ok::<_, ContractNewsError>(())
         });
 
-        let mut entry = entry.or_default();
         entry.get_mut().set_stream(SubscriptionStream::new(
             (),
             subscription.subscribed_at(),
             consumer.abort_handle(),
             permit,
         ));
-        entry.get_mut().add_client(subscription.client());
+        entry.get_mut().add_client(client);
         drop(entry);
 
         self.transient_job_processor.spawn(async move {
@@ -198,22 +228,28 @@ impl ContractNewsProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), ContractNewsError> {
-        let Entry::Occupied(mut entry) = self.subscriptions.entry_async(contract_id).await else {
-            return Err(ContractNewsError::ContractNotSubscribed(contract_id));
-        };
+        let _lock = self.subscription_locks.lock(contract_id).await;
 
-        if !entry.get().has_client(client) {
+        if !self
+            .subscriptions
+            .read_async(&contract_id, |_, subscription| {
+                subscription.has_client(client)
+            })
+            .await
+            .unwrap_or(false)
+        {
             return Err(ContractNewsError::ContractNotSubscribed(contract_id));
         }
 
         self.subscription_store
             .delete(contract_id, SubscriptionKind::ContractNews, client)
             .await?;
-        entry.get_mut().remove_client(client);
-
-        if entry.get().is_empty() {
-            drop(entry.remove());
-        }
+        self.subscriptions
+            .remove_if_async(&contract_id, |subscription| {
+                subscription.remove_client(client);
+                subscription.is_empty()
+            })
+            .await;
 
         Ok(())
     }
@@ -687,7 +723,11 @@ mod tests {
 
             async fn create_provider_with_paused_store(
                 operation: SubscriptionStoreOperation,
-            ) -> (Arc<ContractNewsProvider>, Arc<PausedSubscriptionStore>) {
+            ) -> (
+                Arc<ContractNewsProvider>,
+                Arc<PausedSubscriptionStore>,
+                Database,
+            ) {
                 let database = create_database_with_sample_contract().await;
                 let store = Arc::new(PausedSubscriptionStore::new(
                     TursoSubscriptionStore::new(database.clone()),
@@ -698,7 +738,10 @@ mod tests {
                     ContractNewsProvider::new(
                         stub_client(),
                         Arc::new(TursoContractStore::new(database.clone())),
-                        Arc::new(TursoNewsStore::new(database, Arc::new(ClockTimer::new()))),
+                        Arc::new(TursoNewsStore::new(
+                            database.clone(),
+                            Arc::new(ClockTimer::new()),
+                        )),
                         store.clone(),
                         None,
                         TransientJobProcessor::new().into(),
@@ -706,12 +749,13 @@ mod tests {
                     )
                     .into(),
                     store,
+                    database,
                 )
             }
 
             #[tokio::test]
             async fn subscribe_during_unsubscription() {
-                let (provider, store) =
+                let (provider, store, _) =
                     create_provider_with_paused_store(SubscriptionStoreOperation::Delete).await;
 
                 provider
@@ -755,7 +799,7 @@ mod tests {
 
             #[tokio::test]
             async fn unsubscribe_during_subscription() {
-                let (provider, store) =
+                let (provider, store, _) =
                     create_provider_with_paused_store(SubscriptionStoreOperation::Create).await;
 
                 let subscription = spawn({
@@ -793,6 +837,52 @@ mod tests {
                         .unwrap()
                         .is_empty()
                 );
+            }
+
+            #[tokio::test]
+            async fn use_other_contracts_during_subscription() {
+                let (provider, store, database) =
+                    create_provider_with_paused_store(SubscriptionStoreOperation::Create).await;
+                let contract_store = TursoContractStore::new(database);
+                let mut ids = vec![];
+
+                for index in 0..16 {
+                    let id = contract_store
+                        .create(&ContractValue::new(
+                            index.to_string(),
+                            Currency::Usd,
+                            "SMART".into(),
+                        ))
+                        .await
+                        .unwrap();
+                    let subscription = spawn({
+                        let provider = provider.clone();
+                        async move { provider.subscribe(id, CLIENT).await }
+                    });
+
+                    store.wait_pause().await;
+                    store.resume();
+                    subscription.await.unwrap().unwrap();
+                    ids.push(id);
+                }
+
+                let subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(sample_contract().id(), CLIENT).await }
+                });
+                store.wait_pause().await;
+
+                timeout(Duration::from_secs(5), async {
+                    for id in ids {
+                        provider.articles(id, Timestamp::MIN, CLIENT).await.unwrap();
+                        provider.unsubscribe(id, CLIENT).await.unwrap();
+                    }
+                })
+                .await
+                .unwrap();
+
+                store.resume();
+                subscription.await.unwrap().unwrap();
             }
         }
     }

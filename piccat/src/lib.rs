@@ -11,6 +11,7 @@ mod broker;
 mod broker_client;
 mod client_id;
 mod client_list;
+mod contract_lock_set;
 mod contract_news_provider;
 mod contract_store;
 mod external_broker_client;
