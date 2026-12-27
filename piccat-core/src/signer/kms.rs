@@ -19,7 +19,6 @@ use core::{error::Error, fmt::Debug, time::Duration};
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A signer with a key in AWS KMS.
-#[derive(Debug)]
 pub struct KmsSigner {
     client: Client,
     key_arn: String,

@@ -7,7 +7,7 @@ pub use self::{algorithm::KeyAlgorithm, error::PublicKeyError};
 use aws_lc_rs::signature::UnparsedPublicKey;
 
 /// A public key.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct PublicKey {
     algorithm: KeyAlgorithm,
     der: Vec<u8>,
@@ -55,7 +55,14 @@ mod tests {
     };
 
     fn public_key(pem: &[u8]) -> PublicKey {
-        LocalSigner::from_pem(pem).unwrap().public_key().clone()
+        PublicKey::from_der(
+            LocalSigner::from_pem(pem)
+                .unwrap()
+                .public_key()
+                .der()
+                .into(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -64,7 +71,7 @@ mod tests {
             (&ED25519_KEY, KeyAlgorithm::Ed25519, 44),
             (&ML_DSA_65_KEY, KeyAlgorithm::MlDsa65, 1974),
         ] {
-            let key = PublicKey::from_der(public_key(pem).der().into()).unwrap();
+            let key = public_key(pem);
 
             assert_eq!(key.algorithm(), algorithm);
             assert_eq!(key.der().len(), length);
