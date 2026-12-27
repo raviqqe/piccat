@@ -1,4 +1,4 @@
-//! An algorithm in Scheme.
+//! A dynamic algorithm.
 
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
