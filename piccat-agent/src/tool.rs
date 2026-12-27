@@ -69,7 +69,8 @@ pub(crate) fn tools() -> [Tool; 31] {
                           Intervals are aligned to UTC. A bar is recorded only once a trade in a \
                           later interval closes it, and intervals without trades are recorded as \
                           flat bars with zero volume at the previous close. Only bars opened since \
-                          the contract was last subscribed to market data are returned.",
+                          the current market data of the contract started, which can be before your \
+                          subscription, are returned.",
             parameters: Some(json_schema::<BarListInput>()),
         },
         Tool {
@@ -137,8 +138,8 @@ pub(crate) fn tools() -> [Tool; 31] {
                           The volume-weighted average price of the bar covers only the trades \
                           counted in its volume, unlike the session-wide one from \
                           market_data_query, and equals the close price when the volume is zero. \
-                          Returns null if no bar has been closed since the contract was last \
-                          subscribed to market data. The bar in progress is not included, so use \
+                          Returns null if no bar has been closed since the current market data of the \
+                          contract started. The bar in progress is not included, so use \
                           market_data_query for the latest price.",
             parameters: Some(json_schema::<LatestBarInput>()),
         },
@@ -146,7 +147,8 @@ pub(crate) fn tools() -> [Tool; 31] {
             name: "market_data_history_query",
             description: "Query the price and size tick history for a single contract within a \
                           recent look-back window. Returns the raw ticks ordered from oldest to \
-                          newest, clamped to when the contract was last subscribed.",
+                          newest, clamped to when the current market data of the contract started, \
+                          which can be before your subscription.",
             parameters: Some(json_schema::<MarketDataHistoryInput>()),
         },
         Tool {
