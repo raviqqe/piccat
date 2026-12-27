@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use crate::{
         external_broker_client::StubExternalBrokerClient,
-        test::{ED25519_CLIENT_ID, LIVE_ACCOUNT, ML_DSA_65_CLIENT_ID, PAPER_ACCOUNT},
+        test::{LIVE_ACCOUNT, OTHER_CLIENT_ID, PAPER_ACCOUNT, SAMPLE_CLIENT_ID},
     };
 
     fn parse(source: &str) -> Result<ClientList, ClientListError> {
@@ -100,8 +100,8 @@ mod tests {
     fn parse_clients() {
         let list = parse(
             &[
-                client("foo", ED25519_CLIENT_ID, "stub", "1"),
-                client("bar", ML_DSA_65_CLIENT_ID, "stub", "2"),
+                client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
+                client("bar", OTHER_CLIENT_ID, "stub", "2"),
             ]
             .concat(),
         )
@@ -110,8 +110,8 @@ mod tests {
         assert_eq!(list.clients().count(), 2);
 
         for (label, id, account) in [
-            ("foo", ED25519_CLIENT_ID, LIVE_ACCOUNT),
-            ("bar", ML_DSA_65_CLIENT_ID, PAPER_ACCOUNT),
+            ("foo", SAMPLE_CLIENT_ID, LIVE_ACCOUNT),
+            ("bar", OTHER_CLIENT_ID, PAPER_ACCOUNT),
         ] {
             let id = id.parse().unwrap();
 
@@ -126,8 +126,8 @@ mod tests {
     fn share_account() {
         let list = parse(
             &[
-                client("foo", ED25519_CLIENT_ID, "stub", "1"),
-                client("bar", ML_DSA_65_CLIENT_ID, "stub", "1"),
+                client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
+                client("bar", OTHER_CLIENT_ID, "stub", "1"),
             ]
             .concat(),
         )
@@ -142,9 +142,9 @@ mod tests {
     #[test]
     fn return_none_for_unknown_client() {
         assert_eq!(
-            parse(&client("foo", ED25519_CLIENT_ID, "stub", "1"))
+            parse(&client("foo", SAMPLE_CLIENT_ID, "stub", "1"))
                 .unwrap()
-                .client(&ML_DSA_65_CLIENT_ID.parse().unwrap()),
+                .client(&OTHER_CLIENT_ID.parse().unwrap()),
             None,
         );
     }
@@ -164,8 +164,8 @@ mod tests {
         assert_eq!(
             parse(
                 &[
-                    client("foo", ED25519_CLIENT_ID, "stub", "1"),
-                    client("bar", ED25519_CLIENT_ID, "stub", "2"),
+                    client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
+                    client("bar", SAMPLE_CLIENT_ID, "stub", "2"),
                 ]
                 .concat(),
             )
@@ -182,8 +182,8 @@ mod tests {
         assert!(matches!(
             parse(
                 &[
-                    client("foo", ED25519_CLIENT_ID, "stub", "1"),
-                    client("foo", ML_DSA_65_CLIENT_ID, "stub", "1"),
+                    client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
+                    client("foo", OTHER_CLIENT_ID, "stub", "1"),
                 ]
                 .concat(),
             ),
@@ -208,7 +208,7 @@ mod tests {
             ("foo", "1"),
         ] {
             assert_eq!(
-                parse(&client("foo", ED25519_CLIENT_ID, broker, account)).err(),
+                parse(&client("foo", SAMPLE_CLIENT_ID, broker, account)).err(),
                 Some(ClientListError::UnknownAccount("foo".into())),
             );
         }
@@ -217,12 +217,12 @@ mod tests {
     #[test]
     fn reject_unknown_field() {
         for source in [
-            format!("foo = 1\n{}", client("foo", ED25519_CLIENT_ID, "stub", "1")),
-            format!("{}\nfoo = 1", client("foo", ED25519_CLIENT_ID, "stub", "1")),
+            format!("foo = 1\n{}", client("foo", SAMPLE_CLIENT_ID, "stub", "1")),
+            format!("{}\nfoo = 1", client("foo", SAMPLE_CLIENT_ID, "stub", "1")),
             format!(
                 r#"
                 [clients.foo]
-                id = "{ED25519_CLIENT_ID}"
+                id = "{SAMPLE_CLIENT_ID}"
                 account = {{ broker = "stub", id = "1", foo = 1 }}
                 "#
             ),

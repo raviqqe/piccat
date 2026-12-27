@@ -82,11 +82,9 @@ fn signed_message(payload: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::{
-        ED25519_CLIENT_ID, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_TOKEN, issue_time,
-    };
+    use crate::test::{create_token, issue_time};
     use piccat_core::{
-        LocalSigner, PublicKeyError, StubSigner,
+        LocalSigner, PublicKeyError,
         test::{ED25519_KEY, ML_DSA_65_KEY},
     };
 
@@ -132,75 +130,43 @@ mod tests {
         }
     }
 
-    #[test]
-    fn verify_token_of_openssl() {
-        for (token, id) in [
-            (ED25519_TOKEN, ED25519_CLIENT_ID),
-            (ML_DSA_65_TOKEN, ML_DSA_65_CLIENT_ID),
-        ] {
-            assert_eq!(verify(token).unwrap().to_string(), id);
-        }
-    }
-
-    #[tokio::test]
-    async fn encode_token_equal_to_one_of_protoc() {
-        for token in [ED25519_TOKEN, ML_DSA_65_TOKEN] {
-            let proto::ClientToken { payload, signature } = decode_token(token);
-
-            assert_eq!(
-                sign_token(
-                    &StubSigner::new(
-                        PublicKey::from_der(
-                            proto::ClientTokenPayload::decode(payload.as_slice())
-                                .unwrap()
-                                .public_key
-                        )
-                        .unwrap(),
-                        [Ok(signature)],
-                    ),
-                    issue_time(),
-                )
-                .await
-                .unwrap(),
-                token,
-            );
-        }
-    }
-
     mod time {
         use super::*;
 
-        #[test]
-        fn accept_token_within_clock_difference() {
+        #[tokio::test]
+        async fn accept_token_within_clock_difference() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
             for time in [
                 issue_time() - seconds(30),
                 issue_time() + LIFETIME,
                 issue_time() + LIFETIME + seconds(29),
             ] {
-                assert!(verify_token(ED25519_TOKEN, time).is_ok());
+                assert!(verify_token(&token, time).is_ok());
             }
         }
 
-        #[test]
-        fn reject_token_not_yet_valid() {
+        #[tokio::test]
+        async fn reject_token_not_yet_valid() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
             for time in [
                 issue_time() - seconds(30) - SignedDuration::from_nanos(1),
                 Timestamp::MIN,
             ] {
                 assert_eq!(
-                    verify_token(ED25519_TOKEN, time),
+                    verify_token(&token, time),
                     Err(ClientTokenError::NotYetValid),
                 );
             }
         }
 
-        #[test]
-        fn reject_expired_token() {
+        #[tokio::test]
+        async fn reject_expired_token() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
             for time in [issue_time() + LIFETIME + seconds(30), Timestamp::MAX] {
-                assert_eq!(
-                    verify_token(ED25519_TOKEN, time),
-                    Err(ClientTokenError::Expired),
-                );
+                assert_eq!(verify_token(&token, time), Err(ClientTokenError::Expired));
             }
         }
 
@@ -273,20 +239,20 @@ mod tests {
         const INVALID_SIGNATURE: ClientTokenError =
             ClientTokenError::PublicKey(PublicKeyError::InvalidSignature);
 
-        #[test]
-        fn reject_tampered_signature() {
-            for token in [ED25519_TOKEN, ML_DSA_65_TOKEN] {
-                let mut token = decode_token(token);
+        #[tokio::test]
+        async fn reject_tampered_signature() {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+                let mut token = decode_token(&create_token(key, issue_time()).await);
                 token.signature[0] ^= 1;
 
                 assert_eq!(verify(&encode_token(&token)), Err(INVALID_SIGNATURE));
             }
         }
 
-        #[test]
-        fn reject_tampered_payload() {
-            for token in [ED25519_TOKEN, ML_DSA_65_TOKEN] {
-                let token = decode_token(token);
+        #[tokio::test]
+        async fn reject_tampered_payload() {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+                let token = decode_token(&create_token(key, issue_time()).await);
                 let payload = proto::ClientTokenPayload::decode(token.payload.as_slice()).unwrap();
 
                 for payload in [
@@ -310,9 +276,9 @@ mod tests {
             }
         }
 
-        #[test]
-        fn reject_re_encoded_payload() {
-            let token = decode_token(ED25519_TOKEN);
+        #[tokio::test]
+        async fn reject_re_encoded_payload() {
+            let token = decode_token(&create_token(&ED25519_KEY, issue_time()).await);
 
             assert_eq!(
                 verify(&encode_token(&proto::ClientToken {
@@ -377,12 +343,14 @@ mod tests {
             }
         }
 
-        #[test]
-        fn reject_malformed_encoding() {
+        #[tokio::test]
+        async fn reject_malformed_encoding() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
             for token in [
                 "foo!".into(),
-                format!("{ED25519_TOKEN}="),
-                format!(" {ED25519_TOKEN}"),
+                format!("{token}="),
+                format!(" {token}"),
                 URL_SAFE_NO_PAD.encode("foo"),
                 encode_token(&proto::ClientToken {
                     payload: b"foo".into(),

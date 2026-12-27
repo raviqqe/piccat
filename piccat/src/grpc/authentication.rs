@@ -133,10 +133,10 @@ fn unauthenticated() -> Status {
 mod tests {
     use super::*;
     use crate::{
-        grpc::client_token::{ClientTokenError, sign_token},
+        grpc::client_token::ClientTokenError,
         test::{
-            ED25519_TOKEN, LIVE_ACCOUNT, create_authenticator, create_default_service, issue_time,
-            sample_client_list,
+            LIVE_ACCOUNT, client_list_with_key, create_authenticator, create_default_service,
+            create_token, issue_time,
         },
     };
     use core::time::Duration;
@@ -149,12 +149,6 @@ mod tests {
     use prost::Message;
     use prost_types::FileDescriptorSet;
     use tonic::{Code, body::Body};
-
-    async fn create_token(pem: &[u8]) -> String {
-        sign_token(&LocalSigner::from_pem(pem).unwrap(), Timestamp::now())
-            .await
-            .unwrap()
-    }
 
     fn headers(authorization: &str) -> HeaderMap {
         [(AUTHORIZATION, HeaderValue::from_str(authorization).unwrap())]
@@ -170,7 +164,7 @@ mod tests {
     async fn authenticate_registered_client() {
         let client = authenticate(&headers(&format!(
             "Bearer {}",
-            create_token(&ED25519_KEY).await
+            create_token(&ED25519_KEY, Timestamp::now()).await
         )))
         .await
         .unwrap();
@@ -190,10 +184,13 @@ mod tests {
         ] {
             assert_eq!(
                 Authenticator::new(
-                    sample_client_list().into(),
+                    client_list_with_key(&ED25519_KEY).into(),
                     Arc::new(StubTimer::new(vec![time])),
                 )
-                .authenticate(&headers(&format!("Bearer {ED25519_TOKEN}")))
+                .authenticate(&headers(&format!(
+                    "Bearer {}",
+                    create_token(&ED25519_KEY, issue_time()).await
+                )))
                 .await
                 .map(|_| ()),
                 result,
@@ -206,7 +203,7 @@ mod tests {
         assert_eq!(
             authenticate(&headers(&format!(
                 "Bearer {}",
-                create_token(&ML_DSA_65_KEY).await
+                create_token(&ML_DSA_65_KEY, Timestamp::now()).await
             )))
             .await,
             Err(AuthenticationError::UnknownClient(
@@ -220,7 +217,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_unknown_client_with_invalid_signature() {
-        let mut token = create_token(&ML_DSA_65_KEY).await;
+        let mut token = create_token(&ML_DSA_65_KEY, Timestamp::now()).await;
         token.replace_range(token.len() - 8..token.len() - 4, "AAAA");
 
         assert_eq!(
@@ -239,7 +236,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_malformed_metadata() {
-        let token = create_token(&ED25519_KEY).await;
+        let token = create_token(&ED25519_KEY, Timestamp::now()).await;
 
         for headers in [
             headers(""),
@@ -262,7 +259,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_malformed_token() {
-        let token = create_token(&ED25519_KEY).await;
+        let token = create_token(&ED25519_KEY, Timestamp::now()).await;
 
         for token in ["foo", &format!(" {token}")] {
             assert_eq!(
@@ -332,7 +329,10 @@ mod tests {
 
         #[tokio::test]
         async fn accept_all_calls_with_token() {
-            let headers = headers(&format!("Bearer {}", create_token(&ED25519_KEY).await));
+            let headers = headers(&format!(
+                "Bearer {}",
+                create_token(&ED25519_KEY, Timestamp::now()).await
+            ));
 
             for path in paths() {
                 let code = call(&path, headers.clone()).await.code();
@@ -360,8 +360,14 @@ mod tests {
             for headers in [
                 HeaderMap::new(),
                 headers("Bearer foo"),
-                headers(&format!("Bearer {ED25519_TOKEN}")),
-                headers(&format!("Bearer {}", create_token(&ML_DSA_65_KEY).await)),
+                headers(&format!(
+                    "Bearer {}",
+                    create_token(&ED25519_KEY, issue_time()).await
+                )),
+                headers(&format!(
+                    "Bearer {}",
+                    create_token(&ML_DSA_65_KEY, Timestamp::now()).await
+                )),
             ] {
                 let status = call("/piccat.v1.BrokerService/IsPaper", headers).await;
 
