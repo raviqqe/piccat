@@ -422,7 +422,7 @@ impl MarketDataProvider {
                 let bar_store = bar_store.clone();
 
                 async move {
-                    while {
+                    while receiver.borrow().is_none() && {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
                         if !receiver.is_closed()
@@ -2046,6 +2046,24 @@ mod tests {
                     sample_contract().id()
                 ))),
             );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_subscription_failure() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            fail_subscription(&provider, &sender).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::Client(
+                    ExternalBrokerClientError::new("stream broken")
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
         }
 
         #[tokio::test]
