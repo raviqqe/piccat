@@ -1,8 +1,8 @@
 //! A client command.
 
 use super::SignerArguments;
-use crate::SignerError;
 use clap::{ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, error::Result};
+use piccat_core::SignerError;
 
 const CLIENT_ID_SUBCOMMAND: &str = "client-id";
 
@@ -124,7 +124,7 @@ mod tests {
 
     mod execution {
         use super::*;
-        use crate::test::ED25519_KEY;
+        use piccat_core::test::ED25519_KEY;
         use tempfile::NamedTempFile;
         use tokio::fs::write;
 

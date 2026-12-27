@@ -23,10 +23,14 @@ mod order_analysis;
 mod order_fulfillment;
 mod portfolio;
 mod position;
+mod public_key;
 mod risk_limit;
 mod secret_store;
+mod signer;
 pub mod store;
 mod telemetry;
+#[cfg(any(test, feature = "test"))]
+pub mod test;
 mod tick;
 mod tick_set;
 mod tick_type;
@@ -56,8 +60,10 @@ pub use self::{
     order_fulfillment::OrderFulfillment,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
+    public_key::{KeyAlgorithm, PublicKey, PublicKeyError},
     risk_limit::{RiskLimit, RiskLimitError},
     secret_store::{EnvironmentSecretStore, SecretError, SecretStore},
+    signer::{LocalSigner, Signer, SignerError},
     store::StoreError,
     telemetry::initialize_tracing,
     tick::Tick,
@@ -73,6 +79,10 @@ pub use self::cache::StubCache;
 pub use self::cache::ValkeyCache;
 #[cfg(feature = "aws")]
 pub use self::secret_store::AwsSecretStore;
+#[cfg(feature = "aws")]
+pub use self::signer::KmsSigner;
+#[cfg(any(test, feature = "test"))]
+pub use self::signer::StubSigner;
 #[cfg(feature = "otel")]
 pub use self::telemetry::initialize_opentelemetry;
 #[cfg(any(test, feature = "test"))]

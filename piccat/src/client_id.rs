@@ -3,11 +3,13 @@
 mod error;
 
 pub use self::error::ClientIdError;
+use aws_lc_rs::digest::{SHA256, SHA256_OUTPUT_LEN, digest};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use core::{
     fmt::{self, Display, Formatter},
     str::FromStr,
 };
+use piccat_core::PublicKey;
 
 const PREFIX: &str = "ni:///sha-256;";
 
@@ -30,6 +32,15 @@ impl Display for ClientId {
     }
 }
 
+impl From<&PublicKey> for ClientId {
+    fn from(key: &PublicKey) -> Self {
+        let mut bytes = [0; SHA256_OUTPUT_LEN];
+        bytes.copy_from_slice(digest(&SHA256, key.der()).as_ref());
+
+        Self(bytes)
+    }
+}
+
 impl FromStr for ClientId {
     type Err = ClientIdError;
 
@@ -47,12 +58,29 @@ impl FromStr for ClientId {
 mod tests {
     use super::*;
     use crate::test::ED25519_CLIENT_ID;
+    use base64::engine::general_purpose::STANDARD;
 
     #[test]
     fn display() {
         assert_eq!(
             ClientId::new([0; 32]).to_string(),
             "ni:///sha-256;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        );
+    }
+
+    #[test]
+    fn convert_public_key_equally_to_openssl() {
+        assert_eq!(
+            ClientId::from(
+                &PublicKey::from_der(
+                    STANDARD
+                        .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
+                        .unwrap()
+                )
+                .unwrap()
+            )
+            .to_string(),
+            ED25519_CLIENT_ID,
         );
     }
 

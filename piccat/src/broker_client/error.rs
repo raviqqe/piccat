@@ -1,9 +1,7 @@
 //! A client error.
 
-use crate::{
-    SignerError,
-    grpc::{DecodeError, EncodeError},
-};
+use crate::grpc::{DecodeError, EncodeError};
+use piccat_core::SignerError;
 use thiserror::Error;
 
 /// A client error.

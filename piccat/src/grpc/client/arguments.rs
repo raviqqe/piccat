@@ -264,9 +264,9 @@ mod tests {
 
     mod connection {
         use super::*;
-        use crate::{BrokerClient as _, test::ED25519_KEY};
+        use crate::BrokerClient as _;
         use core::time::Duration;
-        use piccat_core::ClockTimer;
+        use piccat_core::{ClockTimer, test::ED25519_KEY};
         use tempfile::NamedTempFile;
         use tokio::{fs::write, net::TcpListener, time::timeout};
         use tonic::Code;

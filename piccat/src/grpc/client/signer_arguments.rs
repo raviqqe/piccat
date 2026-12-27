@@ -1,7 +1,8 @@
 //! Command line arguments of a signer.
 
-use crate::{ClientId, LocalSigner, Signer, SignerError};
+use crate::ClientId;
 use alloc::sync::Arc;
+use piccat_core::{LocalSigner, Signer, SignerError};
 use std::path::PathBuf;
 
 /// Command line arguments of a signer.
@@ -22,7 +23,7 @@ impl SignerArguments {
     pub async fn signer(&self) -> Result<Arc<dyn Signer + Send + Sync>, SignerError> {
         #[cfg(feature = "aws")]
         if let Some(id) = &self.piccat_kms_key_id {
-            return Ok(Arc::new(crate::KmsSigner::try_new(id).await?));
+            return Ok(Arc::new(piccat_core::KmsSigner::try_new(id).await?));
         }
 
         Ok(Arc::new(
@@ -37,7 +38,7 @@ impl SignerArguments {
 
     /// Returns a client ID.
     pub async fn client_id(&self) -> Result<ClientId, SignerError> {
-        Ok(self.signer().await?.public_key().client_id())
+        Ok(self.signer().await?.public_key().into())
     }
 }
 

@@ -4,13 +4,9 @@ mod algorithm;
 mod error;
 
 pub use self::{algorithm::KeyAlgorithm, error::PublicKeyError};
-use crate::ClientId;
-use aws_lc_rs::{
-    digest::{SHA256, SHA256_OUTPUT_LEN, digest},
-    signature::UnparsedPublicKey,
-};
+use aws_lc_rs::signature::UnparsedPublicKey;
 
-/// A public key of a client.
+/// A public key.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublicKey {
     algorithm: KeyAlgorithm,
@@ -42,14 +38,6 @@ impl PublicKey {
         self.der.as_slice()
     }
 
-    /// Returns a client ID.
-    pub fn client_id(&self) -> ClientId {
-        let mut bytes = [0; SHA256_OUTPUT_LEN];
-        bytes.copy_from_slice(digest(&SHA256, &self.der).as_ref());
-
-        ClientId::new(bytes)
-    }
-
     /// Verifies a signature of a message.
     pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), PublicKeyError> {
         UnparsedPublicKey::new(self.algorithm.verification_algorithm(), &self.der)
@@ -63,9 +51,8 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, Signer,
-        test::{ED25519_CLIENT_ID, ED25519_KEY, ML_DSA_65_KEY},
+        test::{ED25519_KEY, ML_DSA_65_KEY},
     };
-    use base64::{Engine, engine::general_purpose::STANDARD};
 
     fn public_key(pem: &[u8]) -> PublicKey {
         LocalSigner::from_pem(pem).unwrap().public_key().clone()
@@ -82,21 +69,6 @@ mod tests {
             assert_eq!(key.algorithm(), algorithm);
             assert_eq!(key.der().len(), length);
         }
-    }
-
-    #[test]
-    fn return_client_id_equal_to_digest_of_openssl() {
-        assert_eq!(
-            PublicKey::from_der(
-                STANDARD
-                    .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
-                    .unwrap()
-            )
-            .unwrap()
-            .client_id()
-            .to_string(),
-            ED25519_CLIENT_ID,
-        );
     }
 
     #[test]

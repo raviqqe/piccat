@@ -1,6 +1,6 @@
 use crate::{
-    BarCalculator, Broker, ClientList, ContractNewsProvider, LocalSigner, MarketDataProvider,
-    MarketDepthProvider, Signer, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    BarCalculator, Broker, ClientId, ClientList, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
     TursoTradeStore,
     contract_store::ContractStore,
@@ -9,8 +9,6 @@ use crate::{
     run_turso_migrations,
 };
 use alloc::sync::Arc;
-use aws_lc_rs::signature::{Ed25519KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
@@ -19,33 +17,13 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    AccountId, ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType,
-    OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
-    TransientJobProcessor,
+    AccountId, ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderSide,
+    OrderType, OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
 };
 use rust_decimal::Decimal;
-use std::sync::LazyLock;
 
-pub static ED25519_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    encode_private_key(
-        Ed25519KeyPair::generate()
-            .unwrap()
-            .to_pkcs8v1()
-            .unwrap()
-            .as_ref(),
-    )
-});
-pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    encode_private_key(
-        PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
-            .unwrap()
-            .to_pkcs8v1()
-            .unwrap()
-            .as_ref(),
-    )
-});
-
-// OpenSSL signs these tokens and calculates these client IDs with keys other than the ones above.
+// OpenSSL signs these tokens and calculates these client IDs with keys other than generated ones.
 // The client IDs are digests of the public keys in the tokens, but in the URL-safe alphabet without
 // padding:
 //
@@ -61,14 +39,6 @@ pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
-
-pub fn encode_pem(label: &str, body: &str) -> Vec<u8> {
-    format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n").into()
-}
-
-pub fn encode_private_key(der: &[u8]) -> Vec<u8> {
-    encode_pem("PRIVATE KEY", &STANDARD.encode(der))
-}
 
 pub fn sample_client_list() -> ClientList {
     client_list(ED25519_CLIENT_ID)
@@ -94,14 +64,8 @@ pub fn create_authenticator() -> Authenticator {
 
 pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list(
-            &LocalSigner::from_pem(key)
-                .unwrap()
-                .public_key()
-                .client_id()
-                .to_string(),
-        )
-        .into(),
+        client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
+            .into(),
         Arc::new(ClockTimer::new()),
     )
 }

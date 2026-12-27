@@ -7,7 +7,7 @@ use aws_lc_rs::{
     encoding::AsDer,
     signature::{Ed25519KeyPair, KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair},
 };
-use rustls::pki_types::{PrivatePkcs8KeyDer, pem::PemObject};
+use rustls_pki_types::{PrivatePkcs8KeyDer, pem::PemObject};
 use std::path::Path;
 use tokio::fs::read;
 
