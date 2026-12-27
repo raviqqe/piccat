@@ -10,7 +10,7 @@ use stak::{engine::Engine, module::UniversalModule};
 
 const HEAP_SIZE: usize = 1 << 18;
 
-/// A scheme algorithm.
+/// A Scheme algorithm.
 pub struct SchemeAlgorithm {
     name: String,
     module: &'static UniversalModule,
