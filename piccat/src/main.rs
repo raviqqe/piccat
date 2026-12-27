@@ -304,6 +304,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
+    let submissions = broker.wait_for_submissions();
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
     let shutdown = shutdown_signal().shared();
 
@@ -327,7 +328,13 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     select! {
-        result = router.serve_with_shutdown(address, shutdown) => result?,
+        result = async {
+            let result = router.serve_with_shutdown(address, shutdown).await;
+
+            submissions.await;
+
+            result
+        } => result?,
         result = transient_job_processor.run() => result?,
         result = permanent_job_processor.run() => result?,
         result = order_result_processor.run() => result?,

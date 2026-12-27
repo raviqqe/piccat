@@ -59,6 +59,12 @@ pub enum BrokerError {
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
+    /// An order whose outcome is unknown.
+    #[error(
+        "outcome of order {0} unknown; submitting it again with the same ID is safe, \
+         but a new ID can place a second order"
+    )]
+    OrderOutcomeUnknown(Uuid),
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
@@ -177,6 +183,19 @@ mod tests {
         assert_eq!(
             BrokerError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
+        );
+    }
+
+    #[test]
+    fn display_order_outcome_unknown() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderOutcomeUnknown(id).to_string(),
+            format!(
+                "outcome of order {id} unknown; submitting it again with the same ID is safe, \
+                 but a new ID can place a second order"
+            ),
         );
     }
 

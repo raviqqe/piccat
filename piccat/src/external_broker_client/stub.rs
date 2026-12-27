@@ -7,7 +7,10 @@ use crate::{
     },
     test::{LIVE_ACCOUNT, sample_contract_rule},
 };
-use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::Arc,
+};
 use async_trait::async_trait;
 use core::{
     mem::take,
@@ -22,7 +25,7 @@ use piccat_core::{
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 #[derive(Debug)]
 pub struct StubExternalBrokerClient {
@@ -51,6 +54,7 @@ pub struct StubExternalBrokerClient {
     depth_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     contract_news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
+    submission_gate: Option<Arc<Semaphore>>,
     close_streams_after_items: bool,
     skip_news_subscription: bool,
     contract_rule_query_count: AtomicUsize,
@@ -92,6 +96,7 @@ impl StubExternalBrokerClient {
             depth_subscriptions: Default::default(),
             news_subscriptions: Default::default(),
             contract_news_subscriptions: Default::default(),
+            submission_gate: None,
             close_streams_after_items: false,
             skip_news_subscription: false,
             contract_rule_query_count: Default::default(),
@@ -292,6 +297,18 @@ impl StubExternalBrokerClient {
     pub fn enqueue_submission(mut self, result: Result<(), ExternalBrokerClientError>) -> Self {
         self.submissions.get_mut().push_back(result);
         self
+    }
+
+    /// Makes order submissions take a permit before they send an order and another one after that.
+    pub fn with_submission_gate(mut self, gate: Arc<Semaphore>) -> Self {
+        self.submission_gate = Some(gate);
+        self
+    }
+
+    async fn pass_submission_gate(&self) {
+        if let Some(gate) = &self.submission_gate {
+            gate.acquire().await.unwrap().forget();
+        }
     }
 
     /// Queues an analysis to resolve the next order analysis with.
@@ -567,8 +584,15 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         order: &Order,
         _contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
-        let mut orders = self.submitted_orders.lock().await;
-        orders.push((account, order.clone()));
+        self.pass_submission_gate().await;
+
+        let external_id = {
+            let mut orders = self.submitted_orders.lock().await;
+            orders.push((account, order.clone()));
+            format!("stub-{}", orders.len())
+        };
+
+        self.pass_submission_gate().await;
 
         self.submissions
             .lock()
@@ -577,7 +601,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             .unwrap_or(Ok(()))?;
 
         Ok(ExternalOrder::new(
-            format!("stub-{}", orders.len()),
+            external_id,
             BrokerKind::Stub,
             Value::Null,
         ))
