@@ -14,6 +14,7 @@ pub struct StubSigner {
 }
 
 impl StubSigner {
+    /// Creates a signer.
     pub fn new(
         public_key: PublicKey,
         results: impl IntoIterator<Item = Result<Vec<u8>, SignerError>>,

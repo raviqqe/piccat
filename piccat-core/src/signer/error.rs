@@ -15,9 +15,6 @@ pub enum SignerError {
     /// A key management service error.
     #[error("key management service: {0}")]
     Kms(String),
-    /// A missing private key.
-    #[error("private key required")]
-    MissingKey,
     /// A public key error.
     #[error(transparent)]
     PublicKey(#[from] PublicKeyError),
@@ -53,11 +50,6 @@ mod tests {
             SignerError::Kms("foo".into()).to_string(),
             "key management service: foo",
         );
-    }
-
-    #[test]
-    fn display_missing_key() {
-        assert_eq!(SignerError::MissingKey.to_string(), "private key required");
     }
 
     #[test]

@@ -7,9 +7,10 @@ use super::{
     conversion::{decode_timestamp, encode_timestamp},
     proto,
 };
-use crate::{ClientId, PublicKey, Signer, SignerError};
+use crate::ClientId;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
+use piccat_core::{PublicKey, Signer, SignerError};
 use prost::Message;
 
 /// A prefix of a token in authorization metadata.
@@ -56,7 +57,7 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
     } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
     } else {
-        Ok(public_key.client_id())
+        Ok((&public_key).into())
     }
 }
 
@@ -81,12 +82,12 @@ fn signed_message(payload: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use crate::test::{
+        ED25519_CLIENT_ID, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_TOKEN, issue_time,
+    };
+    use piccat_core::{
         LocalSigner, PublicKeyError, StubSigner,
-        test::{
-            ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY,
-            ML_DSA_65_TOKEN, issue_time,
-        },
+        test::{ED25519_KEY, ML_DSA_65_KEY},
     };
 
     fn seconds(seconds: i64) -> SignedDuration {
@@ -126,7 +127,7 @@ mod tests {
 
             assert_eq!(
                 verify(&sign_token(&signer, issue_time()).await.unwrap()),
-                Ok(signer.public_key().client_id()),
+                Ok(signer.public_key().into()),
             );
         }
     }

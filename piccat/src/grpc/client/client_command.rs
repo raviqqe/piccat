@@ -1,7 +1,7 @@
 //! A client command.
 
 use super::SignerArguments;
-use crate::SignerError;
+use crate::ClientError;
 use clap::{ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, error::Result};
 
 const CLIENT_ID_SUBCOMMAND: &str = "client-id";
@@ -16,7 +16,7 @@ pub enum ClientCommand<T> {
 
 impl<T> ClientCommand<T> {
     /// Prints a client ID if it is requested, or returns arguments of a client to run.
-    pub async fn execute(self) -> Result<Option<T>, SignerError> {
+    pub async fn execute(self) -> Result<Option<T>, ClientError> {
         Ok(match self {
             Self::ClientId(arguments) => {
                 println!("{}", arguments.client_id().await?);
@@ -124,7 +124,7 @@ mod tests {
 
     mod execution {
         use super::*;
-        use crate::test::ED25519_KEY;
+        use piccat_core::{SignerError, test::ED25519_KEY};
         use tempfile::NamedTempFile;
         use tokio::fs::write;
 
@@ -168,7 +168,7 @@ mod tests {
                     .unwrap()
                     .execute()
                     .await,
-                Err(SignerError::Read(_)),
+                Err(ClientError::Signer(SignerError::Read(_))),
             ));
         }
     }

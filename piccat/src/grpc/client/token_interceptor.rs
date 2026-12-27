@@ -1,13 +1,10 @@
 //! A token interceptor.
 
-use crate::{
-    Signer, SignerError,
-    grpc::client_token::{TOKEN_PREFIX, sign_token},
-};
+use crate::grpc::client_token::{TOKEN_PREFIX, sign_token};
 use alloc::sync::Arc;
 use core::time::Duration;
 use http::header::AUTHORIZATION;
-use piccat_core::Timer;
+use piccat_core::{Signer, SignerError, Timer};
 use tokio::{select, spawn, sync::watch};
 use tonic::{
     Request, Status,
@@ -89,13 +86,9 @@ async fn create_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        LocalSigner, StubSigner,
-        grpc::client_token::verify_token,
-        test::{ED25519_KEY, issue_time},
-    };
+    use crate::{grpc::client_token::verify_token, test::issue_time};
     use jiff::Timestamp;
-    use piccat_core::StubTimer;
+    use piccat_core::{LocalSigner, StubSigner, StubTimer, test::ED25519_KEY};
     use tokio::{task::yield_now, time::timeout};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -160,7 +153,7 @@ mod tests {
                 .unwrap(),
                 issue_time(),
             ),
-            Ok(signer.public_key().client_id()),
+            Ok(signer.public_key().into()),
         );
     }
 

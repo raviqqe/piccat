@@ -14,12 +14,7 @@ features = ["aws", "otel", "postgres", "valkey"]
 
 [features]
 default = ["turso"]
-aws = [
-  "dep:aws-config",
-  "dep:aws-sdk-kms",
-  "dep:aws-smithy-http-client",
-  "piccat-core/aws",
-]
+aws = ["piccat-core/aws"]
 interactive-brokers-test = []
 otel = ["piccat-core/otel"]
 postgres = [
@@ -35,26 +30,7 @@ valkey = ["piccat-core/valkey"]
 
 [dependencies]
 async-trait = "0.1.89"
-aws-config = { version = "1.8.18", optional = true }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["alloc", "aws-lc-sys"] }
-aws-sdk-kms = {
-  version = "1.138.0",
-  default-features = false,
-  features = [
-    "default-https-client",
-    "rt-tokio",
-  ],
-  optional = true
-}
-aws-smithy-http-client = {
-  version = "1.1.12",
-  default-features = false,
-  features = [
-    "default-client",
-    "rustls-aws-lc",
-  ],
-  optional = true
-}
 base64 = "0.23.0"
 clap = { version = "4.5.60", features = ["derive", "env"] }
 deadpool-postgres = { version = "0.15.0", optional = true }
@@ -79,7 +55,6 @@ time = "0.3.55"
 tokio = {
   version = "1.54.0",
   features = [
-    "fs",
     "macros",
     "net",
     "rt-multi-thread",
@@ -114,7 +89,7 @@ async-trait = "0.1.89"
 opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
 piccat-core = { path = "../piccat-core", features = ["test", "turso"] }
 tempfile = "3.27.0"
-tokio = { version = "1.54.0", features = ["test-util"] }
+tokio = { version = "1.54.0", features = ["fs", "test-util"] }
 turso = { version = "0.8.0", default-features = false }
 
 [build-dependencies]

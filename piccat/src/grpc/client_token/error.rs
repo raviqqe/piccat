@@ -1,6 +1,7 @@
 //! A client token error.
 
-use crate::{PublicKeyError, grpc::DecodeError};
+use crate::grpc::DecodeError;
+use piccat_core::PublicKeyError;
 use thiserror::Error;
 
 /// A client token error.
