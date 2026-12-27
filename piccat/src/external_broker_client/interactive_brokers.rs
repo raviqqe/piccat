@@ -48,14 +48,14 @@ use ibapi::{
 };
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis, OrderSide,
-    OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce, TradingDay,
+    AccountId, BrokerKind, Cache, ContractValue, Currency, CurrencyError, Money, OrderAnalysis,
+    OrderSide, OrderType, OrderValue, PermanentJobProcessor, Position, Tick, TickSet, TimeInForce,
+    TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::json;
 use thiserror::Error;
 use tracing::{debug, info, warn};
-use uuid::Uuid;
 
 const GENERIC_TICKS: [GenericTick; 6] = [
     GenericTick::OPTION_HISTORICAL_VOLATILITY,
@@ -89,10 +89,10 @@ struct AccountConnection {
 
 /// A broker client for the Interactive Brokers TWS API.
 pub struct InteractiveBrokersExternalBrokerClient {
-    connections: BTreeMap<Uuid, AccountConnection>,
+    connections: BTreeMap<AccountId, AccountConnection>,
     live_client: Arc<Client>,
     paper_client: Option<Arc<Client>>,
-    primary_account: Uuid,
+    primary_account: AccountId,
     cache: Arc<dyn Cache + Send + Sync>,
     news_providers: BTreeSet<String>,
 }
@@ -160,7 +160,10 @@ impl InteractiveBrokersExternalBrokerClient {
         })
     }
 
-    fn connection(&self, account: Uuid) -> Result<&AccountConnection, ExternalBrokerClientError> {
+    fn connection(
+        &self,
+        account: AccountId,
+    ) -> Result<&AccountConnection, ExternalBrokerClientError> {
         self.connections.get(&account).ok_or_else(|| {
             ExternalBrokerClientError::new(format!("account {account} not configured"))
         })
@@ -356,11 +359,11 @@ const fn decode_tick_type(tick_type: TickType) -> Result<piccat_core::TickType, 
 
 #[async_trait]
 impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
-    fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError> {
+    fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError> {
         Ok(is_paper_account(&self.connection(account)?.ib_account))
     }
 
-    fn has_account(&self, account: Uuid) -> bool {
+    fn has_account(&self, account: AccountId) -> bool {
         self.connections.contains_key(&account)
     }
 
@@ -439,7 +442,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn cash(
         &self,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         debug!("reading cash balances");
 
@@ -457,14 +460,14 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn settled_cash(
         &self,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
         debug!("reading settled cash");
 
         settled_cash(self.cache.as_ref(), &self.connection(account)?.ib_account).await
     }
 
-    async fn buying_power(&self, account: Uuid) -> Result<Money, ExternalBrokerClientError> {
+    async fn buying_power(&self, account: AccountId) -> Result<Money, ExternalBrokerClientError> {
         debug!("reading buying power");
 
         buying_power(self.cache.as_ref(), &self.connection(account)?.ib_account).await
@@ -472,7 +475,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn positions(
         &self,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         debug!("fetching positions");
 
@@ -632,7 +635,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn submit_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         order: &piccat_core::Order,
         contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
@@ -731,7 +734,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn cancel_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         external_id: &str,
     ) -> Result<(), ExternalBrokerClientError> {
         debug!(external_id, "cancelling order");
@@ -751,7 +754,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
 
     async fn analyze_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         order: &OrderValue,
         contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {
@@ -1269,7 +1272,6 @@ mod tests {
         use futures::StreamExt;
         use piccat_core::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
         use tokio::time::{sleep, timeout};
-        use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
@@ -1281,7 +1283,9 @@ mod tests {
             ContractValue::new(symbol.into(), currency, "SMART".into())
         }
 
-        async fn create_client(client_id: i32) -> (InteractiveBrokersExternalBrokerClient, Uuid) {
+        async fn create_client(
+            client_id: i32,
+        ) -> (InteractiveBrokersExternalBrokerClient, AccountId) {
             let account_store =
                 TursoAccountStore::new(create_test_database().await, Arc::new(ClockTimer::new()));
             let client = InteractiveBrokersExternalBrokerClient::try_new(

@@ -141,7 +141,7 @@ mod tests {
     use clap::CommandFactory;
 
     const REQUIRED_ARGUMENTS: [&str; 3] = [
-        "--piccat-account=00000000-0000-0000-0000-000000000000",
+        "--piccat-account=1",
         "--algorithm=moving_average_crossover",
         "--contract-id=42",
     ];

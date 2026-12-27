@@ -20,11 +20,10 @@ use async_trait::async_trait;
 use core::pin::Pin;
 use futures::Stream;
 use piccat_core::{
-    ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
+    AccountId, ContractValue, Currency, MarketDepthEvent, Money, NewsArticle, Order, OrderAnalysis,
     OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
-use uuid::Uuid;
 
 /// A stream of order results.
 pub type OrderResultStream =
@@ -42,10 +41,10 @@ pub type NewsArticleStream =
 #[async_trait]
 pub trait ExternalBrokerClient {
     /// Returns `true` if an account is a paper account.
-    fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError>;
+    fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError>;
 
     /// Returns `true` if an account is configured.
-    fn has_account(&self, account: Uuid) -> bool;
+    fn has_account(&self, account: AccountId) -> bool;
 
     /// Finds contracts.
     async fn find_contracts(
@@ -70,20 +69,22 @@ pub trait ExternalBrokerClient {
     /// Returns cash balances.
     async fn cash(
         &self,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError>;
 
     /// Returns settled cash.
-    async fn settled_cash(&self, account: Uuid)
-    -> Result<Option<Money>, ExternalBrokerClientError>;
+    async fn settled_cash(
+        &self,
+        account: AccountId,
+    ) -> Result<Option<Money>, ExternalBrokerClientError>;
 
     /// Returns buying power.
-    async fn buying_power(&self, account: Uuid) -> Result<Money, ExternalBrokerClientError>;
+    async fn buying_power(&self, account: AccountId) -> Result<Money, ExternalBrokerClientError>;
 
     /// Returns positions.
     async fn positions(
         &self,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError>;
 
     /// Subscribes to market data.
@@ -114,7 +115,7 @@ pub trait ExternalBrokerClient {
     /// Submits an order.
     async fn submit_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         order: &Order,
         contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
@@ -126,14 +127,14 @@ pub trait ExternalBrokerClient {
     /// Cancels an order.
     async fn cancel_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         external_id: &str,
     ) -> Result<(), ExternalBrokerClientError>;
 
     /// Analyzes an order.
     async fn analyze_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         order: &OrderValue,
         contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError>;

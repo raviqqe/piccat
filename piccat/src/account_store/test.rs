@@ -1,18 +1,19 @@
 macro_rules! account_store_tests {
     ($create_store:expr) => {
         use crate::account_store::AccountStore;
-        use piccat_core::BrokerKind;
+        use futures::future::try_join_all;
+        use piccat_core::{AccountId, BrokerKind};
 
         #[tokio::test]
         async fn create_mapping() {
             let store = $create_store;
 
-            assert!(
-                !store
+            assert_eq!(
+                store
                     .get(BrokerKind::InteractiveBrokers, "DU1111111")
                     .await
-                    .unwrap()
-                    .is_nil()
+                    .unwrap(),
+                AccountId::new(1),
             );
         }
 
@@ -49,17 +50,30 @@ macro_rules! account_store_tests {
         }
 
         #[tokio::test]
-        async fn create_version_4_uuid() {
+        async fn consume_no_id_for_existing_account() {
             let store = $create_store;
 
-            assert_eq!(
-                store
-                    .get(BrokerKind::InteractiveBrokers, "DU1111111")
-                    .await
-                    .unwrap()
-                    .get_version_num(),
-                4,
-            );
+            for (external_account, id) in [("DU1111111", 1), ("DU1111111", 1), ("U2222222", 2)] {
+                assert_eq!(
+                    store
+                        .get(BrokerKind::InteractiveBrokers, external_account)
+                        .await
+                        .unwrap(),
+                    AccountId::new(id),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn create_mapping_concurrently() {
+            let store = $create_store;
+            let ids = try_join_all(
+                (0..10).map(|_| store.get(BrokerKind::InteractiveBrokers, "DU1111111")),
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(ids, [ids[0]; 10]);
         }
     };
 }

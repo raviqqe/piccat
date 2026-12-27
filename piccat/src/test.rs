@@ -17,17 +17,16 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, OrderFulfillment, OrderSide,
-    OrderType, OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay,
-    TradingSession, TransientJobProcessor,
+    AccountId, ClockTimer, Contract, ContractId, ContractValue, Currency, OrderFulfillment,
+    OrderSide, OrderType, OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
-use uuid::Uuid;
 
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
-pub const LIVE_ACCOUNT: Uuid = Uuid::from_u128(1);
-pub const PAPER_ACCOUNT: Uuid = Uuid::from_u128(2);
+pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
+pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
 pub fn sample_time() -> Timestamp {
     "2025-01-15T16:00:00Z".parse().unwrap()
