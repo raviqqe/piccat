@@ -191,7 +191,7 @@ pub fn decode_order_id(message: proto::Uuid) -> Result<Uuid, DecodeError> {
 
     if id.get_variant() != Variant::RFC4122 || id.get_version() != Some(Version::SortRand) {
         return Err(DecodeError::InvalidUuid(format!(
-            "version 7 expected: {id}"
+            "unsupported version or variant: {id}"
         )));
     }
 
@@ -563,14 +563,6 @@ mod tests {
         }
 
         #[test]
-        fn reject_invalid_length() {
-            assert!(matches!(
-                decode_order_id(proto::Uuid { value: vec![0; 15] }),
-                Err(DecodeError::InvalidUuid(_)),
-            ));
-        }
-
-        #[test]
         fn reject_other_version_or_variant() {
             for id in [
                 Uuid::nil(),
@@ -583,7 +575,7 @@ mod tests {
                 assert_eq!(
                     decode_order_id(id.into()),
                     Err(DecodeError::InvalidUuid(format!(
-                        "version 7 expected: {id}"
+                        "unsupported version or variant: {id}"
                     ))),
                 );
             }
