@@ -106,7 +106,6 @@ pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     )
 }
 
-// The tokens of OpenSSL are issued at this time.
 pub fn issue_time() -> Timestamp {
     "2026-01-01T00:00:00Z".parse().unwrap()
 }

@@ -131,7 +131,6 @@ mod tests {
         }
     }
 
-    // The tokens are encoded by `protoc` and signed by OpenSSL.
     #[test]
     fn verify_token_of_openssl() {
         for (token, id) in [

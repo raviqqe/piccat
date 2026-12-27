@@ -289,7 +289,7 @@ mod tests {
         // Lists all calls in the protocol so that the tests cover new ones too.
         fn paths() -> Vec<String> {
             let paths = FileDescriptorSet::decode(
-                include_bytes!(concat!(env!("OUT_DIR"), "/descriptor_set.bin")).as_slice(),
+                include_bytes!(concat!(env!("OUT_DIR"), "/descriptors.bin")).as_slice(),
             )
             .unwrap()
             .file
