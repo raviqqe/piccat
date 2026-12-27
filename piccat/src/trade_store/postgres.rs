@@ -411,7 +411,7 @@ mod tests {
     });
 
     #[tokio::test]
-    async fn reject_order_for_unregistered_account() {
+    async fn reject_order_for_unknown_account() {
         let pool = create_pool().await;
 
         assert!(
@@ -443,7 +443,7 @@ mod tests {
     async fn reject_out_of_range_account() {
         assert!(
             PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
-                .order_result(Uuid::now_v7(), AccountId::new(i16::MAX as u16 + 1))
+                .order_result(Uuid::now_v7(), AccountId::new(32768))
                 .await
                 .is_err()
         );
