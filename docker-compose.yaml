@@ -79,7 +79,7 @@ services:
       PICCAT_KEY_PATH: /run/secrets/piccat-agent-key
       POSTGRES_URL: postgres://postgres@postgres/piccat_agent
       RUST_BACKTRACE: full
-      RUST_LOG: piccat_agent=info
+      RUST_LOG: piccat=info,piccat_agent=info
     healthcheck:
       test:
         - CMD
