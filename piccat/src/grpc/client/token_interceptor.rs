@@ -91,7 +91,8 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, StubSigner,
-        test::{AUDIENCE, ED25519_KEY, ED25519_TOKEN},
+        grpc::client_token::verify_token,
+        test::{AUDIENCE, ED25519_KEY},
     };
     use jiff::Timestamp;
     use piccat_core::StubTimer;
@@ -107,7 +108,7 @@ mod tests {
         results: impl IntoIterator<Item = Result<Vec<u8>, SignerError>>,
     ) -> Arc<StubSigner> {
         StubSigner::new(
-            LocalSigner::from_pem(ED25519_KEY)
+            LocalSigner::from_pem(&ED25519_KEY)
                 .unwrap()
                 .public_key()
                 .clone(),
@@ -151,17 +152,25 @@ mod tests {
 
     #[tokio::test]
     async fn attach_token() {
+        let signer = Arc::new(LocalSigner::from_pem(&ED25519_KEY).unwrap());
+
         assert_eq!(
-            token(
-                &TokenInterceptor::new(
-                    Arc::new(LocalSigner::from_pem(ED25519_KEY).unwrap()),
-                    AUDIENCE.into(),
-                    Arc::new(StubTimer::new(vec![issue_time()])),
+            verify_token(
+                token(
+                    &TokenInterceptor::new(
+                        signer.clone(),
+                        AUDIENCE.into(),
+                        Arc::new(StubTimer::new(vec![issue_time()])),
+                    )
+                    .await
+                    .unwrap()
                 )
-                .await
-                .unwrap()
+                .strip_prefix("Bearer ")
+                .unwrap(),
+                AUDIENCE,
+                issue_time(),
             ),
-            format!("Bearer {ED25519_TOKEN}"),
+            Ok(signer.public_key().client_id()),
         );
     }
 

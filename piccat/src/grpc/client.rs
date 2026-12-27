@@ -529,10 +529,10 @@ mod tests {
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::BrokerService,
         test::{
-            AUDIENCE, ED25519_CLIENT_ID, ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_CLIENT_ID,
-            ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
-            create_authenticator_with_client, create_broker, create_default_service, next_minute,
-            sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
+            AUDIENCE, ED25519_KEY, LIVE_ACCOUNT, ML_DSA_65_KEY, SAMPLE_EXCHANGE, SAMPLE_SYMBOL,
+            create_authenticator, create_authenticator_with_key, create_broker,
+            create_default_service, next_minute, sample_contract, sample_order_value, sample_time,
+            sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
@@ -594,7 +594,7 @@ mod tests {
                     .connect()
                     .await
                     .unwrap(),
-                Arc::new(LocalSigner::from_pem(ED25519_KEY).unwrap()),
+                Arc::new(LocalSigner::from_pem(&ED25519_KEY).unwrap()),
                 AUDIENCE.into(),
                 Arc::new(ClockTimer::new()),
             )
@@ -627,15 +627,12 @@ mod tests {
         // Tokens of ML-DSA-65 are several kilobytes long, and servers limit sizes of metadata.
         #[tokio::test(flavor = "multi_thread")]
         async fn authenticate_with_every_key_algorithm() {
-            for (key, id) in [
-                (ED25519_KEY, ED25519_CLIENT_ID),
-                (ML_DSA_65_KEY, ML_DSA_65_CLIENT_ID),
-            ] {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
                 let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
                 let address = incoming.local_addr().unwrap();
                 let service = create_default_service()
                     .await
-                    .into_server(create_authenticator_with_client(id));
+                    .into_server(create_authenticator_with_key(key));
 
                 spawn(async move {
                     Server::builder()

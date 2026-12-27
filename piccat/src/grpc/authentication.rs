@@ -145,10 +145,10 @@ fn unauthenticated() -> Status {
 mod tests {
     use super::*;
     use crate::{
-        LocalSigner, PublicKeyError,
+        LocalSigner, PublicKeyError, Signer,
         grpc::client_token::sign_token,
         test::{
-            AUDIENCE, ED25519_KEY, ED25519_TOKEN, LIVE_ACCOUNT, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY,
+            AUDIENCE, ED25519_KEY, ED25519_TOKEN, LIVE_ACCOUNT, ML_DSA_65_KEY,
             create_authenticator, create_default_service, sample_client_list,
         },
     };
@@ -183,7 +183,7 @@ mod tests {
     async fn authenticate_registered_client() {
         let client = authenticate(&headers(&format!(
             "Bearer {}",
-            create_token(ED25519_KEY).await
+            create_token(&ED25519_KEY).await
         )))
         .await
         .unwrap();
@@ -220,18 +220,21 @@ mod tests {
         assert_eq!(
             authenticate(&headers(&format!(
                 "Bearer {}",
-                create_token(ML_DSA_65_KEY).await
+                create_token(&ML_DSA_65_KEY).await
             )))
             .await,
             Err(AuthenticationError::UnknownClient(
-                ML_DSA_65_CLIENT_ID.parse().unwrap()
+                LocalSigner::from_pem(&ML_DSA_65_KEY)
+                    .unwrap()
+                    .public_key()
+                    .client_id()
             )),
         );
     }
 
     #[tokio::test]
     async fn reject_unknown_client_with_invalid_signature() {
-        let mut token = create_token(ML_DSA_65_KEY).await;
+        let mut token = create_token(&ML_DSA_65_KEY).await;
         token.replace_range(token.len() - 8..token.len() - 4, "AAAA");
 
         assert_eq!(
@@ -250,7 +253,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_malformed_metadata() {
-        let token = create_token(ED25519_KEY).await;
+        let token = create_token(&ED25519_KEY).await;
 
         for headers in [
             headers(""),
@@ -332,7 +335,7 @@ mod tests {
 
         #[tokio::test]
         async fn accept_all_calls_with_token() {
-            let headers = headers(&format!("Bearer {}", create_token(ED25519_KEY).await));
+            let headers = headers(&format!("Bearer {}", create_token(&ED25519_KEY).await));
 
             for path in paths() {
                 let code = call(&path, headers.clone()).await.code();
@@ -361,7 +364,7 @@ mod tests {
                 HeaderMap::new(),
                 headers("Bearer foo"),
                 headers(&format!("Bearer {ED25519_TOKEN}")),
-                headers(&format!("Bearer {}", create_token(ML_DSA_65_KEY).await)),
+                headers(&format!("Bearer {}", create_token(&ML_DSA_65_KEY).await)),
             ] {
                 let status = call("/piccat.v1.BrokerService/IsPaper", headers).await;
 

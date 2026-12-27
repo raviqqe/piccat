@@ -103,8 +103,6 @@ mod tests {
     use clap::{CommandFactory, Parser};
     use core::iter::once;
 
-    const KEY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test/ed25519.pem");
-
     #[derive(clap::Parser)]
     struct Arguments {
         #[command(flatten)]
@@ -112,11 +110,18 @@ mod tests {
     }
 
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> BrokerClientArguments {
+        parse_arguments_with_key("key.pem", options)
+    }
+
+    fn parse_arguments_with_key(
+        path: &str,
+        options: impl IntoIterator<Item = String>,
+    ) -> BrokerClientArguments {
         Arguments::parse_from(
             [
                 "piccat".to_owned(),
                 format!("--piccat-audience={AUDIENCE}"),
-                format!("--piccat-key-path={KEY_PATH}"),
+                format!("--piccat-key-path={path}"),
             ]
             .into_iter()
             .chain(options),
@@ -210,10 +215,11 @@ mod tests {
 
     mod connection {
         use super::*;
-        use crate::BrokerClient as _;
+        use crate::{BrokerClient as _, test::ED25519_KEY};
         use core::time::Duration;
         use piccat_core::ClockTimer;
-        use tokio::{net::TcpListener, time::timeout};
+        use tempfile::NamedTempFile;
+        use tokio::{fs::write, net::TcpListener, time::timeout};
         use tonic::Code;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -223,9 +229,13 @@ mod tests {
             options: impl IntoIterator<Item = String>,
         ) -> (BrokerClient, TcpListener) {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let key_file = NamedTempFile::new().unwrap();
+
+            write(key_file.path(), &*ED25519_KEY).await.unwrap();
 
             (
-                parse_arguments(
+                parse_arguments_with_key(
+                    key_file.path().to_str().unwrap(),
                     once(format!(
                         "--piccat-endpoint=http://{}",
                         listener.local_addr().unwrap()

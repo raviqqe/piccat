@@ -1,6 +1,6 @@
 use crate::{
-    BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    BarCalculator, Broker, ClientList, ContractNewsProvider, LocalSigner, MarketDataProvider,
+    MarketDepthProvider, Signer, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
     TursoTradeStore,
     contract_store::ContractStore,
@@ -9,6 +9,8 @@ use crate::{
     run_turso_migrations,
 };
 use alloc::sync::Arc;
+use aws_lc_rs::signature::{Ed25519KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
@@ -22,13 +24,32 @@ use piccat_core::{
     TransientJobProcessor,
 };
 use rust_decimal::Decimal;
+use std::sync::LazyLock;
 
-pub const ED25519_KEY: &[u8] = include_bytes!("test/ed25519.pem");
+pub static ED25519_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    encode_private_key(
+        Ed25519KeyPair::generate()
+            .unwrap()
+            .to_pkcs8v1()
+            .unwrap()
+            .as_ref(),
+    )
+});
+pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    encode_private_key(
+        PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+            .unwrap()
+            .to_pkcs8v1()
+            .unwrap()
+            .as_ref(),
+    )
+});
+
+// OpenSSL signs these tokens and calculates these client IDs with keys other than the ones above.
+// The client IDs are digests of the public keys in the tokens:
+// openssl dgst -sha256 -binary <public key in DER> | openssl base64
 pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
-pub const ML_DSA_65_KEY: &[u8] = include_bytes!("test/ml_dsa_65.pem");
 pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
-// OpenSSL calculates these client IDs from the keys:
-// openssl pkey -in <key> -pubout -outform der | openssl dgst -sha256 -binary | openssl base64
 pub const ED25519_CLIENT_ID: &str = "ni:///sha-256;UeBOK1WgHQM1tb7MwPCLoCb4f6q2nRbUrfhHAIyZmTA";
 pub const ML_DSA_65_CLIENT_ID: &str = "ni:///sha-256;ZkPord_oaw3YB5cmIDbx_KmnPOwXX3P5G9qLbut0AHk";
 pub const AUDIENCE: &str = "piccat";
@@ -36,6 +57,14 @@ pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+
+pub fn encode_pem(label: &str, body: &str) -> Vec<u8> {
+    format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n").into()
+}
+
+pub fn encode_private_key(der: &[u8]) -> Vec<u8> {
+    encode_pem("PRIVATE KEY", &STANDARD.encode(der))
+}
 
 pub fn sample_client_list() -> ClientList {
     client_list(ED25519_CLIENT_ID)
@@ -56,12 +85,19 @@ fn client_list(id: &str) -> ClientList {
 }
 
 pub fn create_authenticator() -> Authenticator {
-    create_authenticator_with_client(ED25519_CLIENT_ID)
+    create_authenticator_with_key(&ED25519_KEY)
 }
 
-pub fn create_authenticator_with_client(id: &str) -> Authenticator {
+pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list(id).into(),
+        client_list(
+            &LocalSigner::from_pem(key)
+                .unwrap()
+                .public_key()
+                .client_id()
+                .to_string(),
+        )
+        .into(),
         AUDIENCE.into(),
         Arc::new(ClockTimer::new()),
     )

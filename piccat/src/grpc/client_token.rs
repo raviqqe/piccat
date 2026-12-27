@@ -95,7 +95,7 @@ fn signed_message(payload: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::{
-        LocalSigner, PublicKeyError,
+        LocalSigner, PublicKeyError, StubSigner,
         test::{
             ED25519_CLIENT_ID, ED25519_KEY, ED25519_TOKEN, ML_DSA_65_CLIENT_ID, ML_DSA_65_KEY,
             ML_DSA_65_TOKEN,
@@ -122,7 +122,7 @@ mod tests {
     }
 
     fn signer() -> LocalSigner {
-        LocalSigner::from_pem(ED25519_KEY).unwrap()
+        LocalSigner::from_pem(&ED25519_KEY).unwrap()
     }
 
     fn decode_token(token: &str) -> proto::ClientToken {
@@ -141,19 +141,12 @@ mod tests {
 
     #[tokio::test]
     async fn verify_signed_token() {
-        for (pem, id) in [
-            (ED25519_KEY, ED25519_CLIENT_ID),
-            (ML_DSA_65_KEY, ML_DSA_65_CLIENT_ID),
-        ] {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            let signer = LocalSigner::from_pem(pem).unwrap();
+
             assert_eq!(
-                verify(
-                    &sign_token(&LocalSigner::from_pem(pem).unwrap(), AUDIENCE, issue_time())
-                        .await
-                        .unwrap()
-                )
-                .unwrap()
-                .to_string(),
-                id,
+                verify(&sign_token(&signer, AUDIENCE, issue_time()).await.unwrap()),
+                Ok(signer.public_key().client_id()),
             );
         }
     }
@@ -170,11 +163,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sign_token_equal_to_one_of_openssl() {
-        assert_eq!(
-            sign_token(&signer(), AUDIENCE, issue_time()).await.unwrap(),
-            ED25519_TOKEN,
-        );
+    async fn encode_token_equal_to_one_of_protoc() {
+        for token in [ED25519_TOKEN, ML_DSA_65_TOKEN] {
+            let proto::ClientToken { payload, signature } = decode_token(token);
+
+            assert_eq!(
+                sign_token(
+                    &StubSigner::new(
+                        PublicKey::from_der(
+                            proto::ClientTokenPayload::decode(payload.as_slice())
+                                .unwrap()
+                                .public_key
+                        )
+                        .unwrap(),
+                        [Ok(signature)],
+                    ),
+                    AUDIENCE,
+                    issue_time(),
+                )
+                .await
+                .unwrap(),
+                token,
+            );
+        }
     }
 
     #[test]
@@ -348,7 +359,7 @@ mod tests {
         async fn reject_other_public_key() {
             assert_eq!(
                 verify_payload(&proto::ClientTokenPayload {
-                    public_key: LocalSigner::from_pem(ML_DSA_65_KEY)
+                    public_key: LocalSigner::from_pem(&ML_DSA_65_KEY)
                         .unwrap()
                         .public_key()
                         .der()

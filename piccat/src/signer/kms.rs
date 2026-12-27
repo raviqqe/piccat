@@ -197,8 +197,8 @@ mod tests {
     #[tokio::test]
     async fn sign_message() {
         for (pem, algorithm) in [
-            (ED25519_KEY, "ED25519_SHA_512"),
-            (ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
+            (&ED25519_KEY, "ED25519_SHA_512"),
+            (&ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
         ] {
             let (client, server) = serve(vec![
                 public_key_response(pem),
@@ -260,7 +260,7 @@ mod tests {
     #[tokio::test]
     async fn reject_missing_signature() {
         let (client, _) = serve(vec![
-            public_key_response(ED25519_KEY),
+            public_key_response(&ED25519_KEY),
             (200, json!({ "KeyId": KEY_ID })),
         ])
         .await;
