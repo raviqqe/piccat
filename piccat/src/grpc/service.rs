@@ -159,6 +159,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::IsMarketDataSubscribedRequest>,
     ) -> Result<Response<proto::IsMarketDataSubscribedResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::IsMarketDataSubscribedResponse {
             subscribed: self
                 .market_data_provider
@@ -168,6 +170,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                         .into(),
+                    client,
                 )
                 .await,
         }))
@@ -175,12 +178,14 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 
     async fn list_market_data_subscriptions(
         &self,
-        _request: Request<proto::ListMarketDataSubscriptionsRequest>,
+        request: Request<proto::ListMarketDataSubscriptionsRequest>,
     ) -> Result<Response<proto::ListMarketDataSubscriptionsResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::ListMarketDataSubscriptionsResponse {
             contracts: self
                 .broker
-                .contracts(&self.market_data_provider.subscriptions().await)
+                .contracts(&self.market_data_provider.subscriptions(client).await)
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)
@@ -192,6 +197,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::SubscribeMarketDataRequest>,
     ) -> Result<Response<proto::SubscribeMarketDataResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.market_data_provider
             .subscribe(
                 &request
@@ -200,6 +207,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .into_iter()
                     .map(Into::into)
                     .collect(),
+                client,
             )
             .await?;
 
@@ -210,6 +218,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::UnsubscribeMarketDataRequest>,
     ) -> Result<Response<proto::UnsubscribeMarketDataResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.market_data_provider
             .unsubscribe(
                 request
@@ -217,6 +227,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .contract_id
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
+                client,
             )
             .await?;
 
@@ -227,6 +238,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::IsMarketDepthSubscribedRequest>,
     ) -> Result<Response<proto::IsMarketDepthSubscribedResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::IsMarketDepthSubscribedResponse {
             subscribed: self
                 .market_depth_provider
@@ -236,6 +249,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .contract_id
                         .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                         .into(),
+                    client,
                 )
                 .await,
         }))
@@ -243,12 +257,14 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 
     async fn list_market_depth_subscriptions(
         &self,
-        _request: Request<proto::ListMarketDepthSubscriptionsRequest>,
+        request: Request<proto::ListMarketDepthSubscriptionsRequest>,
     ) -> Result<Response<proto::ListMarketDepthSubscriptionsResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::ListMarketDepthSubscriptionsResponse {
             contracts: self
                 .broker
-                .contracts(&self.market_depth_provider.subscriptions().await)
+                .contracts(&self.market_depth_provider.subscriptions(client).await)
                 .await?
                 .into_iter()
                 .map(TryInto::try_into)
@@ -260,6 +276,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::SubscribeMarketDepthRequest>,
     ) -> Result<Response<proto::SubscribeMarketDepthResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.market_depth_provider
             .subscribe(
                 request
@@ -267,6 +285,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .contract_id
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
+                client,
             )
             .await?;
 
@@ -277,6 +296,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::UnsubscribeMarketDepthRequest>,
     ) -> Result<Response<proto::UnsubscribeMarketDepthResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.market_depth_provider
             .unsubscribe(
                 request
@@ -284,6 +305,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .contract_id
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
+                client,
             )
             .await?;
 
@@ -314,6 +336,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::SubscribeContractNewsRequest>,
     ) -> Result<Response<proto::SubscribeContractNewsResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.contract_news_provider
             .subscribe(
                 request
@@ -321,6 +345,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .contract_id
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
+                client,
             )
             .await?;
 
@@ -331,6 +356,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::UnsubscribeContractNewsRequest>,
     ) -> Result<Response<proto::UnsubscribeContractNewsResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         self.contract_news_provider
             .unsubscribe(
                 request
@@ -338,6 +365,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     .contract_id
                     .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                     .into(),
+                client,
             )
             .await?;
 
@@ -348,6 +376,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::ListContractNewsArticlesRequest>,
     ) -> Result<Response<proto::ListContractNewsArticlesResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
         let request = request.into_inner();
 
         Ok(Response::new(proto::ListContractNewsArticlesResponse {
@@ -363,6 +392,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .since
                             .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
                     )?,
+                    client,
                 )
                 .await?
                 .into_iter()
@@ -389,6 +419,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::GetMarketDataRequest>,
     ) -> Result<Response<proto::GetMarketDataResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::GetMarketDataResponse {
             market_data: Some(
                 self.market_data_provider
@@ -398,6 +430,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .contract_id
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                             .into(),
+                        client,
                     )
                     .await?
                     .try_into()?,
@@ -409,6 +442,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::GetMarketDataHistoryRequest>,
     ) -> Result<Response<proto::GetMarketDataHistoryResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
         let request = request.into_inner();
 
         Ok(Response::new(proto::GetMarketDataHistoryResponse {
@@ -436,6 +470,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .copied()
                             .map(decode_tick_type)
                             .collect::<Result<Vec<_>, _>>()?,
+                        client,
                     )
                     .await?
                     .try_into()?,
@@ -447,6 +482,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::GetLatestBarRequest>,
     ) -> Result<Response<proto::GetLatestBarResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
         let request = request.into_inner();
 
         Ok(Response::new(proto::GetLatestBarResponse {
@@ -462,6 +498,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         .ok_or_else(|| Status::invalid_argument("missing field: interval"))?
                         .try_into()
                         .map_err(DecodeError::from)?,
+                    client,
                 )
                 .await?
                 .map(TryInto::try_into)
@@ -473,6 +510,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::ListBarsRequest>,
     ) -> Result<Response<proto::ListBarsResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
         let request = request.into_inner();
 
         Ok(Response::new(proto::ListBarsResponse {
@@ -493,6 +531,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .since
                             .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
                     )?,
+                    client,
                 )
                 .await?
                 .into_iter()
@@ -505,6 +544,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::StreamBarsRequest>,
     ) -> Result<Response<Self::StreamBarsStream>, Status> {
+        let client = authenticated_client(&request)?.id();
         let request = request.into_inner();
 
         Ok(Response::new(
@@ -524,6 +564,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .since
                             .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
                     )?,
+                    client,
                 )
                 .await?
                 .map(|bar| {
@@ -543,6 +584,8 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::GetMarketDepthRequest>,
     ) -> Result<Response<proto::GetMarketDepthResponse>, Status> {
+        let client = authenticated_client(&request)?.id();
+
         Ok(Response::new(proto::GetMarketDepthResponse {
             depth: Some(
                 self.market_depth_provider
@@ -552,6 +595,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .contract_id
                             .ok_or_else(|| Status::invalid_argument("missing field: contract_id"))?
                             .into(),
+                        client,
                     )
                     .await?
                     .try_into()?,
@@ -940,9 +984,11 @@ mod tests {
 
             assert!(
                 !service
-                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
-                        contract_id: Some(sample_contract_id()),
-                    }))
+                    .is_market_data_subscribed(account_request(
+                        proto::IsMarketDataSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
                     .await
                     .unwrap()
                     .into_inner()
@@ -955,7 +1001,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
@@ -963,9 +1009,11 @@ mod tests {
 
             assert!(
                 service
-                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
-                        contract_id: Some(sample_contract_id()),
-                    }))
+                    .is_market_data_subscribed(account_request(
+                        proto::IsMarketDataSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
                     .await
                     .unwrap()
                     .into_inner()
@@ -978,7 +1026,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
@@ -986,7 +1034,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_market_data_subscriptions(Request::new(
+                    .list_market_data_subscriptions(account_request(
                         proto::ListMarketDataSubscriptionsRequest {}
                     ))
                     .await
@@ -1003,13 +1051,13 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
                 .unwrap();
             service
-                .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                .unsubscribe_market_data(account_request(proto::UnsubscribeMarketDataRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1017,9 +1065,11 @@ mod tests {
 
             assert!(
                 !service
-                    .is_market_data_subscribed(Request::new(proto::IsMarketDataSubscribedRequest {
-                        contract_id: Some(sample_contract_id()),
-                    }))
+                    .is_market_data_subscribed(account_request(
+                        proto::IsMarketDataSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
                     .await
                     .unwrap()
                     .into_inner()
@@ -1037,13 +1087,13 @@ mod tests {
             .await;
 
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
                 .unwrap();
             service
-                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                .subscribe_market_depth(account_request(proto::SubscribeMarketDepthRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1051,7 +1101,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_market_data_subscriptions(Request::new(
+                    .list_market_data_subscriptions(account_request(
                         proto::ListMarketDataSubscriptionsRequest {},
                     ))
                     .await
@@ -1061,7 +1111,7 @@ mod tests {
             );
             assert_eq!(
                 service
-                    .list_market_depth_subscriptions(Request::new(
+                    .list_market_depth_subscriptions(account_request(
                         proto::ListMarketDepthSubscriptionsRequest {},
                     ))
                     .await
@@ -1077,7 +1127,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                    .unsubscribe_market_data(account_request(proto::UnsubscribeMarketDataRequest {
                         contract_id: Some(sample_contract_id()),
                     }))
                     .await
@@ -1093,13 +1143,168 @@ mod tests {
 
             assert_eq!(
                 service
-                    .unsubscribe_market_data(Request::new(proto::UnsubscribeMarketDataRequest {
+                    .unsubscribe_market_data(account_request(proto::UnsubscribeMarketDataRequest {
                         contract_id: None,
                     }))
                     .await
                     .unwrap_err()
                     .code(),
                 tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod subscription_clients {
+        use super::*;
+
+        fn other_client_request<T>(message: T) -> Request<T> {
+            let mut request = Request::new(message);
+
+            request.extensions_mut().insert(Arc::new(Client::new(
+                OTHER_CLIENT,
+                "bar".into(),
+                TEST_ACCOUNT,
+            )));
+
+            request
+        }
+
+        async fn create_subscribed_service() -> BrokerService {
+            let service = create_default_service().await;
+
+            service
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
+                    contract_ids: vec![sample_contract_id()],
+                }))
+                .await
+                .unwrap();
+            service
+                .subscribe_market_depth(account_request(proto::SubscribeMarketDepthRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+            service
+                .subscribe_contract_news(account_request(proto::SubscribeContractNewsRequest {
+                    contract_id: Some(sample_contract_id()),
+                }))
+                .await
+                .unwrap();
+
+            service
+        }
+
+        #[tokio::test]
+        async fn hide_subscriptions_of_other_client() {
+            let service = create_subscribed_service().await;
+
+            assert!(
+                !service
+                    .is_market_data_subscribed(other_client_request(
+                        proto::IsMarketDataSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+            assert!(
+                !service
+                    .is_market_depth_subscribed(other_client_request(
+                        proto::IsMarketDepthSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+            assert_eq!(
+                service
+                    .list_market_data_subscriptions(other_client_request(
+                        proto::ListMarketDataSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts,
+                [],
+            );
+            assert_eq!(
+                service
+                    .list_market_depth_subscriptions(other_client_request(
+                        proto::ListMarketDepthSubscriptionsRequest {},
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .contracts,
+                [],
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_unsubscription_of_other_client() {
+            let service = create_subscribed_service().await;
+
+            for result in [
+                service
+                    .unsubscribe_market_data(other_client_request(
+                        proto::UnsubscribeMarketDataRequest {
+                            contract_id: Some(sample_contract_id()),
+                        },
+                    ))
+                    .await
+                    .map(|_| ()),
+                service
+                    .unsubscribe_market_depth(other_client_request(
+                        proto::UnsubscribeMarketDepthRequest {
+                            contract_id: Some(sample_contract_id()),
+                        },
+                    ))
+                    .await
+                    .map(|_| ()),
+                service
+                    .unsubscribe_contract_news(other_client_request(
+                        proto::UnsubscribeContractNewsRequest {
+                            contract_id: Some(sample_contract_id()),
+                        },
+                    ))
+                    .await
+                    .map(|_| ()),
+            ] {
+                assert_eq!(result.unwrap_err().code(), tonic::Code::NotFound);
+            }
+
+            assert!(
+                service
+                    .is_market_data_subscribed(account_request(
+                        proto::IsMarketDataSubscribedRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
+                    .await
+                    .unwrap()
+                    .into_inner()
+                    .subscribed,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_client() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                        contract_ids: vec![sample_contract_id()],
+                    }))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unauthenticated,
             );
         }
     }
@@ -1112,14 +1317,14 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                .subscribe_market_depth(account_request(proto::SubscribeMarketDepthRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
                 .unwrap();
 
             service
-                .unsubscribe_market_depth(Request::new(proto::UnsubscribeMarketDepthRequest {
+                .unsubscribe_market_depth(account_request(proto::UnsubscribeMarketDepthRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1132,7 +1337,7 @@ mod tests {
 
             assert!(
                 !service
-                    .is_market_depth_subscribed(Request::new(
+                    .is_market_depth_subscribed(account_request(
                         proto::IsMarketDepthSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
                         }
@@ -1149,7 +1354,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                .subscribe_market_depth(account_request(proto::SubscribeMarketDepthRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1157,7 +1362,7 @@ mod tests {
 
             assert!(
                 service
-                    .is_market_depth_subscribed(Request::new(
+                    .is_market_depth_subscribed(account_request(
                         proto::IsMarketDepthSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
                         }
@@ -1174,7 +1379,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_depth(Request::new(proto::SubscribeMarketDepthRequest {
+                .subscribe_market_depth(account_request(proto::SubscribeMarketDepthRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1182,7 +1387,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_market_depth_subscriptions(Request::new(
+                    .list_market_depth_subscriptions(account_request(
                         proto::ListMarketDepthSubscriptionsRequest {}
                     ))
                     .await
@@ -1200,9 +1405,11 @@ mod tests {
 
             assert_eq!(
                 service
-                    .unsubscribe_market_depth(Request::new(proto::UnsubscribeMarketDepthRequest {
-                        contract_id: Some(sample_contract_id()),
-                    }))
+                    .unsubscribe_market_depth(account_request(
+                        proto::UnsubscribeMarketDepthRequest {
+                            contract_id: Some(sample_contract_id()),
+                        }
+                    ))
                     .await
                     .unwrap_err()
                     .code(),
@@ -1216,7 +1423,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_market_depth(Request::new(proto::GetMarketDepthRequest {
+                    .get_market_depth(account_request(proto::GetMarketDepthRequest {
                         contract_id: Some(sample_contract_id()),
                     }))
                     .await
@@ -1236,7 +1443,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_market_data(Request::new(proto::GetMarketDataRequest {
+                    .get_market_data(account_request(proto::GetMarketDataRequest {
                         contract_id: Some(sample_contract_id()),
                     }))
                     .await
@@ -1251,7 +1458,7 @@ mod tests {
             let service = create_default_service().await;
 
             let status = service
-                .get_market_data_history(Request::new(proto::GetMarketDataHistoryRequest {
+                .get_market_data_history(account_request(proto::GetMarketDataHistoryRequest {
                     contract_id: Some(sample_contract_id()),
                     since: None,
                     price_tick_types: vec![],
@@ -1269,7 +1476,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_market_data_history(Request::new(proto::GetMarketDataHistoryRequest {
+                    .get_market_data_history(account_request(proto::GetMarketDataHistoryRequest {
                         contract_id: Some(sample_contract_id()),
                         since: Some(encode_timestamp(sample_time())),
                         price_tick_types: vec![],
@@ -1291,7 +1498,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
@@ -1305,7 +1512,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                    .get_latest_bar(account_request(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
@@ -1322,7 +1529,7 @@ mod tests {
             assert_eq!(
                 create_default_service()
                     .await
-                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                    .get_latest_bar(account_request(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
@@ -1338,7 +1545,7 @@ mod tests {
             assert_eq!(
                 create_default_service()
                     .await
-                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                    .get_latest_bar(account_request(proto::GetLatestBarRequest {
                         contract_id: None,
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                     }))
@@ -1354,7 +1561,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                    .get_latest_bar(account_request(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: None,
                     }))
@@ -1370,7 +1577,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .get_latest_bar(Request::new(proto::GetLatestBarRequest {
+                    .get_latest_bar(account_request(proto::GetLatestBarRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(prost_types::Duration {
                             seconds: -60,
@@ -1389,7 +1596,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: Some(encode_timestamp(sample_time())),
@@ -1407,7 +1614,7 @@ mod tests {
             assert_eq!(
                 create_default_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: Some(encode_timestamp(sample_time())),
@@ -1424,7 +1631,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: None,
@@ -1441,7 +1648,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: None,
                         since: Some(encode_timestamp(sample_time())),
@@ -1458,7 +1665,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(prost_types::Duration {
                             seconds: -60,
@@ -1478,7 +1685,7 @@ mod tests {
             assert_eq!(
                 create_subscribed_service()
                     .await
-                    .list_bars(Request::new(proto::ListBarsRequest {
+                    .list_bars(account_request(proto::ListBarsRequest {
                         contract_id: Some(sample_contract_id()),
                         interval: Some(Duration::from_mins(1).try_into().unwrap()),
                         since: Some(prost_types::Timestamp {
@@ -1514,7 +1721,7 @@ mod tests {
         async fn reject(request: proto::StreamBarsRequest) -> tonic::Code {
             create_default_service()
                 .await
-                .stream_bars(Request::new(request))
+                .stream_bars(account_request(request))
                 .await
                 .err()
                 .unwrap()
@@ -1523,7 +1730,7 @@ mod tests {
 
         async fn subscribe(service: &BrokerService) {
             service
-                .subscribe_market_data(Request::new(proto::SubscribeMarketDataRequest {
+                .subscribe_market_data(account_request(proto::SubscribeMarketDataRequest {
                     contract_ids: vec![sample_contract_id()],
                 }))
                 .await
@@ -1571,7 +1778,7 @@ mod tests {
                 timeout(
                     Duration::from_secs(5),
                     service
-                        .stream_bars(Request::new(request()))
+                        .stream_bars(account_request(request()))
                         .await
                         .unwrap()
                         .into_inner()
@@ -1596,7 +1803,7 @@ mod tests {
             subscribe(&service).await;
 
             let mut stream = service
-                .stream_bars(Request::new(request()))
+                .stream_bars(account_request(request()))
                 .await
                 .unwrap()
                 .into_inner();
@@ -1618,7 +1825,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .stream_bars(Request::new(request()))
+                    .stream_bars(account_request(request()))
                     .await
                     .unwrap()
                     .into_inner()
@@ -1757,7 +1964,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_contract_news_articles(Request::new(
+                    .list_contract_news_articles(account_request(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
@@ -1775,7 +1982,7 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_contract_news(Request::new(proto::SubscribeContractNewsRequest {
+                .subscribe_contract_news(account_request(proto::SubscribeContractNewsRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1783,7 +1990,7 @@ mod tests {
 
             assert!(
                 service
-                    .list_contract_news_articles(Request::new(
+                    .list_contract_news_articles(account_request(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
@@ -1802,13 +2009,13 @@ mod tests {
             let service = create_default_service().await;
 
             service
-                .subscribe_contract_news(Request::new(proto::SubscribeContractNewsRequest {
+                .subscribe_contract_news(account_request(proto::SubscribeContractNewsRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
                 .unwrap();
             service
-                .unsubscribe_contract_news(Request::new(proto::UnsubscribeContractNewsRequest {
+                .unsubscribe_contract_news(account_request(proto::UnsubscribeContractNewsRequest {
                     contract_id: Some(sample_contract_id()),
                 }))
                 .await
@@ -1816,7 +2023,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_contract_news_articles(Request::new(
+                    .list_contract_news_articles(account_request(
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
@@ -1835,7 +2042,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .unsubscribe_contract_news(Request::new(
+                    .unsubscribe_contract_news(account_request(
                         proto::UnsubscribeContractNewsRequest {
                             contract_id: Some(sample_contract_id()),
                         }
@@ -1853,7 +2060,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .unsubscribe_contract_news(Request::new(
+                    .unsubscribe_contract_news(account_request(
                         proto::UnsubscribeContractNewsRequest { contract_id: None }
                     ))
                     .await

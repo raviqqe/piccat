@@ -7,8 +7,8 @@ use clap::{ArgGroup, Parser, builder::NonEmptyStringValueParser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use futures::FutureExt;
 use piccat::{
-    AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
-    ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
+    AccountStore, BarCalculator, BarStore, Broker, Client, ClientList, ContractNewsProvider,
+    ContractStore, ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
     SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{Authenticator, BrokerService, MetricsLayer},
@@ -74,13 +74,13 @@ struct Arguments {
     /// IB news provider codes.
     #[arg(long, env, value_delimiter = ',')]
     ib_news_providers: Vec<String>,
-    /// A maximum number of market data subscriptions.
+    /// A maximum number of contracts subscribed for market data.
     #[arg(long, env)]
     market_data_subscription_limit: Option<usize>,
-    /// A maximum number of market depth subscriptions.
+    /// A maximum number of contracts subscribed for market depth.
     #[arg(long, env)]
     market_depth_subscription_limit: Option<usize>,
-    /// A maximum number of contract news subscriptions.
+    /// A maximum number of contracts subscribed for news.
     #[arg(long, env)]
     contract_news_subscription_limit: Option<usize>,
     /// The PostgreSQL database URL.
@@ -264,7 +264,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let subscription_monitor = SubscriptionMonitor::new(
-        subscription_store,
+        subscription_store.clone(),
         timer.clone(),
         SUBSCRIPTION_MONITOR_INTERVAL,
         &opentelemetry::global::meter(SCOPE_NAME),
@@ -289,6 +289,9 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         );
     }
 
+    subscription_store
+        .retain_clients(&client_list.clients().map(Client::id).collect::<Vec<_>>())
+        .await?;
     contract_news_provider.restore_subscriptions().await?;
     market_data_provider.restore_subscriptions().await?;
     market_depth_provider.restore_subscriptions().await?;

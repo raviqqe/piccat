@@ -20,6 +20,9 @@ import "piccat/v1/response.proto";
 // and content returns the stored order without sending it to a broker again, whether or not the
 // first submission succeeded. The order result tells its outcome. Any other submission with a used
 // ID fails as already existing.
+//
+// Subscriptions belong to clients. Clients see, use, and remove only their own ones. Subscriptions
+// of multiple clients to one contract share its data since the first one of them.
 service BrokerService {
   // Contracts
 

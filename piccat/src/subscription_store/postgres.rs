@@ -1,7 +1,10 @@
 //! A PostgreSQL subscription store.
 
 use super::SubscriptionStore;
-use crate::subscription::{Subscription, SubscriptionKind};
+use crate::{
+    ClientId, ClientIdError,
+    subscription::{Subscription, SubscriptionKind},
+};
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
 use piccat_core::{ContractId, store::StoreError};
@@ -27,13 +30,14 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             .execute(
                 &client
                     .prepare_cached(
-                        "insert into subscriptions (contract_id, kind, subscribed_at) \
-                         values ($1, $2::text::subscription_kind, $3) \
-                         on conflict (contract_id, kind) \
+                        "insert into subscriptions (client, contract_id, kind, subscribed_at) \
+                         values ($1, $2, $3::text::subscription_kind, $4) \
+                         on conflict (client, contract_id, kind) \
                          do update set subscribed_at = excluded.subscribed_at",
                     )
                     .await?,
                 &[
+                    &subscription.client().to_string(),
                     &(subscription.contract_id().value() as i32),
                     &subscription.kind().to_string(),
                     &subscription.subscribed_at(),
@@ -48,50 +52,43 @@ impl SubscriptionStore for PostgresSubscriptionStore {
         &self,
         contract_id: ContractId,
         kind: SubscriptionKind,
+        client: ClientId,
     ) -> Result<(), StoreError> {
-        let client = self.pool.get().await?;
+        let connection = self.pool.get().await?;
 
-        client
+        connection
             .execute(
-                &client
+                &connection
                     .prepare_cached(
                         "delete from subscriptions \
-                         where contract_id = $1 and kind = $2::text::subscription_kind",
+                         where contract_id = $1 and kind = $2::text::subscription_kind \
+                         and client = $3",
                     )
                     .await?,
-                &[&(contract_id.value() as i32), &kind.to_string()],
+                &[
+                    &(contract_id.value() as i32),
+                    &kind.to_string(),
+                    &client.to_string(),
+                ],
             )
             .await?;
 
         Ok(())
     }
 
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError> {
+    async fn retain_clients(&self, clients: &[ClientId]) -> Result<(), StoreError> {
         let client = self.pool.get().await?;
 
         client
-            .query_opt(
+            .execute(
                 &client
-                    .prepare_cached(
-                        "select contract_id, kind::text, subscribed_at from subscriptions \
-                         where contract_id = $1 and kind = $2::text::subscription_kind",
-                    )
+                    .prepare_cached("delete from subscriptions where client <> all($1)")
                     .await?,
-                &[&(contract_id.value() as i32), &kind.to_string()],
+                &[&clients.iter().map(ToString::to_string).collect::<Vec<_>>()],
             )
-            .await?
-            .map(|row| {
-                Ok(Subscription::new(
-                    ContractId::new(row.try_get::<_, i32>("contract_id")? as u32),
-                    row.try_get::<_, String>("kind")?.parse()?,
-                    row.try_get("subscribed_at")?,
-                ))
-            })
-            .transpose()
+            .await?;
+
+        Ok(())
     }
 
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
@@ -101,7 +98,7 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             .query(
                 &client
                     .prepare_cached(
-                        "select contract_id, kind::text, subscribed_at from subscriptions \
+                        "select client, contract_id, kind::text, subscribed_at from subscriptions \
                          where kind = $1::text::subscription_kind \
                          order by subscribed_at desc, contract_id desc",
                     )
@@ -112,6 +109,9 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             .iter()
             .map(|row| {
                 Ok(Subscription::new(
+                    row.try_get::<_, String>("client")?
+                        .parse()
+                        .map_err(|error: ClientIdError| StoreError::new(error))?,
                     ContractId::new(row.try_get::<_, i32>("contract_id")? as u32),
                     row.try_get::<_, String>("kind")?.parse()?,
                     row.try_get("subscribed_at")?,
@@ -127,7 +127,8 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             .query_one(
                 &client
                     .prepare_cached(
-                        "select count(*) from subscriptions where kind = $1::text::subscription_kind",
+                        "select count(distinct contract_id) from subscriptions \
+                         where kind = $1::text::subscription_kind",
                     )
                     .await?,
                 &[&kind.to_string()],

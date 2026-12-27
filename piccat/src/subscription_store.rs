@@ -15,7 +15,10 @@ pub use self::paused::{PausedSubscriptionStore, SubscriptionStoreOperation};
 pub use self::postgres::PostgresSubscriptionStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoSubscriptionStore;
-use crate::subscription::{Subscription, SubscriptionKind, SubscriptionKindError};
+use crate::{
+    ClientId,
+    subscription::{Subscription, SubscriptionKind, SubscriptionKindError},
+};
 use async_trait::async_trait;
 use piccat_core::{ContractId, store::StoreError};
 
@@ -28,7 +31,7 @@ impl From<SubscriptionKindError> for StoreError {
 /// A store for market subscriptions.
 #[async_trait]
 pub trait SubscriptionStore {
-    /// Creates a subscription, overwriting any existing one of the same kind.
+    /// Creates a subscription, overwriting any existing one of the same client and kind.
     async fn create(&self, subscription: &Subscription) -> Result<(), StoreError>;
 
     /// Deletes a subscription.
@@ -36,18 +39,15 @@ pub trait SubscriptionStore {
         &self,
         contract_id: ContractId,
         kind: SubscriptionKind,
+        client: ClientId,
     ) -> Result<(), StoreError>;
 
-    /// Returns a subscription.
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError>;
+    /// Deletes subscriptions of clients other than given ones.
+    async fn retain_clients(&self, clients: &[ClientId]) -> Result<(), StoreError>;
 
     /// Lists subscriptions.
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError>;
 
-    /// Counts subscriptions.
+    /// Counts subscribed contracts.
     async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError>;
 }

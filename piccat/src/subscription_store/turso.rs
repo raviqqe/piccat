@@ -1,7 +1,10 @@
 //! A Turso subscription store.
 
 use super::SubscriptionStore;
-use crate::subscription::{Subscription, SubscriptionKind};
+use crate::{
+    ClientId, ClientIdError,
+    subscription::{Subscription, SubscriptionKind},
+};
 use async_trait::async_trait;
 use piccat_core::{
     ContractId,
@@ -10,7 +13,7 @@ use piccat_core::{
         turso::{connect, format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
-use turso::Database;
+use turso::{Database, params_from_iter};
 
 /// A subscription store by Turso.
 pub struct TursoSubscriptionStore {
@@ -29,11 +32,12 @@ impl SubscriptionStore for TursoSubscriptionStore {
     async fn create(&self, subscription: &Subscription) -> Result<(), StoreError> {
         connect(&self.database)?
             .execute(
-                "insert into subscriptions (contract_id, kind, subscribed_at) \
-                 values (?1, ?2, ?3) \
-                 on conflict (contract_id, kind) \
+                "insert into subscriptions (client, contract_id, kind, subscribed_at) \
+                 values (?1, ?2, ?3, ?4) \
+                 on conflict (client, contract_id, kind) \
                  do update set subscribed_at = excluded.subscribed_at",
                 (
+                    subscription.client().to_string(),
                     i64::from(subscription.contract_id().value()),
                     subscription.kind().to_string(),
                     format_timestamp(subscription.subscribed_at()),
@@ -48,45 +52,43 @@ impl SubscriptionStore for TursoSubscriptionStore {
         &self,
         contract_id: ContractId,
         kind: SubscriptionKind,
+        client: ClientId,
     ) -> Result<(), StoreError> {
         connect(&self.database)?
             .execute(
-                "delete from subscriptions where contract_id = ?1 and kind = ?2",
-                (i64::from(contract_id.value()), kind.to_string()),
+                "delete from subscriptions \
+                 where contract_id = ?1 and kind = ?2 and client = ?3",
+                (
+                    i64::from(contract_id.value()),
+                    kind.to_string(),
+                    client.to_string(),
+                ),
             )
             .await?;
 
         Ok(())
     }
 
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError> {
-        let mut rows = connect(&self.database)?
-            .query(
-                "select contract_id, kind, subscribed_at from subscriptions \
-                 where contract_id = ?1 and kind = ?2",
-                (i64::from(contract_id.value()), kind.to_string()),
+    async fn retain_clients(&self, clients: &[ClientId]) -> Result<(), StoreError> {
+        let placeholders = (1..=clients.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        connect(&self.database)?
+            .execute(
+                &format!("delete from subscriptions where client not in ({placeholders})"),
+                params_from_iter(clients.iter().map(ToString::to_string).collect::<Vec<_>>()),
             )
             .await?;
 
-        Ok(if let Some(row) = rows.next().await? {
-            Some(Subscription::new(
-                ContractId::new(integer_column(&row, 0)? as u32),
-                text_column(&row, 1)?.parse()?,
-                parse_timestamp(&text_column(&row, 2)?)?,
-            ))
-        } else {
-            None
-        })
+        Ok(())
     }
 
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         let mut rows = connect(&self.database)?
             .query(
-                "select contract_id, kind, subscribed_at from subscriptions \
+                "select client, contract_id, kind, subscribed_at from subscriptions \
                  where kind = ?1 \
                  order by subscribed_at desc, contract_id desc",
                 (kind.to_string(),),
@@ -97,9 +99,12 @@ impl SubscriptionStore for TursoSubscriptionStore {
 
         while let Some(row) = rows.next().await? {
             subscriptions.push(Subscription::new(
-                ContractId::new(integer_column(&row, 0)? as u32),
-                text_column(&row, 1)?.parse()?,
-                parse_timestamp(&text_column(&row, 2)?)?,
+                text_column(&row, 0)?
+                    .parse()
+                    .map_err(|error: ClientIdError| StoreError::new(error))?,
+                ContractId::new(integer_column(&row, 1)? as u32),
+                text_column(&row, 2)?.parse()?,
+                parse_timestamp(&text_column(&row, 3)?)?,
             ));
         }
 
@@ -109,7 +114,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
     async fn count(&self, kind: SubscriptionKind) -> Result<u64, StoreError> {
         let mut rows = connect(&self.database)?
             .query(
-                "select count(*) from subscriptions where kind = ?1",
+                "select count(distinct contract_id) from subscriptions where kind = ?1",
                 (kind.to_string(),),
             )
             .await?;

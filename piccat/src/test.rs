@@ -1,5 +1,5 @@
 use crate::{
-    BarCalculator, Broker, Client, ClientList, ContractNewsProvider, MarketDataProvider,
+    BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider, MarketDataProvider,
     MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
     TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
     TursoTradeStore,
@@ -36,6 +36,8 @@ pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+pub const CLIENT: ClientId = ClientId::new([1; 32]);
+pub const OTHER_CLIENT: ClientId = ClientId::new([2; 32]);
 
 pub fn client_for_account(account: AccountId) -> Client {
     Client::new(ED25519_CLIENT_ID.parse().unwrap(), "foo".into(), account)

@@ -1,16 +1,16 @@
 //! A market data provider.
 
 mod error;
-mod subscription;
 
 pub use self::error::MarketDataError;
-use self::subscription::MarketDataSubscription;
 use crate::{
+    ClientId,
     bar_calculator::BarCalculator,
     bar_store::BarStore,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     price_tick_store::PriceTickStore,
+    shared_subscription::{SharedSubscription, SubscriptionStream},
     size_tick_store::SizeTickStore,
     subscription::{Subscription, SubscriptionKind},
     subscription_store::SubscriptionStore,
@@ -33,7 +33,11 @@ use piccat_core::{
 use rust_decimal::Decimal;
 use scc::{HashMap, hash_map::Entry};
 use std::time::Instant;
-use tokio::{spawn, sync::Semaphore, try_join};
+use tokio::{
+    select, spawn,
+    sync::{Semaphore, watch},
+    try_join,
+};
 use tracing::warn;
 
 const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
@@ -93,7 +97,7 @@ pub struct MarketDataProvider {
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
     metrics: Metrics,
-    subscriptions: Arc<HashMap<ContractId, MarketDataSubscription>>,
+    subscriptions: Arc<HashMap<ContractId, SharedSubscription<Arc<watch::Sender<()>>>>>,
 }
 
 impl MarketDataProvider {
@@ -135,49 +139,52 @@ impl MarketDataProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), MarketDataError> {
-        let subscriptions = self
+        for subscription in &self
             .subscription_store
             .list(SubscriptionKind::MarketData)
-            .await?;
+            .await?
+        {
+            match self.start_subscription(subscription).await {
+                Err(MarketDataError::SubscriptionLimitReached(limit)) => {
+                    warn!(
+                        limit,
+                        client = %subscription.client(),
+                        contract = %subscription.contract_id(),
+                        "deleting market data subscription beyond the limit",
+                    );
 
-        if subscriptions.len() > self.subscription_limit {
-            warn!(
-                limit = self.subscription_limit,
-                total = subscriptions.len(),
-                "deleting market data subscriptions beyond the limit",
-            );
-        }
-
-        for subscription in subscriptions.iter().take(self.subscription_limit) {
-            self.start_subscription(subscription).await?;
-        }
-
-        for subscription in subscriptions.iter().skip(self.subscription_limit) {
-            self.subscription_store
-                .delete(subscription.contract_id(), SubscriptionKind::MarketData)
-                .await?;
+                    self.subscription_store
+                        .delete(
+                            subscription.contract_id(),
+                            SubscriptionKind::MarketData,
+                            subscription.client(),
+                        )
+                        .await?;
+                }
+                result => result?,
+            }
         }
 
         Ok(())
     }
 
-    /// Returns whether a contract is subscribed.
-    pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
+    /// Returns whether a client subscribes to a contract.
+    pub async fn is_subscribed(&self, contract_id: ContractId, client: ClientId) -> bool {
         self.subscriptions
             .read_async(&contract_id, |_, subscription| {
-                subscription.error().is_none()
+                subscription.is_subscribed(client)
             })
             .await
             .unwrap_or(false)
     }
 
-    /// Returns IDs of subscribed contracts.
-    pub async fn subscriptions(&self) -> Vec<ContractId> {
+    /// Returns IDs of contracts that a client subscribes to.
+    pub async fn subscriptions(&self, client: ClientId) -> Vec<ContractId> {
         let mut ids = vec![];
 
         self.subscriptions
             .iter_async(|id, subscription| {
-                if subscription.error().is_none() {
+                if subscription.is_subscribed(client) {
                     ids.push(*id);
                 }
 
@@ -192,9 +199,11 @@ impl MarketDataProvider {
     pub async fn subscribe(
         &self,
         contract_ids: &BTreeSet<ContractId>,
+        client: ClientId,
     ) -> Result<(), MarketDataError> {
         for &contract_id in contract_ids {
             self.start_subscription(&Subscription::new(
+                client,
                 contract_id,
                 SubscriptionKind::MarketData,
                 self.timer.now().await,
@@ -208,13 +217,25 @@ impl MarketDataProvider {
     async fn start_subscription(&self, subscription: &Subscription) -> Result<(), MarketDataError> {
         let contract_id = subscription.contract_id();
 
-        self.subscriptions
-            .remove_if_async(&contract_id, |subscription| subscription.error().is_some())
-            .await;
+        let mut entry = self.subscriptions.entry_async(contract_id).await;
 
-        let Entry::Vacant(entry) = self.subscriptions.entry_async(contract_id).await else {
+        if let Entry::Occupied(entry) = &mut entry
+            && let Some(subscribed_at) = entry.get().stream().map(SubscriptionStream::subscribed_at)
+        {
+            if !entry.get().is_subscribed(subscription.client()) {
+                self.subscription_store
+                    .create(&Subscription::new(
+                        subscription.client(),
+                        contract_id,
+                        SubscriptionKind::MarketData,
+                        subscribed_at,
+                    ))
+                    .await?;
+                entry.get_mut().add_client(subscription.client());
+            }
+
             return Ok(());
-        };
+        }
 
         let permit = self
             .subscription_permits
@@ -226,9 +247,8 @@ impl MarketDataProvider {
 
         self.subscription_store.create(subscription).await?;
 
-        let mut occupied = entry.insert_entry(MarketDataSubscription::new(permit));
-
-        let sender = occupied.get().sender();
+        let sender = Arc::new(watch::Sender::new(()));
+        let bar_sender = sender.clone();
         let subscriptions = self.subscriptions.clone();
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
@@ -245,10 +265,8 @@ impl MarketDataProvider {
                         size_tick_store.create(contract_id, ticks.sizes()).await?;
                         metrics.record(&ticks, start.elapsed());
 
-                        if bar_calculator.update(contract_id, &ticks).await?
-                            && let Some(sender) = sender.upgrade()
-                        {
-                            sender.send_modify(|_| {});
+                        if bar_calculator.update(contract_id, &ticks).await? {
+                            bar_sender.send_replace(());
                         }
                     }
                     Some(Err(error)) => break error,
@@ -259,16 +277,21 @@ impl MarketDataProvider {
             };
 
             subscriptions
-                .update_async(&contract_id, |_, subscription| {
-                    subscription.set_error(error);
-                })
+                .update_async(&contract_id, |_, subscription| subscription.fail(&error))
                 .await;
 
             Ok::<_, MarketDataError>(())
         });
 
-        occupied.get_mut().set_handle(consumer.abort_handle());
-        drop(occupied);
+        let mut entry = entry.or_default();
+        entry.get_mut().set_stream(SubscriptionStream::new(
+            sender,
+            subscription.subscribed_at(),
+            consumer.abort_handle(),
+            permit,
+        ));
+        entry.get_mut().add_client(subscription.client());
+        drop(entry);
 
         self.transient_job_processor.spawn(async move {
             match consumer.await {
@@ -282,26 +305,38 @@ impl MarketDataProvider {
     }
 
     /// Unsubscribes from updates for a contract.
-    // TODO Keep subscriptions that other subscribers still use.
-    pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), MarketDataError> {
-        let Entry::Occupied(entry) = self.subscriptions.entry_async(contract_id).await else {
+    pub async fn unsubscribe(
+        &self,
+        contract_id: ContractId,
+        client: ClientId,
+    ) -> Result<(), MarketDataError> {
+        let Entry::Occupied(mut entry) = self.subscriptions.entry_async(contract_id).await else {
             return Err(MarketDataError::ContractNotSubscribed(contract_id));
         };
 
+        if !entry.get().has_client(client) {
+            return Err(MarketDataError::ContractNotSubscribed(contract_id));
+        }
+
         self.subscription_store
-            .delete(contract_id, SubscriptionKind::MarketData)
+            .delete(contract_id, SubscriptionKind::MarketData, client)
             .await?;
-        drop(entry.remove());
+        entry.get_mut().remove_client(client);
+
+        if entry.get().is_empty() {
+            drop(entry.remove());
+        }
 
         Ok(())
     }
 
     /// Returns a snapshot for a contract.
-    pub async fn data(&self, contract_id: ContractId) -> Result<MarketData, MarketDataError> {
-        let since = self
-            .subscription(contract_id)
-            .await?
-            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?;
+    pub async fn data(
+        &self,
+        contract_id: ContractId,
+        client: ClientId,
+    ) -> Result<MarketData, MarketDataError> {
+        let since = self.subscribed_at(contract_id, client).await?;
 
         let (price_ticks, size_ticks) = try_join!(
             self.price_tick_store.latest(contract_id, since),
@@ -332,12 +367,9 @@ impl MarketDataProvider {
         since: Timestamp,
         price_tick_types: &[TickType],
         size_tick_types: &[TickType],
+        client: ClientId,
     ) -> Result<MarketDataHistory, MarketDataError> {
-        let since = self
-            .subscription(contract_id)
-            .await?
-            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?
-            .max(since);
+        let since = self.subscribed_at(contract_id, client).await?.max(since);
 
         let (price_ticks, size_ticks) = try_join!(
             self.price_tick_store
@@ -359,17 +391,14 @@ impl MarketDataProvider {
         &self,
         contract_id: ContractId,
         interval: Duration,
+        client: ClientId,
     ) -> Result<Option<Bar>, MarketDataError> {
         Ok(self
             .bar_store
             .latest(
                 contract_id,
                 interval,
-                Some(
-                    self.subscription(contract_id)
-                        .await?
-                        .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?,
-                ),
+                Some(self.subscribed_at(contract_id, client).await?),
             )
             .await?)
     }
@@ -380,16 +409,14 @@ impl MarketDataProvider {
         contract_id: ContractId,
         interval: Duration,
         since: Timestamp,
+        client: ClientId,
     ) -> Result<Vec<Bar>, MarketDataError> {
         Ok(self
             .bar_store
             .history(
                 contract_id,
                 interval,
-                self.subscription(contract_id)
-                    .await?
-                    .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?
-                    .max(since),
+                self.subscribed_at(contract_id, client).await?.max(since),
             )
             .await?)
     }
@@ -400,32 +427,38 @@ impl MarketDataProvider {
         contract_id: ContractId,
         interval: Duration,
         since: Timestamp,
+        client: ClientId,
     ) -> Result<BoxStream<'static, Result<Bar, MarketDataError>>, MarketDataError> {
         if !BarInterval::ALL.map(Duration::from).contains(&interval) {
             return Err(MarketDataError::UnsupportedInterval(interval));
         }
 
         let bar_store = self.bar_store.clone();
-        let receiver = self
-            .subscriptions
-            .read_async(&contract_id, |_, subscription| subscription.receiver())
-            .await
-            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?;
-        let since = self
-            .subscription(contract_id)
-            .await?
-            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))?
-            .max(since);
+        let (receiver, bar_receiver, subscribed_at) =
+            self.subscriptions
+                .read_async(&contract_id, |_, subscription| {
+                    let receiver = subscription.client_receiver(client)?;
 
-        Ok(
-            stream::try_unfold((receiver, since), move |(mut receiver, since)| {
+                    Some(subscription.client_stream(client)?.map(|stream| {
+                        (receiver, stream.state().subscribe(), stream.subscribed_at())
+                    }))
+                })
+                .await
+                .flatten()
+                .ok_or(MarketDataError::ContractNotSubscribed(contract_id))??;
+
+        Ok(stream::try_unfold(
+            (receiver, bar_receiver, subscribed_at.max(since)),
+            move |(mut receiver, mut bar_receiver, since)| {
                 let bar_store = bar_store.clone();
 
                 async move {
                     loop {
                         // Mark notifications as seen before reading bars so that later ones wake
                         // the stream up.
-                        if let Some(error) = receiver.borrow_and_update().clone() {
+                        bar_receiver.borrow_and_update();
+
+                        if let Some(error) = receiver.borrow().clone() {
                             return Err(error.into());
                         }
 
@@ -442,37 +475,38 @@ impl MarketDataProvider {
 
                             return Ok::<_, MarketDataError>(Some((
                                 stream::iter(bars.into_iter().map(Ok)),
-                                (receiver, since),
+                                (receiver, bar_receiver, since),
                             )));
                         }
 
-                        // The next iteration handles a closed channel.
-                        receiver.changed().await.ok();
+                        // The next iteration handles an error and a closed channel.
+                        select! {
+                            _ = receiver.changed() => {}
+                            _ = bar_receiver.changed() => {}
+                        }
                     }
                 }
-            })
-            .try_flatten()
-            .boxed(),
+            },
         )
+        .try_flatten()
+        .boxed())
     }
 
-    async fn subscription(
+    async fn subscribed_at(
         &self,
         contract_id: ContractId,
-    ) -> Result<Option<Timestamp>, MarketDataError> {
-        match self
+        client: ClientId,
+    ) -> Result<Timestamp, MarketDataError> {
+        Ok(self
             .subscriptions
-            .read_async(&contract_id, |_, subscription| subscription.error())
+            .read_async(&contract_id, |_, subscription| {
+                subscription
+                    .client_stream(client)
+                    .map(|result| result.map(SubscriptionStream::subscribed_at))
+            })
             .await
-        {
-            None => Ok(None),
-            Some(Some(error)) => Err(error.into()),
-            Some(None) => Ok(self
-                .subscription_store
-                .get(contract_id, SubscriptionKind::MarketData)
-                .await?
-                .map(|subscription| subscription.subscribed_at())),
-        }
+            .flatten()
+            .ok_or(MarketDataError::ContractNotSubscribed(contract_id))??)
     }
 }
 
@@ -530,7 +564,7 @@ mod tests {
         TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        test::{next_minute, sample_contract, sample_time, trade},
+        test::{CLIENT, OTHER_CLIENT, next_minute, sample_contract, sample_time, trade},
     };
     use piccat_core::{ClockTimer, ContractValue, Currency};
     use rust_decimal::Decimal;
@@ -705,12 +739,12 @@ mod tests {
         let (provider, _, price_tick_store, size_tick_store) = create_provider_with_stores().await;
 
         provider
-            .subscribe(&[sample_contract().id()].into())
+            .subscribe(&[sample_contract().id()].into(), CLIENT)
             .await
             .unwrap();
         populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
-        let data = provider.data(sample_contract().id()).await.unwrap();
+        let data = provider.data(sample_contract().id(), CLIENT).await.unwrap();
 
         assert_eq!(data.contract_id(), sample_contract().id());
         assert_eq!(data.open(), Some(Decimal::new(14900, 2)));
@@ -726,7 +760,7 @@ mod tests {
         let (provider, ..) = create_provider_with_stores().await;
 
         assert_eq!(
-            provider.data(sample_contract().id()).await,
+            provider.data(sample_contract().id(), CLIENT).await,
             Err(MarketDataError::ContractNotSubscribed(
                 sample_contract().id()
             )),
@@ -742,12 +776,12 @@ mod tests {
         // Subscription times are persisted at whole-second precision on Turso.
         let before = current_second();
         provider
-            .subscribe(&[sample_contract().id()].into())
+            .subscribe(&[sample_contract().id()].into(), CLIENT)
             .await
             .unwrap();
         let after = Timestamp::now();
 
-        let data = provider.data(sample_contract().id()).await.unwrap();
+        let data = provider.data(sample_contract().id(), CLIENT).await.unwrap();
 
         assert_eq!(data.contract_id(), sample_contract().id());
         assert!(data.timestamp() >= before);
@@ -781,7 +815,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -790,7 +824,7 @@ mod tests {
             }
 
             assert_eq!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::Client(ExternalBrokerClientError::new(
                     "stream broken",
                 ))),
@@ -804,7 +838,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -819,6 +853,7 @@ mod tests {
                         Timestamp::MIN,
                         &[TickType::Last],
                         &[TickType::Volume],
+                        CLIENT
                     )
                     .await,
                 Err(MarketDataError::Client(ExternalBrokerClientError::new(
@@ -834,7 +869,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -844,7 +879,7 @@ mod tests {
 
             for _ in 0..3 {
                 assert!(matches!(
-                    provider.data(sample_contract().id()).await,
+                    provider.data(sample_contract().id(), CLIENT).await,
                     Err(MarketDataError::Client(_)),
                 ));
             }
@@ -857,7 +892,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -866,7 +901,7 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::Client(_)),
             ));
             assert!(
@@ -888,7 +923,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -897,7 +932,7 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::Client(_)),
             ));
         }
@@ -909,7 +944,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -918,16 +953,16 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::Client(_)),
             ));
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            provider.data(sample_contract().id()).await.unwrap();
+            provider.data(sample_contract().id(), CLIENT).await.unwrap();
         }
 
         #[tokio::test]
@@ -965,7 +1000,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -974,7 +1009,7 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::Client(_)),
             ));
 
@@ -1003,7 +1038,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -1011,7 +1046,7 @@ mod tests {
                 yield_now().await;
             }
 
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -1021,7 +1056,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -1029,7 +1064,7 @@ mod tests {
                 yield_now().await;
             }
 
-            assert_eq!(provider.subscriptions().await, vec![]);
+            assert_eq!(provider.subscriptions(CLIENT).await, vec![]);
         }
 
         #[tokio::test]
@@ -1052,16 +1087,16 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.subscribe(&[healthy].into()).await.unwrap();
+            provider.subscribe(&[healthy].into(), CLIENT).await.unwrap();
 
             for _ in 0..4 {
                 yield_now().await;
             }
 
-            assert_eq!(provider.subscriptions().await, vec![healthy]);
+            assert_eq!(provider.subscriptions(CLIENT).await, vec![healthy]);
         }
 
         #[tokio::test]
@@ -1071,7 +1106,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -1080,11 +1115,11 @@ mod tests {
             }
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id()).await);
+            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
     }
 
@@ -1106,7 +1141,7 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
@@ -1117,6 +1152,7 @@ mod tests {
                     Timestamp::MIN,
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1143,6 +1179,7 @@ mod tests {
                         Timestamp::MIN,
                         ALL_PRICE_TICK_TYPES,
                         ALL_SIZE_TICK_TYPES,
+                        CLIENT
                     )
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
@@ -1158,7 +1195,7 @@ mod tests {
 
             populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -1168,6 +1205,7 @@ mod tests {
                     Timestamp::MIN,
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1182,7 +1220,7 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
@@ -1193,6 +1231,7 @@ mod tests {
                     Timestamp::now() + Duration::from_hours(24),
                     ALL_PRICE_TICK_TYPES,
                     ALL_SIZE_TICK_TYPES,
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1207,7 +1246,7 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
@@ -1218,6 +1257,7 @@ mod tests {
                     Timestamp::MIN,
                     &[TickType::Close],
                     &[],
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1233,7 +1273,7 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
@@ -1244,6 +1284,7 @@ mod tests {
                     Timestamp::MIN,
                     &[],
                     &[TickType::Volume],
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1259,7 +1300,7 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
@@ -1270,6 +1311,7 @@ mod tests {
                     Timestamp::MIN,
                     &[],
                     &[TickType::Last],
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1289,13 +1331,13 @@ mod tests {
                 create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             populate_ticks(&price_tick_store, &size_tick_store, Timestamp::now()).await;
 
             let history = provider
-                .history(sample_contract().id(), Timestamp::MIN, &[], &[])
+                .history(sample_contract().id(), Timestamp::MIN, &[], &[], CLIENT)
                 .await
                 .unwrap();
 
@@ -1317,7 +1359,7 @@ mod tests {
             let time = current_second();
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             bar_store
@@ -1334,7 +1376,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1), CLIENT)
                     .await
                     .unwrap(),
                 Some(sample_bar(
@@ -1353,13 +1395,13 @@ mod tests {
             .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1), CLIENT)
                     .await
                     .unwrap(),
                 None,
@@ -1382,13 +1424,13 @@ mod tests {
                 .await
                 .unwrap();
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1), CLIENT)
                     .await
                     .unwrap(),
                 None,
@@ -1405,7 +1447,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), Duration::from_mins(1))
+                    .latest_bar(sample_contract().id(), Duration::from_mins(1), CLIENT)
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
@@ -1427,7 +1469,7 @@ mod tests {
             let time = current_second();
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             bar_store
@@ -1448,6 +1490,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
+                        CLIENT
                     )
                     .await
                     .unwrap(),
@@ -1474,7 +1517,7 @@ mod tests {
                 .await
                 .unwrap();
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -1484,6 +1527,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
+                        CLIENT
                     )
                     .await
                     .unwrap(),
@@ -1501,7 +1545,7 @@ mod tests {
             let time = current_second();
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             bar_store
@@ -1521,6 +1565,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         time + Duration::from_mins(2),
+                        CLIENT
                     )
                     .await
                     .unwrap(),
@@ -1545,6 +1590,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
+                        CLIENT
                     )
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
@@ -1695,7 +1741,7 @@ mod tests {
 
         async fn subscribe(provider: &MarketDataProvider) {
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
         }
@@ -1705,7 +1751,7 @@ mod tests {
             since: Timestamp,
         ) -> BoxStream<'static, Result<Bar, MarketDataError>> {
             provider
-                .stream_bars(sample_contract().id(), INTERVAL, since)
+                .stream_bars(sample_contract().id(), INTERVAL, since, CLIENT)
                 .await
                 .unwrap()
         }
@@ -1725,7 +1771,7 @@ mod tests {
                 .unwrap();
 
             timeout(TEST_TIMEOUT, async {
-                while provider.is_subscribed(sample_contract().id()).await {
+                while provider.is_subscribed(sample_contract().id(), CLIENT).await {
                     yield_now().await;
                 }
             })
@@ -1736,7 +1782,7 @@ mod tests {
         async fn wait_for_bar(provider: &MarketDataProvider, opened_at: Timestamp) {
             timeout(TEST_TIMEOUT, async {
                 while provider
-                    .latest_bar(sample_contract().id(), INTERVAL)
+                    .latest_bar(sample_contract().id(), INTERVAL, CLIENT)
                     .await
                     .unwrap()
                     .is_none_or(|bar| bar.opened_at() < opened_at)
@@ -1821,7 +1867,7 @@ mod tests {
             assert_eq!(next(&mut stream).await, Some(Ok(time)));
             assert_eq!(
                 provider
-                    .latest_bar(sample_contract().id(), INTERVAL)
+                    .latest_bar(sample_contract().id(), INTERVAL, CLIENT)
                     .await
                     .unwrap()
                     .unwrap()
@@ -1842,7 +1888,10 @@ mod tests {
 
             send_trades(&sender, [time, time + INTERVAL]);
             wait_for_bar(&provider, time).await;
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
             subscribe(&provider).await;
 
             let mut stream = stream_bars(&provider, Timestamp::MIN).await;
@@ -1901,6 +1950,7 @@ mod tests {
                     sample_contract().id(),
                     Duration::from_mins(5),
                     Timestamp::MIN,
+                    CLIENT,
                 )
                 .await
                 .unwrap();
@@ -1935,12 +1985,12 @@ mod tests {
             let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
             subscribe(&provider).await;
-            provider.subscribe(&[other].into()).await.unwrap();
+            provider.subscribe(&[other].into(), CLIENT).await.unwrap();
 
             let time = next_minute();
             let mut stream = stream_bars(&provider, Timestamp::MIN).await;
             let mut other_stream = provider
-                .stream_bars(other, INTERVAL, Timestamp::MIN)
+                .stream_bars(other, INTERVAL, Timestamp::MIN, CLIENT)
                 .await
                 .unwrap();
 
@@ -1957,7 +2007,7 @@ mod tests {
 
             assert_eq!(
                 provider
-                    .stream_bars(sample_contract().id(), INTERVAL, Timestamp::MIN)
+                    .stream_bars(sample_contract().id(), INTERVAL, Timestamp::MIN, CLIENT)
                     .await
                     .err(),
                 Some(MarketDataError::ContractNotSubscribed(
@@ -1976,11 +2026,33 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(2),
                         Timestamp::MIN,
+                        CLIENT
                     )
                     .await
                     .err(),
                 Some(MarketDataError::UnsupportedInterval(Duration::from_mins(2))),
             );
+        }
+
+        #[tokio::test]
+        async fn yield_bar_after_unsubscription_of_other_client() {
+            let (provider, [sender]) = create_subscribed_provider().await;
+            let time = next_minute();
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            provider
+                .subscribe(&[sample_contract().id()].into(), OTHER_CLIENT)
+                .await
+                .unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), OTHER_CLIENT)
+                .await
+                .unwrap();
+            send_trades(&sender, [time, time + INTERVAL]);
+
+            assert_eq!(next(&mut stream).await, Some(Ok(time)));
         }
 
         #[tokio::test]
@@ -1992,7 +2064,37 @@ mod tests {
             send_trades(&sender, [time, time + INTERVAL]);
             assert_eq!(next(&mut stream).await, Some(Ok(time)));
 
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(MarketDataError::ContractNotSubscribed(
+                    sample_contract().id()
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_unsubscription_with_other_client() {
+            let (provider, [_sender]) = create_subscribed_provider().await;
+
+            provider
+                .subscribe(&[sample_contract().id()].into(), OTHER_CLIENT)
+                .await
+                .unwrap();
+
+            let mut stream = stream_bars(&provider, Timestamp::MIN).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
                 next(&mut stream).await,
@@ -2008,7 +2110,10 @@ mod tests {
             let (provider, [_sender, other_sender]) = create_subscribed_provider().await;
             let mut stream = stream_bars(&provider, Timestamp::MIN).await;
 
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
             subscribe(&provider).await;
 
             let time = next_minute();
@@ -2035,7 +2140,10 @@ mod tests {
 
             *bar_store.before_read.lock().await = Some(
                 async move {
-                    provider.unsubscribe(sample_contract().id()).await.unwrap();
+                    provider
+                        .unsubscribe(sample_contract().id(), CLIENT)
+                        .await
+                        .unwrap();
                     subscribe(&provider).await;
 
                     let time = next_minute();
@@ -2141,7 +2249,7 @@ mod tests {
         );
 
         provider
-            .subscribe(&[sample_contract().id()].into())
+            .subscribe(&[sample_contract().id()].into(), CLIENT)
             .await
             .unwrap();
         yield_now().await;
@@ -2175,8 +2283,8 @@ mod tests {
 
         let ids = [sample_contract().id()].into();
 
-        provider.subscribe(&ids).await.unwrap();
-        provider.subscribe(&ids).await.unwrap();
+        provider.subscribe(&ids, CLIENT).await.unwrap();
+        provider.subscribe(&ids, CLIENT).await.unwrap();
 
         assert_eq!(client.subscription_count(), 1);
     }
@@ -2189,7 +2297,7 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             assert_eq!(
-                provider.unsubscribe(sample_contract().id()).await,
+                provider.unsubscribe(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -2201,13 +2309,16 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -2219,13 +2330,16 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
-                provider.unsubscribe(sample_contract().id()).await,
+                provider.unsubscribe(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -2237,17 +2351,20 @@ mod tests {
             let (provider, client, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
+            provider
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(client.subscription_count(), 2);
-            provider.data(sample_contract().id()).await.unwrap();
+            provider.data(sample_contract().id(), CLIENT).await.unwrap();
         }
 
         #[tokio::test]
@@ -2262,7 +2379,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -2270,10 +2387,13 @@ mod tests {
                 yield_now().await;
             }
 
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -2283,9 +2403,11 @@ mod tests {
         mod concurrency {
             use super::*;
             use crate::subscription_store::{PausedSubscriptionStore, SubscriptionStoreOperation};
+            use futures::channel::mpsc::unbounded;
             use tokio::time::timeout;
 
             async fn create_provider_with_paused_store(
+                client: Arc<StubExternalBrokerClient>,
                 operation: SubscriptionStoreOperation,
             ) -> (Arc<MarketDataProvider>, Arc<PausedSubscriptionStore>) {
                 let database = create_database_with_sample_contract().await;
@@ -2296,7 +2418,7 @@ mod tests {
 
                 (
                     MarketDataProvider::new(
-                        stub_client(),
+                        client,
                         Arc::new(TursoContractStore::new(database.clone())),
                         Arc::new(TursoPriceTickStore::new(database.clone())),
                         Arc::new(TursoSizeTickStore::new(database.clone())),
@@ -2319,22 +2441,29 @@ mod tests {
 
             #[tokio::test]
             async fn subscribe_during_unsubscription() {
-                let (provider, store) =
-                    create_provider_with_paused_store(SubscriptionStoreOperation::Delete).await;
+                let (provider, store) = create_provider_with_paused_store(
+                    stub_client(),
+                    SubscriptionStoreOperation::Delete,
+                )
+                .await;
 
                 provider
-                    .subscribe(&[sample_contract().id()].into())
+                    .subscribe(&[sample_contract().id()].into(), CLIENT)
                     .await
                     .unwrap();
 
                 let unsubscription = spawn({
                     let provider = provider.clone();
-                    async move { provider.unsubscribe(sample_contract().id()).await }
+                    async move { provider.unsubscribe(sample_contract().id(), CLIENT).await }
                 });
                 store.wait_pause().await;
                 let mut subscription = spawn({
                     let provider = provider.clone();
-                    async move { provider.subscribe(&[sample_contract().id()].into()).await }
+                    async move {
+                        provider
+                            .subscribe(&[sample_contract().id()].into(), CLIENT)
+                            .await
+                    }
                 });
 
                 assert!(
@@ -2347,29 +2476,37 @@ mod tests {
                 unsubscription.await.unwrap().unwrap();
                 subscription.await.unwrap().unwrap();
 
-                provider.data(sample_contract().id()).await.unwrap();
-                assert!(
+                provider.data(sample_contract().id(), CLIENT).await.unwrap();
+                assert_eq!(
                     store
-                        .get(sample_contract().id(), SubscriptionKind::MarketData)
+                        .list(SubscriptionKind::MarketData)
                         .await
                         .unwrap()
-                        .is_some()
+                        .len(),
+                    1,
                 );
             }
 
             #[tokio::test]
             async fn unsubscribe_during_subscription() {
-                let (provider, store) =
-                    create_provider_with_paused_store(SubscriptionStoreOperation::Create).await;
+                let (provider, store) = create_provider_with_paused_store(
+                    stub_client(),
+                    SubscriptionStoreOperation::Create,
+                )
+                .await;
 
                 let subscription = spawn({
                     let provider = provider.clone();
-                    async move { provider.subscribe(&[sample_contract().id()].into()).await }
+                    async move {
+                        provider
+                            .subscribe(&[sample_contract().id()].into(), CLIENT)
+                            .await
+                    }
                 });
                 store.wait_pause().await;
                 let mut unsubscription = spawn({
                     let provider = provider.clone();
-                    async move { provider.unsubscribe(sample_contract().id()).await }
+                    async move { provider.unsubscribe(sample_contract().id(), CLIENT).await }
                 });
 
                 assert!(
@@ -2382,13 +2519,461 @@ mod tests {
                 subscription.await.unwrap().unwrap();
                 unsubscription.await.unwrap().unwrap();
 
-                assert!(!provider.is_subscribed(sample_contract().id()).await);
+                assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
                 assert!(
                     store
-                        .get(sample_contract().id(), SubscriptionKind::MarketData)
+                        .list(SubscriptionKind::MarketData)
                         .await
                         .unwrap()
-                        .is_none()
+                        .is_empty()
+                );
+            }
+
+            #[tokio::test]
+            async fn subscribe_during_unsubscription_of_other_client() {
+                let client = stub_client();
+                let (provider, store) = create_provider_with_paused_store(
+                    client.clone(),
+                    SubscriptionStoreOperation::Delete,
+                )
+                .await;
+                let ids = [sample_contract().id()].into();
+
+                provider.subscribe(&ids, OTHER_CLIENT).await.unwrap();
+
+                let unsubscription = spawn({
+                    let provider = provider.clone();
+                    async move {
+                        provider
+                            .unsubscribe(sample_contract().id(), OTHER_CLIENT)
+                            .await
+                    }
+                });
+                store.wait_pause().await;
+                let mut subscription = spawn({
+                    let provider = provider.clone();
+                    async move { provider.subscribe(&ids, CLIENT).await }
+                });
+
+                assert!(
+                    timeout(Duration::from_millis(50), &mut subscription)
+                        .await
+                        .is_err()
+                );
+
+                store.resume();
+                unsubscription.await.unwrap().unwrap();
+                subscription.await.unwrap().unwrap();
+
+                assert_eq!(client.subscription_count(), 2);
+                assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
+                assert_eq!(
+                    store
+                        .list(SubscriptionKind::MarketData)
+                        .await
+                        .unwrap()
+                        .iter()
+                        .map(Subscription::client)
+                        .collect::<Vec<_>>(),
+                    [CLIENT],
+                );
+            }
+
+            #[tokio::test]
+            async fn subscribe_during_first_subscription_of_other_client() {
+                let client = stub_client();
+                let (provider, store) = create_provider_with_paused_store(
+                    client.clone(),
+                    SubscriptionStoreOperation::Create,
+                )
+                .await;
+
+                let subscriptions = [CLIENT, OTHER_CLIENT].map(|client| {
+                    let provider = provider.clone();
+
+                    spawn(async move {
+                        provider
+                            .subscribe(&[sample_contract().id()].into(), client)
+                            .await
+                    })
+                });
+
+                for _ in &subscriptions {
+                    store.wait_pause().await;
+                    store.resume();
+                }
+
+                for subscription in subscriptions {
+                    subscription.await.unwrap().unwrap();
+                }
+
+                assert_eq!(client.subscription_count(), 1);
+
+                for client in [CLIENT, OTHER_CLIENT] {
+                    assert!(provider.is_subscribed(sample_contract().id(), client).await);
+                }
+            }
+
+            #[tokio::test]
+            async fn fail_stream_during_subscription_of_other_client() {
+                let (sender, receiver) = unbounded();
+                let (provider, store) = create_provider_with_paused_store(
+                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                        .enqueue_tick_stream(receiver)
+                        .into(),
+                    SubscriptionStoreOperation::Create,
+                )
+                .await;
+                let subscribe = |client| {
+                    let provider = provider.clone();
+
+                    spawn(async move {
+                        provider
+                            .subscribe(&[sample_contract().id()].into(), client)
+                            .await
+                    })
+                };
+
+                let subscription = subscribe(CLIENT);
+                store.wait_pause().await;
+                store.resume();
+                subscription.await.unwrap().unwrap();
+
+                let subscription = subscribe(OTHER_CLIENT);
+                store.wait_pause().await;
+                sender
+                    .unbounded_send(Err(ExternalBrokerClientError::new("stream broken")))
+                    .unwrap();
+                store.resume();
+                subscription.await.unwrap().unwrap();
+
+                for client in [CLIENT, OTHER_CLIENT] {
+                    timeout(Duration::from_secs(5), async {
+                        while provider.is_subscribed(sample_contract().id(), client).await {
+                            yield_now().await;
+                        }
+                    })
+                    .await
+                    .unwrap();
+
+                    assert_eq!(
+                        provider.data(sample_contract().id(), client).await,
+                        Err(MarketDataError::Client(ExternalBrokerClientError::new(
+                            "stream broken"
+                        ))),
+                    );
+                }
+            }
+        }
+    }
+
+    mod clients {
+        use super::*;
+        use futures::channel::mpsc::{UnboundedSender, unbounded};
+        use tokio::time::timeout;
+
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        async fn create_provider_with_tick_stream() -> (
+            MarketDataProvider,
+            Arc<StubExternalBrokerClient>,
+            Database,
+            UnboundedSender<Result<TickSet, ExternalBrokerClientError>>,
+        ) {
+            let database = create_database_with_sample_contract().await;
+            let (sender, receiver) = unbounded();
+            let client = Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_tick_stream(receiver),
+            );
+
+            (
+                create_provider_with_limit(
+                    &database,
+                    client.clone(),
+                    TransientJobProcessor::new().into(),
+                    Some(1),
+                ),
+                client,
+                database,
+                sender,
+            )
+        }
+
+        async fn subscribe(provider: &MarketDataProvider, client: ClientId) {
+            provider
+                .subscribe(&[sample_contract().id()].into(), client)
+                .await
+                .unwrap();
+        }
+
+        async fn fail_stream(
+            provider: &MarketDataProvider,
+            sender: &UnboundedSender<Result<TickSet, ExternalBrokerClientError>>,
+        ) {
+            sender
+                .unbounded_send(Err(ExternalBrokerClientError::new("stream broken")))
+                .unwrap();
+
+            timeout(TEST_TIMEOUT, async {
+                while provider.is_subscribed(sample_contract().id(), CLIENT).await {
+                    yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn share_stream() {
+            let (provider, client, _, _sender) = create_provider_with_tick_stream().await;
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                subscribe(&provider, client).await;
+            }
+
+            assert_eq!(client.subscription_count(), 1);
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                assert!(provider.is_subscribed(sample_contract().id(), client).await);
+                assert_eq!(
+                    provider.subscriptions(client).await,
+                    [sample_contract().id()],
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn hide_subscription_of_other_client() {
+            let (provider, _, _, _sender) = create_provider_with_tick_stream().await;
+            let id = sample_contract().id();
+            let interval = Duration::from_mins(1);
+            let error = MarketDataError::ContractNotSubscribed(id);
+
+            subscribe(&provider, CLIENT).await;
+
+            assert!(!provider.is_subscribed(id, OTHER_CLIENT).await);
+            assert_eq!(provider.subscriptions(OTHER_CLIENT).await, []);
+            assert_eq!(provider.data(id, OTHER_CLIENT).await.as_ref(), Err(&error),);
+            assert_eq!(
+                provider
+                    .history(id, Timestamp::MIN, &[], &[], OTHER_CLIENT)
+                    .await
+                    .as_ref(),
+                Err(&error),
+            );
+            assert_eq!(
+                provider
+                    .latest_bar(id, interval, OTHER_CLIENT)
+                    .await
+                    .as_ref(),
+                Err(&error),
+            );
+            assert_eq!(
+                provider
+                    .bars(id, interval, Timestamp::MIN, OTHER_CLIENT)
+                    .await
+                    .as_ref(),
+                Err(&error),
+            );
+            assert_eq!(
+                provider
+                    .stream_bars(id, interval, Timestamp::MIN, OTHER_CLIENT)
+                    .await
+                    .err()
+                    .as_ref(),
+                Some(&error),
+            );
+            assert_eq!(
+                provider.unsubscribe(id, OTHER_CLIENT).await.as_ref(),
+                Err(&error),
+            );
+            assert!(provider.is_subscribed(id, CLIENT).await);
+        }
+
+        #[tokio::test]
+        async fn end_stream_with_last_client() {
+            let (provider, _, _, sender) = create_provider_with_tick_stream().await;
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                subscribe(&provider, client).await;
+            }
+
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            assert!(!sender.is_closed());
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                provider
+                    .is_subscribed(sample_contract().id(), OTHER_CLIENT)
+                    .await
+            );
+
+            provider
+                .unsubscribe(sample_contract().id(), OTHER_CLIENT)
+                .await
+                .unwrap();
+
+            timeout(TEST_TIMEOUT, async {
+                while !sender.is_closed() {
+                    yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn share_data_since_first_subscription() {
+            let (provider, _, database, _sender) = create_provider_with_tick_stream().await;
+            let id = sample_contract().id();
+            let store = TursoSubscriptionStore::new(database.clone());
+
+            store
+                .create(&Subscription::new(
+                    CLIENT,
+                    id,
+                    SubscriptionKind::MarketData,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+            TursoPriceTickStore::new(database)
+                .create(id, &sample_price_ticks(sample_time()))
+                .await
+                .unwrap();
+            provider.restore_subscriptions().await.unwrap();
+            subscribe(&provider, OTHER_CLIENT).await;
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                assert_eq!(provider.subscribed_at(id, client).await, Ok(sample_time()));
+                assert_eq!(
+                    provider.data(id, client).await.unwrap().close(),
+                    Some(Decimal::new(15100, 2)),
+                );
+            }
+
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::MarketData)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|subscription| (subscription.client(), subscription.subscribed_at()))
+                    .collect::<BTreeSet<_>>(),
+                [CLIENT, OTHER_CLIENT]
+                    .map(|client| (client, sample_time()))
+                    .into(),
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_error_on_resubscription_of_other_client() {
+            let (provider, client, _, sender) = create_provider_with_tick_stream().await;
+            let id = sample_contract().id();
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                subscribe(&provider, client).await;
+            }
+
+            fail_stream(&provider, &sender).await;
+            subscribe(&provider, OTHER_CLIENT).await;
+
+            assert!(provider.is_subscribed(id, OTHER_CLIENT).await);
+            assert!(!provider.is_subscribed(id, CLIENT).await);
+            assert_eq!(
+                provider.data(id, CLIENT).await,
+                Err(MarketDataError::Client(ExternalBrokerClientError::new(
+                    "stream broken"
+                ))),
+            );
+
+            subscribe(&provider, CLIENT).await;
+
+            assert!(provider.is_subscribed(id, CLIENT).await);
+            assert_eq!(client.subscription_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn release_slot_only_on_last_unsubscription() {
+            let (provider, _, database, _sender) = create_provider_with_tick_stream().await;
+            let other = TursoContractStore::new(database)
+                .create(&ContractValue::new(
+                    "MSFT".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                subscribe(&provider, client).await;
+            }
+
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                provider.subscribe(&[other].into(), CLIENT).await,
+                Err(MarketDataError::SubscriptionLimitReached(1)),
+            );
+            assert!(
+                provider
+                    .is_subscribed(sample_contract().id(), OTHER_CLIENT)
+                    .await
+            );
+
+            provider
+                .unsubscribe(sample_contract().id(), OTHER_CLIENT)
+                .await
+                .unwrap();
+            provider.subscribe(&[other].into(), CLIENT).await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn restore_subscriptions() {
+            let (_, client, database, _sender) = create_provider_with_tick_stream().await;
+            let store = TursoSubscriptionStore::new(database.clone());
+
+            for (client, time) in [
+                (CLIENT, sample_time()),
+                (OTHER_CLIENT, sample_time() + Duration::from_hours(1)),
+            ] {
+                store
+                    .create(&Subscription::new(
+                        client,
+                        sample_contract().id(),
+                        SubscriptionKind::MarketData,
+                        time,
+                    ))
+                    .await
+                    .unwrap();
+            }
+
+            let provider = create_provider_with_limit(
+                &database,
+                client.clone(),
+                TransientJobProcessor::new().into(),
+                Some(1),
+            );
+
+            provider.restore_subscriptions().await.unwrap();
+
+            assert_eq!(client.subscription_count(), 1);
+
+            for client in [CLIENT, OTHER_CLIENT] {
+                assert_eq!(
+                    provider.subscribed_at(sample_contract().id(), client).await,
+                    Ok(sample_time() + Duration::from_hours(1)),
                 );
             }
         }
@@ -2421,22 +3006,23 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
-                provider.subscribe(&[other].into()).await,
+                provider.subscribe(&[other].into(), CLIENT).await,
                 Err(MarketDataError::SubscriptionLimitReached(1)),
             );
             assert_eq!(client.subscription_count(), 1);
-            assert!(!provider.is_subscribed(other).await);
+            assert!(!provider.is_subscribed(other, CLIENT).await);
             assert!(
                 TursoSubscriptionStore::new(database)
-                    .get(other, SubscriptionKind::MarketData)
+                    .list(SubscriptionKind::MarketData)
                     .await
                     .unwrap()
-                    .is_none()
+                    .iter()
+                    .all(|subscription| subscription.contract_id() != other)
             );
         }
 
@@ -2452,7 +3038,9 @@ mod tests {
             );
 
             assert_eq!(
-                provider.subscribe(&[sample_contract().id()].into()).await,
+                provider
+                    .subscribe(&[sample_contract().id()].into(), CLIENT)
+                    .await,
                 Err(MarketDataError::SubscriptionLimitReached(0)),
             );
             assert_eq!(client.subscription_count(), 0);
@@ -2469,15 +3057,15 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id()).await);
+            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2492,13 +3080,16 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
-            provider.subscribe(&[other].into()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
+            provider.subscribe(&[other].into(), CLIENT).await.unwrap();
 
-            assert!(provider.is_subscribed(other).await);
+            assert!(provider.is_subscribed(other, CLIENT).await);
         }
 
         #[tokio::test]
@@ -2515,7 +3106,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -2523,9 +3114,9 @@ mod tests {
                 yield_now().await;
             }
 
-            provider.subscribe(&[other].into()).await.unwrap();
+            provider.subscribe(&[other].into(), CLIENT).await.unwrap();
 
-            assert!(provider.is_subscribed(other).await);
+            assert!(provider.is_subscribed(other, CLIENT).await);
         }
 
         #[tokio::test]
@@ -2544,13 +3135,15 @@ mod tests {
             );
 
             assert!(matches!(
-                provider.subscribe(&[sample_contract().id()].into()).await,
+                provider
+                    .subscribe(&[sample_contract().id()].into(), CLIENT)
+                    .await,
                 Err(MarketDataError::Client(_)),
             ));
 
-            provider.subscribe(&[other].into()).await.unwrap();
+            provider.subscribe(&[other].into(), CLIENT).await.unwrap();
 
-            assert!(provider.is_subscribed(other).await);
+            assert!(provider.is_subscribed(other, CLIENT).await);
         }
 
         #[tokio::test]
@@ -2562,7 +3155,7 @@ mod tests {
                 stub_client(),
                 TransientJobProcessor::new().into(),
             )
-            .subscribe(&[sample_contract().id()].into())
+            .subscribe(&[sample_contract().id()].into(), CLIENT)
             .await
             .unwrap();
 
@@ -2575,7 +3168,7 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(
-                provider.subscribe(&[other].into()).await,
+                provider.subscribe(&[other].into(), CLIENT).await,
                 Err(MarketDataError::SubscriptionLimitReached(1)),
             );
         }
@@ -2588,7 +3181,7 @@ mod tests {
         async fn return_false_initially() {
             let (provider, ..) = create_provider_with_stores().await;
 
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2596,11 +3189,11 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id()).await);
+            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2608,11 +3201,11 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            assert!(!provider.is_subscribed(ContractId::new(999)).await);
+            assert!(!provider.is_subscribed(ContractId::new(999), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2620,12 +3213,15 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
     }
 
@@ -2636,7 +3232,7 @@ mod tests {
         async fn list_nothing_initially() {
             let (provider, ..) = create_provider_with_stores().await;
 
-            assert_eq!(provider.subscriptions().await, vec![]);
+            assert_eq!(provider.subscriptions(CLIENT).await, vec![]);
         }
 
         #[tokio::test]
@@ -2644,11 +3240,14 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
-            assert_eq!(provider.subscriptions().await, vec![sample_contract().id()]);
+            assert_eq!(
+                provider.subscriptions(CLIENT).await,
+                vec![sample_contract().id()]
+            );
         }
     }
 
@@ -2678,7 +3277,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
@@ -2716,7 +3315,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
@@ -2756,7 +3355,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
@@ -2818,7 +3417,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
@@ -2832,7 +3431,7 @@ mod tests {
                 )])
                 .await;
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
@@ -2869,7 +3468,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
 
@@ -2890,10 +3489,13 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert!(
                 store
@@ -2910,6 +3512,7 @@ mod tests {
             let store = TursoSubscriptionStore::new(database.clone());
             store
                 .create(&Subscription::new(
+                    CLIENT,
                     sample_contract().id(),
                     SubscriptionKind::MarketDepth,
                     sample_time(),
@@ -2923,10 +3526,13 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
                 store
@@ -2948,10 +3554,13 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), CLIENT)
+                .await
+                .unwrap();
 
             let client = stub_client();
             let provider = create_provider(
@@ -2962,7 +3571,7 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(client.subscription_count(), 0);
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2973,7 +3582,7 @@ mod tests {
                 stub_client(),
                 TransientJobProcessor::new().into(),
             )
-            .subscribe(&[sample_contract().id()].into())
+            .subscribe(&[sample_contract().id()].into(), CLIENT)
             .await
             .unwrap();
 
@@ -2983,11 +3592,11 @@ mod tests {
                 TransientJobProcessor::new().into(),
             );
 
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
 
             provider.restore_subscriptions().await.unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id()).await);
+            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
         }
 
         #[tokio::test]
@@ -2995,6 +3604,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             TursoSubscriptionStore::new(database.clone())
                 .create(&Subscription::new(
+                    CLIENT,
                     sample_contract().id(),
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -3010,8 +3620,11 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(
-                provider.subscription(sample_contract().id()).await.unwrap(),
-                Some(sample_time()),
+                provider
+                    .subscribed_at(sample_contract().id(), CLIENT)
+                    .await
+                    .unwrap(),
+                sample_time(),
             );
         }
 
@@ -3034,6 +3647,7 @@ mod tests {
                     .unwrap();
                 subscription_store
                     .create(&Subscription::new(
+                        CLIENT,
                         id,
                         SubscriptionKind::MarketData,
                         sample_time() + Duration::from_hours(hours),
@@ -3053,9 +3667,9 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             assert_eq!(client.subscription_count(), 2);
-            assert!(provider.is_subscribed(ids[2]).await);
-            assert!(provider.is_subscribed(ids[1]).await);
-            assert!(!provider.is_subscribed(ids[0]).await);
+            assert!(provider.is_subscribed(ids[2], CLIENT).await);
+            assert!(provider.is_subscribed(ids[1], CLIENT).await);
+            assert!(!provider.is_subscribed(ids[0], CLIENT).await);
             assert_eq!(
                 subscription_store
                     .list(SubscriptionKind::MarketData)
@@ -3066,10 +3680,11 @@ mod tests {
             );
             assert!(
                 subscription_store
-                    .get(ids[0], SubscriptionKind::MarketData)
+                    .list(SubscriptionKind::MarketData)
                     .await
                     .unwrap()
-                    .is_none()
+                    .iter()
+                    .all(|subscription| subscription.contract_id() != ids[0])
             );
         }
 
@@ -3078,6 +3693,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             TursoSubscriptionStore::new(database.clone())
                 .create(&Subscription::new(
+                    CLIENT,
                     sample_contract().id(),
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -3107,6 +3723,7 @@ mod tests {
             let database = create_database_with_sample_contract().await;
             TursoSubscriptionStore::new(database.clone())
                 .create(&Subscription::new(
+                    CLIENT,
                     sample_contract().id(),
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -3124,16 +3741,16 @@ mod tests {
                 TransientJobProcessor::new().into(),
             );
 
-            assert!(!provider.is_subscribed(sample_contract().id()).await);
+            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
             assert_eq!(
-                provider.data(sample_contract().id()).await,
+                provider.data(sample_contract().id(), CLIENT).await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
             );
             assert_eq!(
                 provider
-                    .history(sample_contract().id(), Timestamp::MIN, &[], &[])
+                    .history(sample_contract().id(), Timestamp::MIN, &[], &[], CLIENT)
                     .await,
                 Err(MarketDataError::ContractNotSubscribed(
                     sample_contract().id()
@@ -3174,7 +3791,7 @@ mod tests {
             );
 
             provider
-                .subscribe(&[sample_contract().id()].into())
+                .subscribe(&[sample_contract().id()].into(), CLIENT)
                 .await
                 .unwrap();
             for _ in 0..4 {
