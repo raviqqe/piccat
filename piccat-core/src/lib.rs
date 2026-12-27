@@ -3,7 +3,6 @@
 
 extern crate alloc;
 
-mod account_id;
 mod bar;
 mod bar_interval;
 mod broker_kind;
@@ -38,7 +37,6 @@ mod timer;
 mod trading_day;
 
 pub use self::{
-    account_id::AccountId,
     bar::Bar,
     bar_interval::{BarInterval, BarIntervalError},
     broker_kind::{BrokerKind, BrokerKindError},
