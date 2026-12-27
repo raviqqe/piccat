@@ -1,6 +1,7 @@
 //! An order result entry.
 
-use piccat_core::{AccountId, OrderFulfillment};
+use crate::AccountId;
+use piccat_core::OrderFulfillment;
 
 /// An order result entry.
 #[derive(Debug, Eq, PartialEq)]

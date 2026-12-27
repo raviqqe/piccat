@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+mod account_id;
 mod account_store;
 mod bar_builder;
 mod bar_calculator;
@@ -39,6 +40,7 @@ mod trade_store;
 #[cfg(any(test, feature = "test"))]
 pub use self::broker_client::StubBrokerClient;
 pub use self::{
+    account_id::AccountId,
     account_store::AccountStore,
     bar_calculator::BarCalculator,
     bar_store::BarStore,

@@ -1,7 +1,6 @@
 //! A client.
 
-use crate::ClientId;
-use piccat_core::AccountId;
+use crate::{AccountId, ClientId};
 
 /// A client.
 #[derive(Clone, Debug, Eq, PartialEq)]

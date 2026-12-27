@@ -1,8 +1,8 @@
 macro_rules! account_store_tests {
     ($create_store:expr) => {
-        use crate::account_store::AccountStore;
+        use crate::{AccountId, account_store::AccountStore};
         use futures::future::try_join_all;
-        use piccat_core::{AccountId, BrokerKind};
+        use piccat_core::BrokerKind;
 
         #[tokio::test]
         async fn create_mapping() {

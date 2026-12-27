@@ -1,7 +1,7 @@
 //! An order submission.
 
-use crate::ClientId;
-use piccat_core::{AccountId, Order};
+use crate::{AccountId, ClientId};
+use piccat_core::Order;
 
 /// An order submission.
 #[derive(Debug, Eq, PartialEq)]

@@ -735,7 +735,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        Client,
+        AccountId, Client,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
         test::*,
@@ -745,7 +745,7 @@ mod tests {
     use core::future::pending;
     use jiff::Timestamp;
     use piccat_core::{
-        AccountId, ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
+        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
     };
     use rust_decimal::Decimal;
     use uuid::Uuid;

@@ -1,7 +1,8 @@
 //! Telemetry.
 
+use crate::AccountId;
 use opentelemetry::KeyValue;
-use piccat_core::{AccountId, ContractValue, Order};
+use piccat_core::{ContractValue, Order};
 
 pub fn order_attributes(
     contract: &ContractValue,

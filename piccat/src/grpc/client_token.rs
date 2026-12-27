@@ -16,7 +16,6 @@ use prost::Message;
 /// A prefix of a token in authorization metadata.
 pub const TOKEN_PREFIX: &str = "Bearer ";
 
-// Signatures cover this tag so that nobody can pass off signatures for other purposes as tokens.
 const DOMAIN_TAG: &[u8] = b"piccat client token v1\0";
 const LIFETIME: SignedDuration = SignedDuration::from_mins(5);
 const MAX_CLOCK_DIFFERENCE: SignedDuration = SignedDuration::from_secs(30);

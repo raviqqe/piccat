@@ -6,7 +6,7 @@ mod submission_tracker;
 pub use self::error::BrokerError;
 use self::submission_tracker::SubmissionTracker;
 use crate::{
-    Client,
+    AccountId, Client,
     contract_store::ContractStore,
     external_broker_client::ExternalBrokerClient,
     external_order_store::ExternalOrderStore,
@@ -20,7 +20,7 @@ use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{
-    AccountId, Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
+    Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
 use tokio::{time::timeout, try_join};
