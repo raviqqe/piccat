@@ -43,9 +43,9 @@ pub async fn sign_token(
 pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientTokenError> {
     let token = proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token)?.as_slice())?;
     let payload = proto::ClientTokenPayload::decode(token.payload.as_slice())?;
-    let public_key = PublicKey::from_der(payload.public_key)?;
+    let key = PublicKey::from_der(payload.public_key)?;
 
-    public_key.verify(&signed_message(&token.payload), &token.signature)?;
+    key.verify(&signed_message(&token.payload), &token.signature)?;
 
     let issued_at = decode_timestamp(payload.issued_at.ok_or(ClientTokenError::Malformed)?)?;
     let expires_at = decode_timestamp(payload.expires_at.ok_or(ClientTokenError::Malformed)?)?;
@@ -57,7 +57,7 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
     } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
     } else {
-        Ok((&public_key).into())
+        Ok((&key).into())
     }
 }
 
