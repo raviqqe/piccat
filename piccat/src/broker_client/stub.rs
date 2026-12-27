@@ -615,11 +615,11 @@ mod tests {
         #[tokio::test]
         async fn skip_results_of_orders_before_since() {
             let time = sample_time();
-            let order = order(time + Duration::from_secs(1));
+            let cancelled = order(time + Duration::from_secs(1));
             let mut stream = StubBrokerClient::new()
                 .with_order_results(vec![
-                    (self::order(time), Err("rejected".into())),
-                    (order.clone(), Err("cancelled".into())),
+                    (order(time), Err("rejected".into())),
+                    (cancelled.clone(), Err("cancelled".into())),
                 ])
                 .stream_order_results(time + Duration::from_secs(1))
                 .await
@@ -627,7 +627,7 @@ mod tests {
 
             assert_eq!(
                 stream.next().await.unwrap().unwrap(),
-                (order, Err("cancelled".into())),
+                (cancelled, Err("cancelled".into())),
             );
         }
 
