@@ -53,11 +53,11 @@ impl AwsKmsSigner {
             // Aliases can move to other keys, but ARNs cannot.
             key_arn: output
                 .key_id
-                .ok_or_else(|| SignerError::AwsKms("missing key ARN".into()))?,
+                .ok_or_else(|| SignerError::Kms("missing key ARN".into()))?,
             public_key: PublicKey::from_der(
                 output
                     .public_key
-                    .ok_or_else(|| SignerError::AwsKms("missing public key".into()))?
+                    .ok_or_else(|| SignerError::Kms("missing public key".into()))?
                     .into_inner(),
             )?,
         })
@@ -84,7 +84,7 @@ impl Signer for AwsKmsSigner {
             .send()
             .await?
             .signature
-            .ok_or_else(|| SignerError::AwsKms("missing signature".into()))?
+            .ok_or_else(|| SignerError::Kms("missing signature".into()))?
             .into_inner())
     }
 }
@@ -95,7 +95,7 @@ fn timeout_config(timeout: Duration) -> TimeoutConfig {
 
 impl<E: Error + 'static, R: Debug> From<SdkError<E, R>> for SignerError {
     fn from(error: SdkError<E, R>) -> Self {
-        Self::AwsKms(DisplayErrorContext(error).to_string())
+        Self::Kms(DisplayErrorContext(error).to_string())
     }
 }
 
@@ -261,7 +261,7 @@ mod tests {
 
         assert_eq!(
             AwsKmsSigner::with_client(client, KEY_ID).await.err(),
-            Some(SignerError::AwsKms("missing key ARN".into())),
+            Some(SignerError::Kms("missing key ARN".into())),
         );
     }
 
@@ -271,7 +271,7 @@ mod tests {
 
         assert_eq!(
             AwsKmsSigner::with_client(client, KEY_ID).await.err(),
-            Some(SignerError::AwsKms("missing public key".into())),
+            Some(SignerError::Kms("missing public key".into())),
         );
     }
 
@@ -289,7 +289,7 @@ mod tests {
                 .unwrap()
                 .sign(b"foo")
                 .await,
-            Err(SignerError::AwsKms("missing signature".into())),
+            Err(SignerError::Kms("missing signature".into())),
         );
     }
 
@@ -303,7 +303,7 @@ mod tests {
 
         assert!(matches!(
             AwsKmsSigner::with_client(client, KEY_ID).await,
-            Err(SignerError::AwsKms(message)) if message.contains("not authorized"),
+            Err(SignerError::Kms(message)) if message.contains("not authorized"),
         ));
     }
 
@@ -322,7 +322,7 @@ mod tests {
             )
             .await
             .unwrap(),
-            Err(SignerError::AwsKms(message)) if message.contains("timeout"),
+            Err(SignerError::Kms(message)) if message.contains("timeout"),
         ));
     }
 }
