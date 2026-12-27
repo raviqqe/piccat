@@ -285,8 +285,10 @@ pub(crate) fn tools() -> [Tool; 31] {
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or an error. \
                           An error with an order ID can mean a live order, so check the order \
-                          result and the portfolio before submitting the order again. Any other \
-                          error means that no order was submitted.",
+                          result and the portfolio before submitting the order again. If the \
+                          result is pending or not found, do not submit again. Wait and check \
+                          again. A pending result does not prove that the order was sent to the \
+                          broker. Any other error means that no order was submitted.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
