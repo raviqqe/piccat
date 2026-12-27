@@ -55,7 +55,7 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            assert!(orders.iter().any(|other| other.id() == order.id()));
+            assert!(orders.contains(&order));
         }
 
         #[tokio::test]
@@ -907,7 +907,7 @@ macro_rules! trade_store_tests {
                 },
             ] {
                 let id = Uuid::now_v7();
-                let client = client_for_account(PAPER_ACCOUNT).id();
+                let client_id = client_for_account(PAPER_ACCOUNT).id();
 
                 store
                     .create_order(
@@ -920,7 +920,7 @@ macro_rules! trade_store_tests {
                             TimeInForce::Day,
                         ),
                         "strong earnings momentum",
-                        client,
+                        client_id,
                         PAPER_ACCOUNT,
                     )
                     .await
@@ -942,7 +942,7 @@ macro_rules! trade_store_tests {
                             submission.order().created_at(),
                         ),
                         "strong earnings momentum".into(),
-                        client,
+                        client_id,
                         PAPER_ACCOUNT,
                     ),
                 );
@@ -968,7 +968,7 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
             let id = Uuid::now_v7();
-            let client = client_for_account(LIVE_ACCOUNT).id();
+            let client_id = client_for_account(LIVE_ACCOUNT).id();
 
             store
                 .create_order(
@@ -981,7 +981,7 @@ macro_rules! trade_store_tests {
                         TimeInForce::Day,
                     ),
                     "live momentum",
-                    client,
+                    client_id,
                     LIVE_ACCOUNT,
                 )
                 .await
@@ -1004,7 +1004,7 @@ macro_rules! trade_store_tests {
                             TimeInForce::FillOrKill,
                         ),
                         "paper momentum",
-                        client,
+                        client_id,
                         PAPER_ACCOUNT,
                     )
                     .await

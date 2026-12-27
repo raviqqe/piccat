@@ -13,7 +13,7 @@ pub use self::order_submission::OrderSubmission;
 pub use self::postgres::PostgresTradeStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoTradeStore;
-use crate::ClientId;
+use crate::{ClientId, ClientIdError};
 use async_trait::async_trait;
 use jiff::Timestamp;
 use piccat_core::{AccountId, Order, OrderFulfillment, OrderValue, store::StoreError};
@@ -75,4 +75,10 @@ pub trait TradeStore {
         client: ClientId,
         account: AccountId,
     ) -> Result<Option<Order>, StoreError>;
+}
+
+impl From<ClientIdError> for StoreError {
+    fn from(error: ClientIdError) -> Self {
+        Self::new(error)
+    }
 }
