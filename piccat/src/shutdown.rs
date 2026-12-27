@@ -13,12 +13,7 @@ use tracing::{error, warn};
 
 const SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Runs a server and jobs until a signal or an exit of any of them, and then
-/// shuts the server down.
-///
-/// The server and the order result job keep running until ongoing order
-/// submissions finish. Then, the server has a limited time to send the rest of
-/// its responses.
+/// Keeps a server and order results running on shutdown until submissions finish.
 pub async fn run_until_shutdown(
     server: impl Future<Output = Result<(), Box<dyn Error>>>,
     order_result_job: impl Future<Output = Result<(), Box<dyn Error>>>,

@@ -258,11 +258,7 @@ impl Broker {
         .with_settled_cash(settled_cash))
     }
 
-    /// Submits an order.
-    ///
-    /// The submission continues even if the returned future is dropped.
-    /// Submitting the same order again never sends it to the external broker
-    /// again.
+    /// Submits an order at most once per ID, and finishes even if dropped.
     pub async fn submit_order(
         &self,
         id: Uuid,
@@ -640,7 +636,6 @@ mod tests {
             (broker, trade_store, external_order_store)
         }
 
-        // Drops a request once a condition holds.
         async fn drop_request(
             request: impl Future<Output = Result<Order, BrokerError>>,
             condition: impl AsyncFn() -> bool,

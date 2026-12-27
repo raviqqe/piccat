@@ -63,10 +63,7 @@ pub trait TradeStore {
     async fn order_submission(&self, order_id: Uuid)
     -> Result<Option<OrderSubmission>, StoreError>;
 
-    /// Creates an order.
-    ///
-    /// Returns `None` without changing the stored order if the order ID is
-    /// already used.
+    /// Creates an order unless its ID is already used.
     async fn create_order(
         &self,
         id: Uuid,
