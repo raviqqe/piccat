@@ -82,7 +82,7 @@ struct SubmissionFailure {
 ///
 /// A trader receives bars and order results from streams. It checks its pending order when it
 /// receives a result of the order and on every poll, where it also reopens both streams after
-/// either of them broke. While an order is pending or the trader is cooling down, it skips the
+/// either of them breaks. While an order is pending or the trader is cooling down, it skips the
 /// algorithm. It also skips the algorithm for a poll interval after an order stops being pending
 /// or fails to be submitted because a portfolio might not reflect the order yet. Otherwise, it
 /// runs the algorithm at most once for the latest completed bar with trades and submits a market
