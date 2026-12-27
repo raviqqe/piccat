@@ -443,10 +443,7 @@ mod tests {
 
     // Ignore environment variables so that ambient ones do not affect the tests.
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
-        let mut arguments = vec![
-            "piccat-agent".to_owned(),
-            "--piccat-account=00000000-0000-0000-0000-000000000000".to_owned(),
-        ];
+        let mut arguments = vec!["piccat-agent".to_owned(), "--piccat-account=1".to_owned()];
 
         #[cfg(feature = "aws")]
         arguments.extend([

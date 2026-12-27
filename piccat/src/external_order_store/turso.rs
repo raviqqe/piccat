@@ -5,7 +5,7 @@ use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use piccat_core::{
-    BrokerKind, Timer,
+    AccountId, BrokerKind, Timer,
     store::{
         StoreError,
         turso::{connect, format_timestamp, text_column},
@@ -76,7 +76,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
     async fn resolve_id(
         &self,
         external_id: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<Uuid>, StoreError> {
         let connection = connect(&self.database)?;
         let mut rows = connection
@@ -85,7 +85,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
                  join orders on orders.id = external_orders.order_id \
                  where external_orders.external_id = ?1 and orders.account = ?2 \
                  order by external_orders.created_at desc limit 1",
-                (external_id.to_owned(), account.to_string()),
+                (external_id.to_owned(), i64::from(account.value())),
             )
             .await?;
 

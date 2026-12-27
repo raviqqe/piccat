@@ -5,7 +5,8 @@ use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use piccat_core::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
+    AccountId, ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce,
+    Timer,
     store::{
         StoreError,
         turso::{
@@ -143,7 +144,7 @@ impl TradeStore for TursoTradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<Order>, StoreError> {
         debug!(%from, %to, %account, "fetching orders");
 
@@ -160,7 +161,7 @@ impl TradeStore for TursoTradeStore {
                 (
                     format_timestamp(from),
                     format_timestamp(to),
-                    account.to_string(),
+                    i64::from(account.value()),
                 ),
             )
             .await?;
@@ -178,7 +179,7 @@ impl TradeStore for TursoTradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
         debug!(%from, %to, %account, "fetching concluded order results");
 
@@ -210,7 +211,7 @@ impl TradeStore for TursoTradeStore {
                 (
                     format_timestamp(from),
                     format_timestamp(to),
-                    account.to_string(),
+                    i64::from(account.value()),
                 ),
             )
             .await?;
@@ -229,7 +230,7 @@ impl TradeStore for TursoTradeStore {
     async fn order_result(
         &self,
         order_id: Uuid,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
         debug!(%order_id, %account, "fetching order result by ID");
 
@@ -255,7 +256,7 @@ impl TradeStore for TursoTradeStore {
                  left join order_fulfillments on order_fulfillments.order_id = orders.id \
                  left join order_failures on order_failures.order_id = orders.id \
                  where orders.id = ?1 and orders.account = ?2",
-                (order_id.to_string(), account.to_string()),
+                (order_id.to_string(), i64::from(account.value())),
             )
             .await?;
 
@@ -269,7 +270,7 @@ impl TradeStore for TursoTradeStore {
         &self,
         order_value: &OrderValue,
         rationale: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Order, StoreError> {
         debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
@@ -297,7 +298,7 @@ impl TradeStore for TursoTradeStore {
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
                     order.time_in_force().to_string(),
-                    account.to_string(),
+                    i64::from(account.value()),
                     format_timestamp(order.created_at()),
                 ),
             )

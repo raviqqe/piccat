@@ -18,8 +18,9 @@ use core::time::Duration;
 use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
-    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
+    AccountId, Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
+    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
+    TradingDay,
 };
 use tonic::{
     Request, Status,
@@ -55,7 +56,7 @@ pub struct BrokerClient {
 
 impl BrokerClient {
     /// Creates a gRPC broker client.
-    pub fn new(channel: Channel, account: Uuid) -> Result<Self, ClientError> {
+    pub fn new(channel: Channel, account: AccountId) -> Result<Self, ClientError> {
         Ok(Self {
             client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,

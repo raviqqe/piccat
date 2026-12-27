@@ -5,7 +5,7 @@ use crate::external_broker_client::ExternalOrder;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use piccat_core::{Timer, store::StoreError};
+use piccat_core::{AccountId, Timer, store::StoreError};
 use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
@@ -90,7 +90,7 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
     async fn resolve_id(
         &self,
         external_id: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<Uuid>, StoreError> {
         debug!(external_id, %account, "looking up external order id");
 
@@ -106,7 +106,7 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
                          order by external_orders.created_at desc limit 1",
                     )
                     .await?,
-                &[&external_id, &account],
+                &[&external_id, &i16::try_from(account.value())?],
             )
             .await?
             .map(|row| Ok(row.try_get("order_id")?))
@@ -117,11 +117,13 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::external_order_store_tests, *};
-    use crate::{PostgresContractStore, PostgresTradeStore, postgres_test::create_pool};
+    use crate::{
+        PostgresContractStore, PostgresTradeStore, postgres_test::create_pool_with_accounts,
+    };
     use piccat_core::ClockTimer;
 
     external_order_store_tests!({
-        let pool = create_pool().await;
+        let pool = create_pool_with_accounts().await;
         let timer = Arc::new(ClockTimer::new());
         (
             PostgresContractStore::new(pool.clone()),
