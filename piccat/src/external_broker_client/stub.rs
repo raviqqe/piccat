@@ -299,7 +299,7 @@ impl StubExternalBrokerClient {
         self
     }
 
-    /// Makes order submissions take permits before and after they send orders.
+    /// Sets a gate for order submissions.
     pub fn with_submission_gate(mut self, gate: Arc<Semaphore>) -> Self {
         self.submission_gate = Some(gate);
         self

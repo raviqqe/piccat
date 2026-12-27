@@ -258,7 +258,7 @@ impl Broker {
         .with_settled_cash(settled_cash))
     }
 
-    /// Submits an order at most once per ID, and finishes even if dropped.
+    /// Submits an order.
     pub async fn submit_order(
         &self,
         id: Uuid,

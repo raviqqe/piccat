@@ -783,22 +783,20 @@ mod tests {
         let mut ids = vec![];
 
         for _ in 0..2 {
-            ids.extend({
-                let stub =
-                    default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
-                let ids = stub.submitted_order_ids();
+            let stub =
+                default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
+            let submitted_ids = stub.submitted_order_ids();
 
-                create_trader(
-                    stub,
-                    StubAlgorithm::new(target(Decimal::new(10, 0))),
-                    default_config(),
-                )
-                .trade()
-                .await
-                .unwrap();
+            create_trader(
+                stub,
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+            )
+            .trade()
+            .await
+            .unwrap();
 
-                ids.lock().await.clone()
-            });
+            ids.extend(submitted_ids.lock().await.iter().copied());
         }
 
         assert_eq!(ids.len(), 2);

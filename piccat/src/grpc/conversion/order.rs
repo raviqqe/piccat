@@ -185,7 +185,7 @@ impl TryFrom<proto::OrderValue> for OrderValue {
     }
 }
 
-/// Decodes an order ID chosen by a client.
+/// Decodes an order ID.
 pub fn decode_order_id(message: proto::Uuid) -> Result<Uuid, DecodeError> {
     let id = Uuid::try_from(message)?;
 

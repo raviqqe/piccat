@@ -22,7 +22,7 @@ pub struct TokenInterceptor {
 }
 
 impl TokenInterceptor {
-    /// Creates an interceptor and refreshes its token in the background until all its clones drop.
+    /// Creates an interceptor.
     pub async fn new(
         signer: Arc<dyn Signer + Send + Sync>,
         timer: Arc<dyn Timer + Send + Sync>,
