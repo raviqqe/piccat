@@ -1,10 +1,13 @@
 //! Telemetry.
 
 use opentelemetry::KeyValue;
-use piccat_core::{ContractValue, Order};
-use uuid::Uuid;
+use piccat_core::{AccountId, ContractValue, Order};
 
-pub fn order_attributes(contract: &ContractValue, order: &Order, account: Uuid) -> [KeyValue; 4] {
+pub fn order_attributes(
+    contract: &ContractValue,
+    order: &Order,
+    account: AccountId,
+) -> [KeyValue; 4] {
     [
         KeyValue::new("symbol", contract.symbol().to_owned()),
         KeyValue::new("exchange", contract.exchange().to_owned()),
@@ -19,11 +22,12 @@ mod tests {
     use jiff::Timestamp;
     use piccat_core::{ContractId, Currency, OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
+    use uuid::Uuid;
 
     #[test]
     fn describe_order() {
         let contract = ContractValue::new("AAPL".into(), Currency::Usd, "SMART".into());
-        let account = Uuid::from_u128(7);
+        let account = AccountId::new(7);
         let order = Order::new(
             Uuid::nil(),
             ContractId::new(1),

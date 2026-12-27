@@ -17,18 +17,17 @@ use core::{
 use futures::{Stream, StreamExt, channel::mpsc::UnboundedReceiver, stream};
 use jiff::Timestamp;
 use piccat_core::{
-    BrokerKind, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money, NewsArticle,
-    Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
+    AccountId, BrokerKind, ContractValue, Currency, MarketDepthEvent, MarketDepthUpdate, Money,
+    NewsArticle, Order, OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
 use tokio::sync::Mutex;
-use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct StubExternalBrokerClient {
-    accounts: BTreeSet<Uuid>,
-    paper_accounts: BTreeSet<Uuid>,
+    accounts: BTreeSet<AccountId>,
+    paper_accounts: BTreeSet<AccountId>,
     contract_rules: BTreeMap<String, Result<ContractRule, ExternalBrokerClientError>>,
     trading_days: Vec<TradingDay>,
     cash: BTreeMap<Currency, Decimal>,
@@ -40,8 +39,8 @@ pub struct StubExternalBrokerClient {
     depth_events: Mutex<Vec<Result<MarketDepthEvent, ExternalBrokerClientError>>>,
     news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
     contract_news_articles: Mutex<Vec<Result<NewsArticle, ExternalBrokerClientError>>>,
-    submitted_orders: Mutex<Vec<(Uuid, Order)>>,
-    cancelled_orders: Mutex<Vec<(Uuid, String)>>,
+    submitted_orders: Mutex<Vec<(AccountId, Order)>>,
+    cancelled_orders: Mutex<Vec<(AccountId, String)>>,
     analyzed_orders: Mutex<Vec<OrderValue>>,
     contract_news_subscribers: Mutex<Vec<String>>,
     submissions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
@@ -104,13 +103,13 @@ impl StubExternalBrokerClient {
     }
 
     /// Adds a configured account.
-    pub fn with_account(mut self, account: Uuid) -> Self {
+    pub fn with_account(mut self, account: AccountId) -> Self {
         self.accounts.insert(account);
         self
     }
 
     /// Adds a configured paper account.
-    pub fn with_paper_account(mut self, account: Uuid) -> Self {
+    pub fn with_paper_account(mut self, account: AccountId) -> Self {
         self.accounts.insert(account);
         self.paper_accounts.insert(account);
         self
@@ -329,7 +328,7 @@ impl StubExternalBrokerClient {
             .collect()
     }
 
-    pub async fn submitted_orders_for(&self, account: Uuid) -> Vec<Order> {
+    pub async fn submitted_orders_for(&self, account: AccountId) -> Vec<Order> {
         self.submitted_orders
             .lock()
             .await
@@ -348,7 +347,7 @@ impl StubExternalBrokerClient {
             .collect()
     }
 
-    pub async fn cancelled_orders_for(&self, account: Uuid) -> Vec<String> {
+    pub async fn cancelled_orders_for(&self, account: AccountId) -> Vec<String> {
         self.cancelled_orders
             .lock()
             .await
@@ -369,7 +368,7 @@ impl StubExternalBrokerClient {
 
 #[async_trait]
 impl ExternalBrokerClient for StubExternalBrokerClient {
-    fn is_paper(&self, account: Uuid) -> Result<bool, ExternalBrokerClientError> {
+    fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError> {
         if self.accounts.contains(&account) {
             Ok(self.paper_accounts.contains(&account))
         } else {
@@ -379,7 +378,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
         }
     }
 
-    fn has_account(&self, account: Uuid) -> bool {
+    fn has_account(&self, account: AccountId) -> bool {
         self.accounts.contains(&account)
     }
 
@@ -418,25 +417,25 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn cash(
         &self,
-        _account: Uuid,
+        _account: AccountId,
     ) -> Result<BTreeMap<Currency, Decimal>, ExternalBrokerClientError> {
         Ok(self.cash.clone())
     }
 
     async fn settled_cash(
         &self,
-        _account: Uuid,
+        _account: AccountId,
     ) -> Result<Option<Money>, ExternalBrokerClientError> {
         Ok(self.settled_cash)
     }
 
-    async fn buying_power(&self, _account: Uuid) -> Result<Money, ExternalBrokerClientError> {
+    async fn buying_power(&self, _account: AccountId) -> Result<Money, ExternalBrokerClientError> {
         Ok(self.buying_power)
     }
 
     async fn positions(
         &self,
-        _account: Uuid,
+        _account: AccountId,
     ) -> Result<BTreeMap<ContractValue, Position>, ExternalBrokerClientError> {
         Ok(self.positions.clone())
     }
@@ -552,7 +551,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn submit_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         order: &Order,
         _contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError> {
@@ -574,7 +573,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn cancel_order(
         &self,
-        account: Uuid,
+        account: AccountId,
         external_id: &str,
     ) -> Result<(), ExternalBrokerClientError> {
         self.cancelled_orders
@@ -591,7 +590,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
 
     async fn analyze_order(
         &self,
-        _account: Uuid,
+        _account: AccountId,
         order: &OrderValue,
         contract: &ContractValue,
     ) -> Result<OrderAnalysis, ExternalBrokerClientError> {

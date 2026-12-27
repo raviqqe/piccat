@@ -13,7 +13,7 @@ use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{
-    Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
+    AccountId, Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
 use tokio::try_join;
@@ -75,13 +75,13 @@ impl Broker {
     }
 
     /// Returns `true` if the account is a paper account.
-    pub fn is_paper(&self, account: Uuid) -> Result<bool, BrokerError> {
+    pub fn is_paper(&self, account: AccountId) -> Result<bool, BrokerError> {
         self.validate_account(account)?;
 
         Ok(self.client.is_paper(account)?)
     }
 
-    fn validate_account(&self, account: Uuid) -> Result<(), BrokerError> {
+    fn validate_account(&self, account: AccountId) -> Result<(), BrokerError> {
         if self.client.has_account(account) {
             Ok(())
         } else {
@@ -207,7 +207,7 @@ impl Broker {
     }
 
     /// Returns a portfolio.
-    pub async fn portfolio(&self, account: Uuid) -> Result<Portfolio, BrokerError> {
+    pub async fn portfolio(&self, account: AccountId) -> Result<Portfolio, BrokerError> {
         self.validate_account(account)?;
 
         let (cash, settled_cash, buying_power, positions) = try_join!(
@@ -251,7 +251,7 @@ impl Broker {
         &self,
         order: &OrderValue,
         rationale: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Order, BrokerError> {
         self.validate_account(account)?;
 
@@ -317,7 +317,7 @@ impl Broker {
     pub async fn order_result(
         &self,
         order_id: Uuid,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, BrokerError> {
         Ok(self.trade_store.order_result(order_id, account).await?)
     }
@@ -327,13 +327,17 @@ impl Broker {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, BrokerError> {
         Ok(self.trade_store.order_results(from, to, account).await?)
     }
 
     /// Cancels an order.
-    pub async fn cancel_order(&self, order_id: Uuid, account: Uuid) -> Result<(), BrokerError> {
+    pub async fn cancel_order(
+        &self,
+        order_id: Uuid,
+        account: AccountId,
+    ) -> Result<(), BrokerError> {
         if self
             .trade_store
             .order_result(order_id, account)
@@ -369,7 +373,7 @@ impl Broker {
     pub async fn analyze_order(
         &self,
         order: &OrderValue,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<OrderAnalysis, BrokerError> {
         self.validate_account(account)?;
 
@@ -1000,7 +1004,7 @@ mod tests {
         async fn reject_order_for_unknown_account() {
             let client = Arc::new(multi_account_client());
             let broker = create_broker_with_client(client.clone()).await;
-            let account = Uuid::from_u128(99);
+            let account = AccountId::new(99);
 
             assert_eq!(
                 broker
@@ -1015,7 +1019,7 @@ mod tests {
         #[tokio::test]
         async fn reject_is_paper_for_unknown_account() {
             let broker = create_broker_with_client(multi_account_client().into()).await;
-            let account = Uuid::from_u128(99);
+            let account = AccountId::new(99);
 
             assert_eq!(
                 broker.is_paper(account),

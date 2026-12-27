@@ -12,10 +12,9 @@ use ibapi::{
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use piccat_core::{Cache, Currency, OrderFulfillment};
+use piccat_core::{AccountId, Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
-use uuid::Uuid;
 
 const KEY_NAMESPACE: &[&str] = &["order_update"];
 const ACCOUNT_KEY_KIND: &str = "account";
@@ -28,7 +27,7 @@ struct OrderUpdateHandler {
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
-    accounts: Arc<BTreeMap<String, Uuid>>,
+    accounts: Arc<BTreeMap<String, AccountId>>,
 }
 
 impl OrderUpdateHandler {
@@ -36,7 +35,7 @@ impl OrderUpdateHandler {
         cache: Arc<dyn Cache + Send + Sync>,
         namespace: String,
         ttl: Duration,
-        accounts: Arc<BTreeMap<String, Uuid>>,
+        accounts: Arc<BTreeMap<String, AccountId>>,
     ) -> Self {
         Self {
             cache,
@@ -229,7 +228,7 @@ impl OrderUpdateHandler {
         )
     }
 
-    async fn order_account(&self, order_id: i32) -> Result<Uuid, ExternalBrokerClientError> {
+    async fn order_account(&self, order_id: i32) -> Result<AccountId, ExternalBrokerClientError> {
         self.find_order_account(order_id).await?.ok_or_else(|| {
             ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
         })
@@ -238,7 +237,7 @@ impl OrderUpdateHandler {
     async fn find_order_account(
         &self,
         order_id: i32,
-    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+    ) -> Result<Option<AccountId>, ExternalBrokerClientError> {
         Ok(self
             .cache
             .get(&account_key(&self.namespace, order_id))
@@ -390,7 +389,7 @@ pub fn convert_order_updates(
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
-    accounts: Arc<BTreeMap<String, Uuid>>,
+    accounts: Arc<BTreeMap<String, AccountId>>,
 ) -> impl Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send {
     stream::unfold(
         (
@@ -435,9 +434,9 @@ mod tests {
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_NAMESPACE: &str = "live";
     const TEST_IB_ACCOUNT: &str = "DU0000000";
-    const TEST_ACCOUNT: Uuid = Uuid::from_u128(1);
+    const TEST_ACCOUNT: AccountId = AccountId::new(1);
 
-    fn test_accounts() -> Arc<BTreeMap<String, Uuid>> {
+    fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
         BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
     }
 
@@ -1080,8 +1079,8 @@ mod tests {
 
     #[tokio::test]
     async fn tag_terminal_result_with_per_order_account() {
-        let account_a = Uuid::from_u128(10);
-        let account_b = Uuid::from_u128(20);
+        let account_a = AccountId::new(10);
+        let account_b = AccountId::new(20);
         let handler = OrderUpdateHandler::new(
             Arc::new(MemoryCache::new()),
             TEST_NAMESPACE.to_owned(),

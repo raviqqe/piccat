@@ -13,7 +13,7 @@ pub use self::postgres::PostgresTradeStore;
 pub use self::turso::TursoTradeStore;
 use async_trait::async_trait;
 use jiff::Timestamp;
-use piccat_core::{Order, OrderFulfillment, OrderValue, store::StoreError};
+use piccat_core::{AccountId, Order, OrderFulfillment, OrderValue, store::StoreError};
 use uuid::Uuid;
 
 /// A trade store.
@@ -38,7 +38,7 @@ pub trait TradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<Order>, StoreError>;
 
     /// Returns order results within a time range.
@@ -46,14 +46,14 @@ pub trait TradeStore {
         &self,
         from: Timestamp,
         to: Timestamp,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
 
     /// Returns an order and its result.
     async fn order_result(
         &self,
         order_id: Uuid,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
     /// Creates an order.
@@ -61,6 +61,6 @@ pub trait TradeStore {
         &self,
         order: &OrderValue,
         rationale: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Order, StoreError>;
 }
