@@ -327,28 +327,15 @@ impl MarketDataProvider {
                 let bar_store = bar_store.clone();
 
                 async move {
-                    loop {
-                        // Mark notifications as seen before reading bars so that later ones wake
-                        // the stream up.
-                        bar_receiver.borrow_and_update();
-
-                        if let Some(error) = receiver.borrow().clone() {
-                            return Err(error.into());
-                        }
-
+                    while receiver.borrow().is_none() && {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
                         // Bars might belong to a newer subscription. Check closure first because
                         // errors precede it.
-                        let closed = receiver.is_closed();
-                        let error = receiver.borrow().clone();
-
-                        if closed || error.is_some() {
-                            return Err(error.map_or(
-                                MarketDataError::ContractNotSubscribed(contract_id),
-                                Into::into,
-                            ));
-                        } else if let Some(bar) = bars.last() {
+                        if !receiver.is_closed()
+                            && receiver.borrow().is_none()
+                            && let Some(bar) = bars.last()
+                        {
                             let since = bar.opened_at() + interval;
 
                             return Ok::<_, MarketDataError>(Some((
@@ -357,12 +344,16 @@ impl MarketDataProvider {
                             )));
                         }
 
-                        // The next iteration handles errors and closure.
                         select! {
-                            _ = receiver.changed() => {}
-                            _ = bar_receiver.changed() => {}
+                            result = receiver.changed() => result.is_ok(),
+                            result = bar_receiver.changed() => result.is_ok(),
                         }
-                    }
+                    } {}
+
+                    Err(receiver.borrow().clone().map_or(
+                        MarketDataError::ContractNotSubscribed(contract_id),
+                        Into::into,
+                    ))
                 }
             },
         )
