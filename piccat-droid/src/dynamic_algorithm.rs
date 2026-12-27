@@ -99,6 +99,7 @@ impl Algorithm for DynamicAlgorithm {
     }
 }
 
+// TODO Split this into its own module.
 #[derive(Default)]
 struct State {
     target_position: Option<(f64, String)>,
@@ -106,6 +107,7 @@ struct State {
     error: Option<AlgorithmError>,
 }
 
+// TODO Split this into its own module.
 struct SchemeBar {
     opened_at: i64,
     open: f64,
