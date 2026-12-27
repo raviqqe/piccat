@@ -422,7 +422,7 @@ impl MarketDataProvider {
                 let bar_store = bar_store.clone();
 
                 async move {
-                    while receiver.changed().await.is_ok() {
+                    while {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
                         if !receiver.is_closed()
@@ -435,7 +435,9 @@ impl MarketDataProvider {
                                 (receiver, since),
                             )));
                         }
-                    }
+
+                        receiver.changed().await.is_ok()
+                    } {}
 
                     Err(receiver.borrow().clone().map_or(
                         MarketDataError::ContractNotSubscribed(contract_id),
