@@ -55,8 +55,6 @@ impl Authenticator {
 }
 
 /// A gRPC service that authenticates every call before an inner service.
-///
-/// The inner service finds a client in extensions of requests.
 #[derive(Clone)]
 pub struct AuthenticationService<S> {
     inner: S,

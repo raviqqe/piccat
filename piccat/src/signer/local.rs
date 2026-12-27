@@ -11,7 +11,7 @@ use rustls::pki_types::{PrivatePkcs8KeyDer, pem::PemObject};
 use std::path::Path;
 use tokio::fs::read;
 
-// This type must not implement `Debug` to keep private keys out of logs.
+// This type omits debug formatting to keep private keys out of logs.
 enum PrivateKey {
     Ed25519(Ed25519KeyPair),
     MlDsa65(PqdsaKeyPair),

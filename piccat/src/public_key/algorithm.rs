@@ -15,8 +15,7 @@ impl KeyAlgorithm {
     /// All key algorithms.
     pub const ALL: [Self; 2] = [Self::Ed25519, Self::MlDsa65];
 
-    // The DER encodings of subject public key info up to the raw public keys, whose lengths are
-    // fixed. See RFC 8410 and RFC 9881.
+    // Raw public keys of fixed lengths follow these prefixes. See RFC 8410 and RFC 9881.
     pub(super) const fn der_prefix(self) -> &'static [u8] {
         match self {
             Self::Ed25519 => &[

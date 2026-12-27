@@ -6,15 +6,6 @@ import "piccat/v1/request.proto";
 import "piccat/v1/response.proto";
 
 // A broker service.
-//
-// Every call requires the `authorization` metadata of `Bearer`, a space, and a serialized
-// `ClientToken` message in the URL-safe Base64 encoding without padding.
-//
-// The payload of a token is a serialized `ClientTokenPayload` message. Its signature covers
-// `piccat client token v1`, a null byte, and the payload in this order. The public key is subject
-// public key info in the DER encoding and decides the signature algorithm of either Ed25519 or
-// ML-DSA-65. A token must expire within five minutes after its issue. Calls without valid tokens of
-// registered clients fail as unauthenticated.
 service BrokerService {
   // Contracts
 

@@ -46,8 +46,12 @@ pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
 });
 
 // OpenSSL signs these tokens and calculates these client IDs with keys other than the ones above.
-// The client IDs are digests of the public keys in the tokens:
+// The client IDs are digests of the public keys in the tokens, but in the URL-safe alphabet without
+// padding:
+//
+// ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
+// ```
 pub const ED25519_TOKEN: &str = include_str!("test/ed25519.token");
 pub const ML_DSA_65_TOKEN: &str = include_str!("test/ml_dsa_65.token");
 // spell-checker: ignoreRegExp /sha-256;[\w-]+/
