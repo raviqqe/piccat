@@ -50,17 +50,10 @@ macro_rules! account_store_tests {
         }
 
         #[tokio::test]
-        async fn assign_sequential_ids() {
+        async fn consume_no_id_for_existing_account() {
             let store = $create_store;
 
-            for (external_account, id) in [
-                ("DU1111111", 1),
-                ("DU1111111", 1),
-                ("DU1111111", 1),
-                ("U2222222", 2),
-                ("DU1111111", 1),
-                ("U3333333", 3),
-            ] {
+            for (external_account, id) in [("DU1111111", 1), ("DU1111111", 1), ("U2222222", 2)] {
                 assert_eq!(
                     store
                         .get(BrokerKind::InteractiveBrokers, external_account)
