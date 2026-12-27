@@ -144,6 +144,7 @@ fn bar_field<'a, T: Default + 'a>(
     state: &'a RefCell<State>,
     field: fn(&AlgorithmBar) -> T,
 ) -> impl FnMut(i64) -> T + 'a {
+    // TODO Let Stak Scheme handle conversion errors of the domain.
     move |index| {
         usize::try_from(index)
             .ok()
