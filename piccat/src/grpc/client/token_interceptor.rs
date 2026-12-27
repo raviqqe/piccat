@@ -88,7 +88,7 @@ mod tests {
     use super::*;
     use crate::{grpc::client_token::verify_token, test::issue_time};
     use jiff::Timestamp;
-    use piccat_core::{LocalSigner, StubSigner, StubTimer, test::ED25519_KEY};
+    use piccat_core::{LocalSigner, PublicKey, StubSigner, StubTimer, test::ED25519_KEY};
     use tokio::{task::yield_now, time::timeout};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -97,10 +97,14 @@ mod tests {
         results: impl IntoIterator<Item = Result<Vec<u8>, SignerError>>,
     ) -> Arc<StubSigner> {
         StubSigner::new(
-            LocalSigner::from_pem(&ED25519_KEY)
-                .unwrap()
-                .public_key()
-                .clone(),
+            PublicKey::from_der(
+                LocalSigner::from_pem(&ED25519_KEY)
+                    .unwrap()
+                    .public_key()
+                    .der()
+                    .into(),
+            )
+            .unwrap(),
             results,
         )
         .into()

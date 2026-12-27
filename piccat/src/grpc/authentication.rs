@@ -2,7 +2,7 @@
 
 mod error;
 
-pub use self::error::AuthenticationError;
+use self::error::AuthenticationError;
 use super::client_token::{TOKEN_PREFIX, verify_token};
 use crate::{Client, ClientList};
 use alloc::sync::Arc;

@@ -685,7 +685,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
-        Client, ClientId,
+        Client,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
         test::*,
@@ -710,7 +710,7 @@ mod tests {
         let mut request = Request::new(message);
 
         request.extensions_mut().insert(Arc::new(Client::new(
-            ClientId::new([0; 32]),
+            ED25519_CLIENT_ID.parse().unwrap(),
             "foo".into(),
             account,
         )));
