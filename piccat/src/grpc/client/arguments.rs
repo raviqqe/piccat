@@ -278,13 +278,13 @@ mod tests {
             options: impl IntoIterator<Item = String>,
         ) -> (BrokerClient, TcpListener) {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let key_file = NamedTempFile::new().unwrap();
+            let file = NamedTempFile::new().unwrap();
 
-            write(key_file.path(), &*ED25519_KEY).await.unwrap();
+            write(file.path(), &*ED25519_KEY).await.unwrap();
 
             (
                 parse_arguments_with_key(
-                    key_file.path().to_str().unwrap(),
+                    file.path().to_str().unwrap(),
                     once(format!(
                         "--piccat-endpoint=http://{}",
                         listener.local_addr().unwrap()
