@@ -1,7 +1,6 @@
 //! A Turso news store.
 
 use super::NewsStore;
-use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -9,7 +8,7 @@ use piccat_core::{
     ContractId, NewsArticle, Timer,
     store::{
         StoreError,
-        turso::{format_timestamp, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, parse_timestamp, text_column},
     },
 };
 use turso::{Database, Row, Value};

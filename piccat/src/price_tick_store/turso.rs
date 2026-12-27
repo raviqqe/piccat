@@ -1,7 +1,6 @@
 //! A Turso price tick store.
 
 use super::PriceTickStore;
-use crate::store::turso::connect;
 use async_trait::async_trait;
 use core::str::FromStr;
 use jiff::Timestamp;
@@ -9,7 +8,7 @@ use piccat_core::{
     ContractId, Tick, TickType,
     store::{
         StoreError,
-        turso::{format_timestamp, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, parse_timestamp, text_column},
     },
 };
 use rust_decimal::Decimal;

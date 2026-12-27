@@ -1,7 +1,6 @@
 //! A Turso trade store.
 
 use super::TradeStore;
-use crate::store::turso::connect;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -10,7 +9,8 @@ use piccat_core::{
     store::{
         StoreError,
         turso::{
-            format_timestamp, integer_column, optional_text_column, parse_timestamp, text_column,
+            connect, format_timestamp, integer_column, optional_text_column, parse_timestamp,
+            text_column,
         },
     },
 };

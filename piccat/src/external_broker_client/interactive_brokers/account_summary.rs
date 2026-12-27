@@ -68,11 +68,7 @@ pub(super) async fn buying_power(
 ) -> Result<Money, ExternalBrokerClientError> {
     read_money(cache, &buying_power_key(account))
         .await?
-        .ok_or_else(|| {
-            ExternalBrokerClientError::new(format!(
-                "buying power not available for account {account}",
-            ))
-        })
+        .ok_or_else(|| ExternalBrokerClientError::new("buying power not available"))
 }
 
 async fn read_money(
@@ -536,7 +532,7 @@ mod tests {
                     .await
                     .unwrap_err()
                     .to_string(),
-                "buying power not available for account U1",
+                "buying power not available",
             );
         }
 
