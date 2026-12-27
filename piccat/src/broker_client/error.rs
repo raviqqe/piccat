@@ -13,6 +13,9 @@ pub enum ClientError {
     /// A decode error.
     #[error(transparent)]
     Decode(#[from] DecodeError),
+    /// A missing private key.
+    #[error("private key required")]
+    MissingKey,
     /// A signer error.
     #[error(transparent)]
     Signer(#[from] SignerError),
@@ -30,6 +33,11 @@ pub enum ClientError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_missing_key() {
+        assert_eq!(ClientError::MissingKey.to_string(), "private key required");
+    }
 
     #[test]
     fn display_tls_without_https() {

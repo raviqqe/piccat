@@ -14,6 +14,7 @@ pub static ED25519_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
             .as_ref(),
     )
 });
+
 /// An ML-DSA-65 private key in the PKCS#8 PEM format.
 pub static ML_DSA_65_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
     encode_private_key(
