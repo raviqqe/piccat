@@ -118,6 +118,7 @@ struct AlgorithmBar {
     trade_count: u32,
 }
 
+// TODO Make data conversion on demand?
 impl TryFrom<&Bar> for AlgorithmBar {
     type Error = AlgorithmError;
 
