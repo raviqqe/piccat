@@ -10,10 +10,7 @@ use stak::{engine::Engine, module::UniversalModule};
 
 const HEAP_SIZE: usize = 1 << 18;
 
-/// An algorithm in Stak Scheme.
-///
-/// A Scheme program reads its inputs and records its outputs through procedures of the
-/// `(stak rust)` library. See the README for the procedures.
+/// A dynamic algorithm.
 pub struct DynamicAlgorithm {
     name: String,
     module: &'static UniversalModule,
