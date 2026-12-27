@@ -1,14 +1,14 @@
 //! A signer.
 
-mod error;
 #[cfg(feature = "aws")]
-mod kms;
+mod aws_kms;
+mod error;
 mod local;
 #[cfg(any(test, feature = "test"))]
 mod stub;
 
 #[cfg(feature = "aws")]
-pub use self::kms::KmsSigner;
+pub use self::aws_kms::AwsKmsSigner;
 #[cfg(any(test, feature = "test"))]
 pub use self::stub::StubSigner;
 pub use self::{error::SignerError, local::LocalSigner};
