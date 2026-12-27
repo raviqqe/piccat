@@ -277,12 +277,12 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    for registered_client in client_list.clients() {
+    for client in client_list.clients() {
         info!(
-            id = %registered_client.id(),
-            label = registered_client.label(),
-            account = %registered_client.account(),
-            paper = broker.is_paper(registered_client.account())?,
+            id = %client.id(),
+            label = client.label(),
+            account = %client.account(),
+            paper = broker.is_paper(client.account())?,
             "client registered",
         );
     }
