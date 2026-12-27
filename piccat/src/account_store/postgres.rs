@@ -3,8 +3,9 @@
 use super::AccountStore;
 use alloc::sync::Arc;
 use async_trait::async_trait;
-use deadpool_postgres::{Client, Pool};
+use deadpool_postgres::Pool;
 use piccat_core::{AccountId, BrokerKind, Timer, store::StoreError};
+use tokio_postgres::Row;
 
 /// An account store by PostgreSQL.
 pub struct PostgresAccountStore {
@@ -29,51 +30,45 @@ impl AccountStore for PostgresAccountStore {
         let client = self.pool.get().await?;
 
         // Look up accounts first because conflicting inserts consume IDs too.
-        if let Some(id) = find(&client, broker, external_account).await? {
-            return Ok(id);
-        }
-
-        client
-            .execute(
+        if let Some(row) = client
+            .query_opt(
                 &client
                     .prepare_cached(
-                        "insert into accounts (broker, external_account, created_at) \
-                         values ($1::text::broker, $2, $3) \
-                         on conflict (broker, external_account) do nothing",
+                        "select id from accounts \
+                         where broker = $1::text::broker and external_account = $2",
                     )
                     .await?,
-                &[
-                    &broker.to_string(),
-                    &external_account,
-                    &self.timer.now().await,
-                ],
+                &[&broker.to_string(), &external_account],
             )
-            .await?;
-
-        find(&client, broker, external_account)
             .await?
-            .ok_or_else(|| StoreError::new("account not found"))
+        {
+            return id_from_row(&row);
+        }
+
+        id_from_row(
+            &client
+                .query_one(
+                    &client
+                        .prepare_cached(
+                            "insert into accounts (broker, external_account, created_at) \
+                             values ($1::text::broker, $2, $3) \
+                             on conflict (broker, external_account) do update set external_account = excluded.external_account \
+                             returning id",
+                        )
+                        .await?,
+                    &[
+                        &broker.to_string(),
+                        &external_account,
+                        &self.timer.now().await,
+                    ],
+                )
+                .await?,
+        )
     }
 }
 
-async fn find(
-    client: &Client,
-    broker: BrokerKind,
-    external_account: &str,
-) -> Result<Option<AccountId>, StoreError> {
-    client
-        .query_opt(
-            &client
-                .prepare_cached(
-                    "select id from accounts \
-                     where broker = $1::text::broker and external_account = $2",
-                )
-                .await?,
-            &[&broker.to_string(), &external_account],
-        )
-        .await?
-        .map(|row| Ok(AccountId::new(row.try_get::<_, i16>("id")?.try_into()?)))
-        .transpose()
+fn id_from_row(row: &Row) -> Result<AccountId, StoreError> {
+    Ok(AccountId::new(row.try_get::<_, i16>("id")?.try_into()?))
 }
 
 #[cfg(all(test, feature = "postgres-test"))]
