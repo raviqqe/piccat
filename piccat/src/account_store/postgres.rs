@@ -1,10 +1,11 @@
 //! A PostgreSQL account store.
 
 use super::AccountStore;
+use crate::AccountId;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use deadpool_postgres::Pool;
-use piccat_core::{AccountId, BrokerKind, Timer, store::StoreError};
+use piccat_core::{BrokerKind, Timer, store::StoreError};
 use tokio_postgres::Row;
 
 /// An account store by PostgreSQL.

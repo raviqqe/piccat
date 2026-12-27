@@ -11,9 +11,9 @@ mod turso;
 pub use self::postgres::PostgresExternalOrderStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoExternalOrderStore;
-use crate::external_broker_client::ExternalOrder;
+use crate::{AccountId, external_broker_client::ExternalOrder};
 use async_trait::async_trait;
-use piccat_core::{AccountId, store::StoreError};
+use piccat_core::store::StoreError;
 use uuid::Uuid;
 
 /// An external order store.

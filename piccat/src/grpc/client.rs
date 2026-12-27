@@ -11,16 +11,15 @@ use super::{
     metadata::ACCOUNT_KEY,
     proto,
 };
-use crate::ClientError;
+use crate::{AccountId, ClientError};
 use alloc::collections::BTreeSet;
 use async_trait::async_trait;
 use core::time::Duration;
 use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
-    AccountId, Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth,
-    NewsArticle, Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType,
-    TradingDay,
+    Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
 };
 use tonic::{
     Request, Status,
