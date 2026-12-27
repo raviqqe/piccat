@@ -1200,7 +1200,9 @@ mod tests {
         use super::*;
         use crate::{
             OrderResultProcessor, OrderResultProcessorError,
-            external_broker_client::OrderResultEntry, order_result_notifier, test::sample_time,
+            external_broker_client::OrderResultEntry,
+            order_result_notifier,
+            test::{sample_fulfillment, sample_order_value, sample_time},
         };
         use async_trait::async_trait;
         use core::future::ready;
@@ -1281,25 +1283,6 @@ mod tests {
             ) -> Result<Order, StoreError> {
                 self.store.create_order(order, rationale, account).await
             }
-        }
-
-        fn sample_order_value() -> OrderValue {
-            OrderValue::new(
-                sample_contract().id(),
-                OrderSide::Buy,
-                OrderType::Market,
-                Decimal::new(1, 0),
-                TimeInForce::FillOrKill,
-            )
-        }
-
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(1, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
-            )
         }
 
         fn create_broker_with_trade_store(

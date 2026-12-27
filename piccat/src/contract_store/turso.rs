@@ -1,13 +1,12 @@
 //! A Turso contract store.
 
 use super::ContractStore;
-use crate::store::turso::connect;
 use async_trait::async_trait;
 use piccat_core::{
     ContractId, ContractValue,
     store::{
         StoreError,
-        turso::{integer_column, text_column},
+        turso::{connect, integer_column, text_column},
     },
 };
 use turso::{

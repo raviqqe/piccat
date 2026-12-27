@@ -9,7 +9,7 @@ use piccat_core::{
     Timer,
     store::{
         StoreError,
-        turso::{format_timestamp, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, parse_timestamp, text_column},
     },
 };
 use turso::{
@@ -35,7 +35,7 @@ impl TursoMemoryStore {
 impl MemoryStore for TursoMemoryStore {
     async fn create(&self, agent: &str, key: &str, value: &str) -> Result<(), StoreError> {
         let now = format_timestamp(self.timer.now().await);
-        let mut connection = self.database.connect()?;
+        let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
         transaction
@@ -71,9 +71,7 @@ impl MemoryStore for TursoMemoryStore {
         since: Timestamp,
         limit: usize,
     ) -> Result<Vec<Memory>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select key, value, created_at \
                  from memories \
@@ -94,9 +92,7 @@ impl MemoryStore for TursoMemoryStore {
     }
 
     async fn keys(&self, agent: &str) -> Result<Vec<MemoryKey>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select key, created_at from memories \
                  where agent = ?1 and deleted_at is null \
@@ -115,9 +111,7 @@ impl MemoryStore for TursoMemoryStore {
     }
 
     async fn get(&self, agent: &str, key: &str) -> Result<Option<Memory>, StoreError> {
-        let mut rows = self
-            .database
-            .connect()?
+        let mut rows = connect(&self.database)?
             .query(
                 "select key, value, created_at \
                  from memories \
@@ -130,8 +124,7 @@ impl MemoryStore for TursoMemoryStore {
     }
 
     async fn delete(&self, agent: &str, key: &str) -> Result<(), StoreError> {
-        self.database
-            .connect()?
+        connect(&self.database)?
             .execute(
                 "update memories set deleted_at = ?1 \
                  where agent = ?2 and key = ?3 and deleted_at is null",

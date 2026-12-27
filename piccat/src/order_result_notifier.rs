@@ -58,15 +58,14 @@ mod tests {
     #[test]
     fn notify_subscribers_in_order() {
         let notifier = OrderResultNotifier::new();
-        let mut receiver = notifier.subscribe();
-        let mut other_receiver = notifier.subscribe();
+        let mut receivers = [notifier.subscribe(), notifier.subscribe()];
         let order_id = Uuid::now_v7();
         let other_order_id = Uuid::now_v7();
 
         notifier.notify(LIVE_ACCOUNT, order_id);
         notifier.notify(PAPER_ACCOUNT, other_order_id);
 
-        for receiver in [&mut receiver, &mut other_receiver] {
+        for receiver in &mut receivers {
             assert_eq!(receiver.try_recv(), Ok((LIVE_ACCOUNT, order_id)));
             assert_eq!(receiver.try_recv(), Ok((PAPER_ACCOUNT, other_order_id)));
         }

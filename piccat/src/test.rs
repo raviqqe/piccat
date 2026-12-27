@@ -17,9 +17,9 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue,
-    PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
-    TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, OrderFulfillment, OrderSide,
+    OrderType, OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay,
+    TradingSession, TransientJobProcessor,
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -80,6 +80,15 @@ pub fn sample_order_value() -> OrderValue {
         OrderType::Market,
         Decimal::new(10, 0),
         TimeInForce::Day,
+    )
+}
+
+pub fn sample_fulfillment() -> OrderFulfillment {
+    OrderFulfillment::new(
+        Decimal::new(15000, 2),
+        Decimal::new(10, 0),
+        Decimal::new(125, 2),
+        Currency::Usd,
     )
 }
 

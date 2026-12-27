@@ -568,7 +568,8 @@ mod tests {
         grpc::{BrokerService, BrokerServiceServer},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, next_minute,
-            sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
+            sample_contract, sample_fulfillment, sample_order_value, sample_time,
+            sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
@@ -579,14 +580,7 @@ mod tests {
     use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
 
-    fn sample_fulfillment() -> OrderFulfillment {
-        OrderFulfillment::new(
-            Decimal::new(15000, 2),
-            Decimal::new(10, 0),
-            Decimal::new(125, 2),
-            Currency::Usd,
-        )
-    }
+    const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
     fn status_code(error: Option<ClientError>) -> tonic::Code {
         let Some(ClientError::Status(status)) = error else {
@@ -643,6 +637,30 @@ mod tests {
             .unwrap(),
             server,
         )
+    }
+
+    async fn connect_with_shutdown(
+        stream_shutdown: impl Future<Output = ()> + Send + 'static,
+        server_shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> (BrokerClient, JoinHandle<()>) {
+        let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+            create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
+            .await;
+
+        connect_service(
+            BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                stream_shutdown,
+            ),
+            server_shutdown,
+        )
+        .await
     }
 
     async fn connect_default() -> BrokerClient {
@@ -960,7 +978,6 @@ mod tests {
         use tokio::time::timeout;
 
         const INTERVAL: Duration = Duration::from_mins(1);
-        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
         async fn stream_bars(
             client: &BrokerClient,
@@ -977,34 +994,11 @@ mod tests {
             timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
         }
 
-        async fn connect_with_shutdown(
-            stream_shutdown: impl Future<Output = ()> + Send + 'static,
-            server_shutdown: impl Future<Output = ()> + Send + 'static,
-        ) -> (BrokerClient, JoinHandle<()>) {
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .into(),
-                )
-                .await;
-            let (client, server) = connect_service(
-                BrokerService::new(
-                    broker,
-                    contract_news_provider,
-                    market_data_provider,
-                    market_depth_provider,
-                    stream_shutdown,
-                ),
-                server_shutdown,
-            )
-            .await;
-
+        async fn subscribe(client: &BrokerClient) {
             client
                 .subscribe_market_data(&[ContractId::new(1)].into())
                 .await
                 .unwrap();
-
-            (client, server)
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1025,10 +1019,7 @@ mod tests {
             )
             .await;
 
-            client
-                .subscribe_market_data(&[ContractId::new(1)].into())
-                .await
-                .unwrap();
+            subscribe(&client).await;
 
             let time = next_minute();
             let mut stream = stream_bars(&client).await;
@@ -1063,6 +1054,9 @@ mod tests {
             let (sender, receiver) = oneshot::channel::<()>();
             let shutdown = receiver.map(|_| ()).shared();
             let (client, server) = connect_with_shutdown(shutdown.clone(), shutdown).await;
+
+            subscribe(&client).await;
+
             let mut stream = stream_bars(&client).await;
 
             sender.send(()).unwrap();
@@ -1079,6 +1073,7 @@ mod tests {
             let (sender, receiver) = oneshot::channel::<()>();
             let (client, server) = connect_with_shutdown(pending(), receiver.map(|_| ())).await;
 
+            subscribe(&client).await;
             drop(stream_bars(&client).await);
             sender.send(()).unwrap();
 
@@ -1416,12 +1411,8 @@ mod tests {
 
     mod order_result_stream {
         use super::*;
-        use crate::TursoTradeStore;
-        use alloc::sync::Arc;
         use futures::channel::oneshot;
         use tokio::time::timeout;
-
-        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
         type OrderResultStream =
             BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
@@ -1436,41 +1427,26 @@ mod tests {
             timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
         }
 
-        async fn connect_with_shutdown(
-            client: StubExternalBrokerClient,
-            stream_shutdown: impl Future<Output = ()> + Send + 'static,
-            server_shutdown: impl Future<Output = ()> + Send + 'static,
-        ) -> (BrokerClient, JoinHandle<()>, Arc<TursoTradeStore>) {
+        #[tokio::test(flavor = "multi_thread")]
+        async fn yield_stored_and_live_results() {
             let (
                 broker,
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
                 trade_store,
-            ) = create_broker(client.into()).await;
-            let (client, server) = connect_service(
-                BrokerService::new(
-                    broker,
-                    contract_news_provider,
-                    market_data_provider,
-                    market_depth_provider,
-                    stream_shutdown,
-                ),
-                server_shutdown,
-            )
-            .await;
-
-            (client, server, trade_store)
-        }
-
-        #[tokio::test(flavor = "multi_thread")]
-        async fn yield_stored_and_live_results() {
-            let (client, _, trade_store) = connect_with_shutdown(
+            ) = create_broker(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .enqueue_submission(Ok(()))
-                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
-                pending(),
-                pending(),
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
+            .await;
+            let client = connect(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
             )
             .await;
             let order = client
@@ -1504,12 +1480,7 @@ mod tests {
         async fn end_with_error_on_shutdown() {
             let (sender, receiver) = oneshot::channel::<()>();
             let shutdown = receiver.map(|_| ()).shared();
-            let (client, server, _) = connect_with_shutdown(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
-                shutdown.clone(),
-                shutdown,
-            )
-            .await;
+            let (client, server) = connect_with_shutdown(shutdown.clone(), shutdown).await;
             let mut stream = stream_order_results(&client).await;
 
             sender.send(()).unwrap();
@@ -1524,12 +1495,7 @@ mod tests {
         #[tokio::test(flavor = "multi_thread")]
         async fn release_stream_on_drop() {
             let (sender, receiver) = oneshot::channel::<()>();
-            let (client, server, _) = connect_with_shutdown(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
-                pending(),
-                receiver.map(|_| ()),
-            )
-            .await;
+            let (client, server) = connect_with_shutdown(pending(), receiver.map(|_| ())).await;
 
             drop(stream_order_results(&client).await);
             sender.send(()).unwrap();

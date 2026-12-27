@@ -1,16 +1,13 @@
 //! A Turso subscription store.
 
 use super::SubscriptionStore;
-use crate::{
-    store::turso::connect,
-    subscription::{Subscription, SubscriptionKind},
-};
+use crate::subscription::{Subscription, SubscriptionKind};
 use async_trait::async_trait;
 use piccat_core::{
     ContractId,
     store::{
         StoreError,
-        turso::{format_timestamp, integer_column, parse_timestamp, text_column},
+        turso::{connect, format_timestamp, integer_column, parse_timestamp, text_column},
     },
 };
 use turso::Database;
