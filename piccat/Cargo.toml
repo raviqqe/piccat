@@ -110,6 +110,8 @@ uuid = { version = "1.23.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
 async-trait = "0.1.89"
+aws-smithy-http-client = { version = "1.1.12", default-features = false, features = ["test-util"] }
+aws-smithy-types = "1.10.0"
 opentelemetry_sdk = { version = "0.33.0", features = ["metrics", "testing"] }
 piccat-core = { path = "../piccat-core", features = ["test", "turso"] }
 tempfile = "3.27.0"

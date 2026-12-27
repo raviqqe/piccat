@@ -107,79 +107,56 @@ mod tests {
         test::{ED25519_KEY, ML_DSA_65_KEY},
     };
     use aws_sdk_kms::config::{BehaviorVersion, Credentials, Region};
+    use aws_smithy_http_client::test_util::{ReplayEvent, StaticReplayClient};
+    use aws_smithy_types::body::SdkBody;
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use serde_json::{Value, json};
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::TcpListener,
-        spawn,
-        task::JoinHandle,
-    };
+    use http::{Request, Response};
+    use serde_json::{Value, from_slice, json};
 
     const KEY_ID: &str = "foo";
 
-    // Serves responses in order and returns targets and bodies of their requests.
-    async fn serve(responses: Vec<(u16, Value)>) -> (Client, JoinHandle<Vec<(String, Value)>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    fn create_client(
+        responses: impl IntoIterator<Item = (u16, Value)>,
+    ) -> (Client, StaticReplayClient) {
+        let http_client = StaticReplayClient::new(
+            responses
+                .into_iter()
+                .map(|(status, response)| {
+                    ReplayEvent::new(
+                        Request::new(SdkBody::empty()),
+                        Response::builder()
+                            .status(status)
+                            .body(SdkBody::from(response.to_string()))
+                            .unwrap(),
+                    )
+                })
+                .collect(),
+        );
 
         (
             Client::from_conf(
                 aws_sdk_kms::Config::builder()
                     .behavior_version(BehaviorVersion::latest())
                     .credentials_provider(Credentials::new("foo", "bar", None, None, "test"))
-                    .endpoint_url(format!("http://{}", listener.local_addr().unwrap()))
-                    .http_client(Builder::new().build_http())
+                    .http_client(http_client.clone())
                     .region(Region::new("us-east-1"))
                     .build(),
             ),
-            spawn(async move {
-                let mut requests = vec![];
-
-                for (status, response) in responses {
-                    let mut stream = BufReader::new(listener.accept().await.unwrap().0);
-                    let mut length = 0;
-                    let mut target = String::new();
-
-                    loop {
-                        let mut line = String::new();
-                        stream.read_line(&mut line).await.unwrap();
-
-                        let Some((key, value)) = line.trim_end().split_once(": ") else {
-                            if line.trim_end().is_empty() {
-                                break;
-                            }
-
-                            continue;
-                        };
-
-                        match key.to_lowercase().as_str() {
-                            "content-length" => length = value.parse().unwrap(),
-                            "x-amz-target" => target = value.into(),
-                            _ => {}
-                        }
-                    }
-
-                    let mut body = vec![0; length];
-                    stream.read_exact(&mut body).await.unwrap();
-                    requests.push((target, serde_json::from_slice(&body).unwrap()));
-
-                    let response = response.to_string();
-                    stream
-                        .write_all(
-                            format!(
-                                "HTTP/1.1 {status} Foo\r\nconnection: close\r\ncontent-type: \
-                                 application/x-amz-json-1.1\r\ncontent-length: {}\r\n\r\n{response}",
-                                response.len()
-                            )
-                            .as_bytes(),
-                        )
-                        .await
-                        .unwrap();
-                }
-
-                requests
-            }),
+            http_client,
         )
+    }
+
+    // Returns targets and bodies of requests.
+    fn requests(http_client: &StaticReplayClient) -> Vec<(String, Value)> {
+        http_client
+            .actual_requests()
+            .map(|request| {
+                (
+                    request.headers().get("x-amz-target").unwrap().into(),
+                    from_slice(request.body().bytes().unwrap()).unwrap(),
+                )
+            })
+            .collect()
     }
 
     fn public_key_response(pem: &[u8]) -> (u16, Value) {
@@ -200,11 +177,10 @@ mod tests {
             (&ED25519_KEY, "ED25519_SHA_512"),
             (&ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
         ] {
-            let (client, server) = serve(vec![
+            let (client, http_client) = create_client([
                 public_key_response(pem),
                 (200, json!({ "Signature": STANDARD.encode("bar") })),
-            ])
-            .await;
+            ]);
             let signer = KmsSigner::with_client(client, KEY_ID).await.unwrap();
 
             assert_eq!(
@@ -213,7 +189,7 @@ mod tests {
             );
             assert_eq!(signer.sign(b"baz").await.unwrap(), b"bar");
             assert_eq!(
-                server.await.unwrap(),
+                requests(&http_client),
                 [
                     (
                         "TrentService.GetPublicKey".to_owned(),
@@ -235,11 +211,10 @@ mod tests {
 
     #[tokio::test]
     async fn reject_unsupported_public_key() {
-        let (client, _) = serve(vec![(
+        let (client, _) = create_client([(
             200,
             json!({ "KeyId": KEY_ID, "PublicKey": STANDARD.encode("foo") }),
-        )])
-        .await;
+        )]);
 
         assert_eq!(
             KmsSigner::with_client(client, KEY_ID).await.err(),
@@ -249,7 +224,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_missing_public_key() {
-        let (client, _) = serve(vec![(200, json!({ "KeyId": KEY_ID }))]).await;
+        let (client, _) = create_client([(200, json!({ "KeyId": KEY_ID }))]);
 
         assert_eq!(
             KmsSigner::with_client(client, KEY_ID).await.err(),
@@ -259,11 +234,10 @@ mod tests {
 
     #[tokio::test]
     async fn reject_missing_signature() {
-        let (client, _) = serve(vec![
+        let (client, _) = create_client([
             public_key_response(&ED25519_KEY),
             (200, json!({ "KeyId": KEY_ID })),
-        ])
-        .await;
+        ]);
 
         assert_eq!(
             KmsSigner::with_client(client, KEY_ID)
@@ -277,11 +251,10 @@ mod tests {
 
     #[tokio::test]
     async fn describe_service_error() {
-        let (client, _) = serve(vec![(
+        let (client, _) = create_client([(
             400,
             json!({ "__type": "AccessDeniedException", "message": "not authorized" }),
-        )])
-        .await;
+        )]);
 
         assert!(matches!(
             KmsSigner::with_client(client, KEY_ID).await,
