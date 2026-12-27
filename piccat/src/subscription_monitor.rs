@@ -96,7 +96,12 @@ mod tests {
 
         for &(contract_id, kind) in subscriptions {
             store
-                .create(&Subscription::new(CLIENT, contract_id, kind, sample_time()))
+                .create(&Subscription::new(
+                    *CLIENT,
+                    contract_id,
+                    kind,
+                    sample_time(),
+                ))
                 .await
                 .unwrap();
         }

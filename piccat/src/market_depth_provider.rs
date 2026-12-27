@@ -246,7 +246,7 @@ mod tests {
             let (provider, client) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -259,8 +259,8 @@ mod tests {
             let (provider, client) = create_provider_with_depth(vec![]).await;
             let id = sample_contract().id();
 
-            provider.subscribe(id, CLIENT).await.unwrap();
-            provider.subscribe(id, CLIENT).await.unwrap();
+            provider.subscribe(id, *CLIENT).await.unwrap();
+            provider.subscribe(id, *CLIENT).await.unwrap();
 
             assert_eq!(client.depth_subscription_count(), 1);
         }
@@ -279,7 +279,7 @@ mod tests {
             );
 
             assert!(matches!(
-                provider.subscribe(sample_contract().id(), CLIENT).await,
+                provider.subscribe(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(_)),
             ));
         }
@@ -289,7 +289,7 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             assert_eq!(
-                provider.unsubscribe(sample_contract().id(), CLIENT).await,
+                provider.unsubscribe(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -301,16 +301,16 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
             provider
-                .unsubscribe(sample_contract().id(), CLIENT)
+                .unsubscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -322,21 +322,21 @@ mod tests {
             let (provider, client) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
             provider
-                .unsubscribe(sample_contract().id(), CLIENT)
+                .unsubscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(client.depth_subscription_count(), 2);
             provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
         }
@@ -354,17 +354,17 @@ mod tests {
             );
             let id = sample_contract().id();
 
-            provider.subscribe(id, CLIENT).await.unwrap();
+            provider.subscribe(id, *CLIENT).await.unwrap();
 
             assert_eq!(
-                provider.depth(id, OTHER_CLIENT).await,
+                provider.depth(id, *OTHER_CLIENT).await,
                 Err(MarketDepthError::ContractNotSubscribed(id)),
             );
             assert_eq!(
-                provider.unsubscribe(id, OTHER_CLIENT).await,
+                provider.unsubscribe(id, *OTHER_CLIENT).await,
                 Err(MarketDepthError::ContractNotSubscribed(id)),
             );
-            provider.depth(id, CLIENT).await.unwrap();
+            provider.depth(id, *CLIENT).await.unwrap();
         }
 
         #[tokio::test]
@@ -388,17 +388,17 @@ mod tests {
             );
             let id = sample_contract().id();
 
-            provider.subscribe(id, CLIENT).await.unwrap();
+            provider.subscribe(id, *CLIENT).await.unwrap();
 
             for _ in 0..4 {
                 yield_now().await;
             }
 
-            provider.subscribe(id, OTHER_CLIENT).await.unwrap();
+            provider.subscribe(id, *OTHER_CLIENT).await.unwrap();
 
             assert_eq!(client.depth_subscription_count(), 1);
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert_eq!(provider.depth(id, client).await.unwrap().bids().len(), 1);
             }
         }
@@ -431,16 +431,16 @@ mod tests {
             );
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
-                provider.subscribe(other, CLIENT).await,
+                provider.subscribe(other, *CLIENT).await,
                 Err(MarketDepthError::SubscriptionLimitReached(1)),
             );
             assert_eq!(client.depth_subscription_count(), 1);
-            assert!(!provider.is_subscribed(other, CLIENT).await);
+            assert!(!provider.is_subscribed(other, *CLIENT).await);
             assert!(
                 TursoSubscriptionStore::new(database)
                     .list(SubscriptionKind::MarketDepth)
@@ -467,13 +467,13 @@ mod tests {
             );
 
             assert!(matches!(
-                provider.subscribe(sample_contract().id(), CLIENT).await,
+                provider.subscribe(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(_)),
             ));
 
-            provider.subscribe(other, CLIENT).await.unwrap();
+            provider.subscribe(other, *CLIENT).await.unwrap();
 
-            assert!(provider.is_subscribed(other, CLIENT).await);
+            assert!(provider.is_subscribed(other, *CLIENT).await);
         }
     }
 
@@ -485,7 +485,7 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             assert_eq!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::ContractNotSubscribed(
                     sample_contract().id()
                 )),
@@ -497,13 +497,13 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
             yield_now().await;
 
             let depth = provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -546,7 +546,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -555,7 +555,7 @@ mod tests {
             }
 
             let depth = provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -589,7 +589,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -598,7 +598,7 @@ mod tests {
             }
 
             let depth = provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -649,7 +649,7 @@ mod tests {
             .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -658,7 +658,7 @@ mod tests {
             }
 
             let depth = provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -710,7 +710,7 @@ mod tests {
             );
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -719,7 +719,7 @@ mod tests {
             }
 
             let depth = provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -740,7 +740,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -749,7 +749,7 @@ mod tests {
             }
 
             assert_eq!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(ExternalBrokerClientError::new(
                     "stream broken",
                 ))),
@@ -763,7 +763,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -773,7 +773,7 @@ mod tests {
 
             for _ in 0..3 {
                 assert!(matches!(
-                    provider.depth(sample_contract().id(), CLIENT).await,
+                    provider.depth(sample_contract().id(), *CLIENT).await,
                     Err(MarketDepthError::Client(_)),
                 ));
             }
@@ -786,7 +786,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -795,7 +795,7 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(_)),
             ));
             assert!(
@@ -817,7 +817,7 @@ mod tests {
             );
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -826,7 +826,7 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(_)),
             ));
         }
@@ -838,7 +838,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -847,17 +847,17 @@ mod tests {
             }
 
             assert!(matches!(
-                provider.depth(sample_contract().id(), CLIENT).await,
+                provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::Client(_)),
             ));
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
             provider
-                .depth(sample_contract().id(), CLIENT)
+                .depth(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
         }
@@ -869,7 +869,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -877,7 +877,11 @@ mod tests {
                 yield_now().await;
             }
 
-            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                !provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
 
         #[tokio::test]
@@ -887,7 +891,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -895,7 +899,7 @@ mod tests {
                 yield_now().await;
             }
 
-            assert_eq!(provider.subscriptions(CLIENT).await, vec![]);
+            assert_eq!(provider.subscriptions(*CLIENT).await, vec![]);
         }
 
         #[tokio::test]
@@ -918,16 +922,16 @@ mod tests {
             );
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
-            provider.subscribe(healthy, CLIENT).await.unwrap();
+            provider.subscribe(healthy, *CLIENT).await.unwrap();
 
             for _ in 0..4 {
                 yield_now().await;
             }
 
-            assert_eq!(provider.subscriptions(CLIENT).await, vec![healthy]);
+            assert_eq!(provider.subscriptions(*CLIENT).await, vec![healthy]);
         }
 
         #[tokio::test]
@@ -937,7 +941,7 @@ mod tests {
                     .await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -946,11 +950,15 @@ mod tests {
             }
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
     }
 
@@ -961,7 +969,11 @@ mod tests {
         async fn return_false_initially() {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
-            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                !provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
 
         #[tokio::test]
@@ -969,11 +981,15 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
 
         #[tokio::test]
@@ -981,11 +997,11 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
-            assert!(!provider.is_subscribed(ContractId::new(999), CLIENT).await);
+            assert!(!provider.is_subscribed(ContractId::new(999), *CLIENT).await);
         }
 
         #[tokio::test]
@@ -993,15 +1009,19 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
             provider
-                .unsubscribe(sample_contract().id(), CLIENT)
+                .unsubscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
-            assert!(!provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                !provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
     }
 
@@ -1012,7 +1032,7 @@ mod tests {
         async fn list_nothing_initially() {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
-            assert_eq!(provider.subscriptions(CLIENT).await, vec![]);
+            assert_eq!(provider.subscriptions(*CLIENT).await, vec![]);
         }
 
         #[tokio::test]
@@ -1020,12 +1040,12 @@ mod tests {
             let (provider, _) = create_provider_with_depth(vec![]).await;
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
-                provider.subscriptions(CLIENT).await,
+                provider.subscriptions(*CLIENT).await,
                 vec![sample_contract().id()]
             );
         }
@@ -1045,7 +1065,7 @@ mod tests {
             );
 
             provider
-                .subscribe(sample_contract().id(), CLIENT)
+                .subscribe(sample_contract().id(), *CLIENT)
                 .await
                 .unwrap();
 
@@ -1067,7 +1087,7 @@ mod tests {
                 stub_client(),
                 TransientJobProcessor::new().into(),
             )
-            .subscribe(sample_contract().id(), CLIENT)
+            .subscribe(sample_contract().id(), *CLIENT)
             .await
             .unwrap();
 
@@ -1078,7 +1098,11 @@ mod tests {
             );
             provider.restore_subscriptions().await.unwrap();
 
-            assert!(provider.is_subscribed(sample_contract().id(), CLIENT).await);
+            assert!(
+                provider
+                    .is_subscribed(sample_contract().id(), *CLIENT)
+                    .await
+            );
         }
     }
 }

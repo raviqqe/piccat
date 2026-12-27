@@ -162,38 +162,38 @@ mod tests {
 
         assert!(subscription.is_empty());
         assert!(subscription.stream().is_none());
-        assert!(!subscription.is_subscribed(CLIENT));
+        assert!(!subscription.is_subscribed(*CLIENT));
     }
 
     #[tokio::test]
     async fn add_client() {
-        let (subscription, _) = create_subscription(&Semaphore::new(1).into(), &[CLIENT]);
+        let (subscription, _) = create_subscription(&Semaphore::new(1).into(), &[*CLIENT]);
 
-        assert!(subscription.is_subscribed(CLIENT));
-        assert!(!subscription.has_client(OTHER_CLIENT));
-        assert!(!subscription.is_subscribed(OTHER_CLIENT));
-        assert!(subscription.client_receiver(OTHER_CLIENT).is_none());
+        assert!(subscription.is_subscribed(*CLIENT));
+        assert!(!subscription.has_client(*OTHER_CLIENT));
+        assert!(!subscription.is_subscribed(*OTHER_CLIENT));
+        assert!(subscription.client_receiver(*OTHER_CLIENT).is_none());
     }
 
     #[test]
     fn add_no_client_without_stream() {
         let mut subscription = SharedSubscription::<()>::default();
 
-        assert!(!subscription.add_client(CLIENT));
+        assert!(!subscription.add_client(*CLIENT));
         assert!(subscription.is_empty());
     }
 
     #[tokio::test]
     async fn end_stream_with_last_client() {
         let semaphore = Arc::new(Semaphore::new(1));
-        let (mut subscription, handle) = create_subscription(&semaphore, &[CLIENT, OTHER_CLIENT]);
+        let (mut subscription, handle) = create_subscription(&semaphore, &[*CLIENT, *OTHER_CLIENT]);
 
-        subscription.remove_client(CLIENT);
+        subscription.remove_client(*CLIENT);
 
-        assert!(subscription.is_subscribed(OTHER_CLIENT));
+        assert!(subscription.is_subscribed(*OTHER_CLIENT));
         assert_eq!(semaphore.available_permits(), 0);
 
-        subscription.remove_client(OTHER_CLIENT);
+        subscription.remove_client(*OTHER_CLIENT);
 
         assert!(subscription.is_empty());
         assert!(subscription.stream().is_none());
@@ -204,14 +204,14 @@ mod tests {
     #[tokio::test]
     async fn fail_every_client() {
         let semaphore = Arc::new(Semaphore::new(1));
-        let (mut subscription, _) = create_subscription(&semaphore, &[CLIENT, OTHER_CLIENT]);
+        let (mut subscription, _) = create_subscription(&semaphore, &[*CLIENT, *OTHER_CLIENT]);
         let error = ExternalBrokerClientError::new("foo");
 
         subscription.fail(&error);
 
         assert_eq!(semaphore.available_permits(), 1);
 
-        for client in [CLIENT, OTHER_CLIENT] {
+        for client in [*CLIENT, *OTHER_CLIENT] {
             assert!(subscription.has_client(client));
             assert_eq!(
                 subscription.client_stream(client).unwrap().err(),
@@ -223,17 +223,17 @@ mod tests {
     #[tokio::test]
     async fn keep_first_error_of_client() {
         let semaphore = Arc::new(Semaphore::new(1));
-        let (mut subscription, _) = create_subscription(&semaphore, &[CLIENT]);
+        let (mut subscription, _) = create_subscription(&semaphore, &[*CLIENT]);
 
         subscription.fail(&ExternalBrokerClientError::new("foo"));
         subscription.set_stream(create_stream(&semaphore).0);
-        subscription.add_client(OTHER_CLIENT);
+        subscription.add_client(*OTHER_CLIENT);
 
-        assert!(subscription.is_subscribed(OTHER_CLIENT));
+        assert!(subscription.is_subscribed(*OTHER_CLIENT));
 
         subscription.fail(&ExternalBrokerClientError::new("bar"));
 
-        for (client, message) in [(CLIENT, "foo"), (OTHER_CLIENT, "bar")] {
+        for (client, message) in [(*CLIENT, "foo"), (*OTHER_CLIENT, "bar")] {
             assert_eq!(
                 subscription.client_stream(client).unwrap().err(),
                 Some(ExternalBrokerClientError::new(message)),
@@ -244,12 +244,12 @@ mod tests {
     #[tokio::test]
     async fn end_stream_with_only_failed_clients_left() {
         let semaphore = Arc::new(Semaphore::new(1));
-        let (mut subscription, _) = create_subscription(&semaphore, &[CLIENT]);
+        let (mut subscription, _) = create_subscription(&semaphore, &[*CLIENT]);
 
         subscription.fail(&ExternalBrokerClientError::new("foo"));
         subscription.set_stream(create_stream(&semaphore).0);
-        subscription.add_client(OTHER_CLIENT);
-        subscription.remove_client(OTHER_CLIENT);
+        subscription.add_client(*OTHER_CLIENT);
+        subscription.remove_client(*OTHER_CLIENT);
 
         assert!(!subscription.is_empty());
         assert!(subscription.stream().is_none());
@@ -259,11 +259,11 @@ mod tests {
     #[tokio::test]
     async fn close_receiver_on_removal_of_client() {
         let (mut subscription, _) =
-            create_subscription(&Semaphore::new(1).into(), &[CLIENT, OTHER_CLIENT]);
-        let receiver = subscription.client_receiver(CLIENT).unwrap();
-        let other_receiver = subscription.client_receiver(OTHER_CLIENT).unwrap();
+            create_subscription(&Semaphore::new(1).into(), &[*CLIENT, *OTHER_CLIENT]);
+        let receiver = subscription.client_receiver(*CLIENT).unwrap();
+        let other_receiver = subscription.client_receiver(*OTHER_CLIENT).unwrap();
 
-        subscription.remove_client(CLIENT);
+        subscription.remove_client(*CLIENT);
 
         assert!(receiver.has_changed().is_err());
         assert!(other_receiver.has_changed().is_ok());

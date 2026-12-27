@@ -22,7 +22,7 @@ macro_rules! subscription_store_tests {
         }
 
         async fn subscribe_clients(store: &impl SubscriptionStore, contract_id: ContractId) {
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 store
                     .create(&Subscription::new(
                         client,
@@ -65,7 +65,7 @@ macro_rules! subscription_store_tests {
 
             store
                 .create(&Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     contract_id,
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -76,7 +76,7 @@ macro_rules! subscription_store_tests {
             assert_eq!(
                 store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     contract_id,
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -91,7 +91,12 @@ macro_rules! subscription_store_tests {
 
             for kind in SubscriptionKind::ALL {
                 store
-                    .create(&Subscription::new(CLIENT, contract_id, kind, sample_time()))
+                    .create(&Subscription::new(
+                        *CLIENT,
+                        contract_id,
+                        kind,
+                        sample_time(),
+                    ))
                     .await
                     .unwrap();
             }
@@ -99,7 +104,7 @@ macro_rules! subscription_store_tests {
             for kind in SubscriptionKind::ALL {
                 assert_eq!(
                     store.list(kind).await.unwrap(),
-                    vec![Subscription::new(CLIENT, contract_id, kind, sample_time())],
+                    vec![Subscription::new(*CLIENT, contract_id, kind, sample_time())],
                 );
             }
         }
@@ -111,7 +116,7 @@ macro_rules! subscription_store_tests {
 
             subscribe_clients(&store, contract_id).await;
 
-            assert_eq!(clients(&store).await, [CLIENT, OTHER_CLIENT].into());
+            assert_eq!(clients(&store).await, [*CLIENT, *OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -129,7 +134,7 @@ macro_rules! subscription_store_tests {
 
             store
                 .create(&Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     apple,
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -138,7 +143,7 @@ macro_rules! subscription_store_tests {
                 .unwrap();
             store
                 .create(&Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     micro,
                     SubscriptionKind::MarketData,
                     sample_time() + Duration::from_hours(1),
@@ -150,12 +155,12 @@ macro_rules! subscription_store_tests {
                 store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![
                     Subscription::new(
-                        CLIENT,
+                        *CLIENT,
                         micro,
                         SubscriptionKind::MarketData,
                         sample_time() + Duration::from_hours(1),
                     ),
-                    Subscription::new(CLIENT, apple, SubscriptionKind::MarketData, sample_time()),
+                    Subscription::new(*CLIENT, apple, SubscriptionKind::MarketData, sample_time()),
                 ],
             );
         }
@@ -186,7 +191,12 @@ macro_rules! subscription_store_tests {
                 (apple, SubscriptionKind::MarketDepth),
             ] {
                 store
-                    .create(&Subscription::new(CLIENT, contract_id, kind, sample_time()))
+                    .create(&Subscription::new(
+                        *CLIENT,
+                        contract_id,
+                        kind,
+                        sample_time(),
+                    ))
                     .await
                     .unwrap();
             }
@@ -217,7 +227,7 @@ macro_rules! subscription_store_tests {
             for time in [sample_time(), sample_time() + Duration::from_hours(1)] {
                 store
                     .create(&Subscription::new(
-                        CLIENT,
+                        *CLIENT,
                         contract_id,
                         SubscriptionKind::MarketData,
                         time,
@@ -229,7 +239,7 @@ macro_rules! subscription_store_tests {
             assert_eq!(
                 store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     contract_id,
                     SubscriptionKind::MarketData,
                     sample_time() + Duration::from_hours(1),
@@ -244,7 +254,7 @@ macro_rules! subscription_store_tests {
 
             store
                 .create(&Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     contract_id,
                     SubscriptionKind::MarketDepth,
                     sample_time(),
@@ -252,7 +262,7 @@ macro_rules! subscription_store_tests {
                 .await
                 .unwrap();
             store
-                .delete(contract_id, SubscriptionKind::MarketDepth, CLIENT)
+                .delete(contract_id, SubscriptionKind::MarketDepth, *CLIENT)
                 .await
                 .unwrap();
 
@@ -272,20 +282,25 @@ macro_rules! subscription_store_tests {
 
             for kind in [SubscriptionKind::MarketData, SubscriptionKind::MarketDepth] {
                 store
-                    .create(&Subscription::new(CLIENT, contract_id, kind, sample_time()))
+                    .create(&Subscription::new(
+                        *CLIENT,
+                        contract_id,
+                        kind,
+                        sample_time(),
+                    ))
                     .await
                     .unwrap();
             }
 
             store
-                .delete(contract_id, SubscriptionKind::MarketDepth, CLIENT)
+                .delete(contract_id, SubscriptionKind::MarketDepth, *CLIENT)
                 .await
                 .unwrap();
 
             assert_eq!(
                 store.list(SubscriptionKind::MarketData).await.unwrap(),
                 vec![Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     contract_id,
                     SubscriptionKind::MarketData,
                     sample_time(),
@@ -308,11 +323,11 @@ macro_rules! subscription_store_tests {
             subscribe_clients(&store, contract_id).await;
 
             store
-                .delete(contract_id, SubscriptionKind::MarketData, CLIENT)
+                .delete(contract_id, SubscriptionKind::MarketData, *CLIENT)
                 .await
                 .unwrap();
 
-            assert_eq!(clients(&store).await, [OTHER_CLIENT].into());
+            assert_eq!(clients(&store).await, [*OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -321,7 +336,7 @@ macro_rules! subscription_store_tests {
             let contract_id = create_contract(&contract_store).await;
 
             store
-                .delete(contract_id, SubscriptionKind::MarketData, CLIENT)
+                .delete(contract_id, SubscriptionKind::MarketData, *CLIENT)
                 .await
                 .unwrap();
         }
@@ -333,9 +348,12 @@ macro_rules! subscription_store_tests {
 
             subscribe_clients(&store, contract_id).await;
 
-            store.retain_clients(&[CLIENT, OTHER_CLIENT]).await.unwrap();
+            store
+                .retain_clients(&[*CLIENT, *OTHER_CLIENT])
+                .await
+                .unwrap();
 
-            assert_eq!(clients(&store).await, [CLIENT, OTHER_CLIENT].into());
+            assert_eq!(clients(&store).await, [*CLIENT, *OTHER_CLIENT].into());
         }
 
         #[tokio::test]
@@ -345,9 +363,9 @@ macro_rules! subscription_store_tests {
 
             subscribe_clients(&store, contract_id).await;
 
-            store.retain_clients(&[OTHER_CLIENT]).await.unwrap();
+            store.retain_clients(&[*OTHER_CLIENT]).await.unwrap();
 
-            assert_eq!(clients(&store).await, [OTHER_CLIENT].into());
+            assert_eq!(clients(&store).await, [*OTHER_CLIENT].into());
         }
 
         #[tokio::test]

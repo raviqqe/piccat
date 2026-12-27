@@ -22,6 +22,7 @@ use piccat_core::{
     TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
 };
 use rust_decimal::Decimal;
+use std::sync::LazyLock;
 
 // The sample client ID is equal to a digest by OpenSSL, but in the URL-safe alphabet without
 // padding:
@@ -36,8 +37,8 @@ pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
-pub const CLIENT: ClientId = ClientId::new([1; 32]);
-pub const OTHER_CLIENT: ClientId = ClientId::new([2; 32]);
+pub static CLIENT: LazyLock<ClientId> = LazyLock::new(|| SAMPLE_CLIENT_ID.parse().unwrap());
+pub static OTHER_CLIENT: LazyLock<ClientId> = LazyLock::new(|| OTHER_CLIENT_ID.parse().unwrap());
 
 pub fn client_for_account(account: AccountId) -> Client {
     Client::new(SAMPLE_CLIENT_ID.parse().unwrap(), "foo".into(), account)

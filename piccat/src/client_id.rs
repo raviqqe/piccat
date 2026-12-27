@@ -17,14 +17,6 @@ const PREFIX: &str = "ni:///sha-256;";
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClientId([u8; 32]);
 
-impl ClientId {
-    /// Creates a client ID.
-    #[cfg(test)]
-    pub const fn new(digest: [u8; 32]) -> Self {
-        Self(digest)
-    }
-}
-
 impl Display for ClientId {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         write!(formatter, "{PREFIX}{}", URL_SAFE_NO_PAD.encode(self.0))

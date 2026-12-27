@@ -530,71 +530,71 @@ mod tests {
         #[tokio::test]
         async fn share_stream() {
             let (map, store, [id]) = create_map(None).await;
-            let sender = subscribe(&map, id, CLIENT).await.unwrap();
+            let sender = subscribe(&map, id, *CLIENT).await.unwrap();
 
             assert!(sender.is_some());
-            assert!(subscribe(&map, id, OTHER_CLIENT).await.unwrap().is_none());
+            assert!(subscribe(&map, id, *OTHER_CLIENT).await.unwrap().is_none());
             assert_eq!(
-                read(&map, id, CLIENT).await.unwrap(),
-                read(&map, id, OTHER_CLIENT).await.unwrap(),
+                read(&map, id, *CLIENT).await.unwrap(),
+                read(&map, id, *OTHER_CLIENT).await.unwrap(),
             );
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert!(map.is_subscribed(id, client).await);
                 assert_eq!(map.contract_ids(client).await, [id]);
             }
 
             assert_eq!(
                 stored(store.as_ref()).await,
-                [(id, CLIENT), (id, OTHER_CLIENT)].into(),
+                [(id, *CLIENT), (id, *OTHER_CLIENT)].into(),
             );
         }
 
         #[tokio::test]
         async fn join_stream_twice() {
             let (map, _, [id]) = create_map(None).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
-            let time = read(&map, id, CLIENT).await;
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
+            let time = read(&map, id, *CLIENT).await;
 
-            assert!(subscribe(&map, id, CLIENT).await.unwrap().is_none());
-            assert_eq!(read(&map, id, CLIENT).await, time);
+            assert!(subscribe(&map, id, *CLIENT).await.unwrap().is_none());
+            assert_eq!(read(&map, id, *CLIENT).await, time);
         }
 
         #[tokio::test]
         async fn hide_subscription_of_other_client() {
             let (map, store, [id]) = create_map(None).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
             let error = SharedSubscriptionError::ContractNotSubscribed(id);
 
-            assert!(!map.is_subscribed(id, OTHER_CLIENT).await);
-            assert_eq!(map.contract_ids(OTHER_CLIENT).await, []);
-            assert_eq!(read(&map, id, OTHER_CLIENT).await.as_ref(), Err(&error));
+            assert!(!map.is_subscribed(id, *OTHER_CLIENT).await);
+            assert_eq!(map.contract_ids(*OTHER_CLIENT).await, []);
+            assert_eq!(read(&map, id, *OTHER_CLIENT).await.as_ref(), Err(&error));
             assert_eq!(
-                map.receiver(id, OTHER_CLIENT).await.err().as_ref(),
+                map.receiver(id, *OTHER_CLIENT).await.err().as_ref(),
                 Some(&error),
             );
-            assert_eq!(map.leave(id, OTHER_CLIENT).await, Err(error));
-            assert!(map.is_subscribed(id, CLIENT).await);
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            assert_eq!(map.leave(id, *OTHER_CLIENT).await, Err(error));
+            assert!(map.is_subscribed(id, *CLIENT).await);
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
         async fn end_stream_with_last_client() {
             let (map, store, [id]) = create_map(None).await;
-            let sender = subscribe(&map, id, CLIENT).await.unwrap().unwrap();
+            let sender = subscribe(&map, id, *CLIENT).await.unwrap().unwrap();
 
-            subscribe(&map, id, OTHER_CLIENT).await.unwrap();
-            map.leave(id, CLIENT).await.unwrap();
+            subscribe(&map, id, *OTHER_CLIENT).await.unwrap();
+            map.leave(id, *CLIENT).await.unwrap();
 
             for _ in 0..4 {
                 yield_now().await;
             }
 
             assert!(!sender.is_closed());
-            assert!(!map.is_subscribed(id, CLIENT).await);
-            assert!(map.is_subscribed(id, OTHER_CLIENT).await);
+            assert!(!map.is_subscribed(id, *CLIENT).await);
+            assert!(map.is_subscribed(id, *OTHER_CLIENT).await);
 
-            map.leave(id, OTHER_CLIENT).await.unwrap();
+            map.leave(id, *OTHER_CLIENT).await.unwrap();
 
             wait_until(async || sender.is_closed()).await;
             assert_eq!(stored(store.as_ref()).await, [].into());
@@ -603,36 +603,36 @@ mod tests {
         #[tokio::test]
         async fn keep_error_on_new_stream_of_other_client() {
             let (map, _, [id]) = create_map(None).await;
-            let sender = subscribe(&map, id, CLIENT).await.unwrap().unwrap();
+            let sender = subscribe(&map, id, *CLIENT).await.unwrap().unwrap();
 
-            subscribe(&map, id, OTHER_CLIENT).await.unwrap();
-            fail(&map, id, CLIENT, sender).await;
+            subscribe(&map, id, *OTHER_CLIENT).await.unwrap();
+            fail(&map, id, *CLIENT, sender).await;
 
-            assert!(!map.is_subscribed(id, OTHER_CLIENT).await);
+            assert!(!map.is_subscribed(id, *OTHER_CLIENT).await);
 
-            let sender = subscribe(&map, id, OTHER_CLIENT).await.unwrap();
+            let sender = subscribe(&map, id, *OTHER_CLIENT).await.unwrap();
 
             assert!(sender.is_some());
-            assert!(map.is_subscribed(id, OTHER_CLIENT).await);
+            assert!(map.is_subscribed(id, *OTHER_CLIENT).await);
             assert_eq!(
-                read(&map, id, CLIENT).await,
+                read(&map, id, *CLIENT).await,
                 Err(SharedSubscriptionError::Client(stream_error())),
             );
 
-            assert!(subscribe(&map, id, CLIENT).await.unwrap().is_none());
-            assert!(map.is_subscribed(id, CLIENT).await);
+            assert!(subscribe(&map, id, *CLIENT).await.unwrap().is_none());
+            assert!(map.is_subscribed(id, *CLIENT).await);
         }
 
         #[tokio::test]
         async fn leave_after_stream_failure() {
             let (map, store, [id]) = create_map(None).await;
-            let sender = subscribe(&map, id, CLIENT).await.unwrap().unwrap();
+            let sender = subscribe(&map, id, *CLIENT).await.unwrap().unwrap();
 
-            fail(&map, id, CLIENT, sender).await;
-            map.leave(id, CLIENT).await.unwrap();
+            fail(&map, id, *CLIENT, sender).await;
+            map.leave(id, *CLIENT).await.unwrap();
 
             assert_eq!(
-                read(&map, id, CLIENT).await,
+                read(&map, id, *CLIENT).await,
                 Err(SharedSubscriptionError::ContractNotSubscribed(id)),
             );
             assert_eq!(stored(store.as_ref()).await, [].into());
@@ -644,11 +644,11 @@ mod tests {
 
         #[tokio::test]
         async fn subscribe_during_leave() {
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 let (map, store, [id]) =
                     create_paused_map(SubscriptionStoreOperation::Delete, None).await;
-                let _sender = subscribe(&map, id, CLIENT).await.unwrap();
-                let leave = spawn_leave(&map, id, CLIENT);
+                let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
+                let leave = spawn_leave(&map, id, *CLIENT);
 
                 store.wait_pause().await;
 
@@ -670,11 +670,11 @@ mod tests {
         async fn leave_during_subscription() {
             let (map, store, [id]) =
                 create_paused_map(SubscriptionStoreOperation::Create, None).await;
-            let subscription = spawn_subscription(&map, id, CLIENT);
+            let subscription = spawn_subscription(&map, id, *CLIENT);
 
             store.wait_pause().await;
 
-            let mut leave = spawn_leave(&map, id, CLIENT);
+            let mut leave = spawn_leave(&map, id, *CLIENT);
 
             assert_blocked(&mut leave).await;
             store.resume();
@@ -682,7 +682,7 @@ mod tests {
             let _sender = subscription.await.unwrap().unwrap();
 
             leave.await.unwrap().unwrap();
-            assert!(!map.is_subscribed(id, CLIENT).await);
+            assert!(!map.is_subscribed(id, *CLIENT).await);
             assert_eq!(stored(store.as_ref()).await, [].into());
         }
 
@@ -690,7 +690,7 @@ mod tests {
         async fn start_one_stream_for_concurrent_subscriptions() {
             let (map, _, [id]) = create_map(None).await;
             let subscriptions =
-                [CLIENT, OTHER_CLIENT].map(|client| spawn_subscription(&map, id, client));
+                [*CLIENT, *OTHER_CLIENT].map(|client| spawn_subscription(&map, id, client));
             let mut senders = vec![];
 
             for subscription in subscriptions {
@@ -699,7 +699,7 @@ mod tests {
 
             assert_eq!(senders.len(), 1);
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert!(map.is_subscribed(id, client).await);
             }
         }
@@ -710,18 +710,18 @@ mod tests {
             let mut senders = vec![];
 
             for id in other_ids {
-                senders.push(subscribe(&map, id, CLIENT).await.unwrap());
+                senders.push(subscribe(&map, id, *CLIENT).await.unwrap());
             }
 
-            let _slot = map.join(id, CLIENT).await.unwrap().unwrap();
+            let _slot = map.join(id, *CLIENT).await.unwrap().unwrap();
 
             timeout(TEST_TIMEOUT, async {
-                assert_eq!(map.contract_ids(CLIENT).await.len(), other_ids.len());
+                assert_eq!(map.contract_ids(*CLIENT).await.len(), other_ids.len());
 
                 for id in other_ids {
-                    read(&map, id, CLIENT).await.unwrap();
-                    subscribe(&map, id, OTHER_CLIENT).await.unwrap();
-                    map.leave(id, CLIENT).await.unwrap();
+                    read(&map, id, *CLIENT).await.unwrap();
+                    subscribe(&map, id, *OTHER_CLIENT).await.unwrap();
+                    map.leave(id, *CLIENT).await.unwrap();
                 }
             })
             .await
@@ -735,7 +735,7 @@ mod tests {
             let (start_sender, start_receiver) = oneshot::channel();
             let (resume_sender, resume_receiver) = channel();
             let (end_sender, end_receiver) = oneshot::channel();
-            let slot = map.join(id, CLIENT).await.unwrap().unwrap();
+            let slot = map.join(id, *CLIENT).await.unwrap().unwrap();
 
             slot.start(0, {
                 let map = map.clone();
@@ -758,9 +758,9 @@ mod tests {
                 let map = map.clone();
 
                 async move {
-                    map.leave(id, CLIENT).await.unwrap();
+                    map.leave(id, *CLIENT).await.unwrap();
 
-                    let slot = map.join(id, OTHER_CLIENT).await.unwrap().unwrap();
+                    let slot = map.join(id, *OTHER_CLIENT).await.unwrap().unwrap();
 
                     slot.start(0, pending::<Result<_, SharedSubscriptionError>>())
                         .await
@@ -778,7 +778,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                map.read(id, OTHER_CLIENT, |stream| *stream.state()).await,
+                map.read(id, *OTHER_CLIENT, |stream| *stream.state()).await,
                 Ok(0),
             );
         }
@@ -786,8 +786,8 @@ mod tests {
         #[tokio::test]
         async fn take_start_time_after_locking_contract() {
             let (map, _, [id]) = create_map(None).await;
-            let slot = map.join(id, CLIENT).await.unwrap();
-            let mut subscription = spawn_subscription(&map, id, OTHER_CLIENT);
+            let slot = map.join(id, *CLIENT).await.unwrap();
+            let mut subscription = spawn_subscription(&map, id, *OTHER_CLIENT);
 
             assert_blocked(&mut subscription).await;
 
@@ -797,7 +797,7 @@ mod tests {
 
             let _sender = subscription.await.unwrap().unwrap();
 
-            assert!(read(&map, id, OTHER_CLIENT).await.unwrap() >= time);
+            assert!(read(&map, id, *OTHER_CLIENT).await.unwrap() >= time);
         }
     }
 
@@ -827,16 +827,16 @@ mod tests {
             let (map, store, ids) =
                 create_paused_map::<N>(SubscriptionStoreOperation::Create, limit).await;
             let id = ids[0];
-            let subscription = spawn_subscription(&map, id, CLIENT);
+            let subscription = spawn_subscription(&map, id, *CLIENT);
 
             store.wait_pause().await;
             store.resume();
 
             let sender = subscription.await.unwrap().unwrap().unwrap();
-            let join = spawn_join(&map, id, OTHER_CLIENT);
+            let join = spawn_join(&map, id, *OTHER_CLIENT);
 
             store.wait_pause().await;
-            fail(&map, id, CLIENT, sender).await;
+            fail(&map, id, *CLIENT, sender).await;
 
             (map, store, ids, join)
         }
@@ -848,7 +848,7 @@ mod tests {
             store.resume();
 
             assert_eq!(join.await.unwrap(), Ok(true));
-            assert!(!map.is_subscribed(id, OTHER_CLIENT).await);
+            assert!(!map.is_subscribed(id, *OTHER_CLIENT).await);
         }
 
         #[tokio::test]
@@ -858,13 +858,13 @@ mod tests {
             store.resume();
             join.await.unwrap().unwrap();
 
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
         async fn delete_subscription_on_reached_limit() {
             let (map, store, [id, other_id], join) = fail_stream_while_joining(Some(1)).await;
-            let _slot = map.join(other_id, CLIENT).await.unwrap().unwrap();
+            let _slot = map.join(other_id, *CLIENT).await.unwrap().unwrap();
 
             store.resume();
 
@@ -872,7 +872,7 @@ mod tests {
                 join.await.unwrap(),
                 Err(SharedSubscriptionError::LimitReached(1)),
             );
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
@@ -887,19 +887,19 @@ mod tests {
                 subscription.await.unwrap().unwrap()
             };
 
-            fail(&map, id, CLIENT, subscribe(CLIENT).await.unwrap()).await;
+            fail(&map, id, *CLIENT, subscribe(*CLIENT).await.unwrap()).await;
 
-            let sender = subscribe(OTHER_CLIENT).await.unwrap();
-            let join = spawn_join(&map, id, CLIENT);
+            let sender = subscribe(*OTHER_CLIENT).await.unwrap();
+            let join = spawn_join(&map, id, *CLIENT);
 
             store.wait_pause().await;
-            fail(&map, id, OTHER_CLIENT, sender).await;
+            fail(&map, id, *OTHER_CLIENT, sender).await;
             store.resume();
 
             assert_eq!(join.await.unwrap(), Ok(true));
             assert_eq!(
                 stored(store.as_ref()).await,
-                [(id, CLIENT), (id, OTHER_CLIENT)].into(),
+                [(id, *CLIENT), (id, *OTHER_CLIENT)].into(),
             );
         }
     }
@@ -911,7 +911,7 @@ mod tests {
         async fn finish_starting_stream() {
             let (map, store, [id]) =
                 create_paused_map(SubscriptionStoreOperation::Create, None).await;
-            let slot = map.join(id, CLIENT).await.unwrap().unwrap();
+            let slot = map.join(id, *CLIENT).await.unwrap().unwrap();
             let start = spawn(slot.start((), async {
                 pending::<Result<_, SharedSubscriptionError>>().await
             }));
@@ -921,31 +921,31 @@ mod tests {
             assert!(start.await.unwrap_err().is_cancelled());
             store.resume();
 
-            wait_until(async || map.is_subscribed(id, CLIENT).await).await;
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            wait_until(async || map.is_subscribed(id, *CLIENT).await).await;
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
         async fn finish_joining_stream() {
             let (map, store, [id]) =
                 create_paused_map(SubscriptionStoreOperation::Create, None).await;
-            let subscription = spawn_subscription(&map, id, CLIENT);
+            let subscription = spawn_subscription(&map, id, *CLIENT);
 
             store.wait_pause().await;
             store.resume();
 
             let _sender = subscription.await.unwrap().unwrap();
-            let subscription = spawn_subscription(&map, id, OTHER_CLIENT);
+            let subscription = spawn_subscription(&map, id, *OTHER_CLIENT);
 
             store.wait_pause().await;
             subscription.abort();
             assert!(subscription.await.unwrap_err().is_cancelled());
             store.resume();
 
-            wait_until(async || map.is_subscribed(id, OTHER_CLIENT).await).await;
+            wait_until(async || map.is_subscribed(id, *OTHER_CLIENT).await).await;
             assert_eq!(
                 stored(store.as_ref()).await,
-                [(id, CLIENT), (id, OTHER_CLIENT)].into(),
+                [(id, *CLIENT), (id, *OTHER_CLIENT)].into(),
             );
         }
 
@@ -953,15 +953,15 @@ mod tests {
         async fn finish_leave() {
             let (map, store, [id]) =
                 create_paused_map(SubscriptionStoreOperation::Delete, None).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
-            let leave = spawn_leave(&map, id, CLIENT);
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
+            let leave = spawn_leave(&map, id, *CLIENT);
 
             store.wait_pause().await;
             leave.abort();
             assert!(leave.await.unwrap_err().is_cancelled());
             store.resume();
 
-            wait_until(async || !map.is_subscribed(id, CLIENT).await).await;
+            wait_until(async || !map.is_subscribed(id, *CLIENT).await).await;
             assert_eq!(stored(store.as_ref()).await, [].into());
         }
 
@@ -972,12 +972,12 @@ mod tests {
                 let map = map.clone();
 
                 async move {
-                    let _slot = map.join(id, CLIENT).await.unwrap().unwrap();
+                    let _slot = map.join(id, *CLIENT).await.unwrap().unwrap();
 
                     pending::<()>().await;
                 }
             });
-            let mut other_subscription = spawn_subscription(&map, id, OTHER_CLIENT);
+            let mut other_subscription = spawn_subscription(&map, id, *OTHER_CLIENT);
 
             assert_blocked(&mut other_subscription).await;
             subscription.abort();
@@ -996,11 +996,11 @@ mod tests {
         async fn change_nothing_on_dropped_slot() {
             let (map, store, [id]) = create_map(Some(1)).await;
 
-            drop(map.join(id, CLIENT).await.unwrap().unwrap());
+            drop(map.join(id, *CLIENT).await.unwrap().unwrap());
 
-            assert!(!map.is_subscribed(id, CLIENT).await);
+            assert!(!map.is_subscribed(id, *CLIENT).await);
             assert_eq!(stored(store.as_ref()).await, [].into());
-            assert!(map.join(id, OTHER_CLIENT).await.unwrap().is_some());
+            assert!(map.join(id, *OTHER_CLIENT).await.unwrap().is_some());
         }
     }
 
@@ -1010,16 +1010,16 @@ mod tests {
         #[tokio::test]
         async fn reject_contract_beyond_limit() {
             let (map, store, [id, other_id]) = create_map(Some(1)).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert_eq!(
                     subscribe(&map, other_id, client).await.err(),
                     Some(SharedSubscriptionError::LimitReached(1)),
                 );
             }
 
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
@@ -1027,7 +1027,7 @@ mod tests {
             let (map, _, [id]) = create_map(Some(0)).await;
 
             assert_eq!(
-                subscribe(&map, id, CLIENT).await.err(),
+                subscribe(&map, id, *CLIENT).await.err(),
                 Some(SharedSubscriptionError::LimitReached(0)),
             );
         }
@@ -1035,9 +1035,9 @@ mod tests {
         #[tokio::test]
         async fn join_stream_at_limit() {
             let (map, _, [id]) = create_map(Some(1)).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert!(subscribe(&map, id, client).await.unwrap().is_none());
             }
         }
@@ -1045,29 +1045,29 @@ mod tests {
         #[tokio::test]
         async fn release_slot_with_last_client() {
             let (map, _, [id, other_id]) = create_map(Some(1)).await;
-            let _sender = subscribe(&map, id, CLIENT).await.unwrap();
+            let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
 
-            subscribe(&map, id, OTHER_CLIENT).await.unwrap();
-            map.leave(id, CLIENT).await.unwrap();
+            subscribe(&map, id, *OTHER_CLIENT).await.unwrap();
+            map.leave(id, *CLIENT).await.unwrap();
 
             assert_eq!(
-                subscribe(&map, other_id, CLIENT).await.err(),
+                subscribe(&map, other_id, *CLIENT).await.err(),
                 Some(SharedSubscriptionError::LimitReached(1)),
             );
 
-            map.leave(id, OTHER_CLIENT).await.unwrap();
+            map.leave(id, *OTHER_CLIENT).await.unwrap();
 
-            assert!(subscribe(&map, other_id, CLIENT).await.unwrap().is_some());
+            assert!(subscribe(&map, other_id, *CLIENT).await.unwrap().is_some());
         }
 
         #[tokio::test]
         async fn release_slot_on_stream_failure() {
             let (map, _, [id, other_id]) = create_map(Some(1)).await;
-            let sender = subscribe(&map, id, CLIENT).await.unwrap().unwrap();
+            let sender = subscribe(&map, id, *CLIENT).await.unwrap().unwrap();
 
-            fail(&map, id, CLIENT, sender).await;
+            fail(&map, id, *CLIENT, sender).await;
 
-            assert!(subscribe(&map, other_id, CLIENT).await.unwrap().is_some());
+            assert!(subscribe(&map, other_id, *CLIENT).await.unwrap().is_some());
         }
     }
 
@@ -1117,11 +1117,11 @@ mod tests {
         async fn restore_every_client_with_one_stream() {
             let (map, store, [id]) = create_map(Some(1)).await;
 
-            create_subscriptions(store.as_ref(), [(id, CLIENT, 0), (id, OTHER_CLIENT, 1)]).await;
+            create_subscriptions(store.as_ref(), [(id, *CLIENT, 0), (id, *OTHER_CLIENT, 1)]).await;
 
             assert_eq!(restore(&map).await, 1);
 
-            for client in [CLIENT, OTHER_CLIENT] {
+            for client in [*CLIENT, *OTHER_CLIENT] {
                 assert_eq!(
                     read(&map, id, client).await,
                     Ok(sample_time() + Duration::from_hours(1)),
@@ -1136,10 +1136,10 @@ mod tests {
             create_subscriptions(
                 store.as_ref(),
                 [
-                    (id, CLIENT, 0),
-                    (id, OTHER_CLIENT, 0),
-                    (other_id, CLIENT, 1),
-                    (latest_id, OTHER_CLIENT, 2),
+                    (id, *CLIENT, 0),
+                    (id, *OTHER_CLIENT, 0),
+                    (other_id, *CLIENT, 1),
+                    (latest_id, *OTHER_CLIENT, 2),
                 ],
             )
             .await;
@@ -1147,10 +1147,10 @@ mod tests {
             assert_eq!(restore(&map).await, 2);
             assert_eq!(
                 stored(store.as_ref()).await,
-                [(other_id, CLIENT), (latest_id, OTHER_CLIENT)].into(),
+                [(other_id, *CLIENT), (latest_id, *OTHER_CLIENT)].into(),
             );
-            assert_eq!(map.contract_ids(CLIENT).await, [other_id]);
-            assert_eq!(map.contract_ids(OTHER_CLIENT).await, [latest_id]);
+            assert_eq!(map.contract_ids(*CLIENT).await, [other_id]);
+            assert_eq!(map.contract_ids(*OTHER_CLIENT).await, [latest_id]);
         }
 
         #[tokio::test]
@@ -1159,7 +1159,7 @@ mod tests {
 
             store
                 .create(&Subscription::new(
-                    CLIENT,
+                    *CLIENT,
                     id,
                     SubscriptionKind::MarketDepth,
                     sample_time(),
@@ -1182,15 +1182,15 @@ mod tests {
         async fn fail_and_keep_subscription_without_stream() {
             let (map, store, [id]) = create_map(None).await;
 
-            create_subscriptions(store.as_ref(), [(id, CLIENT, 0)]).await;
+            create_subscriptions(store.as_ref(), [(id, *CLIENT, 0)]).await;
 
             assert_eq!(
                 map.restore(async |_| Err(SharedSubscriptionError::Client(stream_error())))
                     .await,
                 Err(SharedSubscriptionError::Client(stream_error())),
             );
-            assert!(!map.is_subscribed(id, CLIENT).await);
-            assert_eq!(stored(store.as_ref()).await, [(id, CLIENT)].into());
+            assert!(!map.is_subscribed(id, *CLIENT).await);
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
     }
 }
