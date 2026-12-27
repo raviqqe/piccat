@@ -83,7 +83,7 @@ Bars are indexed from `0` for the oldest one to `(- (bar-count) 1)` for the late
 | Procedure                                   | Description                                       |
 | ------------------------------------------- | ------------------------------------------------- |
 | `(set-target-position! quantity rationale)` | Sets a target position in shares with a rationale |
-| `(log message)`                            | Logs a message                                    |
+| `(log message)`                             | Logs a message                                    |
 
 The procedures only record outputs, and Piccat Droid applies them after a run succeeds. So a failed run has no effect, and the same program can run against historical bars.
 
