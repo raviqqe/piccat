@@ -3,8 +3,8 @@
 use super::BrokerClient;
 use crate::ClientError;
 use duration_string::DurationString;
+use piccat_core::AccountId;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
-use uuid::Uuid;
 
 const DEFAULT_PICCAT_ENDPOINT: &str = "http://localhost:50051";
 const DEFAULT_PICCAT_CONNECT_TIMEOUT: &str = "10s";
@@ -38,7 +38,7 @@ pub struct BrokerClientArguments {
     piccat_keep_alive_timeout: DurationString,
     /// The Piccat account.
     #[arg(long, env)]
-    piccat_account: Uuid,
+    piccat_account: AccountId,
 }
 
 impl BrokerClientArguments {
@@ -100,12 +100,9 @@ mod tests {
 
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> BrokerClientArguments {
         Arguments::parse_from(
-            [
-                "piccat".to_owned(),
-                "--piccat-account=00000000-0000-0000-0000-000000000000".to_owned(),
-            ]
-            .into_iter()
-            .chain(options),
+            ["piccat".to_owned(), "--piccat-account=1".to_owned()]
+                .into_iter()
+                .chain(options),
         )
         .piccat
     }

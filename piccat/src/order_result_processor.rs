@@ -11,6 +11,7 @@ use alloc::sync::Arc;
 use core::time::Duration;
 use futures::StreamExt;
 use opentelemetry::metrics::{Counter, Meter};
+use piccat_core::AccountId;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -129,7 +130,7 @@ impl OrderResultProcessor {
 async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
-    account: Uuid,
+    account: AccountId,
 ) -> Result<Uuid, OrderResultProcessorError> {
     for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
         if let Some(id) = external_order_store

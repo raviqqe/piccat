@@ -13,7 +13,7 @@ pub use self::postgres::PostgresExternalOrderStore;
 pub use self::turso::TursoExternalOrderStore;
 use crate::external_broker_client::ExternalOrder;
 use async_trait::async_trait;
-use piccat_core::store::StoreError;
+use piccat_core::{AccountId, store::StoreError};
 use uuid::Uuid;
 
 /// An external order store.
@@ -33,6 +33,6 @@ pub trait ExternalOrderStore {
     async fn resolve_id(
         &self,
         external_id: &str,
-        account: Uuid,
+        account: AccountId,
     ) -> Result<Option<Uuid>, StoreError>;
 }
