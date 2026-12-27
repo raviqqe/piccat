@@ -1,7 +1,7 @@
 //! A Turso trade store.
 
 use super::{OrderSubmission, TradeStore};
-use crate::{ClientId, ClientIdError};
+use crate::ClientId;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -299,9 +299,7 @@ impl TradeStore for TursoTradeStore {
                 Ok(OrderSubmission::new(
                     order_from_row(&row)?,
                     text_column(&row, 7)?,
-                    text_column(&row, 8)?
-                        .parse()
-                        .map_err(|error: ClientIdError| StoreError::new(error))?,
+                    text_column(&row, 8)?.parse::<ClientId>()?,
                     AccountId::new(integer_column(&row, 9)?.try_into()?),
                 ))
             })
@@ -316,7 +314,12 @@ impl TradeStore for TursoTradeStore {
         client: ClientId,
         account: AccountId,
     ) -> Result<Option<Order>, StoreError> {
-        debug!(order_id = %id, contract_id = %order_value.contract_id(), %account, "creating order");
+        debug!(
+            order_id = %id,
+            contract_id = %order_value.contract_id(),
+            %account,
+            "creating order",
+        );
 
         let order = Order::new(
             id,
@@ -325,7 +328,7 @@ impl TradeStore for TursoTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            self.timer.now().await,
+            parse_timestamp(&format_timestamp(self.timer.now().await))?,
         );
 
         let mut connection = connect(&self.database)?;

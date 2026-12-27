@@ -2,7 +2,7 @@
 
 use super::SubscriptionStore;
 use crate::{
-    ClientId, ClientIdError,
+    ClientId,
     subscription::{Subscription, SubscriptionKind},
 };
 use async_trait::async_trait;
@@ -109,9 +109,7 @@ impl SubscriptionStore for PostgresSubscriptionStore {
             .iter()
             .map(|row| {
                 Ok(Subscription::new(
-                    row.try_get::<_, String>("client")?
-                        .parse()
-                        .map_err(|error: ClientIdError| StoreError::new(error))?,
+                    row.try_get::<_, String>("client")?.parse()?,
                     ContractId::new(row.try_get::<_, i32>("contract_id")? as u32),
                     row.try_get::<_, String>("kind")?.parse()?,
                     row.try_get("subscribed_at")?,

@@ -619,7 +619,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                                 Status::invalid_argument("missing field: order_id")
                             })?,
                         )?,
-                        &OrderValue::try_from(
+                        OrderValue::try_from(
                             request
                                 .order
                                 .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
@@ -2189,7 +2189,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn hide_order_of_other_client() {
+        async fn hide_existing_order() {
             let service = create_default_service().await;
             let id = Uuid::now_v7();
             let request = |rationale: &str| proto::SubmitOrderRequest {

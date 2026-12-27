@@ -11,9 +11,9 @@ impl From<BrokerError> for Status {
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
-            BrokerError::Client(_) | BrokerError::ContractRule { .. } => {
-                Self::unavailable(error.to_string())
-            }
+            BrokerError::Client(_)
+            | BrokerError::ContractRule { .. }
+            | BrokerError::OrderOutcomeUnknown(_) => Self::unavailable(error.to_string()),
             BrokerError::BarBuilder(_)
             | BrokerError::Decimal(_)
             | BrokerError::Job(_)
@@ -147,6 +147,13 @@ mod tests {
         let status = Status::from(BrokerError::Client(ExternalBrokerClientError::new(
             "refused",
         )));
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn map_order_outcome_unknown_to_unavailable() {
+        let status = Status::from(BrokerError::OrderOutcomeUnknown(Uuid::now_v7()));
 
         assert_eq!(status.code(), tonic::Code::Unavailable);
     }

@@ -17,9 +17,10 @@ import "piccat/v1/response.proto";
 // issue. Calls without valid tokens of registered clients fail as unauthenticated.
 //
 // Clients choose order IDs, which are version 7 UUIDs. Submitting an order again with the same ID
-// and content returns the stored order without sending it to a broker again, whether or not the
-// first submission succeeded. The order result tells its outcome. Any other submission with a used
-// ID fails as already existing.
+// and content never sends it to an external broker again. It returns the stored order if the first
+// submission succeeded or failed, which the order result tells. Otherwise, it fails as unavailable
+// because the outcome is unknown. Then, submitting the order with a new ID can place a second order.
+// Any other submission with a used ID fails as already existing.
 //
 // Subscriptions belong to clients. Clients see, use, and remove only their own ones. Subscriptions
 // of multiple clients to one contract share its data since the first one of them.
@@ -63,6 +64,8 @@ service BrokerService {
   // Orders
 
   rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
+  // TODO Expose clients of orders so that clients sharing an account can attribute orders and
+  // positions to themselves.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
   rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
   // TODO List pending orders so that clients can find their working orders after restarts.

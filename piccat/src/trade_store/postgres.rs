@@ -2,7 +2,7 @@
 
 use super::StoreError;
 use crate::{
-    ClientId, ClientIdError,
+    ClientId,
     trade_store::{OrderSubmission, TradeStore},
 };
 use alloc::sync::Arc;
@@ -309,9 +309,7 @@ impl TradeStore for PostgresTradeStore {
                 Ok(OrderSubmission::new(
                     decode_order(&row)?,
                     row.try_get("rationale")?,
-                    row.try_get::<_, String>("client")?
-                        .parse()
-                        .map_err(|error: ClientIdError| StoreError::new(error))?,
+                    row.try_get::<_, String>("client")?.parse::<ClientId>()?,
                     AccountId::new(row.try_get::<_, i16>("account")?.try_into()?),
                 ))
             })
@@ -326,7 +324,46 @@ impl TradeStore for PostgresTradeStore {
         client: ClientId,
         account: AccountId,
     ) -> Result<Option<Order>, StoreError> {
-        debug!(order_id = %id, contract_id = %order_value.contract_id(), %account, "creating order");
+        debug!(
+            order_id = %id,
+            contract_id = %order_value.contract_id(),
+            %account,
+            "creating order",
+        );
+
+        let created_at = self.timer.now().await;
+        let mut connection = self.pool.get().await?;
+        let transaction = connection.transaction().await?;
+
+        let Some(row) = transaction
+            .query_opt(
+                &transaction
+                    .prepare_cached(
+                        "insert into orders \
+                             (id, contract_id, buy, quantity, time_in_force, client, account, \
+                              created_at) \
+                         values ($1, $2, $3, $4, $5::text::time_in_force, $6, $7, $8) \
+                         on conflict (id) do nothing \
+                         returning created_at",
+                    )
+                    .await?,
+                &[
+                    &id,
+                    &(order_value.contract_id().value() as i32),
+                    &(order_value.side() == OrderSide::Buy),
+                    &order_value.quantity(),
+                    &order_value.time_in_force().to_string(),
+                    &client.to_string(),
+                    &i16::try_from(account.value())?,
+                    &created_at,
+                ],
+            )
+            .await?
+        else {
+            transaction.rollback().await?;
+
+            return Ok(None);
+        };
 
         let order = Order::new(
             id,
@@ -335,41 +372,8 @@ impl TradeStore for PostgresTradeStore {
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            self.timer.now().await,
+            row.try_get("created_at")?,
         );
-
-        let mut connection = self.pool.get().await?;
-        let transaction = connection.transaction().await?;
-
-        if transaction
-            .execute(
-                &transaction
-                    .prepare_cached(
-                        "insert into orders \
-                             (id, contract_id, buy, quantity, time_in_force, client, account, \
-                              created_at) \
-                         values ($1, $2, $3, $4, $5::text::time_in_force, $6, $7, $8) \
-                         on conflict (id) do nothing",
-                    )
-                    .await?,
-                &[
-                    &order.id(),
-                    &(order.contract_id().value() as i32),
-                    &(order.side() == OrderSide::Buy),
-                    &order.quantity(),
-                    &order.time_in_force().to_string(),
-                    &client.to_string(),
-                    &i16::try_from(account.value())?,
-                    &order.created_at(),
-                ],
-            )
-            .await?
-            == 0
-        {
-            transaction.rollback().await?;
-
-            return Ok(None);
-        }
 
         if let OrderType::Limit { price } = order.r#type() {
             transaction
@@ -469,7 +473,7 @@ mod tests {
     });
 
     #[tokio::test]
-    async fn reject_order_for_unregistered_account() {
+    async fn reject_order_for_unknown_account() {
         let pool = create_pool().await;
 
         assert!(
@@ -503,7 +507,7 @@ mod tests {
     async fn reject_out_of_range_account() {
         assert!(
             PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
-                .order_result(Uuid::now_v7(), AccountId::new(i16::MAX as u16 + 1))
+                .order_result(Uuid::now_v7(), AccountId::new(32768))
                 .await
                 .is_err()
         );

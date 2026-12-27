@@ -2,7 +2,7 @@
 
 use super::SubscriptionStore;
 use crate::{
-    ClientId, ClientIdError,
+    ClientId,
     subscription::{Subscription, SubscriptionKind},
 };
 use async_trait::async_trait;
@@ -99,9 +99,7 @@ impl SubscriptionStore for TursoSubscriptionStore {
 
         while let Some(row) = rows.next().await? {
             subscriptions.push(Subscription::new(
-                text_column(&row, 0)?
-                    .parse()
-                    .map_err(|error: ClientIdError| StoreError::new(error))?,
+                text_column(&row, 0)?.parse()?,
                 ContractId::new(integer_column(&row, 1)? as u32),
                 text_column(&row, 2)?.parse()?,
                 parse_timestamp(&text_column(&row, 3)?)?,

@@ -113,6 +113,7 @@ impl OrderResultProcessor {
 
                     info!(
                         order_id = %order.id(),
+                        client_id = %submission.client(),
                         price = %fulfillment.price(),
                         quantity = %fulfillment.quantity(),
                         commission = %fulfillment.commission(),
@@ -126,7 +127,12 @@ impl OrderResultProcessor {
                         .order_quantity_cancelled
                         .add(order.quantity().try_into()?, &attributes);
 
-                    warn!(order_id = %order.id(), %error, "order cancelled");
+                    warn!(
+                        order_id = %order.id(),
+                        client_id = %submission.client(),
+                        %error,
+                        "order cancelled",
+                    );
                 }
             }
         }
@@ -262,13 +268,29 @@ mod tests {
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
     ) -> OrderResultProcessor {
+        create_processor_with_meter(
+            client,
+            database,
+            external_order_store,
+            trade_store,
+            &opentelemetry::global::meter("piccat"),
+        )
+    }
+
+    fn create_processor_with_meter(
+        client: Arc<StubExternalBrokerClient>,
+        database: &Database,
+        external_order_store: Arc<TursoExternalOrderStore>,
+        trade_store: Arc<TursoTradeStore>,
+        meter: &Meter,
+    ) -> OrderResultProcessor {
         OrderResultProcessor::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
             sample_client_list().into(),
-            &opentelemetry::global::meter("piccat"),
+            meter,
         )
     }
 
@@ -366,20 +388,18 @@ mod tests {
             )
             .await;
 
-            OrderResultProcessor::new(
-                Arc::new(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .close_streams_after_items()
-                        .enqueue_order_result(Ok(OrderResultEntry {
-                            account: LIVE_ACCOUNT,
-                            external_id: "ext-1".into(),
-                            result: Ok(sample_fulfillment()),
-                        })),
-                ),
-                Arc::new(TursoContractStore::new(database)),
+            create_processor_with_meter(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .close_streams_after_items()
+                    .enqueue_order_result(Ok(OrderResultEntry {
+                        account: LIVE_ACCOUNT,
+                        external_id: "ext-1".into(),
+                        result: Ok(sample_fulfillment()),
+                    }))
+                    .into(),
+                &database,
                 external_order_store,
                 trade_store,
-                sample_client_list().into(),
                 &provider.meter("test"),
             )
             .run()

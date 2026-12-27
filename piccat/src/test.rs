@@ -44,11 +44,15 @@ pub fn client_for_account(account: AccountId) -> Client {
 }
 
 pub fn sample_client_list() -> ClientList {
+    client_list(ED25519_CLIENT_ID)
+}
+
+fn client_list(id: &str) -> ClientList {
     ClientList::parse(
         &format!(
             r#"
             [clients.foo]
-            id = "{ED25519_CLIENT_ID}"
+            id = "{id}"
             account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
             "#
         ),
@@ -58,8 +62,12 @@ pub fn sample_client_list() -> ClientList {
 }
 
 pub fn create_authenticator() -> Authenticator {
+    create_authenticator_with_client(ED25519_CLIENT_ID)
+}
+
+pub fn create_authenticator_with_client(id: &str) -> Authenticator {
     Authenticator::new(
-        sample_client_list().into(),
+        client_list(id).into(),
         AUDIENCE.into(),
         Arc::new(ClockTimer::new()),
     )
