@@ -81,9 +81,11 @@ mod tests {
     use super::{super::test::account_store_tests, *};
     use crate::postgres_test::create_pool;
     use core::time::Duration;
-    use futures::join;
+    use futures::future::join;
     use piccat_core::ClockTimer;
-    use tokio::time::sleep;
+    use tokio::time::{sleep, timeout};
+
+    const TEST_TIMEOUT: Duration = Duration::from_secs(30);
 
     account_store_tests!({
         let pool = create_pool().await;
@@ -106,27 +108,32 @@ mod tests {
             .await
             .unwrap();
 
-        let (id, _) = join!(
-            store.get(BrokerKind::InteractiveBrokers, "DU1111111"),
-            async {
-                while !transaction
-                    .query_one(
-                        "select exists ( \
-                             select from pg_stat_activity \
+        let (id, _) = timeout(
+            TEST_TIMEOUT,
+            join(
+                store.get(BrokerKind::InteractiveBrokers, "DU1111111"),
+                async {
+                    while !transaction
+                        .query_one(
+                            "select exists ( \
+                             select from pg_locks \
                              where pg_backend_pid() = any(pg_blocking_pids(pid)) \
                          )",
-                        &[],
-                    )
-                    .await
-                    .unwrap()
-                    .get::<_, bool>(0)
-                {
-                    sleep(Duration::from_millis(10)).await;
-                }
+                            &[],
+                        )
+                        .await
+                        .unwrap()
+                        .get::<_, bool>(0)
+                    {
+                        sleep(Duration::from_millis(10)).await;
+                    }
 
-                transaction.commit().await.unwrap();
-            }
-        );
+                    transaction.commit().await.unwrap();
+                },
+            ),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(id.unwrap(), AccountId::new(1));
     }
