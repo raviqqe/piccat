@@ -467,9 +467,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-sso"
-version = "1.126.0"
+version = "1.127.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82671b3f4e9108a4528ff2d5ef8d4f035335866ca4c80788b683591840bbc0ba"
+checksum = "374d029e3b7c30663fe27968871bba5671d9ea84719c735101fe9b5b0a8249c7"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
