@@ -490,9 +490,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-ssooidc"
-version = "1.128.0"
+version = "1.129.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a09803cdc7ba08fedfa215e77a6e70a0366ad43727c757c199cb5f8a08126385"
+checksum = "413c3a69840342e7aa5e04969b801c58a6604aa273231ecca59d9b995df8c622"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
