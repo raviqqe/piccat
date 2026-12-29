@@ -13,7 +13,7 @@ use piccat::{
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
     SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
-    grpc::{Authenticator, BrokerService, MetricsLayer},
+    grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
 #[cfg(feature = "postgres")]
 use piccat::{
@@ -316,16 +316,16 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         Server::builder()
     }
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
-    .add_service(
+    .add_service(create_server(
         BrokerService::new(
             broker.clone(),
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
             shutdown.clone().cancelled_owned(),
-        )
-        .into_server(Authenticator::new(client_list, timer)),
-    );
+        ),
+        Authenticator::new(client_list, timer),
+    ));
 
     run_until_shutdown(
         async {

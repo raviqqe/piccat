@@ -526,7 +526,7 @@ mod tests {
     use crate::{
         Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
-        grpc::{Authenticator, BrokerService},
+        grpc::{Authenticator, BrokerService, create_server},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
             create_authenticator_with_key, create_broker, create_default_service, next_minute,
@@ -591,7 +591,7 @@ mod tests {
 
         let server = spawn(async move {
             Server::builder()
-                .add_service(service.into_server(authenticator))
+                .add_service(create_server(service, authenticator))
                 .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();

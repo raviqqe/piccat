@@ -132,7 +132,7 @@ fn unauthenticated() -> Status {
 mod tests {
     use super::*;
     use crate::{
-        grpc::client_token::ClientTokenError,
+        grpc::{client_token::ClientTokenError, create_server},
         test::{
             LIVE_ACCOUNT, client_list_with_key, create_authenticator, create_default_service,
             create_token, issue_time,
@@ -315,9 +315,7 @@ mod tests {
             *request.headers_mut() = headers;
 
             Status::from_header_map(
-                create_default_service()
-                    .await
-                    .into_server(create_authenticator())
+                create_server(create_default_service().await, create_authenticator())
                     .call(request)
                     .await
                     .unwrap()
