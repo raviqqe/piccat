@@ -17,10 +17,18 @@ pub enum ClientListError {
     InvalidClientId(String),
     /// A parse error.
     #[error(transparent)]
-    Parse(#[from] de::Error),
+    Parse(de::Error),
     /// An account that no gateway manages.
     #[error("account of client {0} not managed by any gateway")]
     UnknownAccount(String),
+}
+
+impl From<de::Error> for ClientListError {
+    fn from(mut error: de::Error) -> Self {
+        error.set_input(None);
+
+        Self::Parse(error)
+    }
 }
 
 #[cfg(test)]
