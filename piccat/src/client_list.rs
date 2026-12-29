@@ -1,10 +1,10 @@
 //! A client list.
 
 mod client;
-mod document;
 mod error;
+mod serialized;
 
-use self::document::Document;
+use self::serialized::SerializedClientList;
 pub use self::{client::Client, error::ClientListError};
 use crate::{ClientId, external_broker_client::ExternalBrokerClient};
 use alloc::{
@@ -26,7 +26,7 @@ impl ClientList {
     ) -> Result<Self, ClientListError> {
         let mut clients = BTreeMap::<_, Arc<Client>>::new();
 
-        for (label, client) in Document::parse(source)?.clients {
+        for (label, client) in SerializedClientList::parse(source)?.clients {
             let id = client
                 .id
                 .parse()
