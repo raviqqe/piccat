@@ -1,6 +1,7 @@
 //! A client list error.
 
 use thiserror::Error;
+use toml::de;
 
 /// A client list error.
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -14,9 +15,9 @@ pub enum ClientListError {
     /// An invalid client ID.
     #[error("invalid ID of client {0}")]
     InvalidClientId(String),
-    /// A parse error at a line.
-    #[error("invalid client list at line {0}")]
-    Parse(usize),
+    /// A parse error.
+    #[error(transparent)]
+    Parse(#[from] de::Error),
     /// An account that no gateway manages.
     #[error("account of client {0} not managed by any gateway")]
     UnknownAccount(String),
@@ -25,6 +26,7 @@ pub enum ClientListError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::de::Error;
 
     #[test]
     fn display_duplicate_client_id() {
@@ -52,9 +54,11 @@ mod tests {
 
     #[test]
     fn display_parse_error() {
+        let error = de::Error::custom("foo");
+
         assert_eq!(
-            ClientListError::Parse(42).to_string(),
-            "invalid client list at line 42",
+            ClientListError::from(error.clone()).to_string(),
+            error.to_string(),
         );
     }
 
