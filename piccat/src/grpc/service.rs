@@ -45,14 +45,14 @@ impl BrokerService {
             shutdown: shutdown.boxed().shared(),
         }
     }
+}
 
-    /// Creates a server.
-    pub fn into_server(
-        self,
-        authenticator: Authenticator,
-    ) -> AuthenticationService<BrokerServiceServer<Self>> {
-        AuthenticationService::new(BrokerServiceServer::new(self), authenticator.into())
-    }
+/// Creates a server.
+pub fn create_server(
+    service: BrokerService,
+    authenticator: Authenticator,
+) -> AuthenticationService<BrokerServiceServer<BrokerService>> {
+    AuthenticationService::new(BrokerServiceServer::new(service), authenticator.into())
 }
 
 #[async_trait]

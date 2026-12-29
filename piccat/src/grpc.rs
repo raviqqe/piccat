@@ -13,5 +13,5 @@ pub use self::{
     client::{BrokerClient, BrokerClientArguments, ClientCommand, SignerArguments},
     conversion::{DecodeError, EncodeError},
     metrics::MetricsLayer,
-    service::BrokerService,
+    service::{BrokerService, create_server},
 };
