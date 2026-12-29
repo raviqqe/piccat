@@ -11,7 +11,7 @@ mod utility;
 
 pub use self::{
     authentication::Authenticator,
-    client::{BrokerClient, BrokerClientArguments, ClientCommand, SignerArguments},
+    client::{BrokerClient, BrokerClientArguments},
     conversion::{DecodeError, EncodeError},
     metrics::MetricsLayer,
     service::BrokerService,
