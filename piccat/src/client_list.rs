@@ -26,7 +26,6 @@ impl ClientList {
     ) -> Result<Self, ClientListError> {
         let mut clients = BTreeMap::<_, Arc<Client>>::new();
 
-        // TODO Hide account numbers in parse errors.
         for (label, client) in from_str::<SerializedClientList>(source)?.clients {
             let id = client
                 .id
