@@ -1,4 +1,4 @@
-//! A client list document.
+//! A serialized client list.
 
 use super::ClientListError;
 use alloc::collections::BTreeMap;
@@ -9,25 +9,25 @@ use toml::{de::Error, from_str};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Document {
-    pub clients: BTreeMap<String, ClientEntry>,
+pub struct SerializedClientList {
+    pub clients: BTreeMap<String, SerializedClient>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ClientEntry {
+pub struct SerializedClient {
     pub id: String,
-    pub account: AccountEntry,
+    pub account: SerializedAccount,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AccountEntry {
+pub struct SerializedAccount {
     pub broker: String,
     pub id: String,
 }
 
-impl Document {
+impl SerializedClientList {
     pub fn parse(source: &str) -> Result<Self, ClientListError> {
         from_str(source).map_err(|error: Error| {
             ClientListError::Parse(
