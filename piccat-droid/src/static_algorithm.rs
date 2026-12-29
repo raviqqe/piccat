@@ -8,7 +8,7 @@ static ALGORITHMS: [(&str, UniversalModule); 1] = [(
     include_module!("static_algorithm/moving_average_crossover.scm"),
 )];
 
-/// Returns a static algorithm built into a service.
+/// Returns a static algorithm.
 pub fn static_algorithm(name: &str) -> Option<SchemeAlgorithm> {
     ALGORITHMS
         .iter()

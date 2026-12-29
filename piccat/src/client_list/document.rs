@@ -3,6 +3,7 @@
 use super::ClientListError;
 use alloc::collections::BTreeMap;
 use serde::Deserialize;
+use toml::{de::Error, from_str};
 
 // These types omit debug formatting to keep account numbers out of logs.
 
@@ -28,7 +29,7 @@ pub struct AccountEntry {
 
 impl Document {
     pub fn parse(source: &str) -> Result<Self, ClientListError> {
-        toml::from_str(source).map_err(|error: toml::de::Error| {
+        from_str(source).map_err(|error: Error| {
             ClientListError::Parse(
                 error
                     .span()
