@@ -1,4 +1,4 @@
-//! An algorithm in Scheme.
+//! A Scheme algorithm.
 
 use crate::{Algorithm, AlgorithmError, AlgorithmInput, AlgorithmOutput, TargetPosition};
 use any_fn::r#fn;
@@ -10,10 +10,7 @@ use stak::{engine::Engine, module::UniversalModule};
 
 const HEAP_SIZE: usize = 1 << 18;
 
-/// An algorithm in Stak Scheme.
-///
-/// A Scheme program reads its inputs and records its outputs through procedures of the
-/// `(stak rust)` library. See the README for the procedures.
+/// A Scheme algorithm.
 pub struct SchemeAlgorithm {
     name: String,
     module: &'static UniversalModule,
@@ -35,7 +32,7 @@ impl Algorithm for SchemeAlgorithm {
         let bars = input
             .bars()
             .iter()
-            .map(SchemeBar::try_from)
+            .map(AlgorithmBar::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         let position_quantity = f64::try_from(input.position().quantity())?;
         let position_average_cost = f64::try_from(input.position().average_cost())?;
@@ -73,7 +70,7 @@ impl Algorithm for SchemeAlgorithm {
                     }),
                 ),
                 (
-                    "log!",
+                    "log",
                     r#fn(|message: String| state.borrow_mut().logs.push(message)),
                 ),
             ],
@@ -91,6 +88,7 @@ impl Algorithm for SchemeAlgorithm {
             state
                 .target_position
                 .map(|(quantity, rationale)| {
+                    // TODO Handle conversion inside the native function?
                     Ok::<_, AlgorithmError>(TargetPosition::new(
                         Decimal::try_from(quantity)?,
                         rationale,
@@ -102,6 +100,7 @@ impl Algorithm for SchemeAlgorithm {
     }
 }
 
+// TODO Split this into its own module.
 #[derive(Default)]
 struct State {
     target_position: Option<(f64, String)>,
@@ -109,7 +108,8 @@ struct State {
     error: Option<AlgorithmError>,
 }
 
-struct SchemeBar {
+// TODO Split this into its own module.
+struct AlgorithmBar {
     opened_at: i64,
     open: f64,
     high: f64,
@@ -119,7 +119,8 @@ struct SchemeBar {
     trade_count: u32,
 }
 
-impl TryFrom<&Bar> for SchemeBar {
+// TODO Make data conversion on demand?
+impl TryFrom<&Bar> for AlgorithmBar {
     type Error = AlgorithmError;
 
     fn try_from(bar: &Bar) -> Result<Self, Self::Error> {
@@ -136,14 +137,17 @@ impl TryFrom<&Bar> for SchemeBar {
 }
 
 fn unix_seconds(time: Timestamp) -> i64 {
+    // TODO How can `time.subsec_nanosecond()` be negative?
     time.as_second() - i64::from(time.subsec_nanosecond() < 0)
 }
 
+// TODO Return a `Result` from the function?
 fn bar_field<'a, T: Default + 'a>(
-    bars: &'a [SchemeBar],
+    bars: &'a [AlgorithmBar],
     state: &'a RefCell<State>,
-    field: fn(&SchemeBar) -> T,
+    field: fn(&AlgorithmBar) -> T,
 ) -> impl FnMut(i64) -> T + 'a {
+    // TODO Let Stak Scheme handle conversion errors of the domain.
     move |index| {
         usize::try_from(index)
             .ok()

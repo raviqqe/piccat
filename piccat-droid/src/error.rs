@@ -1,4 +1,4 @@
-//! Errors.
+//! An error.
 
 use crate::AlgorithmError;
 use piccat::ClientError;
