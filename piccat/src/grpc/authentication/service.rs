@@ -22,7 +22,7 @@ pub struct AuthenticationService<S> {
 }
 
 impl<S> AuthenticationService<S> {
-    pub(in crate::grpc) const fn new(inner: S, authenticator: Arc<Authenticator>) -> Self {
+    pub(crate) const fn new(inner: S, authenticator: Arc<Authenticator>) -> Self {
         Self {
             inner,
             authenticator,
