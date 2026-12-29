@@ -3,7 +3,7 @@
 (define index (- (bar-count) 1))
 
 (define (log-number number)
-  (log! (number->string number)))
+  (log (number->string number)))
 
 (log-number (bar-count))
 (log-number (bar-opened-at index))

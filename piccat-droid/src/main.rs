@@ -10,7 +10,9 @@ use piccat::{
     BrokerClient,
     grpc::{BrokerClientArguments, ClientCommand},
 };
-use piccat_core::{BarInterval, ClockTimer, ContractId, RiskLimit, health_check};
+use piccat_core::{
+    BarInterval, ClockTimer, ContractId, RiskLimit, health_check, initialize_tracing,
+};
 use piccat_droid::{Trader, TraderConfig, static_algorithm, static_algorithm_names};
 use rust_decimal::Decimal;
 use tokio::select;
@@ -30,7 +32,7 @@ const SCOPE_NAME: &str = "piccat-droid";
 #[command(about, version)]
 struct Arguments {
     #[command(flatten)]
-    piccat: BrokerClientArguments,
+    broker: BrokerClientArguments,
     /// An algorithm.
     #[arg(long, env, value_parser = PossibleValuesParser::new(static_algorithm_names()))]
     algorithm: String,
@@ -85,7 +87,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
 
-    piccat_core::initialize_tracing();
+    initialize_tracing();
 
     #[cfg(feature = "otel")]
     let _meter_provider = piccat_core::initialize_opentelemetry()?;
@@ -100,28 +102,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
-    let risk_limit = RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve)?;
-
     info!(
-        endpoint = arguments.piccat.endpoint(),
+        endpoint = arguments.broker.endpoint(),
         algorithm = arguments.algorithm.as_str(),
         "initializing trader",
     );
 
     let timer = Arc::new(ClockTimer::new());
-    let broker: Arc<dyn BrokerClient + Send + Sync> =
-        Arc::new(arguments.piccat.connect(timer.clone()).await?);
+    let broker = Arc::new(arguments.broker.connect(timer.clone()).await?);
+    let contract = broker
+        .contract(ContractId::new(arguments.contract_id))
+        .await?;
 
     let mut trader = Trader::new(
-        broker.clone(),
+        broker,
+        // TODO Support scheme algorithms.
         Arc::new(
             static_algorithm(&arguments.algorithm)
                 .ok_or_else(|| format!("unknown algorithm: {}", arguments.algorithm))?,
         ),
         timer,
-        broker
-            .contract(ContractId::new(arguments.contract_id))
-            .await?,
+        contract,
         TraderConfig::new(
             arguments.bar_interval,
             arguments.bar_count,
@@ -129,7 +130,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             arguments.order_timeout.into(),
             arguments.submission_cooldown.into(),
             arguments.max_submission_cooldown.into(),
-            risk_limit,
+            RiskLimit::new(arguments.max_position_size, arguments.min_cash_reserve)?,
         ),
         &opentelemetry::global::meter(SCOPE_NAME),
     );

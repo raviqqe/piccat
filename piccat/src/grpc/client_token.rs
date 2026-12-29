@@ -63,9 +63,11 @@ async fn sign_payload(
     payload: &proto::ClientTokenPayload,
 ) -> Result<String, SignerError> {
     let payload = payload.encode_to_vec();
-    let signature = signer.sign(&signed_message(&payload)).await?;
 
-    Ok(encode_token(&proto::ClientToken { payload, signature }))
+    Ok(encode_token(&proto::ClientToken {
+        signature: signer.sign(&signed_message(&payload)).await?,
+        payload,
+    }))
 }
 
 fn encode_token(token: &proto::ClientToken) -> String {
