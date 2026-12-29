@@ -236,4 +236,21 @@ mod tests {
             ));
         }
     }
+
+    #[test]
+    fn hide_other_clients_from_parse_error() {
+        for source in ["[clients.bar]\nid = 1", "[clients.bar]\nid ="] {
+            let error =
+                parse(&[&client("foo", SAMPLE_CLIENT_ID, "stub", "U1234567"), source].concat())
+                    .err()
+                    .unwrap();
+
+            assert!(matches!(error, ClientListError::Parse(_)));
+
+            for message in [error.to_string(), format!("{error:?}")] {
+                assert!(!message.contains(SAMPLE_CLIENT_ID));
+                assert!(!message.contains("U1234567"));
+            }
+        }
+    }
 }
