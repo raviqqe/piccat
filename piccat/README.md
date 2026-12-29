@@ -26,8 +26,11 @@ Clients built with the `aws` feature can also use keys in AWS KMS with the key s
 Print the client ID of a key.
 
 ```sh
-piccat-agent client-id --piccat-key-path key.pem
+printf 'ni:///sha-256;%s\n' "$(openssl pkey -in key.pem -pubout -outform DER |
+  openssl dgst -sha256 -binary | openssl base64 -A | tr +/ -_ | tr -d =)"
 ```
+
+For a key in AWS KMS, use `aws kms get-public-key --key-id <key ID> --query PublicKey --output text | openssl base64 -d -A` in place of the `openssl pkey` command.
 
 Then, add the client to the client list, which is a secret in the TOML format. Piccat reads it at startup from the `CLIENT_LIST` environment variable or, with the `aws` feature, from the AWS Secrets Manager secret named by the `CLIENT_LIST_SECRET_NAME` environment variable.
 

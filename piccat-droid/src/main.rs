@@ -6,10 +6,7 @@ use alloc::sync::Arc;
 use clap::{Parser, builder::PossibleValuesParser};
 use core::{error::Error, num::NonZeroU32, time::Duration};
 use duration_string::DurationString;
-use piccat::{
-    BrokerClient,
-    grpc::{BrokerClientArguments, ClientCommand},
-};
+use piccat::{BrokerClient, grpc::BrokerClientArguments};
 use piccat_core::{
     BarInterval, ClockTimer, ContractId, RiskLimit, health_check, initialize_tracing,
 };
@@ -83,9 +80,7 @@ fn parse_bar_interval(value: &str) -> Result<Duration, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let Some(arguments) = ClientCommand::<Arguments>::parse().execute().await? else {
-        return Ok(());
-    };
+    let arguments = Arguments::parse();
 
     initialize_tracing();
 
@@ -165,19 +160,7 @@ mod tests {
 
     #[test]
     fn verify_arguments() {
-        ClientCommand::<Arguments>::command().debug_assert();
-    }
-
-    #[test]
-    fn print_client_id_without_other_arguments() {
-        assert!(matches!(
-            ClientCommand::<Arguments>::try_parse_from([
-                "piccat-droid",
-                "client-id",
-                "--piccat-key-path=key.pem",
-            ]),
-            Ok(ClientCommand::ClientId(_)),
-        ));
+        Arguments::command().debug_assert();
     }
 
     #[test]

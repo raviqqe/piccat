@@ -36,4 +36,4 @@ graph TD
 
 ## Configuration
 
-Run `piccat-agent --help` for the options. Piccat accepts only registered clients. Run `piccat-agent client-id` with only the key option to print a client ID, and see [the readme file of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.
+Run `piccat-agent --help` for the options. Piccat accepts only registered clients. See [the readme file of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.

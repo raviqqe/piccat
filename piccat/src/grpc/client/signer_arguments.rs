@@ -1,6 +1,6 @@
 //! Command line arguments of a signer.
 
-use crate::{ClientError, ClientId};
+use crate::ClientError;
 use alloc::sync::Arc;
 use piccat_core::{LocalSigner, Signer};
 use std::path::PathBuf;
@@ -34,11 +34,6 @@ impl SignerArguments {
             )
             .await?,
         ))
-    }
-
-    /// Returns a client ID.
-    pub async fn client_id(&self) -> Result<ClientId, ClientError> {
-        Ok(self.signer().await?.public_key().into())
     }
 }
 
