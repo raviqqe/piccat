@@ -11,10 +11,7 @@ use async_openai::types::responses::ReasoningEffort;
 use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error};
 use duration_string::DurationString;
-use piccat::{
-    BrokerClient,
-    grpc::{BrokerClientArguments, ClientCommand},
-};
+use piccat::{BrokerClient, grpc::BrokerClientArguments};
 use piccat_agent::{
     Agent, AgentProfile, AgentRole, AgentTopology, AiClientFactory, ChatStore, MemoryStore,
     PortfolioMonitor, Reporter, ToolExecutor, ToolExecutorConfig, TotalValueCalculator,
@@ -170,9 +167,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .install_default()
         .map_err(|_| "default crypto provider not available")?;
 
-    let Some(arguments) = ClientCommand::<Arguments>::parse().execute().await? else {
-        return Ok(());
-    };
+    let arguments = Arguments::parse();
 
     piccat_core::initialize_tracing();
 
@@ -472,19 +467,7 @@ mod tests {
 
     #[test]
     fn verify_arguments() {
-        ClientCommand::<Arguments>::command().debug_assert();
-    }
-
-    #[test]
-    fn print_client_id_without_other_arguments() {
-        assert!(matches!(
-            ClientCommand::<Arguments>::try_parse_from([
-                "piccat-agent",
-                "client-id",
-                "--piccat-key-path=key.pem",
-            ]),
-            Ok(ClientCommand::ClientId(_)),
-        ));
+        Arguments::command().debug_assert();
     }
 
     #[test]

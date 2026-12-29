@@ -1,15 +1,11 @@
 //! A gRPC broker client.
 
 mod arguments;
-mod client_command;
 mod signer_arguments;
 mod token_interceptor;
 
-use self::token_interceptor::TokenInterceptor;
-pub use self::{
-    arguments::BrokerClientArguments, client_command::ClientCommand,
-    signer_arguments::SignerArguments,
-};
+pub use self::arguments::BrokerClientArguments;
+use self::{signer_arguments::SignerArguments, token_interceptor::TokenInterceptor};
 use super::{
     conversion::{
         DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
