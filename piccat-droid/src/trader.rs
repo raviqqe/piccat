@@ -266,16 +266,15 @@ impl Trader {
     }
 
     async fn receive(&mut self) -> Result<(), Error> {
-        let result = select! {
+        select! {
             result = Self::receive_bar(self.bar_stream.as_mut(), &mut self.latest_bar) => result,
             result = Self::receive_order_result(
                 self.order_result_stream.as_mut(),
                 self.pending_order.map(|order| order.id),
             ) => result,
-        };
-
+        }
         // The other stream likely broke too, and its failure would cost another poll interval.
-        result.inspect_err(|_| {
+        .inspect_err(|_| {
             self.bar_stream = None;
             self.latest_bar = None;
             self.order_result_stream = None;
