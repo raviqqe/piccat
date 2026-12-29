@@ -3,12 +3,12 @@
 mod error;
 
 use super::{
-    authentication::{AuthenticationService, Authenticator, authenticated_client},
+    authentication::authenticated_client,
     conversion::{
         DecodeError, decode_currency, decode_order_id, decode_tick_type, decode_timestamp,
         encode_order_result,
     },
-    proto::{self, broker_service_server::BrokerServiceServer},
+    proto,
 };
 use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
 use core::future::{Future, ready};
@@ -46,14 +46,6 @@ impl BrokerService {
             shutdown: shutdown.boxed().shared(),
         }
     }
-}
-
-/// Creates a server.
-pub fn create_server(
-    service: BrokerService,
-    authenticator: Authenticator,
-) -> AuthenticationService<BrokerServiceServer<BrokerService>> {
-    AuthenticationService::new(BrokerServiceServer::new(service), authenticator.into())
 }
 
 #[async_trait]
