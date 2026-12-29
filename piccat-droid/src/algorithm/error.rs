@@ -12,7 +12,7 @@ pub enum AlgorithmError {
     /// A decimal error.
     #[error(transparent)]
     Decimal(#[from] rust_decimal::Error),
-    /// A Scheme engine error.
+    /// An engine error.
     #[error("engine: {0}")]
     Engine(String),
 }

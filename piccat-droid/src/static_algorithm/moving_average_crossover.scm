@@ -29,7 +29,7 @@
   (when (>= (length closes) slow-period)
     (let ((fast (moving-average closes fast-period))
           (slow (moving-average closes slow-period)))
-      (log!
+      (log
         (string-append
           "fast moving average: "
           (number->string fast)

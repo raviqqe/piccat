@@ -4,7 +4,7 @@ use core::{num::NonZeroU32, time::Duration};
 use piccat_core::RiskLimit;
 
 /// A trader configuration.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct TraderConfig {
     bar_interval: Duration,
     bar_count: NonZeroU32,

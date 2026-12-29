@@ -20,8 +20,6 @@ impl AlgorithmOutput {
     }
 
     /// Returns a target position.
-    ///
-    /// `None` means that an algorithm keeps the current position.
     pub const fn target_position(&self) -> Option<&TargetPosition> {
         self.target_position.as_ref()
     }

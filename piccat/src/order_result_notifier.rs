@@ -1,6 +1,6 @@
 //! An order result notifier.
 
-use piccat_core::AccountId;
+use crate::AccountId;
 use tokio::sync::broadcast::{Receiver, Sender};
 use uuid::Uuid;
 

@@ -9,14 +9,14 @@ use super::{
     metadata::ACCOUNT_KEY,
     proto,
 };
-use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
+use crate::{AccountId, Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
 use core::future::{Future, ready};
 use futures::{
     FutureExt, StreamExt,
     future::{BoxFuture, Shared},
     stream::{self, BoxStream},
 };
-use piccat_core::{AccountId, OrderValue};
+use piccat_core::OrderValue;
 use tonic::{Request, Response, Status, async_trait};
 
 /// A gRPC broker service.

@@ -11,8 +11,9 @@ mod turso;
 pub use self::postgres::PostgresAccountStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoAccountStore;
+use crate::AccountId;
 use async_trait::async_trait;
-use piccat_core::{AccountId, BrokerKind, store::StoreError};
+use piccat_core::{BrokerKind, store::StoreError};
 
 /// An account store.
 #[async_trait]

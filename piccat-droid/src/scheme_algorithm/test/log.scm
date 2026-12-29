@@ -1,4 +1,4 @@
 (import (scheme base) (stak rust))
 
-(log! "foo")
-(log! "bar")
+(log "foo")
+(log "bar")

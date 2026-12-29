@@ -1,7 +1,10 @@
-use crate::external_broker_client::{
-    ExternalBrokerClientError, OrderResultEntry,
-    interactive_brokers::{
-        TERMINAL_ORDER_STATUSES, cache_key::cache_key, gap::convert_gap, notice::process_notice,
+use crate::{
+    AccountId,
+    external_broker_client::{
+        ExternalBrokerClientError, OrderResultEntry,
+        interactive_brokers::{
+            TERMINAL_ORDER_STATUSES, cache_key::cache_key, gap::convert_gap, notice::process_notice,
+        },
     },
 };
 use alloc::{collections::BTreeMap, sync::Arc};
@@ -12,7 +15,7 @@ use ibapi::{
     orders::{OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
-use piccat_core::{AccountId, Cache, Currency, OrderFulfillment};
+use piccat_core::{Cache, Currency, OrderFulfillment};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 
