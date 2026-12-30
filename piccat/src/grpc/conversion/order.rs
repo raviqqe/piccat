@@ -303,7 +303,7 @@ pub fn decode_completed_order_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::sample_time;
+    use crate::test::{sample_fulfillment, sample_time};
     use piccat_core::{ContractId, Currency};
     use rust_decimal::Decimal;
 
@@ -613,15 +613,6 @@ mod tests {
                 Decimal::new(10, 0),
                 TimeInForce::Day,
                 sample_time(),
-            )
-        }
-
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
             )
         }
 

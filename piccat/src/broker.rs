@@ -5,18 +5,23 @@ mod error;
 pub use self::error::BrokerError;
 use crate::{
     AccountId, contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, news_store::NewsStore, telemetry::order_attributes,
+    external_order_store::ExternalOrderStore, news_store::NewsStore,
+    order_result_notifier::OrderResultNotifier, telemetry::order_attributes,
     trade_store::TradeStore,
 };
 use alloc::sync::Arc;
-use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
+use futures::{
+    StreamExt, TryStreamExt,
+    future::try_join_all,
+    stream::{self, BoxStream},
+};
 use jiff::Timestamp;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
-use tokio::try_join;
+use tokio::{sync::broadcast::error::RecvError, try_join};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -51,6 +56,7 @@ pub struct Broker {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
+    order_result_notifier: OrderResultNotifier,
     metrics: Metrics,
 }
 
@@ -62,6 +68,7 @@ impl Broker {
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         news_store: Arc<dyn NewsStore + Send + Sync>,
+        order_result_notifier: OrderResultNotifier,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -70,6 +77,7 @@ impl Broker {
             external_order_store,
             trade_store,
             news_store,
+            order_result_notifier,
             metrics: Metrics::new(meter),
         }
     }
@@ -272,6 +280,7 @@ impl Broker {
                 self.trade_store
                     .update_order_result(order.id(), &Err(error.to_string()))
                     .await?;
+                self.order_result_notifier.notify(account, order.id());
 
                 self.metrics.orders_failed.add(1, &attributes);
                 self.metrics
@@ -330,6 +339,51 @@ impl Broker {
         account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, BrokerError> {
         Ok(self.trade_store.order_results(from, to, account).await?)
+    }
+
+    /// Streams order results.
+    pub async fn stream_order_results(
+        &self,
+        since: Timestamp,
+        account: AccountId,
+    ) -> Result<
+        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), BrokerError>>,
+        BrokerError,
+    > {
+        // Subscribe first so that no result stored during the read is missed.
+        let receiver = self.order_result_notifier.subscribe();
+        let trade_store = self.trade_store.clone();
+
+        Ok(stream::iter(
+            self.trade_store
+                .order_results(since, Timestamp::MAX, account)
+                .await?
+                .into_iter()
+                .map(Ok),
+        )
+        .chain(stream::try_unfold(receiver, move |mut receiver| {
+            let trade_store = trade_store.clone();
+
+            async move {
+                loop {
+                    match receiver.recv().await {
+                        Ok((order_account, order_id)) => {
+                            if order_account == account
+                                && let Some((order, Some(result))) =
+                                    trade_store.order_result(order_id, account).await?
+                            {
+                                return Ok(Some(((order, result), receiver)));
+                            }
+                        }
+                        Err(RecvError::Lagged(_)) => {
+                            return Err(BrokerError::OrderResultStreamLagged);
+                        }
+                        Err(RecvError::Closed) => return Ok(None),
+                    }
+                }
+            }
+        }))
+        .boxed())
     }
 
     /// Cancels an order.
@@ -468,6 +522,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer)),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             ),
             client,
@@ -508,6 +563,7 @@ mod tests {
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -693,6 +749,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -736,6 +793,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -779,6 +837,7 @@ mod tests {
                 )),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -935,6 +994,7 @@ mod tests {
                 )),
                 Arc::new(TursoTradeStore::new(database.clone(), timer.clone())),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             )
         }
@@ -1137,6 +1197,541 @@ mod tests {
 
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].0.id(), order.id());
+        }
+    }
+
+    mod stream_order_results {
+        use super::*;
+        use crate::{
+            OrderResultProcessor, OrderResultProcessorError,
+            external_broker_client::OrderResultEntry,
+            order_result_notifier,
+            test::{sample_fulfillment, sample_order_value, sample_time},
+        };
+        use async_trait::async_trait;
+        use core::future::ready;
+        use futures::{FutureExt, future::BoxFuture, poll};
+        use piccat_core::{StoreError, StubTimer};
+        use tokio::{sync::Mutex, time::timeout};
+
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        type OrderResultStream =
+            BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), BrokerError>>;
+
+        struct HookedTradeStore {
+            store: Arc<TursoTradeStore>,
+            after_read: Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>,
+        }
+
+        impl HookedTradeStore {
+            async fn run_hook(&self) -> Result<(), StoreError> {
+                if let Some(hook) = self.after_read.lock().await.take() {
+                    hook.await?;
+                }
+
+                Ok(())
+            }
+        }
+
+        #[async_trait]
+        impl TradeStore for HookedTradeStore {
+            async fn update_order_result(
+                &self,
+                order_id: Uuid,
+                result: &Result<OrderFulfillment, String>,
+            ) -> Result<bool, StoreError> {
+                self.store.update_order_result(order_id, result).await
+            }
+
+            async fn orders(
+                &self,
+                from: Timestamp,
+                to: Timestamp,
+                account: AccountId,
+            ) -> Result<Vec<Order>, StoreError> {
+                self.store.orders(from, to, account).await
+            }
+
+            async fn order_results(
+                &self,
+                from: Timestamp,
+                to: Timestamp,
+                account: AccountId,
+            ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
+                let results = self.store.order_results(from, to, account).await?;
+
+                self.run_hook().await?;
+
+                Ok(results)
+            }
+
+            async fn order_result(
+                &self,
+                order_id: Uuid,
+                account: AccountId,
+            ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>
+            {
+                let result = self.store.order_result(order_id, account).await?;
+
+                self.run_hook().await?;
+
+                Ok(result)
+            }
+
+            async fn create_order(
+                &self,
+                order: &OrderValue,
+                rationale: &str,
+                account: AccountId,
+            ) -> Result<Order, StoreError> {
+                self.store.create_order(order, rationale, account).await
+            }
+        }
+
+        fn create_broker_with_trade_store(
+            database: &Database,
+            client: Arc<StubExternalBrokerClient>,
+            trade_store: Arc<dyn TradeStore + Send + Sync>,
+        ) -> (Broker, OrderResultNotifier) {
+            let timer = Arc::new(ClockTimer::new());
+            let notifier = OrderResultNotifier::new();
+
+            (
+                Broker::new(
+                    client,
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoExternalOrderStore::new(
+                        database.clone(),
+                        timer.clone(),
+                    )),
+                    trade_store,
+                    Arc::new(TursoNewsStore::new(database.clone(), timer)),
+                    notifier.clone(),
+                    &opentelemetry::global::meter("piccat"),
+                ),
+                notifier,
+            )
+        }
+
+        async fn create_broker_with_times(
+            times: Vec<Timestamp>,
+        ) -> (Broker, Arc<TursoTradeStore>, OrderResultNotifier) {
+            let database = create_database_with_sample_contract().await;
+            let trade_store = Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(StubTimer::new(times)),
+            ));
+            let (broker, notifier) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+                trade_store.clone(),
+            );
+
+            (broker, trade_store, notifier)
+        }
+
+        async fn create_order(trade_store: &TursoTradeStore, account: AccountId) -> Order {
+            trade_store
+                .create_order(&sample_order_value(), "streaming", account)
+                .await
+                .unwrap()
+        }
+
+        async fn store_result(
+            trade_store: &TursoTradeStore,
+            notifier: &OrderResultNotifier,
+            account: AccountId,
+            order_id: Uuid,
+            result: Result<OrderFulfillment, String>,
+        ) {
+            trade_store
+                .update_order_result(order_id, &result)
+                .await
+                .unwrap();
+            notifier.notify(account, order_id);
+        }
+
+        async fn stream_order_results(broker: &Broker, since: Timestamp) -> OrderResultStream {
+            broker
+                .stream_order_results(since, LIVE_ACCOUNT)
+                .await
+                .unwrap()
+        }
+
+        async fn next(
+            stream: &mut OrderResultStream,
+        ) -> Option<Result<(Uuid, Result<OrderFulfillment, String>), BrokerError>> {
+            timeout(TEST_TIMEOUT, stream.next())
+                .await
+                .unwrap()
+                .map(|result| result.map(|(order, result)| (order.id(), result)))
+        }
+
+        #[tokio::test]
+        async fn yield_stored_results_from_oldest() {
+            let time = sample_time();
+            let (broker, trade_store, _) = create_broker_with_times(vec![
+                time,
+                time,
+                time + Duration::from_secs(2),
+                time + Duration::from_secs(1),
+            ])
+            .await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let other = create_order(&trade_store, LIVE_ACCOUNT).await;
+
+            trade_store
+                .update_order_result(order.id(), &Err("rejected".into()))
+                .await
+                .unwrap();
+            trade_store
+                .update_order_result(other.id(), &Ok(sample_fulfillment()))
+                .await
+                .unwrap();
+
+            let mut stream = stream_order_results(&broker, time + Duration::from_secs(1)).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((other.id(), Ok(sample_fulfillment())))),
+            );
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((order.id(), Err("rejected".into())))),
+            );
+            assert!(poll!(stream.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn yield_result_of_failed_submission() {
+            let database = create_database_with_sample_contract().await;
+            let (broker, _) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+                Arc::new(TursoTradeStore::new(
+                    database.clone(),
+                    Arc::new(ClockTimer::new()),
+                )),
+            );
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            broker
+                .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
+                .await
+                .unwrap_err();
+
+            assert_eq!(
+                next(&mut stream).await.unwrap().unwrap().1,
+                Err("rejected".into()),
+            );
+        }
+
+        #[tokio::test]
+        async fn yield_result_from_processor() {
+            let database = create_database_with_sample_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .close_streams_after_items()
+                    .enqueue_order_result(Ok(OrderResultEntry {
+                        account: LIVE_ACCOUNT,
+                        external_id: "stub-1".into(),
+                        result: Ok(sample_fulfillment()),
+                    })),
+            );
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let (broker, notifier) =
+                create_broker_with_trade_store(&database, client.clone(), trade_store.clone());
+            let order = broker
+                .submit_order(&sample_order_value(), "streaming", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            assert_eq!(
+                OrderResultProcessor::new(
+                    client,
+                    Arc::new(TursoContractStore::new(database.clone())),
+                    Arc::new(TursoExternalOrderStore::new(database, timer)),
+                    trade_store,
+                    notifier,
+                    &opentelemetry::global::meter("piccat"),
+                )
+                .run()
+                .await,
+                Err(OrderResultProcessorError::StreamEnded),
+            );
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((order.id(), Ok(sample_fulfillment())))),
+            );
+        }
+
+        #[tokio::test]
+        async fn yield_replaced_result() {
+            let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            for message in ["transient outage", "insufficient funds"] {
+                store_result(
+                    &trade_store,
+                    &notifier,
+                    LIVE_ACCOUNT,
+                    order.id(),
+                    Err(message.into()),
+                )
+                .await;
+
+                assert_eq!(
+                    next(&mut stream).await,
+                    Some(Ok((order.id(), Err(message.into())))),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn yield_result_stored_before_first_poll() {
+            let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            store_result(
+                &trade_store,
+                &notifier,
+                LIVE_ACCOUNT,
+                order.id(),
+                Ok(sample_fulfillment()),
+            )
+            .await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((order.id(), Ok(sample_fulfillment())))),
+            );
+        }
+
+        #[tokio::test]
+        async fn yield_result_stored_during_read() {
+            let database = create_database_with_sample_contract().await;
+            let store = Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            ));
+            let order_id = create_order(&store, LIVE_ACCOUNT).await.id();
+            let trade_store = Arc::new(HookedTradeStore {
+                store: store.clone(),
+                after_read: Default::default(),
+            });
+            let (broker, notifier) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+                trade_store.clone(),
+            );
+
+            *trade_store.after_read.lock().await = Some(
+                async move {
+                    store_result(
+                        &store,
+                        &notifier,
+                        LIVE_ACCOUNT,
+                        order_id,
+                        Ok(sample_fulfillment()),
+                    )
+                    .await;
+
+                    Ok(())
+                }
+                .boxed(),
+            );
+
+            assert_eq!(
+                next(&mut stream_order_results(&broker, Timestamp::MAX).await).await,
+                Some(Ok((order_id, Ok(sample_fulfillment())))),
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_results_stored_before_since() {
+            let time = sample_time();
+            let (broker, trade_store, _) =
+                create_broker_with_times(vec![time, time, time, time + Duration::from_secs(2)])
+                    .await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let other = create_order(&trade_store, LIVE_ACCOUNT).await;
+
+            for order in [&order, &other] {
+                trade_store
+                    .update_order_result(order.id(), &Err("rejected".into()))
+                    .await
+                    .unwrap();
+            }
+
+            let mut stream = stream_order_results(&broker, time + Duration::from_secs(1)).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((other.id(), Err("rejected".into())))),
+            );
+            assert!(poll!(stream.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn skip_results_of_other_account() {
+            let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let other = create_order(&trade_store, PAPER_ACCOUNT).await;
+
+            store_result(
+                &trade_store,
+                &notifier,
+                PAPER_ACCOUNT,
+                other.id(),
+                Err("transient outage".into()),
+            )
+            .await;
+
+            let mut stream = stream_order_results(&broker, Timestamp::UNIX_EPOCH).await;
+
+            store_result(
+                &trade_store,
+                &notifier,
+                PAPER_ACCOUNT,
+                other.id(),
+                Err("insufficient funds".into()),
+            )
+            .await;
+            store_result(
+                &trade_store,
+                &notifier,
+                LIVE_ACCOUNT,
+                order.id(),
+                Ok(sample_fulfillment()),
+            )
+            .await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((order.id(), Ok(sample_fulfillment())))),
+            );
+            assert!(poll!(stream.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn skip_notification_without_result() {
+            let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
+            let order = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let other = create_order(&trade_store, LIVE_ACCOUNT).await;
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            for order_id in [order.id(), Uuid::now_v7()] {
+                notifier.notify(LIVE_ACCOUNT, order_id);
+            }
+
+            store_result(
+                &trade_store,
+                &notifier,
+                LIVE_ACCOUNT,
+                other.id(),
+                Ok(sample_fulfillment()),
+            )
+            .await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((other.id(), Ok(sample_fulfillment())))),
+            );
+        }
+
+        #[tokio::test]
+        async fn release_store_on_drop() {
+            let (broker, trade_store, _) = create_broker_with_times(vec![]).await;
+            let count = Arc::strong_count(&trade_store);
+            let stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            assert!(Arc::strong_count(&trade_store) > count);
+
+            drop(stream);
+
+            assert_eq!(Arc::strong_count(&trade_store), count);
+        }
+
+        #[tokio::test]
+        async fn end_on_notifier_drop() {
+            let (broker, _, notifier) = create_broker_with_times(vec![]).await;
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            drop((broker, notifier));
+
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn fail_on_store_failure() {
+            let database = create_database_with_sample_contract().await;
+            let (broker, _) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+                Arc::new(HookedTradeStore {
+                    store: TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()))
+                        .into(),
+                    after_read: Some(ready(Err(StoreError::new("connection lost"))).boxed()).into(),
+                }),
+            );
+
+            assert_eq!(
+                broker
+                    .stream_order_results(Timestamp::UNIX_EPOCH, LIVE_ACCOUNT)
+                    .await
+                    .err(),
+                Some(BrokerError::Store("connection lost".into())),
+            );
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_store_failure() {
+            let database = create_database_with_sample_contract().await;
+            let trade_store = Arc::new(HookedTradeStore {
+                store: TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new())).into(),
+                after_read: Default::default(),
+            });
+            let (broker, notifier) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+                trade_store.clone(),
+            );
+            let mut stream = stream_order_results(&broker, Timestamp::UNIX_EPOCH).await;
+
+            *trade_store.after_read.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+            notifier.notify(LIVE_ACCOUNT, Uuid::now_v7());
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(BrokerError::Store("connection lost".into()))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_lag() {
+            let (broker, _, notifier) = create_broker_with_times(vec![]).await;
+            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
+
+            for _ in 0..=order_result_notifier::CAPACITY {
+                notifier.notify(PAPER_ACCOUNT, Uuid::now_v7());
+            }
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(BrokerError::OrderResultStreamLagged)),
+            );
+            assert_eq!(next(&mut stream).await, None);
         }
     }
 
@@ -1366,6 +1961,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -1409,6 +2005,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -1485,6 +2082,7 @@ mod tests {
                     database.clone(),
                     Arc::new(ClockTimer::new()),
                 )),
+                OrderResultNotifier::new(),
                 &opentelemetry::global::meter("piccat"),
             );
 
