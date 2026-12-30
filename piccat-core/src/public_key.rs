@@ -14,6 +14,18 @@ pub struct PublicKey {
 }
 
 impl PublicKey {
+    /// Creates a public key.
+    pub fn new(algorithm: KeyAlgorithm, bytes: &[u8]) -> Result<Self, PublicKeyError> {
+        if bytes.len() == algorithm.public_key_length() {
+            Ok(Self {
+                algorithm,
+                der: [algorithm.der_prefix(), bytes].concat(),
+            })
+        } else {
+            Err(PublicKeyError::UnsupportedKey)
+        }
+    }
+
     /// Decodes a public key in the DER encoding of its subject public key info.
     pub fn from_der(der: Vec<u8>) -> Result<Self, PublicKeyError> {
         Ok(Self {
@@ -31,6 +43,11 @@ impl PublicKey {
     /// Returns a key algorithm.
     pub const fn algorithm(&self) -> KeyAlgorithm {
         self.algorithm
+    }
+
+    /// Returns the raw bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.der[self.algorithm.der_prefix().len()..]
     }
 
     /// Returns the DER encoding.
@@ -63,6 +80,48 @@ mod tests {
                 .into(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn create() {
+        for (pem, length) in [(&ED25519_KEY, 32), (&ML_DSA_65_KEY, 1952)] {
+            let key = public_key(pem);
+
+            assert_eq!(key.bytes().len(), length);
+            assert_eq!(PublicKey::new(key.algorithm(), key.bytes()), Ok(key));
+        }
+    }
+
+    #[test]
+    fn reject_invalid_length() {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            let key = public_key(pem);
+
+            for bytes in [
+                &[],
+                &key.bytes()[1..],
+                &[key.bytes(), &[0]].concat(),
+                key.der(),
+            ] {
+                assert_eq!(
+                    PublicKey::new(key.algorithm(), bytes),
+                    Err(PublicKeyError::UnsupportedKey),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reject_key_of_other_algorithm() {
+        for (pem, algorithm) in [
+            (&ED25519_KEY, KeyAlgorithm::MlDsa65),
+            (&ML_DSA_65_KEY, KeyAlgorithm::Ed25519),
+        ] {
+            assert_eq!(
+                PublicKey::new(algorithm, public_key(pem).bytes()),
+                Err(PublicKeyError::UnsupportedKey),
+            );
+        }
     }
 
     #[test]
