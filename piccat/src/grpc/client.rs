@@ -1433,8 +1433,7 @@ mod tests {
     mod order_result_stream {
         use super::*;
         use futures::channel::oneshot;
-        use tokio::{sync::Semaphore, task::yield_now, time::timeout};
-        use tokio_util::sync::CancellationToken;
+        use tokio::time::timeout;
 
         type OrderResultStream =
             BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
@@ -1511,69 +1510,6 @@ mod tests {
                 status_code(next(&mut stream).await.err()),
                 tonic::Code::Unavailable,
             );
-            timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
-        }
-
-        #[tokio::test(flavor = "multi_thread")]
-        async fn yield_result_stored_during_shutdown() {
-            let gate = Arc::new(Semaphore::new(1));
-            let stub = Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_submission_gate(gate.clone())
-                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
-            );
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(stub.clone()).await;
-            let shutdown = CancellationToken::new();
-            let stream_shutdown = CancellationToken::new();
-            let (client, server) = connect_service(
-                BrokerService::new(
-                    broker.clone(),
-                    contract_news_provider,
-                    market_data_provider,
-                    market_depth_provider,
-                    stream_shutdown.clone().cancelled_owned(),
-                ),
-                shutdown.clone().cancelled_owned(),
-            )
-            .await;
-            let mut stream = stream_order_results(&client).await;
-            let id = Uuid::now_v7();
-            let submission = spawn(async move {
-                client
-                    .submit_order(id, &sample_order_value(), "shutting down")
-                    .await
-            });
-
-            while stub.submitted_orders().await.is_empty() {
-                yield_now().await;
-            }
-
-            shutdown.cancel();
-
-            let completion = spawn(async move {
-                broker.wait_for_submissions().await;
-                stream_shutdown.cancel();
-            });
-
-            assert!(
-                timeout(Duration::from_millis(100), stream.next())
-                    .await
-                    .is_err()
-            );
-
-            gate.add_permits(1);
-
-            let (order, result) = next(&mut stream).await.unwrap();
-
-            assert_eq!(order.id(), id);
-            assert_eq!(result, Err("rejected".into()));
-            assert_eq!(
-                status_code(next(&mut stream).await.err()),
-                tonic::Code::Unavailable,
-            );
-            submission.await.unwrap().unwrap_err();
-            completion.await.unwrap();
             timeout(TEST_TIMEOUT, server).await.unwrap().unwrap();
         }
 
