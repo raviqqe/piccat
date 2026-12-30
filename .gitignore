@@ -1,6 +1,7 @@
 .env
 .env.*
 *.log
+/*.pem
 build/
 dist/
 lcov.info

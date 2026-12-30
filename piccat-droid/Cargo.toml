@@ -10,10 +10,11 @@ keywords.workspace = true
 categories.workspace = true
 
 [package.metadata.docs.rs]
-features = ["otel"]
+features = ["aws", "otel"]
 
 [features]
 default = []
+aws = ["piccat/aws"]
 otel = ["piccat-core/otel"]
 
 [dependencies]
