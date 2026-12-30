@@ -21,6 +21,7 @@ pub async fn run_until_shutdown(
     submissions: impl Future<Output = ()>,
     signal: impl Future<Output = ()>,
     shutdown: CancellationToken,
+    stream_shutdown: CancellationToken,
 ) -> Result<(), Box<dyn Error>> {
     let mut server = pin!(server);
     let mut order_result_job = pin!(order_result_job);
@@ -41,6 +42,11 @@ pub async fn run_until_shutdown(
     };
 
     shutdown.cancel();
+
+    let submissions = async {
+        submissions.await;
+        stream_shutdown.cancel();
+    };
 
     select! {
         () = async {
@@ -115,6 +121,7 @@ mod tests {
             wait_for_submissions(),
             ready(()),
             shutdown.clone(),
+            CancellationToken::new(),
         )
         .await
         .unwrap();
@@ -132,6 +139,7 @@ mod tests {
             pending(),
             wait_for_submissions(),
             pending(),
+            CancellationToken::new(),
             CancellationToken::new(),
         )
         .await
@@ -158,12 +166,37 @@ mod tests {
                 submissions,
                 ready(()),
                 CancellationToken::new(),
+                CancellationToken::new(),
             )
             .await
             .unwrap();
 
             assert_eq!(start.elapsed().as_secs(), duration.as_secs());
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn end_streams_after_submissions() {
+        let stream_shutdown = CancellationToken::new();
+        let start = Instant::now();
+
+        run_until_shutdown(
+            async {
+                stream_shutdown.cancelled().await;
+
+                Ok(())
+            },
+            pending(),
+            pending(),
+            wait_for_submissions(),
+            ready(()),
+            CancellationToken::new(),
+            stream_shutdown.clone(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(start.elapsed().as_secs(), SUBMISSION_DURATION.as_secs());
     }
 
     #[tokio::test(start_paused = true)]
@@ -190,6 +223,7 @@ mod tests {
                 wait_for_submissions(),
                 signal,
                 CancellationToken::new(),
+                CancellationToken::new(),
             )
             .await;
 
@@ -213,6 +247,7 @@ mod tests {
                 pending(),
                 wait_for_submissions(),
                 sleep(Duration::from_secs(1)),
+                CancellationToken::new(),
                 CancellationToken::new(),
             )
             .await;

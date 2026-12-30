@@ -121,6 +121,10 @@ message ListOrderResultsRequest {
   google.protobuf.Timestamp to = 2;
 }
 
+message StreamOrderResultsRequest {
+  google.protobuf.Timestamp since = 1;
+}
+
 message CancelOrderRequest {
   Uuid order_id = 1;
 }

@@ -51,6 +51,8 @@ impl BrokerService {
 #[async_trait]
 impl proto::broker_service_server::BrokerService for BrokerService {
     type StreamBarsStream = BoxStream<'static, Result<proto::StreamBarsResponse, Status>>;
+    type StreamOrderResultsStream =
+        BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>>;
 
     async fn is_paper(
         &self,
@@ -678,6 +680,39 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         }))
     }
 
+    async fn stream_order_results(
+        &self,
+        request: Request<proto::StreamOrderResultsRequest>,
+    ) -> Result<Response<Self::StreamOrderResultsStream>, Status> {
+        let account = authenticated_client(&request)?.account();
+
+        Ok(Response::new(
+            self.broker
+                .stream_order_results(
+                    decode_timestamp(
+                        request
+                            .into_inner()
+                            .since
+                            .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
+                    )?,
+                    account,
+                    self.shutdown.clone(),
+                )
+                .await?
+                .map(|result| {
+                    let (order, result) = result?;
+
+                    Ok(proto::StreamOrderResultsResponse {
+                        result: Some(encode_order_result(order, Some(result))?),
+                    })
+                })
+                .chain(stream::once(ready(Err(Status::unavailable(
+                    "server shutting down",
+                )))))
+                .boxed(),
+        ))
+    }
+
     async fn cancel_order(
         &self,
         request: Request<proto::CancelOrderRequest>,
@@ -736,9 +771,7 @@ mod tests {
     use alloc::sync::Arc;
     use core::future::pending;
     use jiff::Timestamp;
-    use piccat_core::{
-        ContractValue, Currency, OrderAnalysis, OrderFulfillment, OrderType, Position,
-    };
+    use piccat_core::{ContractValue, Currency, OrderAnalysis, OrderType, Position};
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
@@ -765,6 +798,25 @@ mod tests {
         request.extensions_mut().insert(Arc::new(client));
 
         request
+    }
+
+    async fn create_service_with_shutdown(
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> BrokerService {
+        let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+            create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
+            .await;
+
+        BrokerService::new(
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+            shutdown,
+        )
     }
 
     mod paper {
@@ -1726,25 +1778,6 @@ mod tests {
                 .unwrap();
         }
 
-        async fn create_service_with_shutdown(
-            shutdown: impl Future<Output = ()> + Send + 'static,
-        ) -> BrokerService {
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(
-                    StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                        .into(),
-                )
-                .await;
-
-            BrokerService::new(
-                broker,
-                contract_news_provider,
-                market_data_provider,
-                market_depth_provider,
-                shutdown,
-            )
-        }
-
         #[tokio::test]
         async fn yield_bar() {
             let (sender, receiver) = unbounded();
@@ -2380,15 +2413,6 @@ mod tests {
     mod order_results {
         use super::*;
 
-        fn sample_fulfillment() -> OrderFulfillment {
-            OrderFulfillment::new(
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                Decimal::new(125, 2),
-                Currency::Usd,
-            )
-        }
-
         #[tokio::test]
         async fn return_pending_result_for_submitted_order() {
             let service = create_default_service().await;
@@ -2566,6 +2590,215 @@ mod tests {
                     .await
                     .unwrap_err()
                     .code(),
+                tonic::Code::InvalidArgument,
+            );
+        }
+    }
+
+    mod order_result_stream {
+        use super::*;
+        use core::time::Duration;
+        use futures::{channel::oneshot, poll};
+        use tokio::time::timeout;
+
+        const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+        async fn reject(request: proto::StreamOrderResultsRequest) -> tonic::Code {
+            create_default_service()
+                .await
+                .stream_order_results(account_request(request))
+                .await
+                .err()
+                .unwrap()
+                .code()
+        }
+
+        async fn create_service_with_rejection() -> BrokerService {
+            create_service(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
+            .await
+            .0
+        }
+
+        async fn submit_order(
+            service: &BrokerService,
+        ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
+            service
+                .submit_order(account_request(proto::SubmitOrderRequest {
+                    order: Some(sample_order_value().try_into().unwrap()),
+                    rationale: "submitting an order".into(),
+                    order_id: Some(Uuid::now_v7().into()),
+                }))
+                .await
+        }
+
+        async fn stream_order_results(
+            service: &BrokerService,
+            account: AccountId,
+        ) -> BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>> {
+            service
+                .stream_order_results(request_for_account(
+                    account,
+                    proto::StreamOrderResultsRequest {
+                        since: Some(encode_timestamp(sample_time())),
+                    },
+                ))
+                .await
+                .unwrap()
+                .into_inner()
+        }
+
+        async fn next(
+            stream: &mut BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>>,
+        ) -> proto::OrderResult {
+            timeout(TEST_TIMEOUT, stream.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+                .result
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn yield_stored_failure() {
+            let service = create_service_with_rejection().await;
+
+            submit_order(&service).await.unwrap_err();
+
+            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+            let result = next(&mut stream).await;
+
+            assert!(result.order.is_some());
+            assert_eq!(
+                result.result,
+                Some(proto::order_result::Result::Error("rejected".into())),
+            );
+            assert!(poll!(stream.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn yield_stored_fulfillment() {
+            let (
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                trade_store,
+            ) = create_broker(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .into(),
+            )
+            .await;
+            let service = BrokerService::new(
+                broker,
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                pending(),
+            );
+            let order = submit_order(&service)
+                .await
+                .unwrap()
+                .into_inner()
+                .order
+                .unwrap();
+
+            trade_store
+                .update_order_result(
+                    order.id.clone().unwrap().try_into().unwrap(),
+                    &Ok(sample_fulfillment()),
+                )
+                .await
+                .unwrap();
+
+            let result = next(&mut stream_order_results(&service, TEST_ACCOUNT).await).await;
+
+            assert_eq!(result.order.unwrap().id, order.id);
+            assert_eq!(
+                result.result,
+                Some(proto::order_result::Result::Fulfillment(
+                    sample_fulfillment().try_into().unwrap(),
+                )),
+            );
+        }
+
+        #[tokio::test]
+        async fn yield_failure_of_rejected_order() {
+            let service = create_service_with_rejection().await;
+            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+
+            assert!(poll!(stream.next()).is_pending());
+
+            submit_order(&service).await.unwrap_err();
+
+            assert_eq!(
+                next(&mut stream).await.result,
+                Some(proto::order_result::Result::Error("rejected".into())),
+            );
+        }
+
+        #[tokio::test]
+        async fn skip_results_of_other_account() {
+            let service = create_service_with_rejection().await;
+            let mut stream = stream_order_results(&service, PAPER_ACCOUNT).await;
+
+            submit_order(&service).await.unwrap_err();
+
+            assert!(poll!(stream.next()).is_pending());
+            assert!(poll!(stream_order_results(&service, PAPER_ACCOUNT).await.next()).is_pending());
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_shutdown() {
+            let (sender, receiver) = oneshot::channel::<()>();
+            let service = create_service_with_shutdown(receiver.map(|_| ())).await;
+            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+
+            assert!(poll!(stream.next()).is_pending());
+            sender.send(()).unwrap();
+            assert_eq!(
+                stream.next().await.unwrap().unwrap_err().code(),
+                tonic::Code::Unavailable,
+            );
+            assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn end_with_error_after_shutdown() {
+            assert_eq!(
+                stream_order_results(&create_service_with_shutdown(ready(())).await, TEST_ACCOUNT)
+                    .await
+                    .next()
+                    .await
+                    .unwrap()
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unavailable,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_since() {
+            assert_eq!(
+                reject(proto::StreamOrderResultsRequest { since: None }).await,
+                tonic::Code::InvalidArgument,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_invalid_since() {
+            assert_eq!(
+                reject(proto::StreamOrderResultsRequest {
+                    since: Some(prost_types::Timestamp {
+                        seconds: 1,
+                        nanos: -1,
+                    }),
+                })
+                .await,
                 tonic::Code::InvalidArgument,
             );
         }

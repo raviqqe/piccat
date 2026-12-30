@@ -445,6 +445,53 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn query_order_results_until_maximum_time() {
+            let (contract_store, store) = $create_stores;
+            let contract_id = contract_store
+                .create(&ContractValue::new(
+                    "AAPL".into(),
+                    Currency::Usd,
+                    "SMART".into(),
+                ))
+                .await
+                .unwrap();
+
+            let order = store
+                .create_order(
+                    Uuid::now_v7(),
+                    &OrderValue::new(
+                        contract_id,
+                        OrderSide::Buy,
+                        OrderType::Market,
+                        Decimal::new(10, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "strong earnings momentum",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+
+            let before = Timestamp::now();
+
+            store
+                .update_order_result(order.id(), &Err("insufficient funds".into()))
+                .await
+                .unwrap();
+
+            let results = store
+                .order_results(before, Timestamp::MAX, LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert!(results.iter().any(|(other, result)| {
+                other.id() == order.id() && result == &Err("insufficient funds".into())
+            }));
+        }
+
+        #[tokio::test]
         async fn update_order_fulfillment_replaces_existing() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
