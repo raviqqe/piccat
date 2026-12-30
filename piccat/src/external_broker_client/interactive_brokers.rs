@@ -359,6 +359,17 @@ const fn decode_tick_type(tick_type: TickType) -> Result<piccat_core::TickType, 
 
 #[async_trait]
 impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
+    fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId> {
+        if broker != BrokerKind::InteractiveBrokers {
+            return None;
+        }
+
+        self.connections
+            .iter()
+            .find(|(_, connection)| connection.ib_account == external_account)
+            .map(|(account, _)| *account)
+    }
+
     fn is_paper(&self, account: AccountId) -> Result<bool, ExternalBrokerClientError> {
         Ok(is_paper_account(&self.connection(account)?.ib_account))
     }

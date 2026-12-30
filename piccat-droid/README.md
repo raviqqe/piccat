@@ -105,9 +105,11 @@ Piccat Droid does not run an algorithm while its last order is pending, which in
 
 Run `piccat-droid --help` for the options. Every option can also be set by an environment variable, such as `PICCAT_ENDPOINT` for `--piccat-endpoint`. The required ones are:
 
-- `--piccat-account`: Piccat account
+- `--piccat-key-path`: path to a private key, or `--piccat-kms-key-id` for a key in AWS KMS with the `aws` feature
 - `--algorithm`: name of a static algorithm, such as `moving_average_crossover`
 - `--contract-id`: contract ID of a security
+
+Piccat accepts only registered clients. See [the readme file of Piccat](https://github.com/raviqqe/piccat/blob/main/piccat/README.md) for how to create a key and register a client.
 
 ## Limitations
 

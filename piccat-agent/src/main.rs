@@ -226,7 +226,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing agent",
     );
 
-    let broker: Arc<dyn BrokerClient + Send + Sync> = Arc::new(arguments.piccat.connect().await?);
+    let broker: Arc<dyn BrokerClient + Send + Sync> =
+        Arc::new(arguments.piccat.connect(timer.clone()).await?);
 
     let permanent_job_processor = Arc::new(PermanentJobProcessor::new());
     let meter = opentelemetry::global::meter(SCOPE_NAME);
@@ -443,7 +444,10 @@ mod tests {
 
     // Ignore environment variables so that ambient ones do not affect the tests.
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> Result<Arguments, ErrorKind> {
-        let mut arguments = vec!["piccat-agent".to_owned(), "--piccat-account=1".to_owned()];
+        let mut arguments = vec![
+            "piccat-agent".to_owned(),
+            "--piccat-key-path=key.pem".to_owned(),
+        ];
 
         #[cfg(feature = "aws")]
         arguments.extend([

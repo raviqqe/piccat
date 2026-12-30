@@ -103,7 +103,8 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         "initializing trader",
     );
 
-    let broker = Arc::new(arguments.broker.connect().await?);
+    let timer = Arc::new(ClockTimer::new());
+    let broker = Arc::new(arguments.broker.connect(timer.clone()).await?);
     let contract = broker
         .contract(ContractId::new(arguments.contract_id))
         .await?;
@@ -115,7 +116,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             static_algorithm(&arguments.algorithm)
                 .ok_or_else(|| format!("unknown algorithm: {}", arguments.algorithm))?,
         ),
-        Arc::new(ClockTimer::new()),
+        timer,
         contract,
         TraderConfig::new(
             arguments.bar_interval,
@@ -143,7 +144,7 @@ mod tests {
     use clap::CommandFactory;
 
     const REQUIRED_ARGUMENTS: [&str; 3] = [
-        "--piccat-account=1",
+        "--piccat-key-path=key.pem",
         "--algorithm=moving_average_crossover",
         "--contract-id=42",
     ];

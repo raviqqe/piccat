@@ -10,6 +10,8 @@ mod bar_calculator;
 mod bar_store;
 mod broker;
 mod broker_client;
+mod client_id;
+mod client_list;
 mod contract_news_provider;
 mod contract_store;
 mod external_broker_client;
@@ -43,6 +45,8 @@ pub use self::{
     bar_store::BarStore,
     broker::{Broker, BrokerError},
     broker_client::{BrokerClient, ClientError},
+    client_id::{ClientId, ClientIdError},
+    client_list::{Client, ClientList, ClientListError},
     contract_news_provider::{ContractNewsError, ContractNewsProvider},
     contract_store::ContractStore,
     external_broker_client::InteractiveBrokersExternalBrokerClient,

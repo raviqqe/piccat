@@ -7,11 +7,11 @@ use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use futures::FutureExt;
 use piccat::{
-    AccountStore, BarCalculator, BarStore, Broker, ContractNewsProvider, ContractStore,
+    AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultNotifier, OrderResultProcessor,
     PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
-    grpc::{BrokerService, BrokerServiceServer, MetricsLayer},
+    grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
 #[cfg(feature = "postgres")]
 use piccat::{
@@ -223,6 +223,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         .await?,
     );
 
+    let client_list = Arc::new(ClientList::parse(
+        &secret_store.get("client_list").await?,
+        client.as_ref(),
+    )?);
+
     let market_data_provider = MarketDataProvider::new(
         client.clone(),
         contract_store.clone(),
@@ -258,7 +263,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let subscription_monitor = SubscriptionMonitor::new(
         subscription_store,
-        timer,
+        timer.clone(),
         SUBSCRIPTION_MONITOR_INTERVAL,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
@@ -274,6 +279,16 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         order_result_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
+
+    for client in client_list.clients() {
+        info!(
+            id = %client.id(),
+            label = client.label(),
+            account = %client.account(),
+            paper = broker.is_paper(client.account())?,
+            "client registered",
+        );
+    }
 
     contract_news_provider.restore_subscriptions().await?;
     market_data_provider.restore_subscriptions().await?;
@@ -301,13 +316,16 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         Server::builder()
     }
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
-    .add_service(BrokerServiceServer::new(BrokerService::new(
-        broker,
-        contract_news_provider,
-        market_data_provider,
-        market_depth_provider,
-        shutdown.clone(),
-    )));
+    .add_service(create_server(
+        BrokerService::new(
+            broker,
+            contract_news_provider,
+            market_data_provider,
+            market_depth_provider,
+            shutdown.clone(),
+        ),
+        Authenticator::new(client_list, timer),
+    ));
 
     select! {
         result = router.serve_with_shutdown(address, shutdown) => result?,

@@ -3,13 +3,13 @@
 mod error;
 
 use super::{
+    authentication::authenticated_client,
     conversion::{
         DecodeError, decode_currency, decode_tick_type, decode_timestamp, encode_order_result,
     },
-    metadata::ACCOUNT_KEY,
     proto,
 };
-use crate::{AccountId, Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
+use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
 use core::future::{Future, ready};
 use futures::{
     FutureExt, StreamExt,
@@ -47,17 +47,6 @@ impl BrokerService {
     }
 }
 
-fn account<T>(request: &Request<T>) -> Result<AccountId, Status> {
-    request
-        .metadata()
-        .get(ACCOUNT_KEY)
-        .ok_or_else(|| Status::invalid_argument("missing account metadata"))?
-        .to_str()
-        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))?
-        .parse()
-        .map_err(|error| Status::invalid_argument(format!("invalid account metadata: {error}")))
-}
-
 #[async_trait]
 impl proto::broker_service_server::BrokerService for BrokerService {
     type StreamBarsStream = BoxStream<'static, Result<proto::StreamBarsResponse, Status>>;
@@ -69,7 +58,9 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         request: Request<proto::IsPaperRequest>,
     ) -> Result<Response<proto::IsPaperResponse>, Status> {
         Ok(Response::new(proto::IsPaperResponse {
-            paper: self.broker.is_paper(account(&request)?)?,
+            paper: self
+                .broker
+                .is_paper(authenticated_client(&request)?.account())?,
         }))
     }
 
@@ -380,7 +371,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         Ok(Response::new(proto::GetPortfolioResponse {
             portfolio: Some(
                 self.broker
-                    .portfolio(account(&request)?)
+                    .portfolio(authenticated_client(&request)?.account())
                     .await?
                     .try_into()?,
             ),
@@ -565,7 +556,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::SubmitOrderRequest>,
     ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
         let request = request.into_inner();
 
         Ok(Response::new(proto::SubmitOrderResponse {
@@ -590,7 +581,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::GetOrderResultRequest>,
     ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
 
         Ok(Response::new(proto::GetOrderResultResponse {
             result: self
@@ -613,7 +604,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::ListOrderResultsRequest>,
     ) -> Result<Response<proto::ListOrderResultsResponse>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
         let request = request.into_inner();
 
         Ok(Response::new(proto::ListOrderResultsResponse {
@@ -643,7 +634,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::StreamOrderResultsRequest>,
     ) -> Result<Response<Self::StreamOrderResultsStream>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
 
         Ok(Response::new(
             self.broker
@@ -676,7 +667,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::CancelOrderRequest>,
     ) -> Result<Response<proto::CancelOrderResponse>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
 
         self.broker
             .cancel_order(
@@ -696,7 +687,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::AnalyzeOrderRequest>,
     ) -> Result<Response<proto::AnalyzeOrderResponse>, Status> {
-        let account = account(&request)?;
+        let account = authenticated_client(&request)?.account();
 
         Ok(Response::new(proto::AnalyzeOrderResponse {
             analysis: Some(
@@ -721,11 +712,13 @@ impl proto::broker_service_server::BrokerService for BrokerService {
 mod tests {
     use super::*;
     use crate::{
+        AccountId, Client,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
         test::*,
         trade_store::TradeStore,
     };
+    use alloc::sync::Arc;
     use core::future::pending;
     use jiff::Timestamp;
     use piccat_core::{ContractValue, Currency, OrderAnalysis, OrderType, Position};
@@ -741,9 +734,11 @@ mod tests {
     fn request_for_account<T>(account: AccountId, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
-        request
-            .metadata_mut()
-            .insert(ACCOUNT_KEY, account.to_string().parse().unwrap());
+        request.extensions_mut().insert(Arc::new(Client::new(
+            SAMPLE_CLIENT_ID.parse().unwrap(),
+            "foo".into(),
+            account,
+        )));
 
         request
     }
@@ -767,42 +762,6 @@ mod tests {
         )
     }
 
-    mod account {
-        use super::*;
-
-        #[test]
-        fn parse_account() {
-            assert_eq!(
-                account(&account_request(proto::IsPaperRequest {})).unwrap(),
-                TEST_ACCOUNT,
-            );
-        }
-
-        #[test]
-        fn reject_missing_account() {
-            assert_eq!(
-                account(&Request::new(proto::IsPaperRequest {}))
-                    .unwrap_err()
-                    .code(),
-                tonic::Code::InvalidArgument,
-            );
-        }
-
-        #[test]
-        fn reject_malformed_account() {
-            let mut request = Request::new(proto::IsPaperRequest {});
-
-            request
-                .metadata_mut()
-                .insert(ACCOUNT_KEY, "foo".parse().unwrap());
-
-            assert_eq!(
-                account(&request).unwrap_err().code(),
-                tonic::Code::InvalidArgument,
-            );
-        }
-    }
-
     mod paper {
         use super::*;
 
@@ -822,6 +781,19 @@ mod tests {
                     .unwrap()
                     .into_inner()
                     .paper,
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_missing_client() {
+            assert_eq!(
+                create_default_service()
+                    .await
+                    .is_paper(Request::new(proto::IsPaperRequest {}))
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::Unauthenticated,
             );
         }
     }
@@ -2496,14 +2468,6 @@ mod tests {
                     .unwrap_err()
                     .code(),
                 tonic::Code::Unavailable,
-            );
-        }
-
-        #[tokio::test]
-        async fn reject_missing_account() {
-            assert_eq!(
-                reject(Request::new(request())).await,
-                tonic::Code::InvalidArgument,
             );
         }
 
