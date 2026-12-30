@@ -26,7 +26,7 @@ impl OrderResultNotifier {
         self.sender.send((account, order_id)).ok();
     }
 
-    /// Subscribes to accounts and order IDs of order results.
+    /// Subscribes to order results.
     pub fn subscribe(&self) -> Receiver<(AccountId, Uuid)> {
         self.sender.subscribe()
     }
