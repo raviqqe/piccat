@@ -2293,16 +2293,10 @@ mod tests {
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-        fn request() -> proto::StreamOrderResultsRequest {
-            proto::StreamOrderResultsRequest {
-                since: Some(encode_timestamp(sample_time())),
-            }
-        }
-
-        async fn reject(request: Request<proto::StreamOrderResultsRequest>) -> tonic::Code {
+        async fn reject(request: proto::StreamOrderResultsRequest) -> tonic::Code {
             create_default_service()
                 .await
-                .stream_order_results(request)
+                .stream_order_results(account_request(request))
                 .await
                 .err()
                 .unwrap()
@@ -2335,7 +2329,12 @@ mod tests {
             account: AccountId,
         ) -> BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>> {
             service
-                .stream_order_results(request_for_account(account, request()))
+                .stream_order_results(request_for_account(
+                    account,
+                    proto::StreamOrderResultsRequest {
+                        since: Some(encode_timestamp(sample_time())),
+                    },
+                ))
                 .await
                 .unwrap()
                 .into_inner()
@@ -2474,10 +2473,7 @@ mod tests {
         #[tokio::test]
         async fn reject_missing_since() {
             assert_eq!(
-                reject(account_request(proto::StreamOrderResultsRequest {
-                    since: None,
-                }))
-                .await,
+                reject(proto::StreamOrderResultsRequest { since: None }).await,
                 tonic::Code::InvalidArgument,
             );
         }
@@ -2485,12 +2481,12 @@ mod tests {
         #[tokio::test]
         async fn reject_invalid_since() {
             assert_eq!(
-                reject(account_request(proto::StreamOrderResultsRequest {
+                reject(proto::StreamOrderResultsRequest {
                     since: Some(prost_types::Timestamp {
                         seconds: 1,
                         nanos: -1,
                     }),
-                }))
+                })
                 .await,
                 tonic::Code::InvalidArgument,
             );
