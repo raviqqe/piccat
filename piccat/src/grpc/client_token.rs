@@ -75,17 +75,19 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
     key.verify(input.as_bytes(), &URL_SAFE_NO_PAD.decode(signature)?)?;
 
     let claims = decode_object::<SerializedClaims>(claims)?;
-    let issued_at = Timestamp::from_second(claims.iat)?;
-    let expires_at = Timestamp::from_second(claims.exp)?;
-    let not_before = Timestamp::from_second(claims.nbf.unwrap_or(claims.iat))?;
 
     if claims.aud.is_some() {
         Err(ClientTokenError::InvalidAudience)
-    } else if expires_at <= issued_at || expires_at.duration_since(issued_at) > LIFETIME {
+    } else if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
         Err(ClientTokenError::InvalidLifetime)
-    } else if issued_at.max(not_before).duration_since(now) > MAX_CLOCK_DIFFERENCE {
+    } else if claims
+        .iat
+        .max(claims.nbf.unwrap_or(claims.iat))
+        .duration_since(now)
+        > MAX_CLOCK_DIFFERENCE
+    {
         Err(ClientTokenError::NotYetValid)
-    } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
+    } else if now.duration_since(claims.exp) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
     } else {
         Ok((&key).into())
@@ -405,6 +407,15 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn accept_null_not_before_time() {
+            assert!(
+                verify_claims(&with(sample_claims(), "nbf", Value::Null))
+                    .await
+                    .is_ok()
+            );
+        }
+
+        #[tokio::test]
         async fn reject_not_before_time_beyond_clock_difference() {
             for time in [
                 issue_time() + seconds(31),
@@ -468,10 +479,15 @@ mod tests {
         #[tokio::test]
         async fn reject_missing_time() {
             for name in ["iat", "exp"] {
-                assert_eq!(
-                    verify_claims(&without(sample_claims(), name)).await,
-                    Err(ClientTokenError::Malformed),
-                );
+                for claims in [
+                    without(sample_claims(), name),
+                    with(sample_claims(), name, Value::Null),
+                ] {
+                    assert_eq!(
+                        verify_claims(&claims).await,
+                        Err(ClientTokenError::Malformed),
+                    );
+                }
             }
         }
 
@@ -484,7 +500,6 @@ mod tests {
                     json!("1767225600"),
                     json!([1_767_225_600]),
                     json!(true),
-                    json!(null),
                 ] {
                     assert_eq!(
                         verify_claims(&with(sample_claims(), name, time)).await,

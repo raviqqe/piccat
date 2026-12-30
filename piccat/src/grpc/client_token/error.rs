@@ -41,12 +41,6 @@ impl From<base64::DecodeError> for ClientTokenError {
     }
 }
 
-impl From<jiff::Error> for ClientTokenError {
-    fn from(_: jiff::Error) -> Self {
-        Self::Malformed
-    }
-}
-
 impl From<serde_json::Error> for ClientTokenError {
     fn from(_: serde_json::Error) -> Self {
         Self::Malformed

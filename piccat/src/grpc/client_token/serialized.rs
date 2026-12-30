@@ -1,6 +1,7 @@
 //! A serialized client token.
 
 use super::unique_object::UniqueObject;
+use jiff::{Timestamp, fmt::serde::timestamp::second};
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
 #[derive(Deserialize)]
@@ -13,29 +14,35 @@ pub struct SerializedHeader {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kty")]
+#[serde(tag = "kty", rename_all = "UPPERCASE")]
 pub enum SerializedPublicKey {
-    #[serde(rename = "AKP")]
-    Akp { alg: String, r#pub: String },
-    #[serde(rename = "OKP")]
-    Okp { crv: String, x: String },
+    Akp {
+        alg: String,
+        r#pub: String,
+    },
+    Okp {
+        crv: String,
+        x: String,
+    },
     #[serde(other)]
-    Other,
+    Unknown,
 }
 
 #[derive(Deserialize)]
 pub struct SerializedClaims {
-    pub iat: i64,
-    pub exp: i64,
-    #[serde(default, deserialize_with = "deserialize_some")]
-    pub nbf: Option<i64>,
+    #[serde(with = "second::required")]
+    pub iat: Timestamp,
+    #[serde(with = "second::required")]
+    pub exp: Timestamp,
+    #[serde(default, with = "second::optional")]
+    pub nbf: Option<Timestamp>,
     #[serde(default, deserialize_with = "deserialize_some")]
     pub aud: Option<IgnoredAny>,
 }
 
 // An option decodes a null value into none by itself.
-fn deserialize_some<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+fn deserialize_some<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
+) -> Result<Option<IgnoredAny>, D::Error> {
+    IgnoredAny::deserialize(deserializer).map(Some)
 }
