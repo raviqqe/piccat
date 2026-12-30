@@ -1,8 +1,8 @@
 use crate::{
     AccountId, BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider,
-    MarketDataProvider, MarketDepthProvider, TursoBarStore, TursoContractStore,
-    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoSubscriptionStore, TursoTradeStore,
+    MarketDataProvider, MarketDepthProvider, OrderResultNotifier, TursoBarStore,
+    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
+    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
@@ -18,9 +18,9 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderSide, OrderType,
-    OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce, TradingDay,
-    TradingSession, TransientJobProcessor, test::ED25519_KEY,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
+    OrderSide, OrderType, OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
 };
 use rust_decimal::Decimal;
 
@@ -144,6 +144,15 @@ pub fn sample_order_value() -> OrderValue {
     )
 }
 
+pub fn sample_fulfillment() -> OrderFulfillment {
+    OrderFulfillment::new(
+        Decimal::new(15000, 2),
+        Decimal::new(10, 0),
+        Decimal::new(125, 2),
+        Currency::Usd,
+    )
+}
+
 pub fn sample_trading_day() -> TradingDay {
     TradingDay::new(
         date(2025, 1, 15),
@@ -259,6 +268,7 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             news_store.clone(),
+            OrderResultNotifier::new(),
             &opentelemetry::global::meter("piccat"),
         ),
         ContractNewsProvider::new(

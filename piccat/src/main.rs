@@ -11,8 +11,8 @@ use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultProcessor, PriceTickStore,
-    SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultNotifier, OrderResultProcessor,
+    PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
 #[cfg(feature = "postgres")]
@@ -271,12 +271,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
+    let order_result_notifier = OrderResultNotifier::new();
+
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
+        order_result_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -300,6 +303,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store,
         trade_store,
         client_list.clone(),
+        order_result_notifier,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -307,6 +311,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
     let shutdown = CancellationToken::new();
+    let stream_shutdown = CancellationToken::new();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
         info!(%address, "starting broker server with TLS");
@@ -322,7 +327,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
-            shutdown.clone().cancelled_owned(),
+            stream_shutdown.clone().cancelled_owned(),
         ),
         Authenticator::new(client_list, timer),
     ));
@@ -348,6 +353,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker.wait_for_submissions(),
         shutdown_signal(),
         shutdown.clone(),
+        stream_shutdown,
     )
     .await
 }

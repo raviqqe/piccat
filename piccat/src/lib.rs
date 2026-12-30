@@ -21,6 +21,7 @@ mod market_data_provider;
 mod market_depth_provider;
 mod news_store;
 mod news_subscriber;
+mod order_result_notifier;
 mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
@@ -54,6 +55,7 @@ pub use self::{
     market_depth_provider::{MarketDepthError, MarketDepthProvider},
     news_store::NewsStore,
     news_subscriber::{NewsSubscriber, NewsSubscriptionError},
+    order_result_notifier::OrderResultNotifier,
     order_result_processor::{OrderResultProcessor, OrderResultProcessorError},
     price_tick_store::PriceTickStore,
     size_tick_store::SizeTickStore,
