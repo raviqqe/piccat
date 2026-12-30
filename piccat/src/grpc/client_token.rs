@@ -32,24 +32,26 @@ pub async fn sign_token(
 ) -> Result<String, SignerError> {
     let key = signer.public_key();
     let bytes = URL_SAFE_NO_PAD.encode(key.bytes());
-    let input = [
-        json!({
-            "alg": algorithm_name(key.algorithm()),
-            "typ": TOKEN_TYPE,
-            "jwk": match key.algorithm() {
-                KeyAlgorithm::Ed25519 => json!({ "kty": "OKP", "crv": ED25519, "x": bytes }),
-                KeyAlgorithm::MlDsa65 => json!({ "kty": "AKP", "alg": ML_DSA_65, "pub": bytes }),
-            },
-        }),
-        json!({ "iat": now.as_second(), "exp": (now + LIFETIME).as_second() }),
-    ]
-    .map(|part| URL_SAFE_NO_PAD.encode(part.to_string()))
-    .join(".");
 
-    Ok(format!(
-        "{input}.{}",
-        URL_SAFE_NO_PAD.encode(signer.sign(input.as_bytes()).await?)
-    ))
+    sign_input(
+        signer,
+        &[
+            json!({
+                "alg": algorithm_name(key.algorithm()),
+                "typ": TOKEN_TYPE,
+                "jwk": match key.algorithm() {
+                    KeyAlgorithm::Ed25519 => json!({ "kty": "OKP", "crv": ED25519, "x": bytes }),
+                    KeyAlgorithm::MlDsa65 => {
+                        json!({ "kty": "AKP", "alg": ML_DSA_65, "pub": bytes })
+                    }
+                },
+            }),
+            json!({ "iat": now.as_second(), "exp": (now + LIFETIME).as_second() }),
+        ]
+        .map(|part| URL_SAFE_NO_PAD.encode(part.to_string()))
+        .join("."),
+    )
+    .await
 }
 
 /// Verifies a token.
@@ -108,6 +110,16 @@ impl TryFrom<SerializedPublicKey> for PublicKey {
 
         Ok(Self::new(algorithm, &URL_SAFE_NO_PAD.decode(bytes)?)?)
     }
+}
+
+async fn sign_input(
+    signer: &(dyn Signer + Send + Sync),
+    input: &str,
+) -> Result<String, SignerError> {
+    Ok(format!(
+        "{input}.{}",
+        URL_SAFE_NO_PAD.encode(signer.sign(input.as_bytes()).await?)
+    ))
 }
 
 const fn algorithm_name(algorithm: KeyAlgorithm) -> &'static str {
@@ -222,15 +234,12 @@ mod tests {
         from_slice(json).unwrap()
     }
 
-    async fn sign_input(input: &str) -> String {
-        format!(
-            "{input}.{}",
-            URL_SAFE_NO_PAD.encode(signer().sign(input.as_bytes()).await.unwrap())
-        )
+    async fn sign(input: &str) -> String {
+        sign_input(&signer(), input).await.unwrap()
     }
 
     async fn sign_parts(header: &str, claims: &str) -> String {
-        sign_input(&encode_token(&[header.as_bytes(), claims.as_bytes()])).await
+        sign(&encode_token(&[header.as_bytes(), claims.as_bytes()])).await
     }
 
     fn verify(token: &str) -> Result<ClientId, ClientTokenError> {
@@ -903,7 +912,7 @@ mod tests {
                     ClientTokenError::Malformed,
                 ),
                 (
-                    sign_input(&format!("{header}.")).await,
+                    sign(&format!("{header}.")).await,
                     ClientTokenError::Malformed,
                 ),
                 (format!("{header}.{claims}."), INVALID_SIGNATURE),
@@ -923,7 +932,7 @@ mod tests {
                     "{}.{claims}.{signature}",
                     URL_SAFE.encode(format!("{} ", sample_header()))
                 ),
-                sign_input(&format!(
+                sign(&format!(
                     "{header}.{}",
                     URL_SAFE.encode(sample_claims().to_string())
                 ))
@@ -946,7 +955,7 @@ mod tests {
             for suffix in ["=", "+", "/", "!", " ", "\n"] {
                 for token in [
                     format!("{header}{suffix}.{claims}.{signature}"),
-                    sign_input(&format!("{header}.{claims}{suffix}")).await,
+                    sign(&format!("{header}.{claims}{suffix}")).await,
                     format!("{header}.{claims}.{signature}{suffix}"),
                 ] {
                     assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
