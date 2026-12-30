@@ -84,6 +84,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn limit_token_length() {
+        for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            assert!(create_token(key, Timestamp::now()).await.len() <= MAX_TOKEN_LENGTH);
+        }
+    }
+
+    #[tokio::test]
     async fn read_time_from_timer() {
         for (time, result) in [
             (issue_time(), Ok(())),
