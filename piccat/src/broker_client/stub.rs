@@ -616,17 +616,20 @@ mod tests {
         async fn skip_results_of_orders_before_since() {
             let time = sample_time();
             let cancelled = order(time + Duration::from_secs(1));
-            let mut stream = StubBrokerClient::new()
-                .with_order_results(vec![
-                    (order(time), Err("rejected".into())),
-                    (cancelled.clone(), Err("cancelled".into())),
-                ])
-                .stream_order_results(time + Duration::from_secs(1))
-                .await
-                .unwrap();
 
             assert_eq!(
-                stream.next().await.unwrap().unwrap(),
+                StubBrokerClient::new()
+                    .with_order_results(vec![
+                        (order(time), Err("rejected".into())),
+                        (cancelled.clone(), Err("cancelled".into())),
+                    ])
+                    .stream_order_results(time + Duration::from_secs(1))
+                    .await
+                    .unwrap()
+                    .next()
+                    .await
+                    .unwrap()
+                    .unwrap(),
                 (cancelled, Err("cancelled".into())),
             );
         }

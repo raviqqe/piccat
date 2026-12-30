@@ -1548,10 +1548,8 @@ mod tests {
                 .boxed(),
             );
 
-            let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
-
             assert_eq!(
-                next(&mut stream).await,
+                next(&mut stream_order_results(&broker, Timestamp::MAX).await).await,
                 Some(Ok((order_id, Ok(sample_fulfillment())))),
             );
         }
