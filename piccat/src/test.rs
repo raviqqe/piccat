@@ -10,6 +10,7 @@ use crate::{
 };
 use alloc::sync::Arc;
 use core::future::pending;
+use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
@@ -80,6 +81,12 @@ pub async fn create_token(key: &[u8], time: Timestamp) -> String {
     sign_token(&LocalSigner::from_pem(key).unwrap(), time)
         .await
         .unwrap()
+}
+
+pub fn create_headers(authorization: &str) -> HeaderMap {
+    [(AUTHORIZATION, HeaderValue::from_str(authorization).unwrap())]
+        .into_iter()
+        .collect()
 }
 
 pub fn issue_time() -> Timestamp {
