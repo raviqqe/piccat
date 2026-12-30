@@ -23,10 +23,10 @@ impl OrderResultNotifier {
     /// Notifies an order result.
     pub fn notify(&self, account: AccountId, order_id: Uuid) {
         // No one might be subscribing.
-        self.sender.send((account, order_id)).ok();
+        let _ = self.sender.send((account, order_id));
     }
 
-    /// Subscribes to accounts and order IDs of order results.
+    /// Subscribes to order results.
     pub fn subscribe(&self) -> Receiver<(AccountId, Uuid)> {
         self.sender.subscribe()
     }
