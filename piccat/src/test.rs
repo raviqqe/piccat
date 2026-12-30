@@ -1,15 +1,16 @@
 use crate::{
-    AccountId, BarCalculator, Broker, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
-    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
-    TursoTradeStore,
+    AccountId, BarCalculator, Broker, ClientId, ClientList, ContractNewsProvider,
+    MarketDataProvider, MarketDepthProvider, TursoBarStore, TursoContractStore,
+    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
+    TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
-    grpc::{BrokerService, proto},
+    grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
     run_turso_migrations,
 };
 use alloc::sync::Arc;
 use core::future::pending;
+use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
@@ -17,16 +18,69 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, OrderSide, OrderType, OrderValue,
-    PriceIncrement, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
-    TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderSide, OrderType,
+    OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce, TradingDay,
+    TradingSession, TransientJobProcessor, test::ED25519_KEY,
 };
 use rust_decimal::Decimal;
 
+// The sample client ID is equal to a digest by OpenSSL, but in the URL-safe alphabet without
+// padding:
+//
+// ```sh
+// openssl dgst -sha256 -binary <public key in DER> | openssl base64
+// ```
+pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
+pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+
+fn client_list(id: &str) -> ClientList {
+    ClientList::parse(
+        &format!(
+            r#"
+            [clients.foo]
+            id = "{id}"
+            account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
+            "#
+        ),
+        &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+    )
+    .unwrap()
+}
+
+pub fn client_list_with_key(key: &[u8]) -> ClientList {
+    client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
+}
+
+pub fn create_authenticator() -> Authenticator {
+    create_authenticator_with_key(&ED25519_KEY)
+}
+
+pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
+    Authenticator::new(
+        client_list_with_key(key).into(),
+        Arc::new(ClockTimer::new()),
+    )
+}
+
+pub async fn create_token(key: &[u8], time: Timestamp) -> String {
+    sign_token(&LocalSigner::from_pem(key).unwrap(), time)
+        .await
+        .unwrap()
+}
+
+pub fn create_headers(authorization: &str) -> HeaderMap {
+    [(AUTHORIZATION, HeaderValue::from_str(authorization).unwrap())]
+        .into_iter()
+        .collect()
+}
+
+pub fn issue_time() -> Timestamp {
+    "2026-01-01T00:00:00Z".parse().unwrap()
+}
 
 pub fn sample_time() -> Timestamp {
     "2025-01-15T16:00:00Z".parse().unwrap()

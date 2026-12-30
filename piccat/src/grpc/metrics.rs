@@ -22,6 +22,8 @@ use tracing::warn;
 
 const GRPC_STATUS_HEADER: HeaderName = HeaderName::from_static("grpc-status");
 
+const UNKNOWN_METHOD: &str = "_OTHER";
+
 #[derive(Clone)]
 struct Metrics {
     duration: Histogram<f64>,
@@ -96,7 +98,7 @@ where
     }
 
     fn call(&mut self, request: Request<RequestBody>) -> Self::Future {
-        let mut attributes = request_attributes(request.uri().path());
+        let method = request.uri().path().trim_start_matches('/').to_owned();
         let metrics = self.metrics.clone();
         let start = Instant::now();
         let future = self.inner.call(request);
@@ -108,6 +110,7 @@ where
             match get_status(response.headers()) {
                 Ok(code) => {
                     let name = status_name(code);
+                    let mut attributes = request_attributes(method, code);
 
                     if code != 0 {
                         attributes.push(KeyValue::new("error.type", name.clone()));
@@ -124,10 +127,18 @@ where
     }
 }
 
-fn request_attributes(path: &str) -> Vec<KeyValue> {
+fn request_attributes(method: String, code: i64) -> Vec<KeyValue> {
     vec![
         KeyValue::new("rpc.system.name", "grpc"),
-        KeyValue::new("rpc.method", path.trim_start_matches('/').to_owned()),
+        KeyValue::new(
+            "rpc.method",
+            // Anyone can send these requests with any paths, which must not create new time series.
+            if [Code::Unauthenticated, Code::Unimplemented].contains(&Code::from_i32(code as _)) {
+                UNKNOWN_METHOD.into()
+            } else {
+                method
+            },
+        ),
     ]
 }
 
@@ -247,7 +258,7 @@ mod tests {
         #[test]
         fn extract_method() {
             assert_eq!(
-                request_attributes("/piccat.v1.BrokerService/SubmitOrder"),
+                request_attributes("piccat.v1.BrokerService/SubmitOrder".into(), 0),
                 vec![
                     KeyValue::new("rpc.system.name", "grpc"),
                     KeyValue::new("rpc.method", "piccat.v1.BrokerService/SubmitOrder"),
@@ -352,6 +363,24 @@ mod tests {
                     .attributes()
                     .any(|attribute| attribute == &KeyValue::new("error.type", "Unavailable")),
             );
+        }
+
+        #[test]
+        fn hide_method_of_unaccepted_call() {
+            for code in [Code::Unauthenticated, Code::Unimplemented] {
+                let exporter = served("/foo/bar", Some(code as _));
+
+                for attributes in [
+                    duration_point(&exporter)
+                        .unwrap()
+                        .attributes()
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    call_point(&exporter).attributes().cloned().collect(),
+                ] {
+                    assert!(attributes.contains(&KeyValue::new("rpc.method", "_OTHER")));
+                }
+            }
         }
 
         #[test]

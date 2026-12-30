@@ -3422,6 +3422,7 @@ name = "piccat"
 version = "0.2.8"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "base64 0.23.1",
  "clap",
  "deadpool-postgres",
@@ -3448,6 +3449,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-postgres",
+ "toml",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",

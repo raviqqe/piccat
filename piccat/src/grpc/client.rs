@@ -1,71 +1,51 @@
 //! A gRPC broker client.
 
 mod arguments;
+mod signer_arguments;
+mod token_interceptor;
 
 pub use self::arguments::BrokerClientArguments;
+use self::{signer_arguments::SignerArguments, token_interceptor::TokenInterceptor};
 use super::{
     conversion::{
         DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
         encode_timestamp,
     },
-    metadata::ACCOUNT_KEY,
     proto,
 };
-use crate::{AccountId, ClientError};
-use alloc::collections::BTreeSet;
+use crate::ClientError;
+use alloc::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use core::time::Duration;
 use futures::{StreamExt, stream::BoxStream};
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
+    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, Signer, SignerError, TickType,
+    Timer, TradingDay,
 };
-use tonic::{
-    Request, Status,
-    metadata::{Ascii, MetadataValue},
-    service::{Interceptor, interceptor::InterceptedService},
-    transport::Channel,
-};
+use tonic::{service::interceptor::InterceptedService, transport::Channel};
 use uuid::Uuid;
-
-/// An account interceptor.
-#[derive(Clone, Debug)]
-pub struct AccountInterceptor {
-    account: MetadataValue<Ascii>,
-}
-
-impl Interceptor for AccountInterceptor {
-    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
-        request
-            .metadata_mut()
-            .insert(ACCOUNT_KEY, self.account.clone());
-
-        Ok(request)
-    }
-}
 
 /// A gRPC broker client.
 #[derive(Debug)]
 pub struct BrokerClient {
     client: proto::broker_service_client::BrokerServiceClient<
-        InterceptedService<Channel, AccountInterceptor>,
+        InterceptedService<Channel, TokenInterceptor>,
     >,
 }
 
 impl BrokerClient {
     /// Creates a gRPC broker client.
-    pub fn new(channel: Channel, account: AccountId) -> Result<Self, ClientError> {
+    pub async fn new(
+        channel: Channel,
+        signer: Arc<dyn Signer + Send + Sync>,
+        timer: Arc<dyn Timer + Send + Sync>,
+    ) -> Result<Self, SignerError> {
         Ok(Self {
             client: proto::broker_service_client::BrokerServiceClient::with_interceptor(
                 channel,
-                AccountInterceptor {
-                    account: account.to_string().parse().map_err(|_| {
-                        ClientError::Status(Status::invalid_argument(format!(
-                            "invalid account: {account}"
-                        )))
-                    })?,
-                },
+                TokenInterceptor::new(signer, timer).await?,
             ),
         })
     }
@@ -540,16 +520,20 @@ mod tests {
     use crate::{
         Broker, BrokerClient as _, ContractNewsProvider, MarketDataProvider, MarketDepthProvider,
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
-        grpc::{BrokerService, BrokerServiceServer},
+        grpc::{Authenticator, BrokerService, create_server},
         test::{
-            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_broker, next_minute,
+            LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
+            create_authenticator_with_key, create_broker, create_default_service, next_minute,
             sample_contract, sample_order_value, sample_time, sample_trading_day, trade,
         },
         trade_store::TradeStore,
     };
     use core::future::{Future, pending};
     use futures::FutureExt;
-    use piccat_core::Money;
+    use piccat_core::{
+        ClockTimer, LocalSigner, Money,
+        test::{ED25519_KEY, ML_DSA_65_KEY},
+    };
     use rust_decimal::Decimal;
     use tokio::{spawn, task::JoinHandle};
     use tonic::transport::{Server, server::TcpIncoming};
@@ -587,12 +571,21 @@ mod tests {
         service: BrokerService,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> (BrokerClient, JoinHandle<()>) {
+        connect_service_with_key(service, create_authenticator(), &ED25519_KEY, shutdown).await
+    }
+
+    async fn connect_service_with_key(
+        service: BrokerService,
+        authenticator: Authenticator,
+        key: &[u8],
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> (BrokerClient, JoinHandle<()>) {
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let address = incoming.local_addr().unwrap();
 
         let server = spawn(async move {
             Server::builder()
-                .add_service(BrokerServiceServer::new(service))
+                .add_service(create_server(service, authenticator))
                 .serve_with_incoming_shutdown(incoming, shutdown)
                 .await
                 .unwrap();
@@ -605,8 +598,10 @@ mod tests {
                     .connect()
                     .await
                     .unwrap(),
-                LIVE_ACCOUNT,
+                Arc::new(LocalSigner::from_pem(key).unwrap()),
+                Arc::new(ClockTimer::new()),
             )
+            .await
             .unwrap(),
             server,
         )
@@ -627,6 +622,30 @@ mod tests {
             market_depth_provider,
         )
         .await
+    }
+
+    mod authentication {
+        use super::*;
+
+        // Tokens of ML-DSA-65 are several kilobytes long, and servers limit sizes of metadata.
+        #[tokio::test(flavor = "multi_thread")]
+        async fn authenticate_with_every_key_algorithm() {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+                assert!(
+                    !connect_service_with_key(
+                        create_default_service().await,
+                        create_authenticator_with_key(key),
+                        key,
+                        pending(),
+                    )
+                    .await
+                    .0
+                    .paper()
+                    .await
+                    .unwrap()
+                );
+            }
+        }
     }
 
     mod paper {

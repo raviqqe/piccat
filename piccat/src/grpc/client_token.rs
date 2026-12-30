@@ -1,0 +1,371 @@
+//! A client token.
+
+mod error;
+
+pub use self::error::ClientTokenError;
+use super::{
+    conversion::{decode_timestamp, encode_timestamp},
+    proto,
+};
+use crate::ClientId;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use jiff::{SignedDuration, Timestamp};
+use piccat_core::{PublicKey, Signer, SignerError};
+use prost::Message;
+
+/// A prefix of a token in authorization metadata.
+pub const TOKEN_PREFIX: &str = "Bearer ";
+
+const DOMAIN_TAG: &[u8] = b"piccat client token v1\0";
+const LIFETIME: SignedDuration = SignedDuration::from_mins(5);
+const MAX_CLOCK_DIFFERENCE: SignedDuration = SignedDuration::from_secs(30);
+
+/// Signs a token.
+pub async fn sign_token(
+    signer: &(dyn Signer + Send + Sync),
+    now: Timestamp,
+) -> Result<String, SignerError> {
+    sign_payload(
+        signer,
+        &proto::ClientTokenPayload {
+            public_key: signer.public_key().der().into(),
+            issued_at: Some(encode_timestamp(now)),
+            expires_at: Some(encode_timestamp(now + LIFETIME)),
+        },
+    )
+    .await
+}
+
+/// Verifies a token.
+pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientTokenError> {
+    let token = proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token)?.as_slice())?;
+    let payload = proto::ClientTokenPayload::decode(token.payload.as_slice())?;
+    let key = PublicKey::from_der(payload.public_key)?;
+
+    key.verify(&signed_message(&token.payload), &token.signature)?;
+
+    let issued_at = decode_timestamp(payload.issued_at.ok_or(ClientTokenError::Malformed)?)?;
+    let expires_at = decode_timestamp(payload.expires_at.ok_or(ClientTokenError::Malformed)?)?;
+
+    if expires_at <= issued_at || expires_at.duration_since(issued_at) > LIFETIME {
+        Err(ClientTokenError::InvalidLifetime)
+    } else if issued_at.duration_since(now) > MAX_CLOCK_DIFFERENCE {
+        Err(ClientTokenError::NotYetValid)
+    } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
+        Err(ClientTokenError::Expired)
+    } else {
+        Ok((&key).into())
+    }
+}
+
+async fn sign_payload(
+    signer: &(dyn Signer + Send + Sync),
+    payload: &proto::ClientTokenPayload,
+) -> Result<String, SignerError> {
+    let payload = payload.encode_to_vec();
+
+    Ok(encode_token(&proto::ClientToken {
+        signature: signer.sign(&signed_message(&payload)).await?,
+        payload,
+    }))
+}
+
+fn encode_token(token: &proto::ClientToken) -> String {
+    URL_SAFE_NO_PAD.encode(token.encode_to_vec())
+}
+
+fn signed_message(payload: &[u8]) -> Vec<u8> {
+    [DOMAIN_TAG, payload].concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test::{create_token, issue_time};
+    use piccat_core::{
+        LocalSigner, PublicKeyError,
+        test::{ED25519_KEY, ML_DSA_65_KEY},
+    };
+
+    fn seconds(seconds: i64) -> SignedDuration {
+        SignedDuration::from_secs(seconds)
+    }
+
+    fn sample_payload() -> proto::ClientTokenPayload {
+        proto::ClientTokenPayload {
+            public_key: signer().public_key().der().into(),
+            issued_at: Some(encode_timestamp(issue_time())),
+            expires_at: Some(encode_timestamp(issue_time() + LIFETIME)),
+        }
+    }
+
+    fn signer() -> LocalSigner {
+        LocalSigner::from_pem(&ED25519_KEY).unwrap()
+    }
+
+    fn decode_token(token: &str) -> proto::ClientToken {
+        proto::ClientToken::decode(URL_SAFE_NO_PAD.decode(token).unwrap().as_slice()).unwrap()
+    }
+
+    fn verify(token: &str) -> Result<ClientId, ClientTokenError> {
+        verify_token(token, issue_time())
+    }
+
+    async fn verify_payload(
+        payload: &proto::ClientTokenPayload,
+    ) -> Result<ClientId, ClientTokenError> {
+        verify(&sign_payload(&signer(), payload).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn verify_signed_token() {
+        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            let signer = LocalSigner::from_pem(pem).unwrap();
+
+            assert_eq!(
+                verify(&sign_token(&signer, issue_time()).await.unwrap()),
+                Ok(signer.public_key().into()),
+            );
+        }
+    }
+
+    mod time {
+        use super::*;
+
+        #[tokio::test]
+        async fn accept_token_within_clock_difference() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
+            for time in [
+                issue_time() - seconds(30),
+                issue_time() + LIFETIME,
+                issue_time() + LIFETIME + seconds(29),
+            ] {
+                assert!(verify_token(&token, time).is_ok());
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_token_not_yet_valid() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
+            for time in [
+                issue_time() - seconds(30) - SignedDuration::from_nanos(1),
+                Timestamp::MIN,
+            ] {
+                assert_eq!(
+                    verify_token(&token, time),
+                    Err(ClientTokenError::NotYetValid),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_expired_token() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
+            for time in [issue_time() + LIFETIME + seconds(30), Timestamp::MAX] {
+                assert_eq!(verify_token(&token, time), Err(ClientTokenError::Expired));
+            }
+        }
+
+        #[tokio::test]
+        async fn accept_shorter_lifetime() {
+            assert!(
+                verify_payload(&proto::ClientTokenPayload {
+                    expires_at: Some(encode_timestamp(issue_time() + seconds(1))),
+                    ..sample_payload()
+                })
+                .await
+                .is_ok()
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_invalid_lifetime() {
+            for expires_at in [
+                issue_time() + LIFETIME + SignedDuration::from_nanos(1),
+                Timestamp::MAX,
+                issue_time(),
+                issue_time() - seconds(1),
+            ] {
+                assert_eq!(
+                    verify_payload(&proto::ClientTokenPayload {
+                        expires_at: Some(encode_timestamp(expires_at)),
+                        ..sample_payload()
+                    })
+                    .await,
+                    Err(ClientTokenError::InvalidLifetime),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_missing_or_malformed_time() {
+            for time in [
+                None,
+                Some(prost_types::Timestamp {
+                    seconds: i64::MAX,
+                    nanos: 0,
+                }),
+                Some(prost_types::Timestamp {
+                    seconds: 0,
+                    nanos: -1,
+                }),
+            ] {
+                for payload in [
+                    proto::ClientTokenPayload {
+                        issued_at: time,
+                        ..sample_payload()
+                    },
+                    proto::ClientTokenPayload {
+                        expires_at: time,
+                        ..sample_payload()
+                    },
+                ] {
+                    assert_eq!(
+                        verify_payload(&payload).await,
+                        Err(ClientTokenError::Malformed),
+                    );
+                }
+            }
+        }
+    }
+
+    mod signature {
+        use super::*;
+
+        const INVALID_SIGNATURE: ClientTokenError =
+            ClientTokenError::PublicKey(PublicKeyError::InvalidSignature);
+
+        #[tokio::test]
+        async fn reject_tampered_signature() {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+                let mut token = decode_token(&create_token(key, issue_time()).await);
+                token.signature[0] ^= 1;
+
+                assert_eq!(verify(&encode_token(&token)), Err(INVALID_SIGNATURE));
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_tampered_payload() {
+            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+                let token = decode_token(&create_token(key, issue_time()).await);
+                let payload = proto::ClientTokenPayload::decode(token.payload.as_slice()).unwrap();
+
+                for payload in [
+                    proto::ClientTokenPayload {
+                        issued_at: Some(encode_timestamp(issue_time() + seconds(1))),
+                        ..payload.clone()
+                    },
+                    proto::ClientTokenPayload {
+                        expires_at: Some(encode_timestamp(issue_time() + seconds(1))),
+                        ..payload
+                    },
+                ] {
+                    assert_eq!(
+                        verify(&encode_token(&proto::ClientToken {
+                            payload: payload.encode_to_vec(),
+                            signature: token.signature.clone(),
+                        })),
+                        Err(INVALID_SIGNATURE),
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_re_encoded_payload() {
+            let token = decode_token(&create_token(&ED25519_KEY, issue_time()).await);
+
+            assert_eq!(
+                verify(&encode_token(&proto::ClientToken {
+                    // An unknown field leaves all the known fields unchanged.
+                    payload: [token.payload.as_slice(), &[0x28, 0x01]].concat(),
+                    signature: token.signature,
+                })),
+                Err(INVALID_SIGNATURE),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_other_public_key() {
+            assert_eq!(
+                verify_payload(&proto::ClientTokenPayload {
+                    public_key: LocalSigner::from_pem(&ML_DSA_65_KEY)
+                        .unwrap()
+                        .public_key()
+                        .der()
+                        .into(),
+                    ..sample_payload()
+                })
+                .await,
+                Err(INVALID_SIGNATURE),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_other_domain_tag() {
+            let payload = sample_payload().encode_to_vec();
+
+            for tag in [b"".as_slice(), b"piccat client token v2\0"] {
+                assert_eq!(
+                    verify(&encode_token(&proto::ClientToken {
+                        signature: signer().sign(&[tag, &payload].concat()).await.unwrap(),
+                        payload: payload.clone(),
+                    })),
+                    Err(INVALID_SIGNATURE),
+                );
+            }
+        }
+    }
+
+    mod format {
+        use super::*;
+
+        #[tokio::test]
+        async fn reject_unsupported_public_key() {
+            for public_key in [
+                vec![],
+                b"foo".into(),
+                [signer().public_key().der(), &[0]].concat(),
+            ] {
+                assert_eq!(
+                    verify_payload(&proto::ClientTokenPayload {
+                        public_key,
+                        ..sample_payload()
+                    })
+                    .await,
+                    Err(ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey)),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_malformed_encoding() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+
+            for token in [
+                "foo!".into(),
+                format!("{token}="),
+                format!(" {token}"),
+                URL_SAFE_NO_PAD.encode("foo"),
+                encode_token(&proto::ClientToken {
+                    payload: b"foo".into(),
+                    signature: vec![],
+                }),
+            ] {
+                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
+            }
+        }
+
+        #[test]
+        fn reject_empty_token() {
+            assert_eq!(
+                verify(""),
+                Err(ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey)),
+            );
+        }
+    }
+}

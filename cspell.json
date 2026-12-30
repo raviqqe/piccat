@@ -1,4 +1,5 @@
 {
+  "ignoreRegExpList": ["/ni:\\/\\/\\/sha-256;[\\w-]+/g"],
   "overrides": [
     {
       "filename": "**/*.proto",
@@ -26,6 +27,7 @@
     "deadpool",
     "dedupe",
     "deque",
+    "dgst",
     "djnl",
     "doctest",
     "drawdown",
@@ -37,6 +39,7 @@
     "fomc",
     "fract",
     "freeable",
+    "genpkey",
     "gnzsnz",
     "goreleaser",
     "healthcheck",
@@ -59,10 +62,13 @@
     "oneshot",
     "opensearch",
     "opensearchservice",
+    "outform",
     "piccat",
     "pids",
+    "pkey",
     "pqdsa",
     "protoc",
+    "pubout",
     "raviqqe",
     "rchunks",
     "rediss",

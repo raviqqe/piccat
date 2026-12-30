@@ -1,9 +1,14 @@
 //! gRPC broker client arguments.
 
-use super::BrokerClient;
-use crate::{AccountId, ClientError};
+use super::{BrokerClient, SignerArguments};
+use crate::ClientError;
+use alloc::sync::Arc;
+use core::net::IpAddr;
 use duration_string::DurationString;
+use http::{Uri, uri::Scheme};
+use piccat_core::Timer;
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
+use tracing::warn;
 
 const DEFAULT_PICCAT_ENDPOINT: &str = "http://localhost:50051";
 const DEFAULT_PICCAT_CONNECT_TIMEOUT: &str = "10s";
@@ -21,7 +26,7 @@ pub struct BrokerClientArguments {
     #[arg(long, env)]
     piccat_tls_ca: Option<String>,
     /// A TLS domain of Piccat.
-    #[arg(long, env)]
+    #[arg(long, env, requires = "piccat_tls_ca")]
     piccat_tls_domain: Option<String>,
     /// A timeout for connecting to Piccat.
     #[arg(long, env, default_value = DEFAULT_PICCAT_CONNECT_TIMEOUT)]
@@ -35,9 +40,8 @@ pub struct BrokerClientArguments {
     /// An HTTP/2 keep-alive timeout for Piccat.
     #[arg(long, env, default_value = DEFAULT_PICCAT_KEEP_ALIVE_TIMEOUT)]
     piccat_keep_alive_timeout: DurationString,
-    /// The Piccat account.
-    #[arg(long, env)]
-    piccat_account: AccountId,
+    #[command(flatten)]
+    signer: SignerArguments,
 }
 
 impl BrokerClientArguments {
@@ -47,11 +51,25 @@ impl BrokerClientArguments {
     }
 
     /// Connects a client.
-    pub async fn connect(&self) -> Result<BrokerClient, ClientError> {
-        BrokerClient::new(
-            self.create_endpoint()?.connect().await?,
-            self.piccat_account,
+    pub async fn connect(
+        &self,
+        timer: Arc<dyn Timer + Send + Sync>,
+    ) -> Result<BrokerClient, ClientError> {
+        let endpoint = self.create_endpoint()?;
+
+        if is_exposed(endpoint.uri()) {
+            warn!(
+                endpoint = self.piccat_endpoint,
+                "client tokens sent in plain text over network",
+            );
+        }
+
+        Ok(BrokerClient::new(
+            endpoint.connect().await?,
+            self.signer.signer().await?,
+            timer,
         )
+        .await?)
     }
 
     fn tls_config(&self) -> Option<ClientTlsConfig> {
@@ -85,10 +103,21 @@ impl BrokerClientArguments {
     }
 }
 
+fn is_exposed(uri: &Uri) -> bool {
+    uri.scheme() != Some(&Scheme::HTTPS)
+        && !uri.host().is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::{CommandFactory, Parser};
+    use clap::{CommandFactory, Parser, error::ErrorKind};
     use core::iter::once;
 
     #[derive(clap::Parser)]
@@ -98,8 +127,15 @@ mod tests {
     }
 
     fn parse_arguments(options: impl IntoIterator<Item = String>) -> BrokerClientArguments {
+        parse_arguments_with_key("key.pem", options)
+    }
+
+    fn parse_arguments_with_key(
+        path: &str,
+        options: impl IntoIterator<Item = String>,
+    ) -> BrokerClientArguments {
         Arguments::parse_from(
-            ["piccat".to_owned(), "--piccat-account=1".to_owned()]
+            ["piccat".to_owned(), format!("--piccat-key-path={path}")]
                 .into_iter()
                 .chain(options),
         )
@@ -157,10 +193,46 @@ mod tests {
         #[test]
         fn disable_without_ca_certificate() {
             assert!(
-                arguments("https://piccat:50051", None, Some("piccat"))
+                arguments("https://piccat:50051", None, None)
                     .tls_config()
                     .is_none()
             );
+        }
+
+        #[test]
+        fn reject_domain_without_ca_certificate() {
+            assert_eq!(
+                Arguments::command()
+                    .mut_args(|argument| argument.env(None))
+                    .try_get_matches_from([
+                        "piccat",
+                        "--piccat-key-path=key.pem",
+                        "--piccat-tls-domain=piccat",
+                    ])
+                    .map_err(|error| error.kind())
+                    .err(),
+                Some(ErrorKind::MissingRequiredArgument),
+            );
+        }
+
+        #[test]
+        fn detect_exposed_endpoint() {
+            for (endpoint, exposed) in [
+                ("http://piccat:50051", true),
+                ("http://192.168.0.1:50051", true),
+                ("http://[2001:db8::1]:50051", true),
+                ("http://localhost.example.com:50051", true),
+                ("http://localhost:50051", false),
+                ("http://127.0.0.1:50051", false),
+                ("http://[::1]:50051", false),
+                ("https://piccat:50051", false),
+            ] {
+                assert_eq!(
+                    is_exposed(&endpoint.parse().unwrap()),
+                    exposed,
+                    "{endpoint}"
+                );
+            }
         }
 
         #[test]
@@ -194,7 +266,9 @@ mod tests {
         use super::*;
         use crate::BrokerClient as _;
         use core::time::Duration;
-        use tokio::{net::TcpListener, time::timeout};
+        use piccat_core::{ClockTimer, test::ED25519_KEY};
+        use tempfile::NamedTempFile;
+        use tokio::{fs::write, net::TcpListener, time::timeout};
         use tonic::Code;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -204,16 +278,20 @@ mod tests {
             options: impl IntoIterator<Item = String>,
         ) -> (BrokerClient, TcpListener) {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let file = NamedTempFile::new().unwrap();
+
+            write(file.path(), &*ED25519_KEY).await.unwrap();
 
             (
-                parse_arguments(
+                parse_arguments_with_key(
+                    file.path().to_str().unwrap(),
                     once(format!(
                         "--piccat-endpoint=http://{}",
                         listener.local_addr().unwrap()
                     ))
                     .chain(options),
                 )
-                .connect()
+                .connect(Arc::new(ClockTimer::new()))
                 .await
                 .unwrap(),
                 listener,
