@@ -1,13 +1,13 @@
 //! A serialized client token.
 
-use super::object::Object;
+use super::unique_object::UniqueObject;
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
 #[derive(Deserialize)]
 pub struct SerializedHeader {
     pub alg: String,
     pub typ: Option<String>,
-    pub jwk: Object<SerializedPublicKey>,
+    pub jwk: UniqueObject<SerializedPublicKey>,
     #[serde(default, deserialize_with = "deserialize_some")]
     pub crit: Option<IgnoredAny>,
 }

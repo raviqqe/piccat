@@ -1,13 +1,13 @@
 //! A client token.
 
 mod error;
-mod object;
 mod serialized;
+mod unique_object;
 
 pub use self::error::ClientTokenError;
 use self::{
-    object::Object,
     serialized::{SerializedClaims, SerializedHeader, SerializedPublicKey},
+    unique_object::UniqueObject,
 };
 use crate::ClientId;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -66,7 +66,7 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
         return Err(ClientTokenError::UnsupportedExtension);
     }
 
-    let key = PublicKey::try_from(header.jwk.0)?;
+    let key = PublicKey::try_from(header.jwk.into_value())?;
 
     if header.alg != algorithm_name(key.algorithm()) {
         return Err(ClientTokenError::InvalidAlgorithm);
@@ -116,7 +116,7 @@ const fn algorithm_name(algorithm: KeyAlgorithm) -> &'static str {
 }
 
 fn decode_object<T: DeserializeOwned>(part: &str) -> Result<T, ClientTokenError> {
-    Ok(from_slice::<Object<_>>(&URL_SAFE_NO_PAD.decode(part)?)?.0)
+    Ok(from_slice::<UniqueObject<_>>(&URL_SAFE_NO_PAD.decode(part)?)?.into_value())
 }
 
 #[cfg(test)]

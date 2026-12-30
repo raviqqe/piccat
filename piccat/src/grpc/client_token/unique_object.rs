@@ -1,4 +1,4 @@
-//! A JSON object.
+//! A JSON object with unique names.
 
 use alloc::collections::BTreeSet;
 use core::{
@@ -12,19 +12,26 @@ use serde::{
     },
 };
 
-/// A JSON object.
-pub struct Object<T>(pub T);
+/// A JSON object with unique names.
+pub struct UniqueObject<T>(T);
 
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+impl<T> UniqueObject<T> {
+    /// Converts an object into a value.
+    pub fn into_value(self) -> T {
+        self.0
     }
 }
 
-struct ObjectVisitor<T>(PhantomData<T>);
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for UniqueObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(UniqueObjectVisitor(PhantomData))
+    }
+}
 
-impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
-    type Value = Object<T>;
+struct UniqueObjectVisitor<T>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>> Visitor<'de> for UniqueObjectVisitor<T> {
+    type Value = UniqueObject<T>;
 
     fn expecting(&self, formatter: &mut Formatter) -> fmt::Result {
         formatter.write_str("an object")
@@ -35,7 +42,7 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
             map,
             names: Default::default(),
         }))
-        .map(Object)
+        .map(UniqueObject)
     }
 }
 
@@ -82,7 +89,9 @@ mod tests {
     }
 
     fn parse(json: &str) -> Option<Foo> {
-        from_str::<Object<Foo>>(json).ok().map(|object| object.0)
+        from_str::<UniqueObject<Foo>>(json)
+            .ok()
+            .map(UniqueObject::into_value)
     }
 
     #[test]
