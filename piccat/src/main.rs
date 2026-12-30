@@ -311,7 +311,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
     let shutdown = CancellationToken::new();
-    let stream_shutdown = CancellationToken::new();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
         info!(%address, "starting broker server with TLS");
@@ -327,7 +326,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
-            stream_shutdown.clone().cancelled_owned(),
+            shutdown.clone().cancelled_owned(),
         ),
         Authenticator::new(client_list, timer),
     ));
@@ -353,7 +352,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         broker.wait_for_submissions(),
         shutdown_signal(),
         shutdown.clone(),
-        stream_shutdown,
     )
     .await
 }

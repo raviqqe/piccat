@@ -652,7 +652,6 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                             .ok_or_else(|| Status::invalid_argument("missing field: since"))?,
                     )?,
                     account,
-                    self.shutdown.clone(),
                 )
                 .await?
                 .map(|result| {
@@ -662,6 +661,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                         result: Some(encode_order_result(order, Some(result))?),
                     })
                 })
+                .take_until(self.shutdown.clone())
                 .chain(stream::once(ready(Err(Status::unavailable(
                     "server shutting down",
                 )))))
@@ -2393,9 +2393,9 @@ mod tests {
 
     mod order_result_stream {
         use super::*;
-        use core::time::Duration;
+        use core::{pin::pin, time::Duration};
         use futures::{channel::oneshot, poll};
-        use tokio::time::timeout;
+        use tokio::{sync::Semaphore, task::yield_now, time::timeout};
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -2561,6 +2561,58 @@ mod tests {
                 tonic::Code::Unavailable,
             );
             assert!(stream.next().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn replay_failure_stored_after_shutdown() {
+            let gate = Arc::new(Semaphore::new(1));
+            let stub = Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .with_submission_gate(gate.clone())
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
+            );
+            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
+                create_broker(stub.clone()).await;
+            let (sender, receiver) = oneshot::channel::<()>();
+            let service = BrokerService::new(
+                broker.clone(),
+                contract_news_provider,
+                market_data_provider,
+                market_depth_provider,
+                receiver.map(|_| ()),
+            );
+            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+            let mut submission = pin!(submit_order(&service));
+
+            while stub.submitted_orders().await.is_empty() {
+                assert!(poll!(&mut submission).is_pending());
+                yield_now().await;
+            }
+
+            sender.send(()).unwrap();
+
+            assert_eq!(
+                stream.next().await.unwrap().unwrap_err().code(),
+                tonic::Code::Unavailable,
+            );
+            assert!(stream.next().await.is_none());
+
+            gate.add_permits(1);
+            submission.await.unwrap_err();
+
+            let order = stub.submitted_orders().await.remove(0);
+
+            assert_eq!(
+                broker
+                    .stream_order_results(order.created_at(), TEST_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .next()
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                (order, Err("rejected".into())),
+            );
         }
 
         #[tokio::test]

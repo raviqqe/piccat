@@ -28,7 +28,7 @@ use piccat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
-use tokio::{select, sync::broadcast::error::RecvError, time::timeout, try_join};
+use tokio::{sync::broadcast::error::RecvError, time::timeout, try_join};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -454,7 +454,6 @@ impl Broker {
         &self,
         since: Timestamp,
         account: AccountId,
-        shutdown: impl Future<Output = ()> + Clone + Send + 'static,
     ) -> Result<
         BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), BrokerError>>,
         BrokerError,
@@ -472,19 +471,10 @@ impl Broker {
         )
         .chain(stream::try_unfold(receiver, move |mut receiver| {
             let trade_store = trade_store.clone();
-            let shutdown = shutdown.clone();
 
             async move {
                 loop {
-                    // Prefer notifications so that a shutdown does not drop pending ones.
-                    let result = select! {
-                        biased;
-
-                        result = receiver.recv() => result,
-                        () = shutdown.clone() => return Ok(None),
-                    };
-
-                    match result {
+                    match receiver.recv().await {
                         Ok((order_account, order_id)) => {
                             if order_account == account
                                 && let Some((order, Some(result))) =
@@ -1818,7 +1808,7 @@ mod tests {
             test::{sample_client_list, sample_fulfillment, sample_order_value, sample_time},
         };
         use async_trait::async_trait;
-        use core::future::{pending, ready};
+        use core::future::ready;
         use futures::{FutureExt, future::BoxFuture};
         use piccat_core::{StoreError, StubTimer};
         use tokio::sync::{Mutex, Semaphore};
@@ -1981,7 +1971,7 @@ mod tests {
 
         async fn stream_order_results(broker: &Broker, since: Timestamp) -> OrderResultStream {
             broker
-                .stream_order_results(since, LIVE_ACCOUNT, pending())
+                .stream_order_results(since, LIVE_ACCOUNT)
                 .await
                 .unwrap()
         }
@@ -2342,39 +2332,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn yield_results_stored_before_shutdown() {
-            let (broker, trade_store, notifier) = create_broker_with_times(vec![]).await;
-            let orders = [
-                create_order(&trade_store, LIVE_ACCOUNT).await,
-                create_order(&trade_store, LIVE_ACCOUNT).await,
-            ];
-            let mut stream = broker
-                .stream_order_results(Timestamp::MAX, LIVE_ACCOUNT, ready(()))
-                .await
-                .unwrap();
-
-            for order in &orders {
-                store_result(
-                    &trade_store,
-                    &notifier,
-                    LIVE_ACCOUNT,
-                    order.id(),
-                    Ok(sample_fulfillment()),
-                )
-                .await;
-            }
-
-            for order in &orders {
-                assert_eq!(
-                    next(&mut stream).await,
-                    Some(Ok((order.id(), Ok(sample_fulfillment())))),
-                );
-            }
-
-            assert_eq!(next(&mut stream).await, None);
-        }
-
-        #[tokio::test]
         async fn end_on_notifier_drop() {
             let (broker, _, notifier) = create_broker_with_times(vec![]).await;
             let mut stream = stream_order_results(&broker, Timestamp::MAX).await;
@@ -2401,7 +2358,7 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .stream_order_results(Timestamp::UNIX_EPOCH, LIVE_ACCOUNT, pending())
+                    .stream_order_results(Timestamp::UNIX_EPOCH, LIVE_ACCOUNT)
                     .await
                     .err(),
                 Some(BrokerError::Store("connection lost".into())),
