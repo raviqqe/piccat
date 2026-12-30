@@ -75,6 +75,7 @@
     "regclass",
     "roic",
     "rollup",
+    "rsplit",
     "rustls",
     "rustsec",
     "schemars",

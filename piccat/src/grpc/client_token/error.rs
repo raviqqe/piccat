@@ -1,6 +1,5 @@
 //! A client token error.
 
-use crate::grpc::DecodeError;
 use piccat_core::PublicKeyError;
 use thiserror::Error;
 
@@ -10,9 +9,15 @@ pub enum ClientTokenError {
     /// An expired token.
     #[error("token expired")]
     Expired,
+    /// An invalid algorithm of a token.
+    #[error("invalid token algorithm")]
+    InvalidAlgorithm,
     /// An invalid lifetime of a token.
     #[error("invalid token lifetime")]
     InvalidLifetime,
+    /// An invalid type of a token.
+    #[error("invalid token type")]
+    InvalidType,
     /// A malformed token.
     #[error("malformed token")]
     Malformed,
@@ -22,6 +27,9 @@ pub enum ClientTokenError {
     /// A public key error.
     #[error(transparent)]
     PublicKey(#[from] PublicKeyError),
+    /// An unsupported extension of a token.
+    #[error("unsupported token extension")]
+    UnsupportedExtension,
 }
 
 impl From<base64::DecodeError> for ClientTokenError {
@@ -30,14 +38,14 @@ impl From<base64::DecodeError> for ClientTokenError {
     }
 }
 
-impl From<prost::DecodeError> for ClientTokenError {
-    fn from(_: prost::DecodeError) -> Self {
+impl From<jiff::Error> for ClientTokenError {
+    fn from(_: jiff::Error) -> Self {
         Self::Malformed
     }
 }
 
-impl From<DecodeError> for ClientTokenError {
-    fn from(_: DecodeError) -> Self {
+impl From<serde_json::Error> for ClientTokenError {
+    fn from(_: serde_json::Error) -> Self {
         Self::Malformed
     }
 }
@@ -52,10 +60,26 @@ mod tests {
     }
 
     #[test]
+    fn display_invalid_algorithm() {
+        assert_eq!(
+            ClientTokenError::InvalidAlgorithm.to_string(),
+            "invalid token algorithm",
+        );
+    }
+
+    #[test]
     fn display_invalid_lifetime() {
         assert_eq!(
             ClientTokenError::InvalidLifetime.to_string(),
             "invalid token lifetime",
+        );
+    }
+
+    #[test]
+    fn display_invalid_type() {
+        assert_eq!(
+            ClientTokenError::InvalidType.to_string(),
+            "invalid token type",
         );
     }
 
@@ -77,6 +101,14 @@ mod tests {
         assert_eq!(
             ClientTokenError::from(PublicKeyError::InvalidSignature).to_string(),
             "invalid signature",
+        );
+    }
+
+    #[test]
+    fn display_unsupported_extension() {
+        assert_eq!(
+            ClientTokenError::UnsupportedExtension.to_string(),
+            "unsupported token extension",
         );
     }
 }
