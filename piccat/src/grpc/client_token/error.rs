@@ -12,6 +12,9 @@ pub enum ClientTokenError {
     /// An invalid algorithm of a token.
     #[error("invalid token algorithm")]
     InvalidAlgorithm,
+    /// An invalid audience of a token.
+    #[error("invalid token audience")]
+    InvalidAudience,
     /// An invalid lifetime of a token.
     #[error("invalid token lifetime")]
     InvalidLifetime,
@@ -64,6 +67,14 @@ mod tests {
         assert_eq!(
             ClientTokenError::InvalidAlgorithm.to_string(),
             "invalid token algorithm",
+        );
+    }
+
+    #[test]
+    fn display_invalid_audience() {
+        assert_eq!(
+            ClientTokenError::InvalidAudience.to_string(),
+            "invalid token audience",
         );
     }
 

@@ -77,10 +77,13 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
     let claims = decode_object::<SerializedClaims>(claims)?;
     let issued_at = Timestamp::from_second(claims.iat)?;
     let expires_at = Timestamp::from_second(claims.exp)?;
+    let not_before = Timestamp::from_second(claims.nbf.unwrap_or(claims.iat))?;
 
-    if expires_at <= issued_at || expires_at.duration_since(issued_at) > LIFETIME {
+    if claims.aud.is_some() {
+        Err(ClientTokenError::InvalidAudience)
+    } else if expires_at <= issued_at || expires_at.duration_since(issued_at) > LIFETIME {
         Err(ClientTokenError::InvalidLifetime)
-    } else if issued_at.duration_since(now) > MAX_CLOCK_DIFFERENCE {
+    } else if issued_at.max(not_before).duration_since(now) > MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::NotYetValid)
     } else if now.duration_since(expires_at) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
@@ -386,16 +389,80 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn accept_unknown_claim() {
-            assert!(
-                verify_claims(&with(
-                    with(sample_claims(), "sub", "foo"),
-                    "foo",
-                    json!({ "bar": [42] }),
-                ))
-                .await
-                .is_ok()
+        async fn accept_not_before_time_within_clock_difference() {
+            for time in [
+                Timestamp::MIN,
+                issue_time() - seconds(1),
+                issue_time(),
+                issue_time() + seconds(30),
+            ] {
+                assert!(
+                    verify_claims(&with(sample_claims(), "nbf", time.as_second()))
+                        .await
+                        .is_ok()
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_not_before_time_beyond_clock_difference() {
+            for time in [
+                issue_time() + seconds(31),
+                issue_time() + LIFETIME,
+                Timestamp::MAX,
+            ] {
+                assert_eq!(
+                    verify_claims(&with(sample_claims(), "nbf", time.as_second())).await,
+                    Err(ClientTokenError::NotYetValid),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_token_not_yet_valid_after_not_before_time() {
+            assert_eq!(
+                verify_token(
+                    &sign_parts(
+                        &sample_header().to_string(),
+                        &with(sample_claims(), "nbf", 0).to_string(),
+                    )
+                    .await,
+                    issue_time() - seconds(31),
+                ),
+                Err(ClientTokenError::NotYetValid),
             );
+        }
+
+        #[tokio::test]
+        async fn accept_unknown_claim() {
+            for (name, value) in [
+                ("iss", json!("foo")),
+                ("sub", json!("foo")),
+                ("jti", json!("foo")),
+                ("foo", json!({ "bar": [42] })),
+            ] {
+                assert!(
+                    verify_claims(&with(sample_claims(), name, value))
+                        .await
+                        .is_ok()
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_audience() {
+            for audience in [
+                json!("foo"),
+                json!(["foo"]),
+                json!(["foo", "bar"]),
+                json!([]),
+                json!(null),
+            ] {
+                assert_eq!(
+                    verify_claims(&with(sample_claims(), "aud", audience)).await,
+                    Err(ClientTokenError::InvalidAudience),
+                );
+            }
         }
 
         #[tokio::test]
@@ -410,7 +477,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_non_integer_time() {
-            for name in ["iat", "exp"] {
+            for name in ["iat", "exp", "nbf"] {
                 for time in [
                     json!(1_767_225_600.0),
                     json!(1_767_225_600.5),
@@ -441,7 +508,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_out_of_range_time() {
-            for name in ["iat", "exp"] {
+            for name in ["iat", "exp", "nbf"] {
                 for time in [
                     json!(Timestamp::MAX.as_second() + 1),
                     json!(Timestamp::MIN.as_second() - 1),
@@ -562,6 +629,10 @@ mod tests {
             for (claims, error) in [
                 (json!({}), ClientTokenError::Malformed),
                 (
+                    with(sample_claims(), "aud", "foo"),
+                    ClientTokenError::InvalidAudience,
+                ),
+                (
                     with(sample_claims(), "exp", issue_time().as_second()),
                     ClientTokenError::InvalidLifetime,
                 ),
@@ -592,15 +663,18 @@ mod tests {
 
         #[tokio::test]
         async fn accept_unknown_parameter() {
-            assert_eq!(
-                verify_header(&with(
-                    with(sample_header(), "kid", "foo"),
-                    "foo",
-                    json!({ "bar": [42] }),
-                ))
-                .await,
-                Ok(signer().public_key().into()),
-            );
+            for (name, value) in [
+                ("kid", json!("foo")),
+                ("jku", json!("https://example.com/keys")),
+                ("x5u", json!("https://example.com/certificate")),
+                ("x5c", json!(["foo"])),
+                ("foo", json!({ "bar": [42] })),
+            ] {
+                assert_eq!(
+                    verify_header(&with(sample_header(), name, value)).await,
+                    Ok(signer().public_key().into()),
+                );
+            }
         }
 
         #[tokio::test]
@@ -972,9 +1046,9 @@ mod tests {
 
         #[tokio::test]
         async fn reject_duplicate_claim() {
-            let claims = with(sample_claims(), "foo", "bar");
+            let claims = with(with(sample_claims(), "nbf", 0), "foo", "bar");
 
-            for name in ["iat", "exp", "foo"] {
+            for name in ["iat", "exp", "nbf", "foo"] {
                 assert_eq!(
                     verify_parts(
                         &sample_header().to_string(),

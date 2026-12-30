@@ -27,11 +27,15 @@ pub enum SerializedPublicKey {
 pub struct SerializedClaims {
     pub iat: i64,
     pub exp: i64,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub nbf: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub aud: Option<IgnoredAny>,
 }
 
 // An option decodes a null value into none by itself.
-fn deserialize_some<'de, D: Deserializer<'de>>(
+fn deserialize_some<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<IgnoredAny>, D::Error> {
-    IgnoredAny::deserialize(deserializer).map(Some)
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
