@@ -21,6 +21,8 @@ use tonic::Status;
 use uuid::Uuid;
 
 type BarStream = BoxStream<'static, Result<Bar, ClientError>>;
+type OrderResultStream =
+    BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
 
 /// A stub broker client.
 #[derive(Default)]
@@ -35,6 +37,7 @@ pub struct StubBrokerClient {
     analysis_error: Option<String>,
     pending_orders: Vec<Order>,
     order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
+    order_result_streams: Mutex<VecDeque<Result<OrderResultStream, Status>>>,
     cancel_order_error: Option<Status>,
     news_articles: Vec<NewsArticle>,
     contract_news_articles: BTreeMap<ContractId, Vec<NewsArticle>>,
@@ -48,6 +51,7 @@ pub struct StubBrokerClient {
     stream_bars_requests: Arc<Mutex<Vec<(ContractId, Duration, Timestamp)>>>,
     submit_order_requests: Arc<Mutex<Vec<(OrderValue, String)>>>,
     submitted_order_ids: Arc<Mutex<Vec<Uuid>>>,
+    stream_order_results_requests: Arc<Mutex<Vec<Timestamp>>>,
     cancel_order_requests: Arc<Mutex<Vec<Uuid>>>,
 }
 
@@ -117,6 +121,15 @@ impl StubBrokerClient {
         order_results: Vec<(Order, Result<OrderFulfillment, String>)>,
     ) -> Self {
         self.order_results = order_results;
+        self
+    }
+
+    /// Sets results of opening order result streams, used in order before configured order results.
+    pub fn with_order_result_streams(
+        mut self,
+        streams: Vec<Result<OrderResultStream, Status>>,
+    ) -> Self {
+        self.order_result_streams = Mutex::new(streams.into());
         self
     }
 
@@ -200,6 +213,11 @@ impl StubBrokerClient {
     /// Returns IDs of submitted orders.
     pub fn submitted_order_ids(&self) -> Arc<Mutex<Vec<Uuid>>> {
         self.submitted_order_ids.clone()
+    }
+
+    /// Returns order result stream requests.
+    pub fn stream_order_results_requests(&self) -> Arc<Mutex<Vec<Timestamp>>> {
+        self.stream_order_results_requests.clone()
     }
 
     /// Returns order cancellation requests.
@@ -520,10 +538,13 @@ impl BrokerClient for StubBrokerClient {
     async fn stream_order_results(
         &self,
         since: Timestamp,
-    ) -> Result<
-        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
-        ClientError,
-    > {
+    ) -> Result<OrderResultStream, ClientError> {
+        self.stream_order_results_requests.lock().await.push(since);
+
+        if let Some(result) = self.order_result_streams.lock().await.pop_front() {
+            return Ok(result?);
+        }
+
         Ok(stream::iter(
             self.order_results(since, Timestamp::MAX)
                 .await?
@@ -580,6 +601,7 @@ mod tests {
     use futures::poll;
     use piccat_core::{OrderSide, OrderType, TimeInForce};
     use rust_decimal::Decimal;
+    use tonic::Code;
 
     mod stream_order_results {
         use super::*;
@@ -654,6 +676,53 @@ mod tests {
                 )
                 .is_pending()
             );
+        }
+
+        #[tokio::test]
+        async fn use_streams_before_results() {
+            let time = sample_time();
+            let rejected = order(time);
+            let cancelled = order(time);
+            let client = StubBrokerClient::new()
+                .with_order_results(vec![(rejected.clone(), Err("rejected".into()))])
+                .with_order_result_streams(vec![
+                    Err(Status::unavailable("disconnected")),
+                    Ok(stream::iter([Ok((cancelled.clone(), Err("cancelled".into())))]).boxed()),
+                ]);
+
+            assert!(matches!(
+                client.stream_order_results(time).await,
+                Err(ClientError::Status(status)) if status.code() == Code::Unavailable
+            ));
+
+            for (order, result) in [
+                (cancelled, Err("cancelled".into())),
+                (rejected, Err("rejected".into())),
+            ] {
+                assert_eq!(
+                    client
+                        .stream_order_results(time)
+                        .await
+                        .unwrap()
+                        .next()
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                    (order, result),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn record_requests() {
+            let times = [sample_time(), sample_time() + Duration::from_secs(1)];
+            let client = StubBrokerClient::new();
+
+            for time in times {
+                assert!(client.stream_order_results(time).await.is_ok());
+            }
+
+            assert_eq!(*client.stream_order_results_requests().lock().await, times);
         }
     }
 }
