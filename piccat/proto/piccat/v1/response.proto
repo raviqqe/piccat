@@ -105,6 +105,10 @@ message ListOrderResultsResponse {
   repeated OrderResult results = 1;
 }
 
+message StreamOrderResultsResponse {
+  OrderResult result = 1;
+}
+
 message CancelOrderResponse {}
 
 message AnalyzeOrderResponse {
