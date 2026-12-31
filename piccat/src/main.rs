@@ -273,7 +273,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let order_result_notifier = Arc::new(OrderResultNotifier::new());
 
-    let broker = Broker::new(
+    let broker = Arc::new(Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
@@ -281,7 +281,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         news_store.clone(),
         order_result_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
-    );
+    ));
 
     for client in client_list.clients() {
         info!(

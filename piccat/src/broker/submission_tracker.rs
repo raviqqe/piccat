@@ -1,15 +1,15 @@
 //! An order submission tracker.
 
-use alloc::{collections::BTreeSet, sync::Arc};
+use alloc::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct SubmissionTracker {
     tasks: TaskTracker,
-    submissions: Arc<Mutex<Vec<(Uuid, AbortHandle)>>>,
+    submissions: Mutex<Vec<(Uuid, AbortHandle)>>,
 }
 
 impl SubmissionTracker {
