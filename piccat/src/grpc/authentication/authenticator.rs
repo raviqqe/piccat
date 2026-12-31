@@ -176,12 +176,7 @@ mod tests {
         );
         assert!(matches!(
             authenticate(&create_headers(
-                &[
-                    TOKEN_PREFIX,
-                    " ",
-                    &create_token(&ED25519_KEY, Timestamp::now()).await,
-                ]
-                .concat(),
+                &["Bearer ", " ", &create_token(&ED25519_KEY, Timestamp::now()).await].concat(),
             ))
             .await,
             Err(AuthenticationError::ClientToken(ClientTokenError::Jwt(error)))

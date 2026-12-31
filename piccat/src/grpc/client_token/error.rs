@@ -29,7 +29,7 @@ pub enum ClientTokenError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jsonwebtoken::errors::{Error, ErrorKind};
+    use jsonwebtoken::errors::ErrorKind;
 
     #[test]
     fn display_expired() {
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn display_jwt() {
         assert_eq!(
-            ClientTokenError::from(Error::from(ErrorKind::InvalidSignature)).to_string(),
+            ClientTokenError::Jwt(ErrorKind::InvalidSignature.into()).to_string(),
             "InvalidSignature",
         );
     }

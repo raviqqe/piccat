@@ -10,7 +10,6 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Header, Validation, decode, decode_header,
-    errors::Error,
     jwk::{
         AlgorithmParameters, CommonParameters, EllipticCurve, EllipticCurveKeyParameters,
         EllipticCurveKeyType, Jwk, OctetKeyPairParameters, OctetKeyPairType,
@@ -145,7 +144,7 @@ fn decode_key(key: &Jwk) -> Result<PublicKey, ClientTokenError> {
         .into_iter()
         .map(|coordinate| URL_SAFE_NO_PAD.decode(coordinate))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(Error::from)?;
+        .map_err(jsonwebtoken::errors::Error::from)?;
 
     if coordinates
         .iter()
