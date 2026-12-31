@@ -1,7 +1,5 @@
 //! A key algorithm.
 
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, ED25519, VerificationAlgorithm};
-
 /// A key algorithm.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyAlgorithm {
@@ -31,13 +29,6 @@ impl KeyAlgorithm {
         match self {
             Self::Ed25519 => 32,
             Self::EcdsaP256 => 64,
-        }
-    }
-
-    pub(super) fn verification_algorithm(self) -> &'static dyn VerificationAlgorithm {
-        match self {
-            Self::Ed25519 => &ED25519,
-            Self::EcdsaP256 => &ECDSA_P256_SHA256_FIXED,
         }
     }
 }

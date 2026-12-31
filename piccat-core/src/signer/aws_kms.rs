@@ -137,9 +137,11 @@ mod tests {
         test::{ECDSA_P256_KEY, ED25519_KEY},
     };
     use aws_lc_rs::{
-        encoding::AsDer,
         rand::SystemRandom,
-        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair},
+        signature::{
+            ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P256_SHA256_FIXED, EcdsaKeyPair, KeyPair,
+            UnparsedPublicKey,
+        },
     };
     use aws_sdk_kms::config::{BehaviorVersion, Credentials, Region};
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -436,17 +438,16 @@ mod tests {
         fn decode_verifiable_signature() {
             let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
 
-            assert_eq!(
-                PublicKey::from_der(key.public_key().as_der().unwrap().as_ref().into())
-                    .unwrap()
+            assert!(
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key.public_key().as_ref())
                     .verify(
                         b"foo",
                         &decode_ecdsa_signature(
                             key.sign(&SystemRandom::new(), b"foo").unwrap().as_ref(),
                         )
                         .unwrap(),
-                    ),
-                Ok(()),
+                    )
+                    .is_ok()
             );
         }
 

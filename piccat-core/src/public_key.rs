@@ -4,7 +4,6 @@ mod algorithm;
 mod error;
 
 pub use self::{algorithm::KeyAlgorithm, error::PublicKeyError};
-use aws_lc_rs::signature::UnparsedPublicKey;
 
 /// A public key.
 #[derive(Debug, Eq, PartialEq)]
@@ -54,13 +53,6 @@ impl PublicKey {
     pub const fn der(&self) -> &[u8] {
         self.der.as_slice()
     }
-
-    /// Verifies a signature of a message.
-    pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), PublicKeyError> {
-        UnparsedPublicKey::new(self.algorithm.verification_algorithm(), &self.der)
-            .verify(message, signature)
-            .map_err(|_| PublicKeyError::InvalidSignature)
-    }
 }
 
 #[cfg(test)]
@@ -72,11 +64,9 @@ mod tests {
     };
     use aws_lc_rs::{
         encoding::{AsBigEndian, AsDer, EcPublicKeyCompressedBin},
-        rand::SystemRandom,
         signature::{
-            ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P256_SHA256_FIXED_SIGNING,
-            ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair, ML_DSA_65_SIGNING,
-            PqdsaKeyPair,
+            ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair,
+            KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair,
         },
     };
 
@@ -244,91 +234,5 @@ mod tests {
             PublicKey::from_der(vec![]),
             Err(PublicKeyError::UnsupportedKey),
         );
-    }
-
-    mod verify {
-        use super::*;
-
-        #[tokio::test]
-        async fn accept_valid_signature() {
-            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
-                let signer = LocalSigner::from_pem(pem).unwrap();
-
-                assert_eq!(
-                    signer
-                        .public_key()
-                        .verify(b"foo", &signer.sign(b"foo").await.unwrap()),
-                    Ok(()),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_other_message() {
-            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
-                let signer = LocalSigner::from_pem(pem).unwrap();
-
-                assert_eq!(
-                    signer
-                        .public_key()
-                        .verify(b"bar", &signer.sign(b"foo").await.unwrap()),
-                    Err(PublicKeyError::InvalidSignature),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_signature_of_other_algorithm() {
-            for (pem, other_pem) in [
-                (&ED25519_KEY, &ECDSA_P256_KEY),
-                (&ECDSA_P256_KEY, &ED25519_KEY),
-            ] {
-                assert_eq!(
-                    public_key(pem).verify(
-                        b"foo",
-                        &LocalSigner::from_pem(other_pem)
-                            .unwrap()
-                            .sign(b"foo")
-                            .await
-                            .unwrap(),
-                    ),
-                    Err(PublicKeyError::InvalidSignature),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_signature_of_invalid_length() {
-            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
-                let signer = LocalSigner::from_pem(pem).unwrap();
-                let signature = signer.sign(b"foo").await.unwrap();
-
-                for signature in [
-                    vec![],
-                    signature[..signature.len() - 1].into(),
-                    [signature.as_slice(), &[0]].concat(),
-                ] {
-                    assert_eq!(
-                        signer.public_key().verify(b"foo", &signature),
-                        Err(PublicKeyError::InvalidSignature),
-                    );
-                }
-            }
-        }
-
-        #[test]
-        fn reject_ecdsa_signature_in_der() {
-            let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
-
-            assert_eq!(
-                PublicKey::from_der(key.public_key().as_der().unwrap().as_ref().into())
-                    .unwrap()
-                    .verify(
-                        b"foo",
-                        key.sign(&SystemRandom::new(), b"foo").unwrap().as_ref(),
-                    ),
-                Err(PublicKeyError::InvalidSignature),
-            );
-        }
     }
 }
