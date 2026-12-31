@@ -4,6 +4,7 @@ mod algorithm;
 mod error;
 
 pub use self::{algorithm::KeyAlgorithm, error::PublicKeyError};
+use rustls_pki_types::pem::{PemObject, SectionKind};
 
 /// A public key.
 #[derive(Debug, Eq, PartialEq)]
@@ -39,6 +40,16 @@ impl PublicKey {
         })
     }
 
+    /// Decodes a public key in the PEM encoding of its subject public key info.
+    pub fn from_pem(pem: &[u8]) -> Result<Self, PublicKeyError> {
+        let mut sections = <(SectionKind, Vec<u8>)>::pem_slice_iter(pem);
+
+        match (sections.next(), sections.next()) {
+            (Some(Ok((SectionKind::PublicKey, der))), None) => Self::from_der(der),
+            _ => Err(PublicKeyError::UnsupportedKey),
+        }
+    }
+
     /// Returns a key algorithm.
     pub const fn algorithm(&self) -> KeyAlgorithm {
         self.algorithm
@@ -60,7 +71,7 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, Signer,
-        test::{ECDSA_P256_KEY, ED25519_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY, encode_pem, encode_public_key},
     };
     use aws_lc_rs::{
         encoding::{AsBigEndian, AsDer, EcPublicKeyCompressedBin},
@@ -69,6 +80,7 @@ mod tests {
             KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair,
         },
     };
+    use base64::{Engine, engine::general_purpose::STANDARD};
 
     fn public_key(pem: &[u8]) -> PublicKey {
         PublicKey::from_der(
@@ -249,5 +261,103 @@ mod tests {
             PublicKey::from_der(vec![]),
             Err(PublicKeyError::UnsupportedKey),
         );
+    }
+
+    mod pem {
+        use super::*;
+
+        #[test]
+        fn decode_supported_key() {
+            for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
+                let key = public_key(pem);
+
+                assert_eq!(
+                    PublicKey::from_pem(encode_public_key(&key).as_bytes()),
+                    Ok(key),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_private_key() {
+            for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
+                assert_eq!(
+                    PublicKey::from_pem(pem),
+                    Err(PublicKeyError::UnsupportedKey),
+                );
+            }
+        }
+
+        #[test]
+        fn reject_multiple_keys() {
+            for private_key in [&ECDSA_P256_KEY, &ED25519_KEY] {
+                let key = encode_public_key(&public_key(private_key));
+
+                for keys in [
+                    [key.as_bytes(), key.as_bytes()],
+                    [key.as_bytes(), private_key],
+                    [private_key, key.as_bytes()],
+                ] {
+                    assert_eq!(
+                        PublicKey::from_pem(&keys.concat()),
+                        Err(PublicKeyError::UnsupportedKey),
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn reject_unsupported_key_type() {
+            assert_eq!(
+                PublicKey::from_pem(
+                    encode_pem(
+                        "PUBLIC KEY",
+                        &STANDARD.encode(
+                            EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING)
+                                .unwrap()
+                                .public_key()
+                                .as_der()
+                                .unwrap()
+                                .as_ref(),
+                        ),
+                    )
+                    .as_bytes(),
+                ),
+                Err(PublicKeyError::UnsupportedKey),
+            );
+        }
+
+        #[test]
+        fn reject_invalid_label() {
+            for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
+                let key = encode_public_key(&public_key(pem));
+
+                for label in ["CERTIFICATE", "PRIVATE KEY", "RSA PUBLIC KEY", "public key"] {
+                    assert_eq!(
+                        PublicKey::from_pem(key.replace("PUBLIC KEY", label).as_bytes()),
+                        Err(PublicKeyError::UnsupportedKey),
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn reject_malformed_key() {
+            let key = encode_public_key(&public_key(&ED25519_KEY));
+
+            for pem in [
+                "",
+                "foo",
+                key.strip_prefix("-----BEGIN PUBLIC KEY-----\n").unwrap(),
+                key.strip_suffix("-----END PUBLIC KEY-----\n").unwrap(),
+                &encode_pem("PUBLIC KEY", "foo"),
+                &encode_pem("PUBLIC KEY", "Zm9v"),
+            ] {
+                assert_eq!(
+                    PublicKey::from_pem(pem.as_bytes()),
+                    Err(PublicKeyError::UnsupportedKey),
+                );
+            }
+        }
     }
 }
