@@ -253,18 +253,18 @@ mod tests {
         }
 
         #[test]
-        fn reject_multiple_keys() {
+        fn reject_multiple_sections() {
             for private_key in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 let key = encode_public_key(private_key);
 
-                for keys in [
+                for sections in [
                     [key.as_bytes(), key.as_bytes()],
                     [key.as_bytes(), private_key],
                     [private_key, key.as_bytes()],
                     [key.as_bytes(), encode_pem("CERTIFICATE", "Zm9v").as_bytes()],
                 ] {
                     assert_eq!(
-                        PublicKey::from_pem(&keys.concat()),
+                        PublicKey::from_pem(&sections.concat()),
                         Err(PublicKeyError::UnsupportedKey),
                     );
                 }
