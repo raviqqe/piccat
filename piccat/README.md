@@ -16,7 +16,8 @@ Piccat supports Ed25519 and ECDSA P-256 keys. Create one of them with OpenSSL.
 
 ```sh
 openssl genpkey -algorithm ed25519 -out key.pem
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -out key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+  -pkeyopt ec_param_enc:named_curve -out key.pem
 ```
 
 Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ECC_NIST_P256` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
