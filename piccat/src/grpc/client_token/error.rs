@@ -1,5 +1,6 @@
 //! A client token error.
 
+use jsonwebtoken::errors::ErrorKind;
 use piccat_core::PublicKeyError;
 use thiserror::Error;
 
@@ -18,6 +19,9 @@ pub enum ClientTokenError {
     /// An invalid lifetime of a token.
     #[error("invalid token lifetime")]
     InvalidLifetime,
+    /// An invalid signature of a token.
+    #[error("invalid token signature")]
+    InvalidSignature,
     /// An invalid type of a token.
     #[error("invalid token type")]
     InvalidType,
@@ -30,20 +34,17 @@ pub enum ClientTokenError {
     /// A public key error.
     #[error(transparent)]
     PublicKey(#[from] PublicKeyError),
-    /// An unsupported extension of a token.
-    #[error("unsupported token extension")]
-    UnsupportedExtension,
 }
 
-impl From<base64::DecodeError> for ClientTokenError {
-    fn from(_: base64::DecodeError) -> Self {
-        Self::Malformed
-    }
-}
-
-impl From<serde_json::Error> for ClientTokenError {
-    fn from(_: serde_json::Error) -> Self {
-        Self::Malformed
+impl From<jsonwebtoken::errors::Error> for ClientTokenError {
+    fn from(error: jsonwebtoken::errors::Error) -> Self {
+        // The other kinds of errors can quote tokens in their messages.
+        match error.kind() {
+            ErrorKind::InvalidAlgorithm => Self::InvalidAlgorithm,
+            ErrorKind::InvalidAudience => Self::InvalidAudience,
+            ErrorKind::InvalidSignature => Self::InvalidSignature,
+            _ => Self::Malformed,
+        }
     }
 }
 
@@ -81,6 +82,14 @@ mod tests {
     }
 
     #[test]
+    fn display_invalid_signature() {
+        assert_eq!(
+            ClientTokenError::InvalidSignature.to_string(),
+            "invalid token signature",
+        );
+    }
+
+    #[test]
     fn display_invalid_type() {
         assert_eq!(
             ClientTokenError::InvalidType.to_string(),
@@ -104,16 +113,8 @@ mod tests {
     #[test]
     fn display_public_key() {
         assert_eq!(
-            ClientTokenError::from(PublicKeyError::InvalidSignature).to_string(),
-            "invalid signature",
-        );
-    }
-
-    #[test]
-    fn display_unsupported_extension() {
-        assert_eq!(
-            ClientTokenError::UnsupportedExtension.to_string(),
-            "unsupported token extension",
+            ClientTokenError::from(PublicKeyError::UnsupportedKey).to_string(),
+            "unsupported public key",
         );
     }
 }

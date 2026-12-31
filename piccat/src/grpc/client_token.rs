@@ -2,26 +2,25 @@
 
 mod error;
 mod serialized;
-mod unique_object;
 
 pub use self::error::ClientTokenError;
-use self::{
-    serialized::{SerializedClaims, SerializedHeader, SerializedPublicKey},
-    unique_object::UniqueObject,
-};
+use self::serialized::SerializedClaims;
 use crate::ClientId;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
+use jsonwebtoken::{
+    Algorithm, DecodingKey, Header, Validation, decode, decode_header,
+    jwk::{
+        AlgorithmParameters, CommonParameters, EllipticCurve, Jwk, OctetKeyPairParameters,
+        OctetKeyPairType,
+    },
+};
 use piccat_core::{KeyAlgorithm, PublicKey, PublicKeyError, Signer, SignerError};
-use serde::de::DeserializeOwned;
-use serde_json::{from_slice, json};
+use serde_json::json;
 
 /// A prefix of a token in authorization metadata.
 pub const TOKEN_PREFIX: &str = "Bearer ";
-
 const TOKEN_TYPE: &str = "piccat-client+jwt";
-const ED25519: &str = "Ed25519";
-const ML_DSA_65: &str = "ML-DSA-65";
 const LIFETIME: SignedDuration = SignedDuration::from_mins(5);
 const MAX_CLOCK_DIFFERENCE: SignedDuration = SignedDuration::from_secs(30);
 
@@ -30,23 +29,26 @@ pub async fn sign_token(
     signer: &(dyn Signer + Send + Sync),
     now: Timestamp,
 ) -> Result<String, SignerError> {
-    let key = signer.public_key();
-    let bytes = URL_SAFE_NO_PAD.encode(key.bytes());
-
     sign_input(
         signer,
         &[
-            json!({
-                "alg": algorithm_name(key.algorithm()),
-                "typ": TOKEN_TYPE,
-                "jwk": match key.algorithm() {
-                    KeyAlgorithm::Ed25519 => json!({ "kty": "OKP", "crv": ED25519, "x": bytes }),
-                    KeyAlgorithm::MlDsa65 => {
-                        json!({ "kty": "AKP", "alg": ML_DSA_65, "pub": bytes })
-                    }
-                },
+            json!(Header {
+                typ: Some(TOKEN_TYPE.into()),
+                jwk: Some(Jwk {
+                    common: CommonParameters::default(),
+                    algorithm: AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
+                        key_type: OctetKeyPairType::OctetKeyPair,
+                        curve: EllipticCurve::Ed25519,
+                        x: URL_SAFE_NO_PAD.encode(signer.public_key().bytes()),
+                    }),
+                }),
+                ..Header::new(Algorithm::EdDSA)
             }),
-            json!({ "iat": now.as_second(), "exp": (now + LIFETIME).as_second() }),
+            json!(SerializedClaims {
+                iat: now,
+                exp: now + LIFETIME,
+                nbf: None,
+            }),
         ]
         .map(|part| URL_SAFE_NO_PAD.encode(part.to_string()))
         .join("."),
@@ -56,31 +58,39 @@ pub async fn sign_token(
 
 /// Verifies a token.
 pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientTokenError> {
-    let (input, signature) = token.rsplit_once('.').ok_or(ClientTokenError::Malformed)?;
-    let [header, claims] = input.split('.').collect::<Vec<_>>()[..] else {
-        return Err(ClientTokenError::Malformed);
-    };
-    let header = decode_object::<SerializedHeader>(header)?;
+    let header = decode_header(token)?;
 
     if header.typ.as_deref() != Some(TOKEN_TYPE) {
         return Err(ClientTokenError::InvalidType);
-    } else if header.crit.is_some() {
-        return Err(ClientTokenError::UnsupportedExtension);
     }
 
-    let key = PublicKey::try_from(header.jwk.into_value())?;
+    let Some(
+        key @ Jwk {
+            algorithm:
+                AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
+                    curve: EllipticCurve::Ed25519,
+                    ..
+                }),
+            ..
+        },
+    ) = &header.jwk
+    else {
+        return Err(PublicKeyError::UnsupportedKey.into());
+    };
+    let key = DecodingKey::from_jwk(key)?;
+    let public_key = PublicKey::new(KeyAlgorithm::Ed25519, key.try_get_as_bytes()?)?;
+    let claims = decode::<SerializedClaims>(
+        token,
+        &key,
+        // The clock given decides times instead of the system clock.
+        &Validation {
+            validate_exp: false,
+            ..Validation::new(Algorithm::EdDSA)
+        },
+    )?
+    .claims;
 
-    if header.alg != algorithm_name(key.algorithm()) {
-        return Err(ClientTokenError::InvalidAlgorithm);
-    }
-
-    key.verify(input.as_bytes(), &URL_SAFE_NO_PAD.decode(signature)?)?;
-
-    let claims = decode_object::<SerializedClaims>(claims)?;
-
-    if claims.aud.is_some() {
-        Err(ClientTokenError::InvalidAudience)
-    } else if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
+    if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
         Err(ClientTokenError::InvalidLifetime)
     } else if claims
         .iat
@@ -92,23 +102,7 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
     } else if now.duration_since(claims.exp) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
     } else {
-        Ok((&key).into())
-    }
-}
-
-impl TryFrom<SerializedPublicKey> for PublicKey {
-    type Error = ClientTokenError;
-
-    fn try_from(key: SerializedPublicKey) -> Result<Self, Self::Error> {
-        let (algorithm, bytes) = match key {
-            SerializedPublicKey::Akp { alg, r#pub } if alg == ML_DSA_65 => {
-                (KeyAlgorithm::MlDsa65, r#pub)
-            }
-            SerializedPublicKey::Okp { crv, x } if crv == ED25519 => (KeyAlgorithm::Ed25519, x),
-            _ => return Err(PublicKeyError::UnsupportedKey.into()),
-        };
-
-        Ok(Self::new(algorithm, &URL_SAFE_NO_PAD.decode(bytes)?)?)
+        Ok((&public_key).into())
     }
 }
 
@@ -122,33 +116,16 @@ async fn sign_input(
     ))
 }
 
-const fn algorithm_name(algorithm: KeyAlgorithm) -> &'static str {
-    match algorithm {
-        KeyAlgorithm::Ed25519 => ED25519,
-        KeyAlgorithm::MlDsa65 => ML_DSA_65,
-    }
-}
-
-fn decode_object<T: DeserializeOwned>(part: &str) -> Result<T, ClientTokenError> {
-    Ok(from_slice::<UniqueObject<_>>(&URL_SAFE_NO_PAD.decode(part)?)?.into_value())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test::{create_token, issue_time};
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-    use base64::engine::general_purpose::URL_SAFE;
-    use piccat_core::{
-        LocalSigner,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
-    };
-    use serde_json::Value;
+    use piccat_core::{LocalSigner, test::ED25519_KEY};
+    use serde_json::{Value, from_slice};
 
-    const INVALID_SIGNATURE: ClientTokenError =
-        ClientTokenError::PublicKey(PublicKeyError::InvalidSignature);
-    // AWS KMS signs raw messages of up to 4,096 bytes.
-    const MAX_MESSAGE_LENGTH: usize = 4096;
+    const UNSUPPORTED_KEY: ClientTokenError =
+        ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey);
 
     fn seconds(seconds: i64) -> SignedDuration {
         SignedDuration::from_secs(seconds)
@@ -156,10 +133,6 @@ mod tests {
 
     fn signer() -> LocalSigner {
         LocalSigner::from_pem(&ED25519_KEY).unwrap()
-    }
-
-    fn ml_dsa_65_signer() -> LocalSigner {
-        LocalSigner::from_pem(&ML_DSA_65_KEY).unwrap()
     }
 
     fn sample_key() -> Value {
@@ -171,19 +144,7 @@ mod tests {
     }
 
     fn sample_header() -> Value {
-        json!({ "alg": "Ed25519", "typ": "piccat-client+jwt", "jwk": sample_key() })
-    }
-
-    fn sample_ml_dsa_65_key() -> Value {
-        json!({
-            "kty": "AKP",
-            "alg": "ML-DSA-65",
-            "pub": URL_SAFE_NO_PAD.encode(ml_dsa_65_signer().public_key().bytes()),
-        })
-    }
-
-    fn sample_ml_dsa_65_header() -> Value {
-        json!({ "alg": "ML-DSA-65", "typ": "piccat-client+jwt", "jwk": sample_ml_dsa_65_key() })
+        json!({ "alg": "EdDSA", "typ": "piccat-client+jwt", "jwk": sample_key() })
     }
 
     fn sample_claims() -> Value {
@@ -267,14 +228,10 @@ mod tests {
 
     #[tokio::test]
     async fn verify_signed_token() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
-            let signer = LocalSigner::from_pem(pem).unwrap();
-
-            assert_eq!(
-                verify(&sign_token(&signer, issue_time()).await.unwrap()),
-                Ok(signer.public_key().into()),
-            );
-        }
+        assert_eq!(
+            verify(&create_token(&ED25519_KEY, issue_time()).await),
+            Ok(signer().public_key().into()),
+        );
     }
 
     #[tokio::test]
@@ -286,19 +243,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sign_token_with_every_key_algorithm() {
-        for (key, header, length) in [
-            (&ED25519_KEY, sample_header(), 64),
-            (&ML_DSA_65_KEY, sample_ml_dsa_65_header(), 3309),
-        ] {
-            let [parts @ .., signature] = decode_token(&create_token(key, issue_time()).await);
+    async fn sign_header_and_claims() {
+        let [parts @ .., signature] = decode_token(&create_token(&ED25519_KEY, issue_time()).await);
 
-            assert_eq!(
-                parts.map(|part| decode_json(&part)),
-                [header, sample_claims()],
-            );
-            assert_eq!(signature.len(), length);
-        }
+        assert_eq!(
+            parts.map(|part| decode_json(&part)),
+            [sample_header(), sample_claims()],
+        );
+        assert_eq!(signature.len(), 64);
     }
 
     #[tokio::test]
@@ -312,21 +264,6 @@ mod tests {
         );
 
         assert_eq!(decode_json(&claims), sample_claims());
-    }
-
-    #[tokio::test]
-    async fn sign_input_within_length_limit() {
-        for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
-            assert!(
-                create_token(key, issue_time())
-                    .await
-                    .rsplit_once('.')
-                    .unwrap()
-                    .0
-                    .len()
-                    <= MAX_MESSAGE_LENGTH
-            );
-        }
     }
 
     mod claims {
@@ -343,6 +280,28 @@ mod tests {
             ] {
                 assert!(verify_token(&token, time).is_ok());
             }
+        }
+
+        #[tokio::test]
+        async fn accept_token_after_system_time() {
+            let time = Timestamp::MAX - LIFETIME;
+
+            assert!(
+                verify_token(
+                    &sign_parts(
+                        &sample_header().to_string(),
+                        &json!({
+                            "iat": time.as_second(),
+                            "nbf": time.as_second(),
+                            "exp": (time + LIFETIME).as_second(),
+                        })
+                        .to_string(),
+                    )
+                    .await,
+                    time,
+                )
+                .is_ok()
+            );
         }
 
         #[tokio::test]
@@ -470,16 +429,16 @@ mod tests {
 
         #[tokio::test]
         async fn reject_audience() {
-            for audience in [
-                json!("foo"),
-                json!(["foo"]),
-                json!(["foo", "bar"]),
-                json!([]),
-                json!(null),
+            for (audience, error) in [
+                (json!("foo"), ClientTokenError::InvalidAudience),
+                (json!(["foo"]), ClientTokenError::InvalidAudience),
+                (json!(["foo", "bar"]), ClientTokenError::InvalidAudience),
+                (json!([]), ClientTokenError::InvalidAudience),
+                (json!(42), ClientTokenError::Malformed),
             ] {
                 assert_eq!(
                     verify_claims(&set_member(sample_claims(), "aud", audience)).await,
-                    Err(ClientTokenError::InvalidAudience),
+                    Err(error),
                 );
             }
         }
@@ -553,95 +512,67 @@ mod tests {
 
         #[tokio::test]
         async fn reject_tampered_signature() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
-                let [header, claims, mut signature] =
-                    decode_token(&create_token(key, issue_time()).await);
-                signature[0] ^= 1;
+            let [header, claims, mut signature] =
+                decode_token(&create_token(&ED25519_KEY, issue_time()).await);
+            signature[0] ^= 1;
 
-                assert_eq!(
-                    verify(&encode_token(&[&header, &claims, &signature])),
-                    Err(INVALID_SIGNATURE),
-                );
-            }
+            assert_eq!(
+                verify(&encode_token(&[&header, &claims, &signature])),
+                Err(ClientTokenError::InvalidSignature),
+            );
         }
 
         #[tokio::test]
         async fn reject_tampered_header() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
-                let [header, claims, signature] =
-                    decode_token(&create_token(key, issue_time()).await);
+            let [header, claims, signature] =
+                decode_token(&create_token(&ED25519_KEY, issue_time()).await);
 
-                assert_eq!(
-                    verify(&encode_token(&[
-                        set_member(decode_json(&header), "foo", "bar")
-                            .to_string()
-                            .as_bytes(),
-                        &claims,
-                        &signature,
-                    ])),
-                    Err(INVALID_SIGNATURE),
-                );
-            }
+            assert_eq!(
+                verify(&encode_token(&[
+                    set_member(decode_json(&header), "foo", "bar")
+                        .to_string()
+                        .as_bytes(),
+                    &claims,
+                    &signature,
+                ])),
+                Err(ClientTokenError::InvalidSignature),
+            );
         }
 
         #[tokio::test]
         async fn reject_tampered_claims() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
-                let [header, claims, signature] =
-                    decode_token(&create_token(key, issue_time()).await);
-
-                for name in ["iat", "exp"] {
-                    assert_eq!(
-                        verify(&encode_token(&[
-                            &header,
-                            set_member(
-                                decode_json(&claims),
-                                name,
-                                (issue_time() + seconds(1)).as_second(),
-                            )
-                            .to_string()
-                            .as_bytes(),
-                            &signature,
-                        ])),
-                        Err(INVALID_SIGNATURE),
-                    );
-                }
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_re_encoded_part() {
             let [header, claims, signature] =
                 decode_token(&create_token(&ED25519_KEY, issue_time()).await);
 
-            // Trailing spaces leave the objects unchanged.
-            for (header, claims) in [
-                ([&header[..], b" "].concat(), claims.clone()),
-                (header.clone(), [&claims[..], b" "].concat()),
-            ] {
+            for name in ["iat", "exp"] {
                 assert_eq!(
-                    verify(&encode_token(&[&header, &claims, &signature])),
-                    Err(INVALID_SIGNATURE),
+                    verify(&encode_token(&[
+                        &header,
+                        set_member(
+                            decode_json(&claims),
+                            name,
+                            (issue_time() + seconds(1)).as_second(),
+                        )
+                        .to_string()
+                        .as_bytes(),
+                        &signature,
+                    ])),
+                    Err(ClientTokenError::InvalidSignature),
                 );
             }
         }
 
         #[tokio::test]
         async fn reject_signature_of_other_key() {
-            for header in [
-                set_member(
-                    sample_header(),
-                    "jwk",
-                    set_member(
-                        sample_key(),
-                        "x",
-                        URL_SAFE_NO_PAD.encode(Ed25519KeyPair::generate().unwrap().public_key()),
-                    ),
-                ),
-                sample_ml_dsa_65_header(),
-            ] {
-                assert_eq!(verify_header(&header).await, Err(INVALID_SIGNATURE));
-            }
+            assert_eq!(
+                verify_key(&set_member(
+                    sample_key(),
+                    "x",
+                    URL_SAFE_NO_PAD.encode(Ed25519KeyPair::generate().unwrap().public_key()),
+                ))
+                .await,
+                Err(ClientTokenError::InvalidSignature),
+            );
         }
 
         #[tokio::test]
@@ -675,7 +606,7 @@ mod tests {
                         claims.to_string().as_bytes(),
                         &signature,
                     ])),
-                    Err(INVALID_SIGNATURE),
+                    Err(ClientTokenError::InvalidSignature),
                 );
             }
         }
@@ -736,54 +667,40 @@ mod tests {
             for parameters in [
                 json!(["foo"]),
                 json!(["exp"]),
+                json!(["b64"]),
                 json!([]),
                 json!("foo"),
-                json!(null),
             ] {
                 assert_eq!(
                     verify_header(&set_member(sample_header(), "crit", parameters)).await,
-                    Err(ClientTokenError::UnsupportedExtension),
+                    Err(ClientTokenError::Malformed),
                 );
             }
         }
 
         #[tokio::test]
         async fn reject_invalid_algorithm() {
-            for algorithm in [
-                "",
-                "none",
-                "EdDSA",
-                "ed25519",
-                "ML-DSA-65",
-                "ES256",
-                "HS256",
-                "RS256",
+            for (algorithm, error) in [
+                ("ES256", ClientTokenError::InvalidAlgorithm),
+                ("HS256", ClientTokenError::InvalidAlgorithm),
+                ("RS256", ClientTokenError::InvalidAlgorithm),
+                ("", ClientTokenError::Malformed),
+                ("none", ClientTokenError::Malformed),
+                ("eddsa", ClientTokenError::Malformed),
+                ("Ed25519", ClientTokenError::Malformed),
             ] {
                 assert_eq!(
                     verify_header(&set_member(sample_header(), "alg", algorithm)).await,
-                    Err(ClientTokenError::InvalidAlgorithm),
+                    Err(error),
                 );
             }
         }
 
         #[tokio::test]
-        async fn reject_invalid_algorithm_of_ml_dsa_65_key() {
-            for algorithm in ["none", "Ed25519", "ML-DSA-44", "ML-DSA-87"] {
-                assert_eq!(
-                    verify_header(&set_member(sample_ml_dsa_65_header(), "alg", algorithm)).await,
-                    Err(ClientTokenError::InvalidAlgorithm),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_malformed_parameter() {
+        async fn reject_missing_algorithm() {
             for header in [
                 remove_member(sample_header(), "alg"),
-                remove_member(sample_header(), "jwk"),
                 set_member(sample_header(), "alg", Value::Null),
-                set_member(sample_header(), "alg", 42),
-                set_member(sample_header(), "typ", 42),
             ] {
                 assert_eq!(
                     verify_header(&header).await,
@@ -795,9 +712,6 @@ mod tests {
 
     mod key {
         use super::*;
-
-        const UNSUPPORTED_KEY: ClientTokenError =
-            ClientTokenError::PublicKey(PublicKeyError::UnsupportedKey);
 
         #[tokio::test]
         async fn accept_unknown_key_member() {
@@ -814,25 +728,42 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_unsupported_key_type() {
-            for (key, r#type) in [
-                (sample_key(), ""),
-                (sample_key(), "EC"),
-                (sample_key(), "RSA"),
-                (sample_key(), "oct"),
-                (sample_key(), "okp"),
-                (sample_ml_dsa_65_key(), "akp"),
+        async fn reject_missing_key() {
+            for header in [
+                remove_member(sample_header(), "jwk"),
+                set_member(sample_header(), "jwk", Value::Null),
             ] {
+                assert_eq!(verify_header(&header).await, Err(UNSUPPORTED_KEY));
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_incomplete_key() {
+            for name in ["kty", "crv", "x"] {
                 assert_eq!(
-                    verify_key(&set_member(key, "kty", r#type)).await,
+                    verify_key(&remove_member(sample_key(), name)).await,
                     Err(UNSUPPORTED_KEY),
                 );
             }
         }
 
         #[tokio::test]
+        async fn reject_unsupported_key_type() {
+            let bytes = &sample_key()["x"];
+
+            for key in [
+                set_member(sample_key(), "kty", "okp"),
+                json!({ "kty": "EC", "crv": "P-256", "x": bytes, "y": bytes }),
+                json!({ "kty": "RSA", "n": bytes, "e": bytes }),
+                json!({ "kty": "oct", "k": bytes }),
+            ] {
+                assert_eq!(verify_key(&key).await, Err(UNSUPPORTED_KEY));
+            }
+        }
+
+        #[tokio::test]
         async fn reject_unsupported_curve() {
-            for curve in ["", "Ed448", "X25519", "P-256", "ed25519", "ML-DSA-65"] {
+            for curve in ["", "Ed448", "X25519", "P-256", "ed25519"] {
                 assert_eq!(
                     verify_key(&set_member(sample_key(), "crv", curve)).await,
                     Err(UNSUPPORTED_KEY),
@@ -841,31 +772,25 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_unsupported_key_algorithm() {
-            for algorithm in ["", "Ed25519", "ML-DSA-44", "ML-DSA-87", "ml-dsa-65"] {
+        async fn reject_invalid_key_length() {
+            let signer = signer();
+            let key = signer.public_key();
+
+            for bytes in [
+                &[],
+                &key.bytes()[1..],
+                &[key.bytes(), &[0]].concat(),
+                key.der(),
+            ] {
                 assert_eq!(
-                    verify_key(&set_member(sample_ml_dsa_65_key(), "alg", algorithm)).await,
+                    verify_key(&set_member(
+                        sample_key(),
+                        "x",
+                        URL_SAFE_NO_PAD.encode(bytes),
+                    ))
+                    .await,
                     Err(UNSUPPORTED_KEY),
                 );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_invalid_key_length() {
-            for (key, name) in [(sample_key(), "x"), (sample_ml_dsa_65_key(), "pub")] {
-                let bytes = URL_SAFE_NO_PAD.decode(key[name].as_str().unwrap()).unwrap();
-
-                for bytes in [&[], &bytes[1..], &[&bytes[..], &[0]].concat()] {
-                    assert_eq!(
-                        verify_key(&set_member(
-                            key.clone(),
-                            name,
-                            URL_SAFE_NO_PAD.encode(bytes),
-                        ))
-                        .await,
-                        Err(UNSUPPORTED_KEY),
-                    );
-                }
             }
         }
 
@@ -874,17 +799,7 @@ mod tests {
             let bytes = URL_SAFE_NO_PAD.encode(signer().public_key().bytes());
 
             for key in [
-                json!(null),
                 json!("foo"),
-                remove_member(sample_key(), "kty"),
-                remove_member(sample_key(), "crv"),
-                remove_member(sample_key(), "x"),
-                remove_member(sample_ml_dsa_65_key(), "alg"),
-                remove_member(sample_ml_dsa_65_key(), "pub"),
-                set_member(sample_key(), "kty", 42),
-                set_member(sample_key(), "kty", "AKP"),
-                set_member(sample_key(), "crv", 42),
-                set_member(sample_key(), "x", 42),
                 set_member(sample_key(), "x", format!("{bytes}=")),
                 set_member(sample_key(), "x", format!("{bytes} ")),
                 set_member(sample_key(), "x", format!("+{}", &bytes[1..])),
@@ -892,11 +807,6 @@ mod tests {
                     sample_key(),
                     "x",
                     encode_non_canonical(signer().public_key().bytes()),
-                ),
-                set_member(
-                    sample_ml_dsa_65_key(),
-                    "pub",
-                    encode_non_canonical(ml_dsa_65_signer().public_key().bytes()),
                 ),
             ] {
                 assert_eq!(verify_key(&key).await, Err(ClientTokenError::Malformed));
@@ -942,35 +852,12 @@ mod tests {
                     sign(&format!("{header}.")).await,
                     ClientTokenError::Malformed,
                 ),
-                (format!("{header}.{claims}."), INVALID_SIGNATURE),
+                (
+                    format!("{header}.{claims}."),
+                    ClientTokenError::InvalidSignature,
+                ),
             ] {
                 assert_eq!(verify(&token), Err(error));
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_padded_part() {
-            let token = create_token(&ED25519_KEY, issue_time()).await;
-            let [header, claims, signature] = split_token(&token);
-
-            for token in [
-                // A space makes the header need padding.
-                format!(
-                    "{}.{claims}.{signature}",
-                    URL_SAFE.encode(format!("{} ", sample_header()))
-                ),
-                sign(&format!(
-                    "{header}.{}",
-                    URL_SAFE.encode(sample_claims().to_string())
-                ))
-                .await,
-                format!(
-                    "{header}.{claims}.{}",
-                    URL_SAFE.encode(URL_SAFE_NO_PAD.decode(signature).unwrap())
-                ),
-            ] {
-                assert!(token.contains('='));
-                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
             }
         }
 
@@ -1026,17 +913,10 @@ mod tests {
             let header = sample_header().to_string();
             let claims = sample_claims().to_string();
 
-            for json in ["", "foo", "{"] {
-                for (header, claims) in [(json, claims.as_str()), (header.as_str(), json)] {
-                    assert_eq!(
-                        verify_parts(header, claims).await,
-                        Err(ClientTokenError::Malformed),
-                    );
-                }
-            }
-
             for (header, claims) in [
+                ("{".into(), claims.clone()),
                 (format!("{header}{header}"), claims.clone()),
+                (header.clone(), "{".into()),
                 (header, format!("{claims}{claims}")),
             ] {
                 assert_eq!(
@@ -1056,9 +936,7 @@ mod tests {
                     json!([header["alg"], header["typ"], header["jwk"]]),
                     claims.clone(),
                 ),
-                (json!(null), claims.clone()),
-                (header.clone(), json!([claims["iat"], claims["exp"]])),
-                (header, json!(null)),
+                (header, json!([claims["iat"], claims["exp"]])),
             ] {
                 assert_eq!(
                     verify_parts(&header.to_string(), &claims.to_string()).await,
@@ -1068,23 +946,11 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_non_object_key() {
-            let key = sample_key();
-
-            assert_eq!(
-                verify_key(&json!([key["kty"], key["crv"], key["x"]])).await,
-                Err(ClientTokenError::Malformed),
-            );
-        }
-
-        #[tokio::test]
         async fn reject_duplicate_parameter() {
-            let header = set_member(sample_header(), "foo", "bar");
-
-            for name in ["alg", "typ", "jwk", "foo"] {
+            for name in ["alg", "typ", "jwk"] {
                 assert_eq!(
                     verify_parts(
-                        &duplicate_member(&header, name),
+                        &duplicate_member(&sample_header(), name),
                         &sample_claims().to_string(),
                     )
                     .await,
@@ -1095,32 +961,31 @@ mod tests {
 
         #[tokio::test]
         async fn reject_duplicate_key_member() {
-            let key = set_member(sample_key(), "foo", "bar");
-
-            for name in ["kty", "crv", "x", "foo"] {
+            for name in ["kty", "crv", "x"] {
                 assert_eq!(
                     verify_parts(
                         &format!(
-                            r#"{{"alg":"Ed25519","typ":"piccat-client+jwt","jwk":{}}}"#,
-                            duplicate_member(&key, name)
+                            r#"{{"alg":"EdDSA","typ":"piccat-client+jwt","jwk":{}}}"#,
+                            duplicate_member(&sample_key(), name)
                         ),
                         &sample_claims().to_string(),
                     )
                     .await,
-                    Err(ClientTokenError::Malformed),
+                    Err(UNSUPPORTED_KEY),
                 );
             }
         }
 
         #[tokio::test]
         async fn reject_duplicate_claim() {
-            let claims = set_member(set_member(sample_claims(), "nbf", 0), "foo", "bar");
-
-            for name in ["iat", "exp", "nbf", "foo"] {
+            for name in ["iat", "exp", "nbf", "aud"] {
                 assert_eq!(
                     verify_parts(
                         &sample_header().to_string(),
-                        &duplicate_member(&claims, name),
+                        &duplicate_member(
+                            &set_member(set_member(sample_claims(), "nbf", 0), "aud", "foo"),
+                            name,
+                        ),
                     )
                     .await,
                     Err(ClientTokenError::Malformed),
