@@ -158,6 +158,10 @@ mod tests {
         LocalSigner::from_pem(&ED25519_KEY).unwrap()
     }
 
+    fn ml_dsa_65_signer() -> LocalSigner {
+        LocalSigner::from_pem(&ML_DSA_65_KEY).unwrap()
+    }
+
     fn sample_key() -> Value {
         json!({
             "kty": "OKP",
@@ -174,12 +178,7 @@ mod tests {
         json!({
             "kty": "AKP",
             "alg": "ML-DSA-65",
-            "pub": URL_SAFE_NO_PAD.encode(
-                LocalSigner::from_pem(&ML_DSA_65_KEY)
-                    .unwrap()
-                    .public_key()
-                    .bytes()
-            ),
+            "pub": URL_SAFE_NO_PAD.encode(ml_dsa_65_signer().public_key().bytes()),
         })
     }
 
@@ -816,9 +815,16 @@ mod tests {
 
         #[tokio::test]
         async fn reject_unsupported_key_type() {
-            for r#type in ["", "EC", "RSA", "oct", "okp"] {
+            for (key, r#type) in [
+                (sample_key(), ""),
+                (sample_key(), "EC"),
+                (sample_key(), "RSA"),
+                (sample_key(), "oct"),
+                (sample_key(), "okp"),
+                (sample_ml_dsa_65_key(), "akp"),
+            ] {
                 assert_eq!(
-                    verify_key(&set_member(sample_key(), "kty", r#type)).await,
+                    verify_key(&set_member(key, "kty", r#type)).await,
                     Err(UNSUPPORTED_KEY),
                 );
             }
@@ -890,12 +896,7 @@ mod tests {
                 set_member(
                     sample_ml_dsa_65_key(),
                     "pub",
-                    encode_non_canonical(
-                        LocalSigner::from_pem(&ML_DSA_65_KEY)
-                            .unwrap()
-                            .public_key()
-                            .bytes(),
-                    ),
+                    encode_non_canonical(ml_dsa_65_signer().public_key().bytes()),
                 ),
             ] {
                 assert_eq!(verify_key(&key).await, Err(ClientTokenError::Malformed));
