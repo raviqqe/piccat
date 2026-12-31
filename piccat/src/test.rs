@@ -44,10 +44,6 @@ pub fn client_for_account(account: AccountId) -> Client {
     Client::new(SAMPLE_CLIENT_ID.parse().unwrap(), "foo".into(), account)
 }
 
-pub fn sample_client_list() -> ClientList {
-    client_list(SAMPLE_CLIENT_ID)
-}
-
 fn client_list(id: &str) -> ClientList {
     ClientList::parse(
         &format!(
@@ -237,7 +233,7 @@ async fn create_database() -> turso::Database {
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
 ) -> (
-    Arc<Broker>,
+    Broker,
     ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
@@ -273,8 +269,7 @@ pub async fn create_broker(
             news_store.clone(),
             OrderResultNotifier::new().into(),
             &opentelemetry::global::meter("piccat"),
-        )
-        .into(),
+        ),
         ContractNewsProvider::new(
             client.clone(),
             contract_store.clone(),

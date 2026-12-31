@@ -1,7 +1,7 @@
 //! A Turso trade store.
 
-use super::{OrderSubmission, TradeStore};
-use crate::{AccountId, ClientId};
+use super::TradeStore;
+use crate::AccountId;
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
@@ -266,97 +266,43 @@ impl TradeStore for TursoTradeStore {
         }
     }
 
-    async fn order_submission(
-        &self,
-        order_id: Uuid,
-    ) -> Result<Option<OrderSubmission>, StoreError> {
-        debug!(%order_id, "fetching order submission");
-
-        connect(&self.database)?
-            .query(
-                "select \
-                     orders.id, \
-                     orders.contract_id, \
-                     orders.buy, \
-                     limit_orders.price as limit_price, \
-                     orders.quantity, \
-                     orders.time_in_force, \
-                     orders.created_at, \
-                     order_actions.rationale, \
-                     orders.client, \
-                     orders.account \
-                 from orders \
-                 join order_actions on order_actions.order_id = orders.id \
-                 left join limit_orders on limit_orders.order_id = orders.id \
-                 where orders.id = ?1",
-                [order_id.to_string()],
-            )
-            .await?
-            .next()
-            .await?
-            .map(|row| {
-                Ok(OrderSubmission::new(
-                    order_from_row(&row)?,
-                    text_column(&row, 7)?,
-                    text_column(&row, 8)?.parse::<ClientId>()?,
-                    AccountId::new(integer_column(&row, 9)?.try_into()?),
-                ))
-            })
-            .transpose()
-    }
-
     async fn create_order(
         &self,
-        id: Uuid,
         order_value: &OrderValue,
         rationale: &str,
-        client: ClientId,
         account: AccountId,
-    ) -> Result<Option<Order>, StoreError> {
-        debug!(
-            order_id = %id,
-            contract_id = %order_value.contract_id(),
-            %account,
-            "creating order",
-        );
+    ) -> Result<Order, StoreError> {
+        debug!(contract_id = %order_value.contract_id(), %account, "creating order");
 
         let order = Order::new(
-            id,
+            Uuid::now_v7(),
             order_value.contract_id(),
             order_value.side(),
             order_value.r#type(),
             order_value.quantity(),
             order_value.time_in_force(),
-            parse_timestamp(&format_timestamp(self.timer.now().await))?,
+            self.timer.now().await,
         );
 
         let mut connection = connect(&self.database)?;
         let transaction = Transaction::new(&mut connection, TransactionBehavior::Deferred).await?;
 
-        if transaction
+        transaction
             .execute(
                 "insert into orders \
-                     (id, contract_id, buy, quantity, time_in_force, client, account, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
-                 on conflict (id) do nothing",
+                     (id, contract_id, buy, quantity, time_in_force, account, created_at) \
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 (
                     order.id().to_string(),
                     i64::from(order.contract_id().value()),
                     order.side() == OrderSide::Buy,
                     order.quantity().to_string(),
                     order.time_in_force().to_string(),
-                    client.to_string(),
                     i64::from(account.value()),
                     format_timestamp(order.created_at()),
                 ),
             )
-            .await?
-            == 0
-        {
-            transaction.rollback().await?;
-
-            return Ok(None);
-        }
+            .await?;
 
         if let OrderType::Limit { price } = order.r#type() {
             transaction
@@ -376,7 +322,7 @@ impl TradeStore for TursoTradeStore {
 
         transaction.commit().await?;
 
-        Ok(Some(order))
+        Ok(order)
     }
 }
 

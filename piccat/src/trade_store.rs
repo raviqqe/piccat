@@ -1,6 +1,5 @@
 //! A trade store.
 
-mod order_submission;
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(test)]
@@ -8,12 +7,11 @@ mod test;
 #[cfg(any(test, feature = "turso"))]
 mod turso;
 
-pub use self::order_submission::OrderSubmission;
 #[cfg(feature = "postgres")]
 pub use self::postgres::PostgresTradeStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoTradeStore;
-use crate::{AccountId, ClientId, ClientIdError};
+use crate::AccountId;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use piccat_core::{Order, OrderFulfillment, OrderValue, store::StoreError};
@@ -59,23 +57,11 @@ pub trait TradeStore {
         account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
-    /// Returns an order submission.
-    async fn order_submission(&self, order_id: Uuid)
-    -> Result<Option<OrderSubmission>, StoreError>;
-
-    /// Creates an order unless its ID is already used.
+    /// Creates an order.
     async fn create_order(
         &self,
-        id: Uuid,
         order: &OrderValue,
         rationale: &str,
-        client: ClientId,
         account: AccountId,
-    ) -> Result<Option<Order>, StoreError>;
-}
-
-impl From<ClientIdError> for StoreError {
-    fn from(error: ClientIdError) -> Self {
-        Self::new(error)
-    }
+    ) -> Result<Order, StoreError>;
 }

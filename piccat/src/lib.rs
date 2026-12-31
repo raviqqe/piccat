@@ -63,7 +63,7 @@ pub use self::{
     size_tick_store::SizeTickStore,
     subscription_monitor::{SubscriptionMonitor, SubscriptionMonitorError},
     subscription_store::SubscriptionStore,
-    trade_store::{OrderSubmission, TradeStore},
+    trade_store::TradeStore,
 };
 #[cfg(feature = "postgres")]
 pub use self::{

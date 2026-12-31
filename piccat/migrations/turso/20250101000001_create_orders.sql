@@ -1,7 +1,6 @@
 create table if not exists orders (
     id uuid primary key,
     account integer not null references accounts(id),
-    client text not null,
     contract_id integer not null references contracts(id),
     buy boolean not null,
     quantity text not null,

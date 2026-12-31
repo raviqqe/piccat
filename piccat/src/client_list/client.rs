@@ -3,7 +3,7 @@
 use crate::{AccountId, ClientId};
 
 /// A client.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Client {
     id: ClientId,
     label: String,

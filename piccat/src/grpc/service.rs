@@ -5,13 +5,11 @@ mod error;
 use super::{
     authentication::authenticated_client,
     conversion::{
-        DecodeError, decode_currency, decode_order_id, decode_tick_type, decode_timestamp,
-        encode_order_result,
+        DecodeError, decode_currency, decode_tick_type, decode_timestamp, encode_order_result,
     },
     proto,
 };
 use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
-use alloc::sync::Arc;
 use core::future::{Future, ready};
 use futures::{
     FutureExt, StreamExt,
@@ -23,7 +21,7 @@ use tonic::{Request, Response, Status, async_trait};
 
 /// A gRPC broker service.
 pub struct BrokerService {
-    broker: Arc<Broker>,
+    broker: Broker,
     contract_news_provider: ContractNewsProvider,
     market_data_provider: MarketDataProvider,
     market_depth_provider: MarketDepthProvider,
@@ -33,7 +31,7 @@ pub struct BrokerService {
 impl BrokerService {
     /// Creates a broker service.
     pub fn new(
-        broker: Arc<Broker>,
+        broker: Broker,
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
@@ -602,25 +600,20 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         &self,
         request: Request<proto::SubmitOrderRequest>,
     ) -> Result<Response<proto::SubmitOrderResponse>, Status> {
-        let client = authenticated_client(&request)?.clone();
+        let account = authenticated_client(&request)?.account();
         let request = request.into_inner();
 
         Ok(Response::new(proto::SubmitOrderResponse {
             order: Some(
                 self.broker
                     .submit_order(
-                        decode_order_id(
-                            request.order_id.ok_or_else(|| {
-                                Status::invalid_argument("missing field: order_id")
-                            })?,
-                        )?,
-                        OrderValue::try_from(
+                        &OrderValue::try_from(
                             request
                                 .order
                                 .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
                         )?,
                         &request.rationale,
-                        &client,
+                        account,
                     )
                     .await?
                     .try_into()?,
@@ -769,6 +762,7 @@ mod tests {
         test::*,
         trade_store::TradeStore,
     };
+    use alloc::sync::Arc;
     use core::future::pending;
     use jiff::Timestamp;
     use piccat_core::{ContractValue, Currency, OrderAnalysis, OrderType, Position};
@@ -2170,7 +2164,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting a sample order".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2178,102 +2171,6 @@ mod tests {
 
             assert_eq!(stub.submitted_orders().await.len(), 1);
             assert!(response.order.is_some());
-        }
-
-        #[tokio::test]
-        async fn return_resubmitted_order() {
-            let (service, stub) = create_service(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .into(),
-            )
-            .await;
-            let id = proto::Uuid::from(Uuid::now_v7());
-
-            for _ in 0..2 {
-                assert_eq!(
-                    service
-                        .submit_order(account_request(proto::SubmitOrderRequest {
-                            order: Some(sample_order_value().try_into().unwrap()),
-                            rationale: "submitting a sample order".into(),
-                            order_id: Some(id.clone()),
-                        }))
-                        .await
-                        .unwrap()
-                        .into_inner()
-                        .order
-                        .unwrap()
-                        .id,
-                    Some(id.clone()),
-                );
-            }
-
-            assert_eq!(stub.submitted_orders().await.len(), 1);
-        }
-
-        #[tokio::test]
-        async fn hide_existing_order() {
-            let service = create_default_service().await;
-            let id = Uuid::now_v7();
-            let request = |rationale: &str| proto::SubmitOrderRequest {
-                order: Some(sample_order_value().try_into().unwrap()),
-                rationale: rationale.into(),
-                order_id: Some(id.into()),
-            };
-
-            service
-                .submit_order(account_request(request("submitting a sample order")))
-                .await
-                .unwrap();
-
-            for request in [
-                {
-                    let mut request = Request::new(request("submitting a sample order"));
-
-                    request.extensions_mut().insert(Arc::new(Client::new(
-                        OTHER_CLIENT_ID.parse().unwrap(),
-                        "bar".into(),
-                        TEST_ACCOUNT,
-                    )));
-
-                    request
-                },
-                account_request(request("changing a rationale")),
-            ] {
-                let status = service.submit_order(request).await.unwrap_err();
-
-                assert_eq!(status.code(), tonic::Code::AlreadyExists);
-                assert_eq!(status.message(), format!("order {id} already exists"));
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_submission_with_invalid_id() {
-            let (service, stub) = create_service(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .into(),
-            )
-            .await;
-
-            for order_id in [
-                None,
-                Some(Uuid::nil().into()),
-                Some(proto::Uuid { value: vec![0; 15] }),
-            ] {
-                assert_eq!(
-                    service
-                        .submit_order(account_request(proto::SubmitOrderRequest {
-                            order: Some(sample_order_value().try_into().unwrap()),
-                            rationale: "submitting a sample order".into(),
-                            order_id,
-                        }))
-                        .await
-                        .unwrap_err()
-                        .code(),
-                    tonic::Code::InvalidArgument,
-                );
-            }
-
-            assert!(stub.submitted_orders().await.is_empty());
         }
 
         #[tokio::test]
@@ -2304,7 +2201,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting before cancellation".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2338,7 +2234,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting before cancellation".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2420,7 +2315,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2466,7 +2360,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2528,7 +2421,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
                 .unwrap()
@@ -2597,9 +2489,9 @@ mod tests {
 
     mod order_result_stream {
         use super::*;
-        use core::{pin::pin, time::Duration};
+        use core::time::Duration;
         use futures::{channel::oneshot, poll};
-        use tokio::{sync::Semaphore, task::yield_now, time::timeout};
+        use tokio::time::timeout;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -2630,7 +2522,6 @@ mod tests {
                 .submit_order(account_request(proto::SubmitOrderRequest {
                     order: Some(sample_order_value().try_into().unwrap()),
                     rationale: "submitting an order".into(),
-                    order_id: Some(Uuid::now_v7().into()),
                 }))
                 .await
         }
@@ -2765,58 +2656,6 @@ mod tests {
                 tonic::Code::Unavailable,
             );
             assert!(stream.next().await.is_none());
-        }
-
-        #[tokio::test]
-        async fn replay_failure_stored_after_shutdown() {
-            let gate = Arc::new(Semaphore::new(1));
-            let stub = Arc::new(
-                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                    .with_submission_gate(gate.clone())
-                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
-            );
-            let (broker, contract_news_provider, market_data_provider, market_depth_provider, _) =
-                create_broker(stub.clone()).await;
-            let (sender, receiver) = oneshot::channel::<()>();
-            let service = BrokerService::new(
-                broker.clone(),
-                contract_news_provider,
-                market_data_provider,
-                market_depth_provider,
-                receiver.map(|_| ()),
-            );
-            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
-            let mut submission = pin!(submit_order(&service));
-
-            while stub.submitted_orders().await.is_empty() {
-                assert!(poll!(&mut submission).is_pending());
-                yield_now().await;
-            }
-
-            sender.send(()).unwrap();
-
-            assert_eq!(
-                stream.next().await.unwrap().unwrap_err().code(),
-                tonic::Code::Unavailable,
-            );
-            assert!(stream.next().await.is_none());
-
-            gate.add_permits(1);
-            submission.await.unwrap_err();
-
-            let order = stub.submitted_orders().await.remove(0);
-
-            assert_eq!(
-                broker
-                    .stream_order_results(order.created_at(), TEST_ACCOUNT)
-                    .await
-                    .unwrap()
-                    .next()
-                    .await
-                    .unwrap()
-                    .unwrap(),
-                (order, Err("rejected".into())),
-            );
         }
 
         #[tokio::test]

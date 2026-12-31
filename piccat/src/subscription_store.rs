@@ -16,7 +16,7 @@ pub use self::postgres::PostgresSubscriptionStore;
 #[cfg(any(test, feature = "turso"))]
 pub use self::turso::TursoSubscriptionStore;
 use crate::{
-    ClientId,
+    ClientId, ClientIdError,
     subscription::{Subscription, SubscriptionKind, SubscriptionKindError},
 };
 use async_trait::async_trait;
@@ -25,6 +25,12 @@ use piccat_core::{ContractId, store::StoreError};
 impl From<SubscriptionKindError> for StoreError {
     fn from(error: SubscriptionKindError) -> Self {
         Self::new(format!("invalid subscription kind in database: {error}"))
+    }
+}
+
+impl From<ClientIdError> for StoreError {
+    fn from(error: ClientIdError) -> Self {
+        Self::new(error)
     }
 }
 
