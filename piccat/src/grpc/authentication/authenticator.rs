@@ -68,8 +68,8 @@ mod tests {
     use jiff::Timestamp;
     use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
-        ClockTimer, LocalSigner, Signer, StubTimer,
-        test::{ECDSA_P256_KEY, ED25519_KEY},
+        ClockTimer, KeyAlgorithm, LocalSigner, Signer, StubTimer,
+        test::{ECDSA_P256_KEY, ED25519_KEY, generate_key},
     };
     use serde_json::{Value, from_slice, json};
 
@@ -100,9 +100,12 @@ mod tests {
         create_authenticator().authenticate(headers).await
     }
 
-    async fn authenticate_with_clients(token: &str) -> Result<Arc<Client>, AuthenticationError> {
+    async fn authenticate_with_clients(
+        clients: &[(&str, &[u8])],
+        token: &str,
+    ) -> Result<Arc<Client>, AuthenticationError> {
         Authenticator::new(
-            create_client_list(&clients()).into(),
+            create_client_list(clients).into(),
             Arc::new(ClockTimer::new()),
         )
         .authenticate(&create_headers(&format!("Bearer {token}")))
@@ -112,9 +115,10 @@ mod tests {
     #[tokio::test]
     async fn authenticate_registered_client() {
         for (label, key) in clients() {
-            let client = authenticate_with_clients(&create_token(key, Timestamp::now()).await)
-                .await
-                .unwrap();
+            let client =
+                authenticate_with_clients(&clients(), &create_token(key, Timestamp::now()).await)
+                    .await
+                    .unwrap();
 
             assert_eq!(client.label(), label);
             assert_eq!(client.account(), LIVE_ACCOUNT);
@@ -181,22 +185,44 @@ mod tests {
 
     #[tokio::test]
     async fn reject_token_of_other_client() {
-        let [first, second] = clients().map(|(_, key)| key);
+        for (client, signer, kind) in [
+            (
+                KeyAlgorithm::EcdsaP256,
+                KeyAlgorithm::EcdsaP256,
+                ErrorKind::InvalidSignature,
+            ),
+            (
+                KeyAlgorithm::EcdsaP256,
+                KeyAlgorithm::Ed25519,
+                ErrorKind::InvalidAlgorithm,
+            ),
+            (
+                KeyAlgorithm::Ed25519,
+                KeyAlgorithm::EcdsaP256,
+                ErrorKind::InvalidAlgorithm,
+            ),
+            (
+                KeyAlgorithm::Ed25519,
+                KeyAlgorithm::Ed25519,
+                ErrorKind::InvalidSignature,
+            ),
+        ] {
+            let [client, signer] = [client, signer].map(generate_key);
 
-        for (client, signer) in [(first, second), (second, first)] {
             assert_eq!(
                 authenticate_with_clients(
+                    &[("foo", &client), ("bar", &signer)],
                     &create_token_with_parameter(
-                        signer,
+                        &signer,
                         "kid",
-                        ClientId::from(LocalSigner::from_pem(client).unwrap().public_key())
+                        ClientId::from(LocalSigner::from_pem(&client).unwrap().public_key())
                             .to_string()
                             .into(),
                     )
                     .await,
                 )
                 .await,
-                Err(ClientTokenError::Jwt(ErrorKind::InvalidAlgorithm.into()).into()),
+                Err(ClientTokenError::Jwt(kind.into()).into()),
             );
         }
     }
@@ -207,6 +233,7 @@ mod tests {
             for r#type in [json!("JWT"), Value::Null] {
                 assert_eq!(
                     authenticate_with_clients(
+                        &clients(),
                         &create_token_with_parameter(key, "typ", r#type).await,
                     )
                     .await,
