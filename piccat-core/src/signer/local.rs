@@ -82,20 +82,28 @@ impl Signer for LocalSigner {
 mod tests {
     use super::*;
     use crate::test::{ECDSA_P256_KEY, ED25519_KEY, encode_pem, encode_private_key};
-    use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, ML_DSA_65_SIGNING, PqdsaKeyPair};
+    use aws_lc_rs::signature::{
+        ECDSA_P256_SHA256_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING, ED25519, ML_DSA_65_SIGNING,
+        PqdsaKeyPair, UnparsedPublicKey, VerificationAlgorithm,
+    };
     use tempfile::tempdir;
     use tokio::fs::write;
 
     #[tokio::test]
     async fn sign_message() {
-        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
+        for (pem, algorithm) in [
+            (
+                &ECDSA_P256_KEY,
+                &ECDSA_P256_SHA256_FIXED as &dyn VerificationAlgorithm,
+            ),
+            (&ED25519_KEY, &ED25519),
+        ] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
-            assert_eq!(
-                signer
-                    .public_key()
-                    .verify(b"foo", &signer.sign(b"foo").await.unwrap()),
-                Ok(()),
+            assert!(
+                UnparsedPublicKey::new(algorithm, signer.public_key().der())
+                    .verify(b"foo", &signer.sign(b"foo").await.unwrap())
+                    .is_ok()
             );
         }
     }
