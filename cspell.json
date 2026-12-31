@@ -52,6 +52,7 @@
     "itertools",
     "jsonschema",
     "libpq",
+    "libressl",
     "macd",
     "marketdata",
     "moka",
