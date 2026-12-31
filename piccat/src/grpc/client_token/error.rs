@@ -36,6 +36,12 @@ pub enum ClientTokenError {
     PublicKey(#[from] PublicKeyError),
 }
 
+impl From<base64::DecodeError> for ClientTokenError {
+    fn from(_: base64::DecodeError) -> Self {
+        Self::Malformed
+    }
+}
+
 impl From<jsonwebtoken::errors::Error> for ClientTokenError {
     fn from(error: jsonwebtoken::errors::Error) -> Self {
         // The other kinds of errors can quote tokens in their messages.

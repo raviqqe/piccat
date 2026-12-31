@@ -62,7 +62,7 @@ mod tests {
     use http::HeaderValue;
     use jiff::Timestamp;
     use piccat_core::{
-        LocalSigner, PublicKeyError, Signer, StubTimer,
+        LocalSigner, Signer, StubTimer,
         test::{ECDSA_P256_KEY, ED25519_KEY},
     };
 
@@ -132,7 +132,7 @@ mod tests {
 
         assert_eq!(
             authenticate(&create_headers(&format!("Bearer {token}"))).await,
-            Err(ClientTokenError::from(PublicKeyError::InvalidSignature).into()),
+            Err(ClientTokenError::InvalidSignature.into()),
         );
     }
 
