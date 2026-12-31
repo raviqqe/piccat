@@ -218,6 +218,31 @@ mod tests {
         }
 
         #[test]
+        fn decode_key_equally_to_openssl() {
+            for (pem, der) in [
+                (
+                    "-----BEGIN PUBLIC KEY-----\n\
+                     MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFbOT2ZJhSOGHUte/tuWrAdqYkKDN\n\
+                     keFF11rZxjs3DukWd5FxpDjCwu/WOnKYNUuCGYzdHRyfdsAtRzEU2yCZpg==\n\
+                     -----END PUBLIC KEY-----\n",
+                    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFbOT2ZJhSOGHUte/tuWrAdqYkKDN\
+                     keFF11rZxjs3DukWd5FxpDjCwu/WOnKYNUuCGYzdHRyfdsAtRzEU2yCZpg==",
+                ),
+                (
+                    "-----BEGIN PUBLIC KEY-----\n\
+                     MCowBQYDK2VwAyEAYYuxJohFrq5X5ayUcisaAexoslYFuL8bRZU3qoEj6SE=\n\
+                     -----END PUBLIC KEY-----\n",
+                    "MCowBQYDK2VwAyEAYYuxJohFrq5X5ayUcisaAexoslYFuL8bRZU3qoEj6SE=",
+                ),
+            ] {
+                assert_eq!(
+                    PublicKey::from_pem(pem.as_bytes()).unwrap().der(),
+                    STANDARD.decode(der).unwrap(),
+                );
+            }
+        }
+
+        #[test]
         fn reject_private_key() {
             for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 assert_eq!(
