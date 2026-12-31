@@ -485,6 +485,7 @@ mod tests {
             for (name, value) in [
                 ("iss", json!("foo")),
                 ("sub", json!("foo")),
+                ("nbf", json!(Timestamp::MAX.as_second())),
                 ("jti", json!("foo")),
                 ("foo", json!({ "bar": [42] })),
             ] {
