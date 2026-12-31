@@ -167,11 +167,11 @@ mod tests {
     #[test]
     fn reject_unsupported_key_type() {
         for key in [
-            EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING)
+            PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
                 .unwrap()
                 .public_key()
                 .as_der(),
-            PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+            EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING)
                 .unwrap()
                 .public_key()
                 .as_der(),

@@ -399,16 +399,17 @@ mod tests {
                         &[0x7f; 32],
                     ]
                     .concat(),
-                ),
-                Ok(vec![0x7f; 64]),
+                )
+                .unwrap(),
+                [0x7f; 64],
             );
         }
 
         #[test]
         fn pad_short_integers() {
             assert_eq!(
-                decode_ecdsa_signature(b"\x30\x06\x02\x01\x01\x02\x01\x02"),
-                Ok([[0; 31].as_slice(), &[1], &[0; 31], &[2]].concat()),
+                decode_ecdsa_signature(b"\x30\x06\x02\x01\x01\x02\x01\x02").unwrap(),
+                [[0; 31].as_slice(), &[1], &[0; 31], &[2]].concat(),
             );
         }
 
@@ -423,8 +424,9 @@ mod tests {
                         &[0xff; 32],
                     ]
                     .concat(),
-                ),
-                Ok(vec![0xff; 64]),
+                )
+                .unwrap(),
+                [0xff; 64],
             );
         }
 
@@ -471,7 +473,7 @@ mod tests {
         }
 
         #[test]
-        fn reject_long_integer() {
+        fn reject_too_long_integer() {
             assert_eq!(
                 decode_ecdsa_signature(
                     &[
