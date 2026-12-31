@@ -10,6 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Header, Validation, decode, decode_header,
+    errors::Error,
     jwk::{
         AlgorithmParameters, CommonParameters, EllipticCurve, EllipticCurveKeyParameters,
         EllipticCurveKeyType, Jwk, OctetKeyPairParameters, OctetKeyPairType,
@@ -149,7 +150,8 @@ fn decode_key(key: &Jwk) -> Result<PublicKey, ClientTokenError> {
     let coordinates = coordinates
         .into_iter()
         .map(|coordinate| URL_SAFE_NO_PAD.decode(coordinate))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Error::from)?;
 
     if coordinates
         .iter()
@@ -173,6 +175,7 @@ mod tests {
             ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair,
         },
     };
+    use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
         LocalSigner,
         test::{ECDSA_P256_KEY, ED25519_KEY},
@@ -351,6 +354,13 @@ mod tests {
 
     async fn verify_claims(claims: &Value) -> Result<ClientId, ClientTokenError> {
         verify(&sign_claims(&claims.to_string()).await)
+    }
+
+    fn extract_error_kind(result: Result<ClientId, ClientTokenError>) -> Option<ErrorKind> {
+        match result {
+            Err(ClientTokenError::Jwt(error)) => Some(error.into_kind()),
+            _ => None,
+        }
     }
 
     #[tokio::test]
@@ -552,7 +562,7 @@ mod tests {
             for audience in [json!("foo"), json!(["foo"]), json!(["foo", "bar"])] {
                 assert_eq!(
                     verify_claims(&set_member(sample_claims(), "aud", audience)).await,
-                    Err(ClientTokenError::InvalidAudience),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidAudience.into())),
                 );
             }
         }
@@ -564,10 +574,10 @@ mod tests {
                     remove_member(sample_claims(), name),
                     set_member(sample_claims(), name, Value::Null),
                 ] {
-                    assert_eq!(
-                        verify_claims(&claims).await,
-                        Err(ClientTokenError::Malformed),
-                    );
+                    assert!(matches!(
+                        extract_error_kind(verify_claims(&claims).await),
+                        Some(ErrorKind::Json(_)),
+                    ));
                 }
             }
         }
@@ -582,20 +592,24 @@ mod tests {
                     json!([1_767_225_600]),
                     json!(true),
                 ] {
-                    assert_eq!(
-                        verify_claims(&set_member(sample_claims(), name, time)).await,
-                        Err(ClientTokenError::Malformed),
-                    );
+                    assert!(matches!(
+                        extract_error_kind(
+                            verify_claims(&set_member(sample_claims(), name, time)).await,
+                        ),
+                        Some(ErrorKind::Json(_)),
+                    ));
                 }
             }
         }
 
         #[tokio::test]
         async fn reject_time_in_exponent_notation() {
-            assert_eq!(
-                verify(&sign_claims(r#"{"iat":1.7672256e9,"exp":1767225900}"#).await),
-                Err(ClientTokenError::Malformed),
-            );
+            assert!(matches!(
+                extract_error_kind(verify(
+                    &sign_claims(r#"{"iat":1.7672256e9,"exp":1767225900}"#).await,
+                )),
+                Some(ErrorKind::Json(_)),
+            ));
         }
 
         #[tokio::test]
@@ -608,10 +622,12 @@ mod tests {
                     json!(i64::MIN),
                     json!(u64::MAX),
                 ] {
-                    assert_eq!(
-                        verify_claims(&set_member(sample_claims(), name, time)).await,
-                        Err(ClientTokenError::Malformed),
-                    );
+                    assert!(matches!(
+                        extract_error_kind(
+                            verify_claims(&set_member(sample_claims(), name, time)).await,
+                        ),
+                        Some(ErrorKind::Json(_)),
+                    ));
                 }
             }
         }
@@ -634,7 +650,7 @@ mod tests {
                 ] {
                     assert_eq!(
                         verify(&encode_token(&[&header, &claims, &signature])),
-                        Err(ClientTokenError::InvalidSignature),
+                        Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                     );
                 }
             }
@@ -654,7 +670,7 @@ mod tests {
                         &claims,
                         &signature,
                     ])),
-                    Err(ClientTokenError::InvalidSignature),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                 );
             }
         }
@@ -678,7 +694,7 @@ mod tests {
                             .as_bytes(),
                             &signature,
                         ])),
-                        Err(ClientTokenError::InvalidSignature),
+                        Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                     );
                 }
             }
@@ -693,7 +709,7 @@ mod tests {
                         &sample_key(&generate_key(signer.public_key().algorithm())),
                     )
                     .await,
-                    Err(ClientTokenError::InvalidSignature),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                 );
             }
         }
@@ -710,7 +726,7 @@ mod tests {
                 (&ECDSA_P256_SHA256_FIXED_SIGNING, Ok(())),
                 (
                     &ECDSA_P256_SHA256_ASN1_SIGNING,
-                    Err(ClientTokenError::InvalidSignature),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                 ),
             ] {
                 let key_pair = EcdsaKeyPair::from_pkcs8(algorithm, document.as_ref()).unwrap();
@@ -734,10 +750,9 @@ mod tests {
                     decode_token(&sign_token(&signer, issue_time()).await.unwrap());
 
                 for (claims, error) in [
-                    (json!({}), ClientTokenError::Malformed),
                     (
                         set_member(sample_claims(), "aud", "foo"),
-                        ClientTokenError::InvalidAudience,
+                        ClientTokenError::Jwt(ErrorKind::InvalidAudience.into()),
                     ),
                     (
                         set_member(sample_claims(), "exp", issue_time().as_second()),
@@ -762,9 +777,27 @@ mod tests {
                             claims.to_string().as_bytes(),
                             &signature,
                         ])),
-                        Err(ClientTokenError::InvalidSignature),
+                        Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                     );
                 }
+            }
+        }
+
+        #[tokio::test]
+        async fn verify_signature_before_malformed_claims() {
+            for signer in signers() {
+                let header = sample_header(signer.public_key()).to_string();
+                let [_, _, signature] =
+                    decode_token(&sign_token(&signer, issue_time()).await.unwrap());
+
+                assert!(matches!(
+                    extract_error_kind(verify_parts(&signer, &header, "{}").await),
+                    Some(ErrorKind::Json(_)),
+                ));
+                assert_eq!(
+                    verify(&encode_token(&[header.as_bytes(), b"{}", &signature])),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
+                );
             }
         }
     }
@@ -843,7 +876,7 @@ mod tests {
                             &set_member(sample_header(signer.public_key()), "crit", json!([name])),
                         )
                         .await,
-                        Err(ClientTokenError::Malformed),
+                        Err(ClientTokenError::Jwt(ErrorKind::InvalidToken.into())),
                     );
                 }
             }
@@ -854,22 +887,31 @@ mod tests {
             for signer in signers() {
                 let header = sample_header(signer.public_key());
 
-                for (algorithm, error) in [
-                    ("ES256", ClientTokenError::InvalidAlgorithm),
-                    ("ES384", ClientTokenError::InvalidAlgorithm),
-                    ("EdDSA", ClientTokenError::InvalidAlgorithm),
-                    ("HS256", ClientTokenError::InvalidAlgorithm),
-                    ("RS256", ClientTokenError::InvalidAlgorithm),
-                    ("none", ClientTokenError::Malformed),
-                ]
-                .into_iter()
-                .filter(|(algorithm, _)| header["alg"] != *algorithm)
+                for algorithm in ["ES256", "ES384", "EdDSA", "HS256", "RS256"]
+                    .into_iter()
+                    .filter(|algorithm| header["alg"] != *algorithm)
                 {
                     assert_eq!(
                         verify_header(&signer, &set_member(header.clone(), "alg", algorithm)).await,
-                        Err(error),
+                        Err(ClientTokenError::Jwt(ErrorKind::InvalidAlgorithm.into())),
                     );
                 }
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_unknown_algorithm() {
+            for signer in signers() {
+                assert!(matches!(
+                    extract_error_kind(
+                        verify_header(
+                            &signer,
+                            &set_member(sample_header(signer.public_key()), "alg", "none"),
+                        )
+                        .await,
+                    ),
+                    Some(ErrorKind::Json(_)),
+                ));
             }
         }
 
@@ -880,10 +922,10 @@ mod tests {
                     remove_member(sample_header(signer.public_key()), "alg"),
                     set_member(sample_header(signer.public_key()), "alg", Value::Null),
                 ] {
-                    assert_eq!(
-                        verify_header(&signer, &header).await,
-                        Err(ClientTokenError::Malformed),
-                    );
+                    assert!(matches!(
+                        extract_error_kind(verify_header(&signer, &header).await),
+                        Some(ErrorKind::Json(_)),
+                    ));
                 }
             }
         }
@@ -1081,25 +1123,27 @@ mod tests {
             for signer in signers() {
                 let key = sample_key(signer.public_key());
 
-                assert_eq!(
-                    verify_key(&signer, &json!("foo")).await,
-                    Err(ClientTokenError::Malformed),
-                );
+                assert!(matches!(
+                    extract_error_kind(verify_key(&signer, &json!("foo")).await),
+                    Some(ErrorKind::Json(_)),
+                ));
 
                 for name in coordinate_names(&key) {
                     for suffix in ["=", " "] {
-                        assert_eq!(
-                            verify_key(
-                                &signer,
-                                &set_member(
-                                    key.clone(),
-                                    name,
-                                    format!("{}{suffix}", key[name].as_str().unwrap()),
-                                ),
-                            )
-                            .await,
-                            Err(ClientTokenError::Malformed),
-                        );
+                        assert!(matches!(
+                            extract_error_kind(
+                                verify_key(
+                                    &signer,
+                                    &set_member(
+                                        key.clone(),
+                                        name,
+                                        format!("{}{suffix}", key[name].as_str().unwrap()),
+                                    ),
+                                )
+                                .await,
+                            ),
+                            Some(ErrorKind::Base64(_)),
+                        ));
                     }
                 }
             }
@@ -1110,7 +1154,7 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn reject_invalid_part_count() {
+        async fn reject_too_few_parts() {
             let token = create_token(&ED25519_KEY, issue_time()).await;
             let [header, claims, signature] = split_token(&token);
 
@@ -1120,12 +1164,29 @@ mod tests {
                 header.into(),
                 format!("{header}.{claims}"),
                 format!("{header}.{signature}"),
+            ] {
+                assert_eq!(
+                    verify(&token),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidToken.into())),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_too_many_parts() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+            let [header, claims, signature] = split_token(&token);
+
+            for token in [
                 format!("{token}."),
                 format!(".{token}"),
                 format!("{token}.{signature}"),
                 format!("{header}.{claims}.{claims}.{signature}"),
             ] {
-                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
+                assert!(matches!(
+                    extract_error_kind(verify(&token)),
+                    Some(ErrorKind::Base64(_)),
+                ));
             }
         }
 
@@ -1134,23 +1195,21 @@ mod tests {
             let token = create_token(&ED25519_KEY, issue_time()).await;
             let [header, claims, signature] = split_token(&token);
 
-            for (token, error) in [
-                ("..".into(), ClientTokenError::Malformed),
-                (
-                    format!(".{claims}.{signature}"),
-                    ClientTokenError::Malformed,
-                ),
-                (
-                    sign(&signer(), &format!("{header}.")).await,
-                    ClientTokenError::Malformed,
-                ),
-                (
-                    format!("{header}.{claims}."),
-                    ClientTokenError::InvalidSignature,
-                ),
+            for token in [
+                "..".into(),
+                format!(".{claims}.{signature}"),
+                sign(&signer(), &format!("{header}.")).await,
             ] {
-                assert_eq!(verify(&token), Err(error));
+                assert!(matches!(
+                    extract_error_kind(verify(&token)),
+                    Some(ErrorKind::Json(_)),
+                ));
             }
+
+            assert_eq!(
+                verify(&format!("{header}.{claims}.")),
+                Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
+            );
         }
 
         #[tokio::test]
@@ -1164,14 +1223,17 @@ mod tests {
                     sign(&signer(), &format!("{header}.{claims}{suffix}")).await,
                     format!("{header}.{claims}.{signature}{suffix}"),
                 ] {
-                    assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
+                    assert!(matches!(
+                        extract_error_kind(verify(&token)),
+                        Some(ErrorKind::Base64(_)),
+                    ));
                 }
             }
 
-            assert_eq!(
-                verify(&format!(" {token}")),
-                Err(ClientTokenError::Malformed),
-            );
+            assert!(matches!(
+                extract_error_kind(verify(&format!(" {token}"))),
+                Some(ErrorKind::Base64(_)),
+            ));
         }
 
         #[tokio::test]
@@ -1186,10 +1248,10 @@ mod tests {
                     (header.clone(), "{".into()),
                     (header, format!("{claims}{claims}")),
                 ] {
-                    assert_eq!(
-                        verify_parts(&signer, &header, &claims).await,
-                        Err(ClientTokenError::Malformed),
-                    );
+                    assert!(matches!(
+                        extract_error_kind(verify_parts(&signer, &header, &claims).await),
+                        Some(ErrorKind::Json(_)),
+                    ));
                 }
             }
         }

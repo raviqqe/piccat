@@ -1,6 +1,5 @@
 //! A client token error.
 
-use jsonwebtoken::errors::ErrorKind;
 use piccat_core::PublicKeyError;
 use thiserror::Error;
 
@@ -10,24 +9,15 @@ pub enum ClientTokenError {
     /// An expired token.
     #[error("token expired")]
     Expired,
-    /// An invalid algorithm of a token.
-    #[error("invalid token algorithm")]
-    InvalidAlgorithm,
-    /// An invalid audience of a token.
-    #[error("invalid token audience")]
-    InvalidAudience,
     /// An invalid lifetime of a token.
     #[error("invalid token lifetime")]
     InvalidLifetime,
-    /// An invalid signature of a token.
-    #[error("invalid token signature")]
-    InvalidSignature,
     /// An invalid type of a token.
     #[error("invalid token type")]
     InvalidType,
-    /// A malformed token.
-    #[error("malformed token")]
-    Malformed,
+    /// A JWT error.
+    #[error(transparent)]
+    Jwt(#[from] jsonwebtoken::errors::Error),
     /// A token not valid yet.
     #[error("token not yet valid")]
     NotYetValid,
@@ -36,27 +26,11 @@ pub enum ClientTokenError {
     PublicKey(#[from] PublicKeyError),
 }
 
-impl From<base64::DecodeError> for ClientTokenError {
-    fn from(_: base64::DecodeError) -> Self {
-        Self::Malformed
-    }
-}
-
-impl From<jsonwebtoken::errors::Error> for ClientTokenError {
-    fn from(error: jsonwebtoken::errors::Error) -> Self {
-        // The other kinds of errors can quote tokens in their messages.
-        match error.kind() {
-            ErrorKind::InvalidAlgorithm => Self::InvalidAlgorithm,
-            ErrorKind::InvalidAudience => Self::InvalidAudience,
-            ErrorKind::InvalidSignature => Self::InvalidSignature,
-            _ => Self::Malformed,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use jsonwebtoken::decode_header;
 
     #[test]
     fn display_expired() {
@@ -64,34 +38,10 @@ mod tests {
     }
 
     #[test]
-    fn display_invalid_algorithm() {
-        assert_eq!(
-            ClientTokenError::InvalidAlgorithm.to_string(),
-            "invalid token algorithm",
-        );
-    }
-
-    #[test]
-    fn display_invalid_audience() {
-        assert_eq!(
-            ClientTokenError::InvalidAudience.to_string(),
-            "invalid token audience",
-        );
-    }
-
-    #[test]
     fn display_invalid_lifetime() {
         assert_eq!(
             ClientTokenError::InvalidLifetime.to_string(),
             "invalid token lifetime",
-        );
-    }
-
-    #[test]
-    fn display_invalid_signature() {
-        assert_eq!(
-            ClientTokenError::InvalidSignature.to_string(),
-            "invalid token signature",
         );
     }
 
@@ -104,8 +54,17 @@ mod tests {
     }
 
     #[test]
-    fn display_malformed() {
-        assert_eq!(ClientTokenError::Malformed.to_string(), "malformed token");
+    fn display_jwt() {
+        assert_eq!(
+            ClientTokenError::from(
+                decode_header(format!("{}..", URL_SAFE_NO_PAD.encode(r#"{"alg":"foo"}"#)))
+                    .unwrap_err(),
+            )
+            .to_string(),
+            "JSON error: unknown variant `foo`, expected one of `HS256`, `HS384`, `HS512`, \
+             `ES256`, `ES384`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `EdDSA` at \
+             line 1 column 12",
+        );
     }
 
     #[test]

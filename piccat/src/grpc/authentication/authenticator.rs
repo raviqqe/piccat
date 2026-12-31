@@ -61,6 +61,7 @@ mod tests {
     use core::time::Duration;
     use http::HeaderValue;
     use jiff::Timestamp;
+    use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
         LocalSigner, Signer, StubTimer,
         test::{ECDSA_P256_KEY, ED25519_KEY},
@@ -132,7 +133,7 @@ mod tests {
 
         assert_eq!(
             authenticate(&create_headers(&format!("Bearer {token}"))).await,
-            Err(ClientTokenError::InvalidSignature.into()),
+            Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into()).into()),
         );
     }
 
@@ -169,20 +170,32 @@ mod tests {
 
     #[tokio::test]
     async fn reject_malformed_token() {
-        let token = create_token(&ED25519_KEY, Timestamp::now()).await;
-
-        for token in ["foo", &format!(" {token}")] {
-            assert_eq!(
-                authenticate(&create_headers(&format!("Bearer {token}"))).await,
-                Err(ClientTokenError::Malformed.into()),
-            );
-        }
+        assert_eq!(
+            authenticate(&create_headers("Bearer foo")).await,
+            Err(ClientTokenError::Jwt(ErrorKind::InvalidToken.into()).into()),
+        );
+        assert!(matches!(
+            authenticate(&create_headers(
+                &[
+                    TOKEN_PREFIX,
+                    " ",
+                    &create_token(&ED25519_KEY, Timestamp::now()).await,
+                ]
+                .concat(),
+            ))
+            .await,
+            Err(AuthenticationError::ClientToken(ClientTokenError::Jwt(error)))
+                if matches!(error.kind(), ErrorKind::Base64(_)),
+        ));
     }
 
     #[tokio::test]
     async fn reject_too_long_token() {
         for (length, error) in [
-            (MAX_TOKEN_LENGTH, ClientTokenError::Malformed.into()),
+            (
+                MAX_TOKEN_LENGTH,
+                ClientTokenError::Jwt(ErrorKind::InvalidToken.into()).into(),
+            ),
             (MAX_TOKEN_LENGTH + 1, AuthenticationError::TokenTooLong),
         ] {
             assert_eq!(
