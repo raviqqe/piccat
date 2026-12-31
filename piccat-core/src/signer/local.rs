@@ -14,8 +14,8 @@ use tokio::fs::read;
 
 // This type omits debug formatting to keep private keys out of logs.
 enum PrivateKey {
-    Ed25519(Ed25519KeyPair),
     EcdsaP256(EcdsaKeyPair),
+    Ed25519(Ed25519KeyPair),
 }
 
 /// A local signer.
@@ -68,12 +68,12 @@ impl Signer for LocalSigner {
 
     async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
         match &self.private_key {
-            PrivateKey::Ed25519(key) => Ok(key.sign(message).as_ref().into()),
             PrivateKey::EcdsaP256(key) => Ok(key
                 .sign(&SystemRandom::new(), message)
                 .map_err(|_| SignerError::Sign)?
                 .as_ref()
                 .into()),
+            PrivateKey::Ed25519(key) => Ok(key.sign(message).as_ref().into()),
         }
     }
 }
@@ -88,7 +88,7 @@ mod tests {
 
     #[tokio::test]
     async fn sign_message() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
             assert_eq!(

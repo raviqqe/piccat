@@ -119,7 +119,7 @@ mod tests {
 
     #[tokio::test]
     async fn verify_signed_token() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
             assert_eq!(
@@ -240,7 +240,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_tampered_signature() {
-            for key in [&ED25519_KEY, &ECDSA_P256_KEY] {
+            for key in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 let mut token = decode_token(&create_token(key, issue_time()).await);
                 token.signature[0] ^= 1;
 
@@ -250,7 +250,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_tampered_payload() {
-            for key in [&ED25519_KEY, &ECDSA_P256_KEY] {
+            for key in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 let token = decode_token(&create_token(key, issue_time()).await);
                 let payload = proto::ClientTokenPayload::decode(token.payload.as_slice()).unwrap();
 
