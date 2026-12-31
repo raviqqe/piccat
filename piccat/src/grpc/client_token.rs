@@ -195,13 +195,6 @@ mod tests {
             .join(".")
     }
 
-    fn encode_input(header: &Value) -> String {
-        encode_token(&[
-            header.to_string().as_bytes(),
-            sample_claims().to_string().as_bytes(),
-        ])
-    }
-
     fn decode_token(token: &str) -> [Vec<u8>; 3] {
         split_token(token).map(|part| URL_SAFE_NO_PAD.decode(part).unwrap())
     }
@@ -235,17 +228,13 @@ mod tests {
         .await
     }
 
-    fn sign_with_ecdsa_key(key_pair: &EcdsaKeyPair, header: &Value) -> String {
-        let input = encode_input(header);
+    fn sign_header_with<T: AsRef<[u8]>>(header: &Value, sign: impl FnOnce(&[u8]) -> T) -> String {
+        let input = encode_token(&[
+            header.to_string().as_bytes(),
+            sample_claims().to_string().as_bytes(),
+        ]);
 
-        format!(
-            "{input}.{}",
-            URL_SAFE_NO_PAD.encode(
-                key_pair
-                    .sign(&SystemRandom::new(), input.as_bytes())
-                    .unwrap()
-            )
-        )
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(sign(input.as_bytes())))
     }
 
     fn verify(token: &str, key: &PublicKey) -> Result<ClientId, ClientTokenError> {
@@ -610,21 +599,20 @@ mod tests {
         #[test]
         fn reject_signature_of_embedded_key() {
             let key_pair = Ed25519KeyPair::generate().unwrap();
-            let input = encode_input(&set_member(
-                sample_header(signer().public_key()),
-                "jwk",
-                json!({
-                    "kty": "OKP",
-                    "crv": "Ed25519",
-                    "x": URL_SAFE_NO_PAD.encode(key_pair.public_key()),
-                }),
-            ));
 
             assert_eq!(
                 verify(
-                    &format!(
-                        "{input}.{}",
-                        URL_SAFE_NO_PAD.encode(key_pair.sign(input.as_bytes()))
+                    &sign_header_with(
+                        &set_member(
+                            sample_header(signer().public_key()),
+                            "jwk",
+                            json!({
+                                "kty": "OKP",
+                                "crv": "Ed25519",
+                                "x": URL_SAFE_NO_PAD.encode(key_pair.public_key()),
+                            }),
+                        ),
+                        |input| key_pair.sign(input),
                     ),
                     signer().public_key(),
                 ),
@@ -635,20 +623,16 @@ mod tests {
         #[test]
         fn reject_symmetric_signature() {
             for signer in signers() {
-                let input = encode_input(&set_member(
-                    sample_header(signer.public_key()),
-                    "alg",
-                    "HS256",
-                ));
-
                 assert_eq!(
                     verify(
-                        &format!(
-                            "{input}.{}",
-                            URL_SAFE_NO_PAD.encode(hmac::sign(
-                                &hmac::Key::new(hmac::HMAC_SHA256, signer.public_key().der()),
-                                input.as_bytes(),
-                            ))
+                        &sign_header_with(
+                            &set_member(sample_header(signer.public_key()), "alg", "HS256"),
+                            |input| {
+                                hmac::sign(
+                                    &hmac::Key::new(hmac::HMAC_SHA256, signer.public_key().der()),
+                                    input,
+                                )
+                            },
                         ),
                         signer.public_key(),
                     ),
@@ -676,7 +660,13 @@ mod tests {
                 let key = ecdsa_key(&key_pair);
 
                 assert_eq!(
-                    verify(&sign_with_ecdsa_key(&key_pair, &sample_header(&key)), &key).map(|_| ()),
+                    verify(
+                        &sign_header_with(&sample_header(&key), |input| {
+                            key_pair.sign(&SystemRandom::new(), input).unwrap()
+                        }),
+                        &key,
+                    )
+                    .map(|_| ()),
                     result,
                 );
             }
