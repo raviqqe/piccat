@@ -5,6 +5,7 @@ use crate::{
     contract_lock_set::ContractLock, external_broker_client::ExternalBrokerClientError,
     subscription::Subscription,
 };
+use alloc::sync::Arc;
 use core::{error::Error, future::Future};
 use piccat_core::ContractId;
 use tokio::{spawn, sync::OwnedSemaphorePermit, task::JoinError};
@@ -12,7 +13,7 @@ use tokio_util::task::TaskTracker;
 
 /// A subscription slot.
 pub struct SubscriptionSlot<T> {
-    map: SharedSubscriptionMap<T>,
+    map: Arc<SharedSubscriptionMap<T>>,
     subscription: Subscription,
     permit: OwnedSemaphorePermit,
     lock: ContractLock,
@@ -20,7 +21,7 @@ pub struct SubscriptionSlot<T> {
 
 impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
     pub(super) const fn new(
-        map: SharedSubscriptionMap<T>,
+        map: Arc<SharedSubscriptionMap<T>>,
         subscription: Subscription,
         permit: OwnedSemaphorePermit,
         lock: ContractLock,
@@ -62,16 +63,19 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
                 .entry_async(contract_id)
                 .await
                 .or_default();
-            let subscriptions = map.subscriptions.clone();
             let tracker = TaskTracker::new();
-            let consumer = tracker.spawn(async move {
-                let error = consumer.await?;
+            let consumer = tracker.spawn({
+                let map = map.clone();
 
-                subscriptions
-                    .update_async(&contract_id, |_, subscription| subscription.fail(&error))
-                    .await;
+                async move {
+                    let error = consumer.await?;
 
-                Ok::<_, E>(())
+                    map.subscriptions
+                        .update_async(&contract_id, |_, subscription| subscription.fail(&error))
+                        .await;
+
+                    Ok::<_, E>(())
+                }
             });
 
             entry.get_mut().set_stream(SubscriptionStream::new(

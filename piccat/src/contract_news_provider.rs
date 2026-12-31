@@ -24,7 +24,7 @@ pub struct ContractNewsProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    subscriptions: SharedSubscriptionMap<()>,
+    subscriptions: Arc<SharedSubscriptionMap<()>>,
 }
 
 impl ContractNewsProvider {
@@ -48,7 +48,8 @@ impl ContractNewsProvider {
                 subscription_store,
                 transient_job_processor,
                 timer,
-            ),
+            )
+            .into(),
         }
     }
 

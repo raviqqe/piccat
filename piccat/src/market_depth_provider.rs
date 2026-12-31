@@ -23,7 +23,7 @@ pub struct MarketDepthProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
-    subscriptions: SharedSubscriptionMap<MarketDepth>,
+    subscriptions: Arc<SharedSubscriptionMap<MarketDepth>>,
 }
 
 impl MarketDepthProvider {
@@ -45,7 +45,8 @@ impl MarketDepthProvider {
                 subscription_store,
                 transient_job_processor,
                 timer.clone(),
-            ),
+            )
+            .into(),
             timer,
         }
     }

@@ -87,7 +87,7 @@ pub struct MarketDataProvider {
     bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
     metrics: Metrics,
-    subscriptions: SharedSubscriptionMap<Arc<watch::Sender<()>>>,
+    subscriptions: Arc<SharedSubscriptionMap<Arc<watch::Sender<()>>>>,
 }
 
 impl MarketDataProvider {
@@ -119,7 +119,8 @@ impl MarketDataProvider {
                 subscription_store,
                 transient_job_processor,
                 timer,
-            ),
+            )
+            .into(),
             metrics: Metrics::new(meter),
         }
     }

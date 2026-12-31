@@ -32,8 +32,8 @@ pub struct SharedSubscriptionMap<T> {
     limit: usize,
     permits: Arc<Semaphore>,
     // Entries block other contracts too. Hold these locks across slow operations instead.
-    locks: Arc<ContractLockSet>,
-    subscriptions: Arc<HashMap<ContractId, SharedSubscription<T>>>,
+    locks: ContractLockSet,
+    subscriptions: HashMap<ContractId, SharedSubscription<T>>,
     store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,
@@ -64,7 +64,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
 
     /// Restores subscriptions.
     pub async fn restore<E: From<SharedSubscriptionError>>(
-        &self,
+        self: &Arc<Self>,
         start: impl AsyncFn(SubscriptionSlot<T>) -> Result<(), E>,
     ) -> Result<(), E> {
         for subscription in self
@@ -105,7 +105,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
 
     /// Adds a client to a stream, or returns a slot for a new one.
     pub async fn join(
-        &self,
+        self: &Arc<Self>,
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<Option<SubscriptionSlot<T>>, SharedSubscriptionError> {
@@ -113,7 +113,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
     }
 
     async fn join_since(
-        &self,
+        self: &Arc<Self>,
         contract_id: ContractId,
         client: ClientId,
         since: Option<Timestamp>,
@@ -206,7 +206,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
 
     /// Removes a client from a contract, and stops its stream if unused.
     pub async fn leave(
-        &self,
+        self: &Arc<Self>,
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), SharedSubscriptionError> {
@@ -322,21 +322,6 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
     }
 }
 
-impl<T> Clone for SharedSubscriptionMap<T> {
-    fn clone(&self) -> Self {
-        Self {
-            kind: self.kind,
-            limit: self.limit,
-            permits: self.permits.clone(),
-            locks: self.locks.clone(),
-            subscriptions: self.subscriptions.clone(),
-            store: self.store.clone(),
-            transient_job_processor: self.transient_job_processor.clone(),
-            timer: self.timer.clone(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,7 +375,7 @@ mod tests {
     fn create_map_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
         limit: Option<usize>,
-    ) -> SharedSubscriptionMap<T> {
+    ) -> Arc<SharedSubscriptionMap<T>> {
         SharedSubscriptionMap::new(
             KIND,
             limit,
@@ -398,12 +383,13 @@ mod tests {
             TransientJobProcessor::new().into(),
             Arc::new(ClockTimer::new()),
         )
+        .into()
     }
 
     async fn create_map<const N: usize>(
         limit: Option<usize>,
     ) -> (
-        SharedSubscriptionMap<()>,
+        Arc<SharedSubscriptionMap<()>>,
         Arc<TursoSubscriptionStore>,
         [ContractId; N],
     ) {
@@ -417,7 +403,7 @@ mod tests {
         operation: SubscriptionStoreOperation,
         limit: Option<usize>,
     ) -> (
-        SharedSubscriptionMap<()>,
+        Arc<SharedSubscriptionMap<()>>,
         Arc<PausedSubscriptionStore>,
         [ContractId; N],
     ) {
@@ -444,7 +430,7 @@ mod tests {
 
     // Returns a sender only if a new stream starts.
     async fn subscribe(
-        map: &SharedSubscriptionMap<()>,
+        map: &Arc<SharedSubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<Option<StreamSender>, SharedSubscriptionError> {
@@ -456,7 +442,7 @@ mod tests {
     }
 
     fn spawn_subscription(
-        map: &SharedSubscriptionMap<()>,
+        map: &Arc<SharedSubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
     ) -> JoinHandle<Result<Option<StreamSender>, SharedSubscriptionError>> {
@@ -466,7 +452,7 @@ mod tests {
     }
 
     fn spawn_leave(
-        map: &SharedSubscriptionMap<()>,
+        map: &Arc<SharedSubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
     ) -> JoinHandle<Result<(), SharedSubscriptionError>> {
@@ -804,7 +790,7 @@ mod tests {
 
         // Returns whether a client gets a slot.
         fn spawn_join(
-            map: &SharedSubscriptionMap<()>,
+            map: &Arc<SharedSubscriptionMap<()>>,
             contract_id: ContractId,
             client: ClientId,
         ) -> JoinHandle<Result<bool, SharedSubscriptionError>> {
@@ -817,7 +803,7 @@ mod tests {
         async fn fail_stream_while_joining<const N: usize>(
             limit: Option<usize>,
         ) -> (
-            SharedSubscriptionMap<()>,
+            Arc<SharedSubscriptionMap<()>>,
             Arc<PausedSubscriptionStore>,
             [ContractId; N],
             JoinHandle<Result<bool, SharedSubscriptionError>>,
@@ -1090,7 +1076,7 @@ mod tests {
         }
 
         // Returns the number of started streams.
-        async fn restore(map: &SharedSubscriptionMap<()>) -> usize {
+        async fn restore(map: &Arc<SharedSubscriptionMap<()>>) -> usize {
             let count = Cell::new(0);
 
             map.restore(async |slot| {
