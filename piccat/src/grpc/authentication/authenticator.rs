@@ -55,46 +55,44 @@ impl Authenticator {
 mod tests {
     use super::*;
     use crate::{
-        grpc::client_token::{ClientTokenError, sign_token},
+        ClientId,
+        grpc::client_token::ClientTokenError,
         test::{
             LIVE_ACCOUNT, create_authenticator, create_client_list, create_headers, create_token,
             issue_time,
         },
     };
-    use async_trait::async_trait;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use core::time::Duration;
     use http::HeaderValue;
     use jiff::Timestamp;
     use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
-        ClockTimer, LocalSigner, PublicKey, Signer, SignerError, StubTimer,
+        ClockTimer, LocalSigner, Signer, StubTimer,
         test::{ECDSA_P256_KEY, ED25519_KEY},
     };
-
-    struct Impersonator {
-        client: LocalSigner,
-        signer: LocalSigner,
-    }
-
-    #[async_trait]
-    impl Signer for Impersonator {
-        fn public_key(&self) -> &PublicKey {
-            self.client.public_key()
-        }
-
-        async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
-            self.signer.sign(message).await
-        }
-    }
+    use serde_json::{Value, from_slice, json};
 
     fn clients() -> [(&'static str, &'static [u8]); 2] {
         [("bar", &ECDSA_P256_KEY), ("foo", &ED25519_KEY)]
     }
 
-    fn create_authenticator_with_clients() -> Authenticator {
-        Authenticator::new(
-            create_client_list(&clients()).into(),
-            Arc::new(ClockTimer::new()),
+    async fn create_token_with_parameter(key: &[u8], name: &str, value: Value) -> String {
+        let token = create_token(key, Timestamp::now()).await;
+        let [header, claims, _] = token.split('.').collect::<Vec<_>>().try_into().unwrap();
+        let mut header = from_slice::<Value>(&URL_SAFE_NO_PAD.decode(header).unwrap()).unwrap();
+        header[name] = value;
+        let input = format!("{}.{claims}", URL_SAFE_NO_PAD.encode(header.to_string()));
+
+        format!(
+            "{input}.{}",
+            URL_SAFE_NO_PAD.encode(
+                LocalSigner::from_pem(key)
+                    .unwrap()
+                    .sign(input.as_bytes())
+                    .await
+                    .unwrap()
+            )
         )
     }
 
@@ -102,14 +100,19 @@ mod tests {
         create_authenticator().authenticate(headers).await
     }
 
+    async fn authenticate_with_clients(token: &str) -> Result<Arc<Client>, AuthenticationError> {
+        Authenticator::new(
+            create_client_list(&clients()).into(),
+            Arc::new(ClockTimer::new()),
+        )
+        .authenticate(&create_headers(&format!("Bearer {token}")))
+        .await
+    }
+
     #[tokio::test]
     async fn authenticate_registered_client() {
         for (label, key) in clients() {
-            let client = create_authenticator_with_clients()
-                .authenticate(&create_headers(&format!(
-                    "Bearer {}",
-                    create_token(key, Timestamp::now()).await
-                )))
+            let client = authenticate_with_clients(&create_token(key, Timestamp::now()).await)
                 .await
                 .unwrap();
 
@@ -177,20 +180,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_signature_of_other_client() {
-        let [client, signer] = clients().map(|(_, key)| LocalSigner::from_pem(key).unwrap());
+    async fn reject_token_of_other_client() {
+        let [first, second] = clients().map(|(_, key)| key);
 
-        assert_eq!(
-            create_authenticator_with_clients()
-                .authenticate(&create_headers(&format!(
-                    "Bearer {}",
-                    sign_token(&Impersonator { client, signer }, Timestamp::now())
-                        .await
-                        .unwrap()
-                )))
+        for (client, signer) in [(first, second), (second, first)] {
+            assert_eq!(
+                authenticate_with_clients(
+                    &create_token_with_parameter(
+                        signer,
+                        "kid",
+                        ClientId::from(LocalSigner::from_pem(client).unwrap().public_key())
+                            .to_string()
+                            .into(),
+                    )
+                    .await,
+                )
                 .await,
-            Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into()).into()),
-        );
+                Err(ClientTokenError::Jwt(ErrorKind::InvalidAlgorithm.into()).into()),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reject_invalid_type() {
+        for (_, key) in clients() {
+            for r#type in [json!("JWT"), Value::Null] {
+                assert_eq!(
+                    authenticate_with_clients(
+                        &create_token_with_parameter(key, "typ", r#type).await,
+                    )
+                    .await,
+                    Err(ClientTokenError::InvalidType.into()),
+                );
+            }
+        }
     }
 
     #[tokio::test]
