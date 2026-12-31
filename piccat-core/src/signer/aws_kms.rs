@@ -79,16 +79,16 @@ impl Signer for AwsKmsSigner {
             .message(Blob::new(message))
             .message_type(MessageType::Raw)
             .signing_algorithm(match self.public_key.algorithm() {
-                KeyAlgorithm::Ed25519 => SigningAlgorithmSpec::Ed25519Sha512,
                 KeyAlgorithm::EcdsaP256 => SigningAlgorithmSpec::EcdsaSha256,
+                KeyAlgorithm::Ed25519 => SigningAlgorithmSpec::Ed25519Sha512,
             })
             .send()
             .await?
             .signature
             .ok_or_else(|| SignerError::Kms("missing signature".into()))
             .and_then(|signature| match self.public_key.algorithm() {
-                KeyAlgorithm::Ed25519 => Ok(signature.into_inner()),
                 KeyAlgorithm::EcdsaP256 => decode_ecdsa_signature(signature.as_ref()),
+                KeyAlgorithm::Ed25519 => Ok(signature.into_inner()),
             })
     }
 }
@@ -239,17 +239,12 @@ mod tests {
     async fn sign_message() {
         for (pem, algorithm, kms_signature, signature) in [
             (
-                &ED25519_KEY,
-                "ED25519_SHA_512",
-                b"bar".as_slice(),
-                b"bar".to_vec(),
-            ),
-            (
                 &ECDSA_P256_KEY,
                 "ECDSA_SHA_256",
-                b"\x30\x06\x02\x01\x01\x02\x01\x02",
+                b"\x30\x06\x02\x01\x01\x02\x01\x02".as_slice(),
                 [[0; 31].as_slice(), &[1], &[0; 31], &[2]].concat(),
             ),
+            (&ED25519_KEY, "ED25519_SHA_512", b"bar", b"bar".to_vec()),
         ] {
             let (client, server) = serve(vec![
                 public_key_response(pem),

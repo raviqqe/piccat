@@ -126,8 +126,8 @@ mod tests {
     #[test]
     fn decode_supported_key() {
         for (pem, algorithm, length) in [
-            (&ED25519_KEY, KeyAlgorithm::Ed25519, 44),
             (&ECDSA_P256_KEY, KeyAlgorithm::EcdsaP256, 91),
+            (&ED25519_KEY, KeyAlgorithm::Ed25519, 44),
         ] {
             let key = public_key(pem);
 
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn reject_trailing_byte() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             assert_eq!(
                 PublicKey::from_der([public_key(pem).der(), &[0]].concat()),
                 Err(PublicKeyError::UnsupportedKey),
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn reject_truncated_key() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let key = public_key(pem);
 
             assert_eq!(
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn reject_modified_header() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let key = public_key(pem);
 
             for index in 0..key.algorithm().der_prefix().len() {
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn reject_raw_key() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let key = public_key(pem);
 
             assert_eq!(

@@ -680,7 +680,7 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn authenticate_with_every_key_algorithm() {
-            for key in [&ED25519_KEY, &ECDSA_P256_KEY] {
+            for key in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 assert!(
                     !connect_service_with_key(
                         create_default_service().await,
