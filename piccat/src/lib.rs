@@ -27,10 +27,10 @@ mod order_result_processor;
 #[cfg(all(test, feature = "postgres-test"))]
 mod postgres_test;
 mod price_tick_store;
-mod shared_subscription_map;
 mod size_tick_store;
 mod store;
 mod subscription;
+mod subscription_map;
 mod subscription_monitor;
 mod subscription_store;
 mod telemetry;

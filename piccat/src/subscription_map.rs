@@ -1,14 +1,12 @@
-//! A shared subscription map.
+//! A subscription map.
 
 mod error;
+mod shared_subscription;
 mod slot;
 mod stream;
-mod subscription;
 
-use self::subscription::SharedSubscription;
-pub use self::{
-    error::SharedSubscriptionError, slot::SubscriptionSlot, stream::SubscriptionStream,
-};
+use self::shared_subscription::SharedSubscription;
+pub use self::{error::SubscriptionMapError, slot::SubscriptionSlot, stream::SubscriptionStream};
 use crate::{
     ClientId,
     contract_lock_set::ContractLockSet,
@@ -26,8 +24,8 @@ use tokio::{
 };
 use tracing::warn;
 
-/// A shared subscription map.
-pub struct SharedSubscriptionMap<T> {
+/// A subscription map.
+pub struct SubscriptionMap<T> {
     kind: SubscriptionKind,
     limit: usize,
     permits: Arc<Semaphore>,
@@ -39,7 +37,7 @@ pub struct SharedSubscriptionMap<T> {
     timer: Arc<dyn Timer + Send + Sync>,
 }
 
-impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
+impl<T: Send + Sync + 'static> SubscriptionMap<T> {
     /// Creates a map.
     pub fn new(
         kind: SubscriptionKind,
@@ -63,7 +61,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
     }
 
     /// Restores subscriptions.
-    pub async fn restore<E: From<SharedSubscriptionError>>(
+    pub async fn restore<E: From<SubscriptionMapError>>(
         self: &Arc<Self>,
         start: impl AsyncFn(SubscriptionSlot<T>) -> Result<(), E>,
     ) -> Result<(), E> {
@@ -71,7 +69,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .store
             .list(self.kind)
             .await
-            .map_err(SharedSubscriptionError::from)?
+            .map_err(SubscriptionMapError::from)?
         {
             let contract_id = subscription.contract_id();
             let client = subscription.client();
@@ -82,7 +80,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             {
                 Ok(Some(slot)) => start(slot).await?,
                 Ok(None) => {}
-                Err(SharedSubscriptionError::LimitReached(limit)) => {
+                Err(SubscriptionMapError::LimitReached(limit)) => {
                     warn!(
                         kind = %self.kind,
                         limit,
@@ -94,7 +92,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
                     self.store
                         .delete(contract_id, self.kind, client)
                         .await
-                        .map_err(SharedSubscriptionError::from)?;
+                        .map_err(SubscriptionMapError::from)?;
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -108,7 +106,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         self: &Arc<Self>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<Option<SubscriptionSlot<T>>, SharedSubscriptionError> {
+    ) -> Result<Option<SubscriptionSlot<T>>, SubscriptionMapError> {
         self.join_since(contract_id, client, None).await
     }
 
@@ -117,13 +115,13 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         contract_id: ContractId,
         client: ClientId,
         since: Option<Timestamp>,
-    ) -> Result<Option<SubscriptionSlot<T>>, SharedSubscriptionError> {
+    ) -> Result<Option<SubscriptionSlot<T>>, SubscriptionMapError> {
         let map = self.clone();
         let lock = self.locks.lock(contract_id).await;
 
         // Keep the store and memory consistent on cancellation.
         let (joined, lock) = spawn(async move {
-            Ok::<_, SharedSubscriptionError>((map.join_stream(contract_id, client).await?, lock))
+            Ok::<_, SubscriptionMapError>((map.join_stream(contract_id, client).await?, lock))
         })
         .await??;
 
@@ -135,7 +133,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .permits
             .clone()
             .try_acquire_owned()
-            .map_err(|_| SharedSubscriptionError::LimitReached(self.limit))?;
+            .map_err(|_| SubscriptionMapError::LimitReached(self.limit))?;
 
         Ok(Some(SubscriptionSlot::new(
             self.clone(),
@@ -157,7 +155,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         &self,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<bool, SharedSubscriptionError> {
+    ) -> Result<bool, SubscriptionMapError> {
         let Some((subscribed, subscribed_at)) = self
             .subscriptions
             .read_async(&contract_id, |_, subscription| {
@@ -209,7 +207,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         self: &Arc<Self>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<(), SharedSubscriptionError> {
+    ) -> Result<(), SubscriptionMapError> {
         let map = self.clone();
         let lock = self.locks.lock(contract_id).await;
 
@@ -221,7 +219,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             .await
             .unwrap_or(false)
         {
-            return Err(SharedSubscriptionError::ContractNotSubscribed(contract_id));
+            return Err(SubscriptionMapError::ContractNotSubscribed(contract_id));
         }
 
         // Keep the store and memory consistent on cancellation.
@@ -282,7 +280,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         contract_id: ContractId,
         client: ClientId,
         read: impl FnOnce(&SubscriptionStream<T>) -> U,
-    ) -> Result<U, SharedSubscriptionError> {
+    ) -> Result<U, SubscriptionMapError> {
         Ok(self
             .subscriptions
             .read_async(&contract_id, |_, subscription| {
@@ -292,7 +290,7 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
             })
             .await
             .flatten()
-            .ok_or(SharedSubscriptionError::ContractNotSubscribed(contract_id))??)
+            .ok_or(SubscriptionMapError::ContractNotSubscribed(contract_id))??)
     }
 
     /// Returns a receiver of an error of a client.
@@ -300,14 +298,14 @@ impl<T: Send + Sync + 'static> SharedSubscriptionMap<T> {
         &self,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<watch::Receiver<Option<ExternalBrokerClientError>>, SharedSubscriptionError> {
+    ) -> Result<watch::Receiver<Option<ExternalBrokerClientError>>, SubscriptionMapError> {
         self.subscriptions
             .read_async(&contract_id, |_, subscription| {
                 subscription.client_receiver(client)
             })
             .await
             .flatten()
-            .ok_or(SharedSubscriptionError::ContractNotSubscribed(contract_id))
+            .ok_or(SubscriptionMapError::ContractNotSubscribed(contract_id))
     }
 
     /// Updates a state of a stream.
@@ -375,8 +373,8 @@ mod tests {
     fn create_map_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
         limit: Option<usize>,
-    ) -> Arc<SharedSubscriptionMap<T>> {
-        SharedSubscriptionMap::new(
+    ) -> Arc<SubscriptionMap<T>> {
+        SubscriptionMap::new(
             KIND,
             limit,
             store,
@@ -389,7 +387,7 @@ mod tests {
     async fn create_map<const N: usize>(
         limit: Option<usize>,
     ) -> (
-        Arc<SharedSubscriptionMap<()>>,
+        Arc<SubscriptionMap<()>>,
         Arc<TursoSubscriptionStore>,
         [ContractId; N],
     ) {
@@ -403,7 +401,7 @@ mod tests {
         operation: SubscriptionStoreOperation,
         limit: Option<usize>,
     ) -> (
-        Arc<SharedSubscriptionMap<()>>,
+        Arc<SubscriptionMap<()>>,
         Arc<PausedSubscriptionStore>,
         [ContractId; N],
     ) {
@@ -413,11 +411,11 @@ mod tests {
         (create_map_with_limit(store.clone(), limit), store, ids)
     }
 
-    async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SharedSubscriptionError> {
+    async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SubscriptionMapError> {
         let (sender, receiver) = oneshot::channel();
 
         slot.start((), async move {
-            Ok::<_, SharedSubscriptionError>(
+            Ok::<_, SubscriptionMapError>(
                 receiver
                     .await
                     .unwrap_or_else(|_| ExternalBrokerClientError::new("sender dropped")),
@@ -430,10 +428,10 @@ mod tests {
 
     // Returns a sender only if a new stream starts.
     async fn subscribe(
-        map: &Arc<SharedSubscriptionMap<()>>,
+        map: &Arc<SubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<Option<StreamSender>, SharedSubscriptionError> {
+    ) -> Result<Option<StreamSender>, SubscriptionMapError> {
         Ok(if let Some(slot) = map.join(contract_id, client).await? {
             Some(start(slot).await?)
         } else {
@@ -442,30 +440,30 @@ mod tests {
     }
 
     fn spawn_subscription(
-        map: &Arc<SharedSubscriptionMap<()>>,
+        map: &Arc<SubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> JoinHandle<Result<Option<StreamSender>, SharedSubscriptionError>> {
+    ) -> JoinHandle<Result<Option<StreamSender>, SubscriptionMapError>> {
         let map = map.clone();
 
         spawn(async move { subscribe(&map, contract_id, client).await })
     }
 
     fn spawn_leave(
-        map: &Arc<SharedSubscriptionMap<()>>,
+        map: &Arc<SubscriptionMap<()>>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> JoinHandle<Result<(), SharedSubscriptionError>> {
+    ) -> JoinHandle<Result<(), SubscriptionMapError>> {
         let map = map.clone();
 
         spawn(async move { map.leave(contract_id, client).await })
     }
 
     async fn read(
-        map: &SharedSubscriptionMap<()>,
+        map: &SubscriptionMap<()>,
         contract_id: ContractId,
         client: ClientId,
-    ) -> Result<Timestamp, SharedSubscriptionError> {
+    ) -> Result<Timestamp, SubscriptionMapError> {
         map.read(contract_id, client, SubscriptionStream::subscribed_at)
             .await
     }
@@ -481,7 +479,7 @@ mod tests {
     }
 
     async fn fail(
-        map: &SharedSubscriptionMap<()>,
+        map: &SubscriptionMap<()>,
         contract_id: ContractId,
         client: ClientId,
         sender: StreamSender,
@@ -548,7 +546,7 @@ mod tests {
         async fn hide_subscription_of_other_client() {
             let (map, store, [id]) = create_map(None).await;
             let _sender = subscribe(&map, id, *CLIENT).await.unwrap();
-            let error = SharedSubscriptionError::ContractNotSubscribed(id);
+            let error = SubscriptionMapError::ContractNotSubscribed(id);
 
             assert!(!map.is_subscribed(id, *OTHER_CLIENT).await);
             assert_eq!(map.contract_ids(*OTHER_CLIENT).await, []);
@@ -600,7 +598,7 @@ mod tests {
             assert!(map.is_subscribed(id, *OTHER_CLIENT).await);
             assert_eq!(
                 read(&map, id, *CLIENT).await,
-                Err(SharedSubscriptionError::Client(stream_error())),
+                Err(SubscriptionMapError::Client(stream_error())),
             );
 
             assert!(subscribe(&map, id, *CLIENT).await.unwrap().is_none());
@@ -617,7 +615,7 @@ mod tests {
 
             assert_eq!(
                 read(&map, id, *CLIENT).await,
-                Err(SharedSubscriptionError::ContractNotSubscribed(id)),
+                Err(SubscriptionMapError::ContractNotSubscribed(id)),
             );
             assert_eq!(stored(store.as_ref()).await, [].into());
         }
@@ -731,7 +729,7 @@ mod tests {
                     map.update(id, |state| *state = 42).await;
                     end_sender.send(()).unwrap();
 
-                    pending::<Result<_, SharedSubscriptionError>>().await
+                    pending::<Result<_, SubscriptionMapError>>().await
                 }
             })
             .await
@@ -746,7 +744,7 @@ mod tests {
 
                     let slot = map.join(id, *OTHER_CLIENT).await.unwrap().unwrap();
 
-                    slot.start(0, pending::<Result<_, SharedSubscriptionError>>())
+                    slot.start(0, pending::<Result<_, SubscriptionMapError>>())
                         .await
                         .unwrap();
                 }
@@ -790,10 +788,10 @@ mod tests {
 
         // Returns whether a client gets a slot.
         fn spawn_join(
-            map: &Arc<SharedSubscriptionMap<()>>,
+            map: &Arc<SubscriptionMap<()>>,
             contract_id: ContractId,
             client: ClientId,
-        ) -> JoinHandle<Result<bool, SharedSubscriptionError>> {
+        ) -> JoinHandle<Result<bool, SubscriptionMapError>> {
             let map = map.clone();
 
             spawn(async move { Ok(map.join(contract_id, client).await?.is_some()) })
@@ -803,10 +801,10 @@ mod tests {
         async fn fail_stream_while_joining<const N: usize>(
             limit: Option<usize>,
         ) -> (
-            Arc<SharedSubscriptionMap<()>>,
+            Arc<SubscriptionMap<()>>,
             Arc<PausedSubscriptionStore>,
             [ContractId; N],
-            JoinHandle<Result<bool, SharedSubscriptionError>>,
+            JoinHandle<Result<bool, SubscriptionMapError>>,
         ) {
             let (map, store, ids) =
                 create_paused_map::<N>(SubscriptionStoreOperation::Create, limit).await;
@@ -854,7 +852,7 @@ mod tests {
 
             assert_eq!(
                 join.await.unwrap(),
-                Err(SharedSubscriptionError::LimitReached(1)),
+                Err(SubscriptionMapError::LimitReached(1)),
             );
             assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
@@ -897,7 +895,7 @@ mod tests {
                 create_paused_map(SubscriptionStoreOperation::Create, None).await;
             let slot = map.join(id, *CLIENT).await.unwrap().unwrap();
             let start = spawn(slot.start((), async {
-                pending::<Result<_, SharedSubscriptionError>>().await
+                pending::<Result<_, SubscriptionMapError>>().await
             }));
 
             store.wait_pause().await;
@@ -999,7 +997,7 @@ mod tests {
             for client in [*CLIENT, *OTHER_CLIENT] {
                 assert_eq!(
                     subscribe(&map, other_id, client).await.err(),
-                    Some(SharedSubscriptionError::LimitReached(1)),
+                    Some(SubscriptionMapError::LimitReached(1)),
                 );
             }
 
@@ -1012,7 +1010,7 @@ mod tests {
 
             assert_eq!(
                 subscribe(&map, id, *CLIENT).await.err(),
-                Some(SharedSubscriptionError::LimitReached(0)),
+                Some(SubscriptionMapError::LimitReached(0)),
             );
         }
 
@@ -1036,7 +1034,7 @@ mod tests {
 
             assert_eq!(
                 subscribe(&map, other_id, *CLIENT).await.err(),
-                Some(SharedSubscriptionError::LimitReached(1)),
+                Some(SubscriptionMapError::LimitReached(1)),
             );
 
             map.leave(id, *OTHER_CLIENT).await.unwrap();
@@ -1076,12 +1074,12 @@ mod tests {
         }
 
         // Returns the number of started streams.
-        async fn restore(map: &Arc<SharedSubscriptionMap<()>>) -> usize {
+        async fn restore(map: &Arc<SubscriptionMap<()>>) -> usize {
             let count = Cell::new(0);
 
             map.restore(async |slot| {
                 count.set(count.get() + 1);
-                slot.start((), pending::<Result<_, SharedSubscriptionError>>())
+                slot.start((), pending::<Result<_, SubscriptionMapError>>())
                     .await
             })
             .await
@@ -1169,9 +1167,9 @@ mod tests {
             create_subscriptions(store.as_ref(), [(id, *CLIENT, 0)]).await;
 
             assert_eq!(
-                map.restore(async |_| Err(SharedSubscriptionError::Client(stream_error())))
+                map.restore(async |_| Err(SubscriptionMapError::Client(stream_error())))
                     .await,
-                Err(SharedSubscriptionError::Client(stream_error())),
+                Err(SubscriptionMapError::Client(stream_error())),
             );
             assert!(!map.is_subscribed(id, *CLIENT).await);
             assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());

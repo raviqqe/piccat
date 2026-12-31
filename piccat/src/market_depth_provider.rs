@@ -7,8 +7,8 @@ use crate::{
     ClientId,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
-    shared_subscription_map::{SharedSubscriptionMap, SubscriptionSlot},
     subscription::SubscriptionKind,
+    subscription_map::{SubscriptionMap, SubscriptionSlot},
     subscription_store::SubscriptionStore,
 };
 use alloc::sync::Arc;
@@ -23,7 +23,7 @@ pub struct MarketDepthProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
-    subscriptions: Arc<SharedSubscriptionMap<MarketDepth>>,
+    subscriptions: Arc<SubscriptionMap<MarketDepth>>,
 }
 
 impl MarketDepthProvider {
@@ -39,7 +39,7 @@ impl MarketDepthProvider {
         Self {
             client,
             contract_store,
-            subscriptions: SharedSubscriptionMap::new(
+            subscriptions: SubscriptionMap::new(
                 SubscriptionKind::MarketDepth,
                 subscription_limit,
                 subscription_store,

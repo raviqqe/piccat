@@ -10,9 +10,9 @@ use crate::{
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     price_tick_store::PriceTickStore,
-    shared_subscription_map::{SharedSubscriptionMap, SubscriptionSlot, SubscriptionStream},
     size_tick_store::SizeTickStore,
     subscription::SubscriptionKind,
+    subscription_map::{SubscriptionMap, SubscriptionSlot, SubscriptionStream},
     subscription_store::SubscriptionStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
@@ -87,7 +87,7 @@ pub struct MarketDataProvider {
     bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
     metrics: Metrics,
-    subscriptions: Arc<SharedSubscriptionMap<Arc<watch::Sender<()>>>>,
+    subscriptions: Arc<SubscriptionMap<Arc<watch::Sender<()>>>>,
 }
 
 impl MarketDataProvider {
@@ -113,7 +113,7 @@ impl MarketDataProvider {
             size_tick_store,
             bar_store,
             bar_calculator,
-            subscriptions: SharedSubscriptionMap::new(
+            subscriptions: SubscriptionMap::new(
                 SubscriptionKind::MarketData,
                 subscription_limit,
                 subscription_store,

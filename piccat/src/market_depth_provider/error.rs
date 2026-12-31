@@ -1,8 +1,7 @@
 //! A market depth error.
 
 use crate::{
-    external_broker_client::ExternalBrokerClientError,
-    shared_subscription_map::SharedSubscriptionError,
+    external_broker_client::ExternalBrokerClientError, subscription_map::SubscriptionMapError,
 };
 use piccat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
@@ -37,15 +36,15 @@ impl From<JoinError> for MarketDepthError {
     }
 }
 
-impl From<SharedSubscriptionError> for MarketDepthError {
-    fn from(error: SharedSubscriptionError) -> Self {
+impl From<SubscriptionMapError> for MarketDepthError {
+    fn from(error: SubscriptionMapError) -> Self {
         match error {
-            SharedSubscriptionError::Client(error) => error.into(),
-            SharedSubscriptionError::ContractNotSubscribed(id) => Self::ContractNotSubscribed(id),
-            SharedSubscriptionError::Job(error) => error.into(),
-            SharedSubscriptionError::Join(error) => Self::Join(error),
-            SharedSubscriptionError::LimitReached(limit) => Self::SubscriptionLimitReached(limit),
-            SharedSubscriptionError::Store(error) => error.into(),
+            SubscriptionMapError::Client(error) => error.into(),
+            SubscriptionMapError::ContractNotSubscribed(id) => Self::ContractNotSubscribed(id),
+            SubscriptionMapError::Job(error) => error.into(),
+            SubscriptionMapError::Join(error) => Self::Join(error),
+            SubscriptionMapError::LimitReached(limit) => Self::SubscriptionLimitReached(limit),
+            SubscriptionMapError::Store(error) => error.into(),
         }
     }
 }

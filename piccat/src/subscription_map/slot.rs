@@ -1,6 +1,6 @@
 //! A subscription slot.
 
-use super::{SharedSubscriptionError, SharedSubscriptionMap, SubscriptionStream};
+use super::{SubscriptionMap, SubscriptionMapError, SubscriptionStream};
 use crate::{
     contract_lock_set::ContractLock, external_broker_client::ExternalBrokerClientError,
     subscription::Subscription,
@@ -13,7 +13,7 @@ use tokio_util::task::TaskTracker;
 
 /// A subscription slot.
 pub struct SubscriptionSlot<T> {
-    map: Arc<SharedSubscriptionMap<T>>,
+    map: Arc<SubscriptionMap<T>>,
     subscription: Subscription,
     permit: OwnedSemaphorePermit,
     lock: ContractLock,
@@ -21,7 +21,7 @@ pub struct SubscriptionSlot<T> {
 
 impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
     pub(super) const fn new(
-        map: Arc<SharedSubscriptionMap<T>>,
+        map: Arc<SubscriptionMap<T>>,
         subscription: Subscription,
         permit: OwnedSemaphorePermit,
         lock: ContractLock,
@@ -44,7 +44,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
         self,
         state: T,
         consumer: impl Future<Output = Result<ExternalBrokerClientError, E>> + Send + 'static,
-    ) -> Result<(), SharedSubscriptionError> {
+    ) -> Result<(), SubscriptionMapError> {
         // Keep the store and memory consistent on cancellation.
         spawn(async move {
             let Self {

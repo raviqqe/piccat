@@ -8,8 +8,8 @@ use crate::{
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     news_store::NewsStore,
-    shared_subscription_map::{SharedSubscriptionMap, SubscriptionSlot},
     subscription::SubscriptionKind,
+    subscription_map::{SubscriptionMap, SubscriptionSlot},
     subscription_store::SubscriptionStore,
 };
 use alloc::sync::Arc;
@@ -24,7 +24,7 @@ pub struct ContractNewsProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    subscriptions: Arc<SharedSubscriptionMap<()>>,
+    subscriptions: Arc<SubscriptionMap<()>>,
 }
 
 impl ContractNewsProvider {
@@ -42,7 +42,7 @@ impl ContractNewsProvider {
             client,
             contract_store,
             news_store,
-            subscriptions: SharedSubscriptionMap::new(
+            subscriptions: SubscriptionMap::new(
                 SubscriptionKind::ContractNews,
                 subscription_limit,
                 subscription_store,
