@@ -3,8 +3,6 @@
 use alloc::collections::BTreeMap;
 use serde::Deserialize;
 
-// These types omit debug formatting to keep account numbers out of logs.
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SerializedClientList {
