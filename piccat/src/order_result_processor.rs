@@ -43,7 +43,7 @@ pub struct OrderResultProcessor {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
-    order_result_notifier: OrderResultNotifier,
+    order_result_notifier: Arc<OrderResultNotifier>,
     metrics: Metrics,
 }
 
@@ -54,7 +54,7 @@ impl OrderResultProcessor {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
-        order_result_notifier: OrderResultNotifier,
+        order_result_notifier: Arc<OrderResultNotifier>,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -244,7 +244,7 @@ mod tests {
             database,
             external_order_store,
             trade_store,
-            OrderResultNotifier::new(),
+            OrderResultNotifier::new().into(),
         )
     }
 
@@ -253,7 +253,7 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-        order_result_notifier: OrderResultNotifier,
+        order_result_notifier: Arc<OrderResultNotifier>,
     ) -> OrderResultProcessor {
         OrderResultProcessor::new(
             client,
@@ -351,7 +351,7 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-3").await;
-        let notifier = OrderResultNotifier::new();
+        let notifier = Arc::new(OrderResultNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
@@ -386,7 +386,7 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-4").await;
-        let notifier = OrderResultNotifier::new();
+        let notifier = Arc::new(OrderResultNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             ["transient outage", "insufficient funds"]

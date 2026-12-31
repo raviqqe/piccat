@@ -20,7 +20,7 @@ Piccat Droid is an algorithmic trading service. It trades a security with an alg
 ```mermaid
 graph TD
   main["main.rs<br/>(wiring & configuration)"]
-  trader["Trader<br/>(bar streams, execution & risk limits)"]
+  trader["Trader<br/>(streams, execution & risk limits)"]
   algorithm["SchemeAlgorithm<br/>(Stak Scheme engine)"]
   program["Algorithm programs<br/>(src/static_algorithm/*.scm)"]
   piccat[Piccat]
@@ -46,7 +46,8 @@ Trading frameworks run algorithms on different triggers.
 Piccat Droid runs an algorithm at most once for the latest completed bar with trades. It skips the algorithm while an order is pending, for `--poll-interval` after that, and while the service is cooling down.
 
 - Piccat Droid receives bars from a stream of Piccat, so it runs the algorithm as soon as a bar completes.
-- Piccat Droid does not receive order results from a stream of Piccat yet, so it checks its pending order every `--poll-interval`, even when no new bar is available. It also retries failed trades, resumes after a cooldown, and reopens a broken bar stream from the latest bar on those polls.
+- Piccat Droid receives order results from another stream of Piccat, so it checks its pending order as soon as the order has a result.
+- Piccat Droid still checks its pending order every `--poll-interval`, even when no new bar or order result is available, because the order can time out and a stream can break or stay silent. It also retries failed trades, resumes after a cooldown, and reopens streams on those polls. When either stream breaks, it reopens both: a bar stream from the latest bar, and an order result stream from the creation time of its pending order if any.
 - Piccat aligns bars to UTC. Periodic execution, such as daily rebalancing, is a matter of choosing a bar interval.
 - Runs are deterministic functions of bars and portfolios. Live trading and backtests share the same semantics, while scheduled events fire at different times in each of them.
 - Piccat completes a bar only when a trade lands in a later bucket. So algorithms do not run while markets are closed.
@@ -99,7 +100,7 @@ After a run, Piccat Droid:
 
 A current position combines positions of all contracts with the same symbol and currency as a security, since brokers can report positions under contracts of listing exchanges, such as `NASDAQ`, rather than of `--contract-id`, such as `SMART`.
 
-Piccat Droid does not run an algorithm while its last order is pending, which includes an order that Piccat does not find. If an order is pending for `--order-timeout`, Piccat Droid cancels it and keeps it pending until Piccat reports its result or another `--order-timeout` passes. While cancelling an order, Piccat Droid retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. After an order stops being pending or its submission fails, Piccat Droid does not run an algorithm for `--poll-interval`, since a portfolio might not reflect the order yet. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Piccat Droid does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
+Piccat Droid does not run an algorithm while its last order is pending, which includes an order that Piccat does not find. It checks a pending order when it receives a result of the order from a stream and on every poll. If an order is pending for `--order-timeout`, Piccat Droid cancels it and keeps it pending until Piccat reports its result or another `--order-timeout` passes. While cancelling an order, Piccat Droid retries the cancellation on later polls if the previous attempt failed for reasons other than the order not being found or already completed. After an order stops being pending or its submission fails, Piccat Droid does not run an algorithm for `--poll-interval`, since a portfolio might not reflect the order yet. Then, it resumes trading from a current portfolio. If an order submission fails or an order times out, Piccat Droid does not run an algorithm for `--submission-cooldown` either, which doubles on every consecutive failure or timeout up to `--max-submission-cooldown` until an order concludes before its timeout.
 
 ## Configuration
 
