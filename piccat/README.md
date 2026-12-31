@@ -14,7 +14,7 @@ Clients log a warning when they send tokens in plain text to another host, and a
 
 ### Creating a key
 
-Piccat supports Ed25519 and ECDSA P-256 keys. Create one of them with OpenSSL. LibreSSL 3.3, the `openssl` command of macOS, does not support Ed25519 keys. Its `genpkey` and `pkey` commands fail with them, and the command that prints a client ID prints a wrong ID.
+Piccat supports Ed25519 and ECDSA P-256 keys. Create one of them with OpenSSL. LibreSSL 3.3, the `openssl` command of macOS, does not support Ed25519 keys. Its `genpkey` and `pkey` commands fail with them, and the command that prints the client ID of a key file prints a wrong ID.
 
 ```sh
 openssl genpkey -algorithm ed25519 -out key.pem
