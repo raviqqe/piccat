@@ -165,6 +165,17 @@ mod tests {
     }
 
     #[test]
+    fn reject_hybrid_point() {
+        let key = public_key(&ECDSA_P256_KEY);
+        let (header, point) = key.der().split_at(26);
+
+        assert_eq!(
+            PublicKey::from_der([header, &[0x06 + point[64] % 2], &point[1..]].concat()),
+            Err(PublicKeyError::UnsupportedKey),
+        );
+    }
+
+    #[test]
     fn reject_unsupported_key_type() {
         for key in [
             PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
