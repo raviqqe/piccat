@@ -35,7 +35,6 @@ use uuid::Uuid;
 const MAX_CONCURRENT_QUERIES: usize = 8;
 const SUBMISSION_TIMEOUT: Duration = Duration::from_secs(20);
 
-#[derive(Clone)]
 struct Metrics {
     orders: Counter<u64>,
     orders_submitted: Counter<u64>,
@@ -59,7 +58,6 @@ impl Metrics {
 }
 
 /// A broker.
-#[derive(Clone)]
 pub struct Broker {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
@@ -268,7 +266,7 @@ impl Broker {
 
     /// Submits an order.
     pub async fn submit_order(
-        &self,
+        self: &Arc<Self>,
         id: Uuid,
         order: OrderValue,
         rationale: &str,
@@ -612,7 +610,11 @@ mod tests {
         database
     }
 
-    async fn create_broker() -> (Broker, Arc<StubExternalBrokerClient>, Arc<TursoTradeStore>) {
+    async fn create_broker() -> (
+        Arc<Broker>,
+        Arc<StubExternalBrokerClient>,
+        Arc<TursoTradeStore>,
+    ) {
         let database = create_database_with_sample_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let client = Arc::new(StubExternalBrokerClient::new(
@@ -634,7 +636,8 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database.clone(), timer)),
                 OrderResultNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
-            ),
+            )
+            .into(),
             client,
             trade_store,
         )
@@ -676,14 +679,22 @@ mod tests {
 
         async fn create_broker_with_client(
             client: Arc<StubExternalBrokerClient>,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<TursoExternalOrderStore>) {
+        ) -> (
+            Arc<Broker>,
+            Arc<TursoTradeStore>,
+            Arc<TursoExternalOrderStore>,
+        ) {
             create_broker_with_meter(client, &opentelemetry::global::meter("piccat")).await
         }
 
         async fn create_broker_with_meter(
             client: Arc<StubExternalBrokerClient>,
             meter: &Meter,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<TursoExternalOrderStore>) {
+        ) -> (
+            Arc<Broker>,
+            Arc<TursoTradeStore>,
+            Arc<TursoExternalOrderStore>,
+        ) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -692,7 +703,7 @@ mod tests {
                 timer.clone(),
             ));
 
-            let broker = Broker::new(
+            let broker = Arc::new(Broker::new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 external_order_store.clone(),
@@ -700,7 +711,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
                 OrderResultNotifier::new().into(),
                 meter,
-            );
+            ));
 
             (broker, trade_store, external_order_store)
         }
@@ -1366,12 +1377,12 @@ mod tests {
 
         async fn create_broker_with_client(
             client: Arc<StubExternalBrokerClient>,
-        ) -> (Broker, Arc<TursoTradeStore>) {
+        ) -> (Arc<Broker>, Arc<TursoTradeStore>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
-            let broker = Broker::new(
+            let broker = Arc::new(Broker::new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(
@@ -1382,7 +1393,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
                 OrderResultNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
-            );
+            ));
 
             (broker, trade_store)
         }
@@ -1529,7 +1540,7 @@ mod tests {
                 .with_paper_account(PAPER_ACCOUNT)
         }
 
-        async fn create_broker_with_client(client: Arc<StubExternalBrokerClient>) -> Broker {
+        async fn create_broker_with_client(client: Arc<StubExternalBrokerClient>) -> Arc<Broker> {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
 
@@ -1545,6 +1556,7 @@ mod tests {
                 OrderResultNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
             )
+            .into()
         }
 
         #[tokio::test]
@@ -1903,7 +1915,7 @@ mod tests {
             database: &Database,
             client: Arc<StubExternalBrokerClient>,
             trade_store: Arc<dyn TradeStore + Send + Sync>,
-        ) -> (Broker, Arc<OrderResultNotifier>) {
+        ) -> (Arc<Broker>, Arc<OrderResultNotifier>) {
             let timer = Arc::new(ClockTimer::new());
             let notifier = Arc::new(OrderResultNotifier::new());
 
@@ -1919,14 +1931,15 @@ mod tests {
                     Arc::new(TursoNewsStore::new(database.clone(), timer)),
                     notifier.clone(),
                     &opentelemetry::global::meter("piccat"),
-                ),
+                )
+                .into(),
                 notifier,
             )
         }
 
         async fn create_broker_with_times(
             times: Vec<Timestamp>,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<OrderResultNotifier>) {
+        ) -> (Arc<Broker>, Arc<TursoTradeStore>, Arc<OrderResultNotifier>) {
             let database = create_database_with_sample_contract().await;
             let trade_store = Arc::new(TursoTradeStore::new(
                 database.clone(),

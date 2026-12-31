@@ -577,7 +577,7 @@ mod tests {
     }
 
     async fn connect(
-        broker: Broker,
+        broker: Arc<Broker>,
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,

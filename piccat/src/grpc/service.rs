@@ -11,6 +11,7 @@ use super::{
     proto,
 };
 use crate::{Broker, ContractNewsProvider, MarketDataProvider, MarketDepthProvider};
+use alloc::sync::Arc;
 use core::future::{Future, ready};
 use futures::{
     FutureExt, StreamExt,
@@ -22,7 +23,7 @@ use tonic::{Request, Response, Status, async_trait};
 
 /// A gRPC broker service.
 pub struct BrokerService {
-    broker: Broker,
+    broker: Arc<Broker>,
     contract_news_provider: ContractNewsProvider,
     market_data_provider: MarketDataProvider,
     market_depth_provider: MarketDepthProvider,
@@ -32,7 +33,7 @@ pub struct BrokerService {
 impl BrokerService {
     /// Creates a broker service.
     pub fn new(
-        broker: Broker,
+        broker: Arc<Broker>,
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
@@ -724,7 +725,6 @@ mod tests {
         test::*,
         trade_store::TradeStore,
     };
-    use alloc::sync::Arc;
     use core::future::pending;
     use jiff::Timestamp;
     use piccat_core::{ContractValue, Currency, OrderAnalysis, OrderType, Position};

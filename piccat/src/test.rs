@@ -234,7 +234,7 @@ async fn create_database() -> turso::Database {
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
 ) -> (
-    Broker,
+    Arc<Broker>,
     ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
@@ -270,7 +270,8 @@ pub async fn create_broker(
             news_store.clone(),
             OrderResultNotifier::new().into(),
             &opentelemetry::global::meter("piccat"),
-        ),
+        )
+        .into(),
         ContractNewsProvider::new(
             client.clone(),
             contract_store.clone(),
