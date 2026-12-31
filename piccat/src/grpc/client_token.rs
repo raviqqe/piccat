@@ -45,7 +45,6 @@ pub async fn sign_token(
             json!(SerializedClaims {
                 iat: now,
                 exp: now + LIFETIME,
-                nbf: None,
             }),
         ]
         .map(|part| URL_SAFE_NO_PAD.encode(part.to_string()))
@@ -77,12 +76,7 @@ pub fn verify_token(token: &str, now: Timestamp) -> Result<ClientId, ClientToken
 
     if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
         Err(ClientTokenError::InvalidLifetime)
-    } else if claims
-        .iat
-        .max(claims.nbf.unwrap_or(claims.iat))
-        .duration_since(now)
-        > MAX_CLOCK_DIFFERENCE
-    {
+    } else if claims.iat.duration_since(now) > MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::NotYetValid)
     } else if now.duration_since(claims.exp) >= MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::Expired)
@@ -430,21 +424,7 @@ mod tests {
         async fn accept_token_after_system_time() {
             let time = Timestamp::MAX - LIFETIME;
 
-            assert!(
-                verify_token(
-                    &sign_claims(
-                        &json!({
-                            "iat": time.as_second(),
-                            "nbf": time.as_second(),
-                            "exp": (time + LIFETIME).as_second(),
-                        })
-                        .to_string(),
-                    )
-                    .await,
-                    time,
-                )
-                .is_ok()
-            );
+            assert!(verify_token(&create_token(&ED25519_KEY, time).await, time).is_ok());
         }
 
         #[tokio::test]
@@ -501,47 +481,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn accept_not_before_time_within_clock_difference() {
-            for time in [
-                Timestamp::MIN,
-                issue_time() - seconds(1),
-                issue_time(),
-                issue_time() + seconds(30),
-            ] {
-                assert!(
-                    verify_claims(&set_member(sample_claims(), "nbf", time.as_second()))
-                        .await
-                        .is_ok()
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_not_before_time_beyond_clock_difference() {
-            for time in [
-                issue_time() + seconds(31),
-                issue_time() + LIFETIME,
-                Timestamp::MAX,
-            ] {
-                assert_eq!(
-                    verify_claims(&set_member(sample_claims(), "nbf", time.as_second())).await,
-                    Err(ClientTokenError::NotYetValid),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_token_not_yet_valid_after_not_before_time() {
-            assert_eq!(
-                verify_token(
-                    &sign_claims(&set_member(sample_claims(), "nbf", 0).to_string()).await,
-                    issue_time() - seconds(31),
-                ),
-                Err(ClientTokenError::NotYetValid),
-            );
-        }
-
-        #[tokio::test]
         async fn accept_unknown_claim() {
             for (name, value) in [
                 ("iss", json!("foo")),
@@ -584,7 +523,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_non_integer_time() {
-            for name in ["iat", "exp", "nbf"] {
+            for name in ["iat", "exp"] {
                 for time in [
                     json!(1_767_225_600.0),
                     json!(1_767_225_600.5),
@@ -614,7 +553,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_out_of_range_time() {
-            for name in ["iat", "exp", "nbf"] {
+            for name in ["iat", "exp"] {
                 for time in [
                     json!(Timestamp::MAX.as_second() + 1),
                     json!(Timestamp::MIN.as_second() - 1),

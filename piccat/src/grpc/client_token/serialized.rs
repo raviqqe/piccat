@@ -9,10 +9,4 @@ pub struct SerializedClaims {
     pub iat: Timestamp,
     #[serde(with = "second::required")]
     pub exp: Timestamp,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "second::optional"
-    )]
-    pub nbf: Option<Timestamp>,
 }

@@ -6,7 +6,7 @@ The broker.
 
 Piccat accepts calls only from registered clients. Each client signs short-lived tokens with its own private key, and Piccat finds the brokerage account of a client from its public key. Do not share a key between processes.
 
-Tokens are JSON Web Tokens (JWT) signed with the `EdDSA` algorithm for Ed25519 keys or the `ES256` algorithm for ECDSA P-256 keys. Each token has the `piccat-client+jwt` type, the public key of its client in the `jwk` header parameter, and the `iat` and `exp` claims at most 5 minutes apart. Piccat honors the `nbf` claim and rejects tokens with the `aud` claim. The `iat`, `exp`, and `nbf` claims are whole seconds. Piccat rejects tokens longer than 8,192 characters. Clients send tokens as `Bearer <token>` in the `authorization` metadata.
+Tokens are JSON Web Tokens (JWT) signed with the `EdDSA` algorithm for Ed25519 keys or the `ES256` algorithm for ECDSA P-256 keys. Each token has the `piccat-client+jwt` type, the public key of its client in the `jwk` header parameter, and the `iat` and `exp` claims at most 5 minutes apart. Piccat rejects tokens with the `aud` claim. The `iat` and `exp` claims are whole seconds. Piccat rejects tokens longer than 8,192 characters. Clients send tokens as `Bearer <token>` in the `authorization` metadata.
 
 Tokens in plain text can be copied and reused until they expire. Use TLS unless clients and Piccat run on the same trusted network.
 
