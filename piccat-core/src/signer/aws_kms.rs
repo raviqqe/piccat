@@ -15,8 +15,10 @@ use aws_smithy_http_client::{
     tls::{self, rustls_provider::CryptoMode},
 };
 use core::{error::Error, fmt::Debug, time::Duration};
+use der::{Decode, asn1::UintRef};
 
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
+const ECDSA_P256_INTEGER_LENGTH: usize = 32;
 
 /// An AWS KMS signer.
 pub struct AwsKmsSigner {
@@ -71,7 +73,7 @@ impl Signer for AwsKmsSigner {
     }
 
     async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
-        Ok(self
+        let signature = self
             .client
             .sign()
             .key_id(&self.key_arn)
@@ -79,14 +81,42 @@ impl Signer for AwsKmsSigner {
             .message_type(MessageType::Raw)
             .signing_algorithm(match self.public_key.algorithm() {
                 KeyAlgorithm::Ed25519 => SigningAlgorithmSpec::Ed25519Sha512,
-                KeyAlgorithm::MlDsa65 => SigningAlgorithmSpec::MlDsaShake256,
+                KeyAlgorithm::EcdsaP256 => SigningAlgorithmSpec::EcdsaSha256,
             })
             .send()
             .await?
             .signature
             .ok_or_else(|| SignerError::Kms("missing signature".into()))?
-            .into_inner())
+            .into_inner();
+
+        match self.public_key.algorithm() {
+            KeyAlgorithm::Ed25519 => Ok(signature),
+            KeyAlgorithm::EcdsaP256 => decode_ecdsa_signature(&signature),
+        }
     }
+}
+
+// AWS KMS encodes ECDSA signatures in DER while signers return integers of fixed lengths.
+fn decode_ecdsa_signature(signature: &[u8]) -> Result<Vec<u8>, SignerError> {
+    <[UintRef; 2]>::from_der(signature)
+        .ok()
+        .and_then(|integers| {
+            integers
+                .iter()
+                .map(|integer| {
+                    Some(
+                        [
+                            &[0; ECDSA_P256_INTEGER_LENGTH][..ECDSA_P256_INTEGER_LENGTH
+                                .checked_sub(integer.as_bytes().len())?],
+                            integer.as_bytes(),
+                        ]
+                        .concat(),
+                    )
+                })
+                .collect::<Option<Vec<_>>>()
+        })
+        .map(|integers| integers.concat())
+        .ok_or_else(|| SignerError::Kms("malformed signature".into()))
 }
 
 fn timeout_config(timeout: Duration) -> TimeoutConfig {
@@ -104,7 +134,7 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, PublicKeyError,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY},
     };
     use aws_sdk_kms::config::{BehaviorVersion, Credentials, Region};
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -204,13 +234,23 @@ mod tests {
 
     #[tokio::test]
     async fn sign_message() {
-        for (pem, algorithm) in [
-            (&ED25519_KEY, "ED25519_SHA_512"),
-            (&ML_DSA_65_KEY, "ML_DSA_SHAKE_256"),
+        for (pem, algorithm, signature, fixed_signature) in [
+            (
+                &ED25519_KEY,
+                "ED25519_SHA_512",
+                b"bar".as_slice(),
+                b"bar".to_vec(),
+            ),
+            (
+                &ECDSA_P256_KEY,
+                "ECDSA_SHA_256",
+                b"\x30\x06\x02\x01\x01\x02\x01\x02",
+                [[0; 31].as_slice(), &[1], &[0; 31], &[2]].concat(),
+            ),
         ] {
             let (client, server) = serve(vec![
                 public_key_response(pem),
-                (200, json!({ "Signature": STANDARD.encode("bar") })),
+                (200, json!({ "Signature": STANDARD.encode(signature) })),
             ])
             .await;
             let signer = AwsKmsSigner::with_client(client, KEY_ID).await.unwrap();
@@ -219,7 +259,7 @@ mod tests {
                 signer.public_key(),
                 LocalSigner::from_pem(pem).unwrap().public_key(),
             );
-            assert_eq!(signer.sign(b"baz").await.unwrap(), b"bar");
+            assert_eq!(signer.sign(b"baz").await.unwrap(), fixed_signature);
             assert_eq!(
                 server.await.unwrap(),
                 [

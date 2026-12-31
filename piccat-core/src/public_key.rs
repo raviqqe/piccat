@@ -51,7 +51,16 @@ mod tests {
     use super::*;
     use crate::{
         LocalSigner, Signer,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY},
+    };
+    use aws_lc_rs::{
+        encoding::{AsBigEndian, AsDer, EcPublicKeyCompressedBin},
+        rand::SystemRandom,
+        signature::{
+            ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P256_SHA256_FIXED_SIGNING,
+            ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair, ML_DSA_65_SIGNING,
+            PqdsaKeyPair,
+        },
     };
 
     fn public_key(pem: &[u8]) -> PublicKey {
@@ -69,7 +78,7 @@ mod tests {
     fn decode_supported_key() {
         for (pem, algorithm, length) in [
             (&ED25519_KEY, KeyAlgorithm::Ed25519, 44),
-            (&ML_DSA_65_KEY, KeyAlgorithm::MlDsa65, 1974),
+            (&ECDSA_P256_KEY, KeyAlgorithm::EcdsaP256, 91),
         ] {
             let key = public_key(pem);
 
@@ -80,7 +89,7 @@ mod tests {
 
     #[test]
     fn reject_trailing_byte() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
             assert_eq!(
                 PublicKey::from_der([public_key(pem).der(), &[0]].concat()),
                 Err(PublicKeyError::UnsupportedKey),
@@ -90,7 +99,7 @@ mod tests {
 
     #[test]
     fn reject_truncated_key() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
             let key = public_key(pem);
 
             assert_eq!(
@@ -102,7 +111,7 @@ mod tests {
 
     #[test]
     fn reject_modified_header() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
             let key = public_key(pem);
 
             for index in 0..key.algorithm().der_prefix().len() {
@@ -119,11 +128,52 @@ mod tests {
 
     #[test]
     fn reject_raw_key() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
             let key = public_key(pem);
 
             assert_eq!(
                 PublicKey::from_der(key.der()[key.algorithm().der_prefix().len()..].into()),
+                Err(PublicKeyError::UnsupportedKey),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_compressed_point() {
+        assert_eq!(
+            PublicKey::from_der(
+                [
+                    // The header of a subject public key info of a compressed point
+                    b"\x30\x39\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07\x03\x22\x00"
+                        .as_slice(),
+                    AsBigEndian::<EcPublicKeyCompressedBin>::as_be_bytes(
+                        EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING)
+                            .unwrap()
+                            .public_key(),
+                    )
+                    .unwrap()
+                    .as_ref(),
+                ]
+                .concat(),
+            ),
+            Err(PublicKeyError::UnsupportedKey),
+        );
+    }
+
+    #[test]
+    fn reject_unsupported_key_type() {
+        for key in [
+            EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING)
+                .unwrap()
+                .public_key()
+                .as_der(),
+            PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+                .unwrap()
+                .public_key()
+                .as_der(),
+        ] {
+            assert_eq!(
+                PublicKey::from_der(key.unwrap().as_ref().into()),
                 Err(PublicKeyError::UnsupportedKey),
             );
         }
@@ -142,7 +192,7 @@ mod tests {
 
         #[tokio::test]
         async fn accept_valid_signature() {
-            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
 
                 assert_eq!(
@@ -156,7 +206,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_other_message() {
-            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
 
                 assert_eq!(
@@ -171,8 +221,8 @@ mod tests {
         #[tokio::test]
         async fn reject_signature_of_other_algorithm() {
             for (pem, other_pem) in [
-                (&ED25519_KEY, &ML_DSA_65_KEY),
-                (&ML_DSA_65_KEY, &ED25519_KEY),
+                (&ED25519_KEY, &ECDSA_P256_KEY),
+                (&ECDSA_P256_KEY, &ED25519_KEY),
             ] {
                 assert_eq!(
                     public_key(pem).verify(
@@ -190,7 +240,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_signature_of_invalid_length() {
-            for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
                 let signer = LocalSigner::from_pem(pem).unwrap();
                 let signature = signer.sign(b"foo").await.unwrap();
 
@@ -205,6 +255,21 @@ mod tests {
                     );
                 }
             }
+        }
+
+        #[test]
+        fn reject_ecdsa_signature_in_der() {
+            let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+
+            assert_eq!(
+                PublicKey::from_der(key.public_key().as_der().unwrap().as_ref().into())
+                    .unwrap()
+                    .verify(
+                        b"foo",
+                        key.sign(&SystemRandom::new(), b"foo").unwrap().as_ref(),
+                    ),
+                Err(PublicKeyError::InvalidSignature),
+            );
         }
     }
 }

@@ -84,7 +84,7 @@ mod tests {
     use crate::test::{create_token, issue_time};
     use piccat_core::{
         LocalSigner, PublicKeyError,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY},
     };
 
     fn seconds(seconds: i64) -> SignedDuration {
@@ -119,7 +119,7 @@ mod tests {
 
     #[tokio::test]
     async fn verify_signed_token() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
             assert_eq!(
@@ -240,7 +240,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_tampered_signature() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for key in [&ED25519_KEY, &ECDSA_P256_KEY] {
                 let mut token = decode_token(&create_token(key, issue_time()).await);
                 token.signature[0] ^= 1;
 
@@ -250,7 +250,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_tampered_payload() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for key in [&ED25519_KEY, &ECDSA_P256_KEY] {
                 let token = decode_token(&create_token(key, issue_time()).await);
                 let payload = proto::ClientTokenPayload::decode(token.payload.as_slice()).unwrap();
 
@@ -293,7 +293,7 @@ mod tests {
         async fn reject_other_public_key() {
             assert_eq!(
                 verify_payload(&proto::ClientTokenPayload {
-                    public_key: LocalSigner::from_pem(&ML_DSA_65_KEY)
+                    public_key: LocalSigner::from_pem(&ECDSA_P256_KEY)
                         .unwrap()
                         .public_key()
                         .der()
