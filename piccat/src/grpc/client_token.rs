@@ -641,14 +641,20 @@ mod tests {
         #[tokio::test]
         async fn reject_tampered_signature() {
             for signer in signers() {
-                let [header, claims, mut signature] =
+                let [header, claims, signature] =
                     decode_token(&sign_token(&signer, issue_time()).await.unwrap());
-                signature[0] ^= 1;
+                let (first, rest) = signature.split_first().unwrap();
 
-                assert_eq!(
-                    verify(&encode_token(&[&header, &claims, &signature])),
-                    Err(ClientTokenError::InvalidSignature),
-                );
+                for signature in [
+                    [&[first ^ 1], rest].concat(),
+                    rest.into(),
+                    [signature.as_slice(), &[0]].concat(),
+                ] {
+                    assert_eq!(
+                        verify(&encode_token(&[&header, &claims, &signature])),
+                        Err(ClientTokenError::InvalidSignature),
+                    );
+                }
             }
         }
 
