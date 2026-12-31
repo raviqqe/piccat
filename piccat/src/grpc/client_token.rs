@@ -102,8 +102,8 @@ async fn sign_input(
 
 const fn signature_algorithm(algorithm: KeyAlgorithm) -> Algorithm {
     match algorithm {
-        KeyAlgorithm::Ed25519 => Algorithm::EdDSA,
         KeyAlgorithm::EcdsaP256 => Algorithm::ES256,
+        KeyAlgorithm::Ed25519 => Algorithm::EdDSA,
     }
 }
 
@@ -111,11 +111,6 @@ fn encode_key(key: &PublicKey) -> Jwk {
     Jwk {
         common: CommonParameters::default(),
         algorithm: match key.algorithm() {
-            KeyAlgorithm::Ed25519 => AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
-                key_type: OctetKeyPairType::OctetKeyPair,
-                curve: EllipticCurve::Ed25519,
-                x: URL_SAFE_NO_PAD.encode(key.bytes()),
-            }),
             KeyAlgorithm::EcdsaP256 => {
                 let (x, y) = key.bytes().split_at(COORDINATE_LENGTH);
 
@@ -126,6 +121,11 @@ fn encode_key(key: &PublicKey) -> Jwk {
                     y: URL_SAFE_NO_PAD.encode(y),
                 })
             }
+            KeyAlgorithm::Ed25519 => AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
+                key_type: OctetKeyPairType::OctetKeyPair,
+                curve: EllipticCurve::Ed25519,
+                x: URL_SAFE_NO_PAD.encode(key.bytes()),
+            }),
         },
     }
 }
@@ -133,17 +133,17 @@ fn encode_key(key: &PublicKey) -> Jwk {
 // The library ignores curves and lengths of coordinates.
 fn decode_key(key: &Jwk) -> Result<PublicKey, ClientTokenError> {
     let (algorithm, coordinates) = match &key.algorithm {
-        AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
-            curve: EllipticCurve::Ed25519,
-            x,
-            ..
-        }) => (KeyAlgorithm::Ed25519, vec![x]),
         AlgorithmParameters::EllipticCurve(EllipticCurveKeyParameters {
             curve: EllipticCurve::P256,
             x,
             y,
             ..
         }) => (KeyAlgorithm::EcdsaP256, vec![x, y]),
+        AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
+            curve: EllipticCurve::Ed25519,
+            x,
+            ..
+        }) => (KeyAlgorithm::Ed25519, vec![x]),
         _ => return Err(PublicKeyError::UnsupportedKey.into()),
     };
     let coordinates = coordinates
@@ -187,7 +187,7 @@ mod tests {
     }
 
     fn signers() -> [LocalSigner; 2] {
-        [&ED25519_KEY, &ECDSA_P256_KEY].map(|key| LocalSigner::from_pem(key).unwrap())
+        [&ECDSA_P256_KEY, &ED25519_KEY].map(|key| LocalSigner::from_pem(key).unwrap())
     }
 
     fn signer() -> LocalSigner {
@@ -204,29 +204,29 @@ mod tests {
 
     fn generate_key(algorithm: KeyAlgorithm) -> PublicKey {
         match algorithm {
+            KeyAlgorithm::EcdsaP256 => {
+                ecdsa_key(&EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap())
+            }
             KeyAlgorithm::Ed25519 => PublicKey::new(
                 algorithm,
                 Ed25519KeyPair::generate().unwrap().public_key().as_ref(),
             )
             .unwrap(),
-            KeyAlgorithm::EcdsaP256 => {
-                ecdsa_key(&EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap())
-            }
         }
     }
 
     fn sample_key(key: &PublicKey) -> Value {
         match key.algorithm() {
-            KeyAlgorithm::Ed25519 => json!({
-                "kty": "OKP",
-                "crv": "Ed25519",
-                "x": URL_SAFE_NO_PAD.encode(key.bytes()),
-            }),
             KeyAlgorithm::EcdsaP256 => json!({
                 "kty": "EC",
                 "crv": "P-256",
                 "x": URL_SAFE_NO_PAD.encode(&key.bytes()[..32]),
                 "y": URL_SAFE_NO_PAD.encode(&key.bytes()[32..]),
+            }),
+            KeyAlgorithm::Ed25519 => json!({
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "x": URL_SAFE_NO_PAD.encode(key.bytes()),
             }),
         }
     }
@@ -234,8 +234,8 @@ mod tests {
     fn sample_header(key: &PublicKey) -> Value {
         json!({
             "alg": match key.algorithm() {
-                KeyAlgorithm::Ed25519 => "EdDSA",
                 KeyAlgorithm::EcdsaP256 => "ES256",
+                KeyAlgorithm::Ed25519 => "EdDSA",
             },
             "typ": "piccat-client+jwt",
             "jwk": sample_key(key),
@@ -873,9 +873,9 @@ mod tests {
                 let header = sample_header(signer.public_key());
 
                 for (algorithm, error) in [
-                    ("EdDSA", ClientTokenError::InvalidAlgorithm),
                     ("ES256", ClientTokenError::InvalidAlgorithm),
                     ("ES384", ClientTokenError::InvalidAlgorithm),
+                    ("EdDSA", ClientTokenError::InvalidAlgorithm),
                     ("HS256", ClientTokenError::InvalidAlgorithm),
                     ("RS256", ClientTokenError::InvalidAlgorithm),
                     ("none", ClientTokenError::Malformed),
@@ -999,7 +999,7 @@ mod tests {
             for signer in signers() {
                 let key = sample_key(signer.public_key());
 
-                for curve in ["Ed25519", "Ed448", "X25519", "P-256", "P-384", "P-521"]
+                for curve in ["P-256", "P-384", "P-521", "Ed25519", "Ed448", "X25519"]
                     .into_iter()
                     .filter(|curve| key["crv"] != *curve)
                 {
@@ -1070,7 +1070,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_invalid_coordinate_lengths() {
-            let [_, signer] = signers();
+            let signer = LocalSigner::from_pem(&ECDSA_P256_KEY).unwrap();
 
             for length in [0, 16, 48, 64] {
                 let (x, y) = signer.public_key().bytes().split_at(length);

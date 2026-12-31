@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn create() {
-        for (pem, length) in [(&ED25519_KEY, 32), (&ECDSA_P256_KEY, 64)] {
+        for (pem, length) in [(&ECDSA_P256_KEY, 64), (&ED25519_KEY, 32)] {
             let key = public_key(pem);
 
             assert_eq!(key.bytes().len(), length);
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn reject_invalid_length() {
-        for pem in [&ED25519_KEY, &ECDSA_P256_KEY] {
+        for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
             let key = public_key(pem);
 
             for bytes in [
@@ -113,8 +113,8 @@ mod tests {
     #[test]
     fn reject_key_of_other_algorithm() {
         for (pem, algorithm) in [
-            (&ED25519_KEY, KeyAlgorithm::EcdsaP256),
             (&ECDSA_P256_KEY, KeyAlgorithm::Ed25519),
+            (&ED25519_KEY, KeyAlgorithm::EcdsaP256),
         ] {
             assert_eq!(
                 PublicKey::new(algorithm, public_key(pem).bytes()),
