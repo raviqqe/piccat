@@ -12,14 +12,14 @@ Clients log a warning when they send tokens in plain text to another host, and a
 
 ### Creating a key
 
-Piccat supports Ed25519 and ML-DSA-65 keys. Create one of them with OpenSSL. ML-DSA-65 requires OpenSSL 3.5 or later.
+Piccat supports Ed25519 and ECDSA P-256 keys. Create one of them with OpenSSL.
 
 ```sh
 openssl genpkey -algorithm ed25519 -out key.pem
-openssl genpkey -algorithm ML-DSA-65 -out key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out key.pem
 ```
 
-Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ML_DSA_65` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
+Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ECC_NIST_P256` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
 
 ### Registering a client
 
