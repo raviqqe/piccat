@@ -144,8 +144,12 @@ mod tests {
             PublicKey::from_der(
                 [
                     // The header of a subject public key info of a compressed point
-                    b"\x30\x39\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07\x03\x22\x00"
-                        .as_slice(),
+                    [
+                        0x30, 0x39, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+                        0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+                        0x22, 0x00,
+                    ]
+                    .as_slice(),
                     AsBigEndian::<EcPublicKeyCompressedBin>::as_be_bytes(
                         EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING)
                             .unwrap()
