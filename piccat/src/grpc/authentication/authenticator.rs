@@ -43,7 +43,6 @@ impl Authenticator {
         let (client, key) = self
             .client_list
             .client(&id)
-            .zip(self.client_list.public_key(&id))
             .ok_or(AuthenticationError::UnknownClient(id))?;
 
         verify_token(token, key, self.timer.now().await)?;

@@ -61,14 +61,9 @@ impl ClientList {
         Ok(Self { clients })
     }
 
-    /// Returns a client.
-    pub fn client(&self, id: &ClientId) -> Option<&Arc<Client>> {
-        self.clients.get(id).map(|(client, _)| client)
-    }
-
-    /// Returns a public key of a client.
-    pub fn public_key(&self, id: &ClientId) -> Option<&PublicKey> {
-        self.clients.get(id).map(|(_, key)| key)
+    /// Returns a client and its public key.
+    pub fn client(&self, id: &ClientId) -> Option<&(Arc<Client>, PublicKey)> {
+        self.clients.get(id)
     }
 
     /// Returns clients.
@@ -127,12 +122,10 @@ mod tests {
         ] {
             let signer = LocalSigner::from_pem(key).unwrap();
             let id = signer.public_key().into();
+            let (client, key) = list.client(&id).unwrap();
 
-            assert_eq!(
-                **list.client(&id).unwrap(),
-                Client::new(id, label.into(), account),
-            );
-            assert_eq!(list.public_key(&id), Some(signer.public_key()));
+            assert_eq!(**client, Client::new(id, label.into(), account));
+            assert_eq!(key, signer.public_key());
         }
     }
 
@@ -155,11 +148,12 @@ mod tests {
 
     #[test]
     fn return_none_for_unknown_client() {
-        let list = parse(&client("foo", &ED25519_KEY, "stub", "1")).unwrap();
-        let id = OTHER_CLIENT_ID.parse().unwrap();
-
-        assert_eq!(list.client(&id), None);
-        assert_eq!(list.public_key(&id), None);
+        assert_eq!(
+            parse(&client("foo", &ED25519_KEY, "stub", "1"))
+                .unwrap()
+                .client(&OTHER_CLIENT_ID.parse().unwrap()),
+            None,
+        );
     }
 
     #[test]
