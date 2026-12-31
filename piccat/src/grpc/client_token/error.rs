@@ -29,8 +29,7 @@ pub enum ClientTokenError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use jsonwebtoken::decode_header;
+    use jsonwebtoken::errors::{Error, ErrorKind};
 
     #[test]
     fn display_expired() {
@@ -56,14 +55,8 @@ mod tests {
     #[test]
     fn display_jwt() {
         assert_eq!(
-            ClientTokenError::from(
-                decode_header(format!("{}..", URL_SAFE_NO_PAD.encode(r#"{"alg":"foo"}"#)))
-                    .unwrap_err(),
-            )
-            .to_string(),
-            "JSON error: unknown variant `foo`, expected one of `HS256`, `HS384`, `HS512`, \
-             `ES256`, `ES384`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `EdDSA` at \
-             line 1 column 12",
+            ClientTokenError::from(Error::from(ErrorKind::InvalidSignature)).to_string(),
+            "InvalidSignature",
         );
     }
 
