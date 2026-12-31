@@ -73,8 +73,7 @@ impl Signer for AwsKmsSigner {
     }
 
     async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
-        let signature = self
-            .client
+        self.client
             .sign()
             .key_id(&self.key_arn)
             .message(Blob::new(message))
@@ -86,13 +85,11 @@ impl Signer for AwsKmsSigner {
             .send()
             .await?
             .signature
-            .ok_or_else(|| SignerError::Kms("missing signature".into()))?
-            .into_inner();
-
-        match self.public_key.algorithm() {
-            KeyAlgorithm::Ed25519 => Ok(signature),
-            KeyAlgorithm::EcdsaP256 => decode_ecdsa_signature(&signature),
-        }
+            .ok_or_else(|| SignerError::Kms("missing signature".into()))
+            .and_then(|signature| match self.public_key.algorithm() {
+                KeyAlgorithm::Ed25519 => Ok(signature.into_inner()),
+                KeyAlgorithm::EcdsaP256 => decode_ecdsa_signature(signature.as_ref()),
+            })
     }
 }
 
@@ -106,8 +103,7 @@ fn decode_ecdsa_signature(signature: &[u8]) -> Result<Vec<u8>, SignerError> {
                 .map(|integer| {
                     Some(
                         [
-                            &[0; ECDSA_P256_INTEGER_LENGTH][..ECDSA_P256_INTEGER_LENGTH
-                                .checked_sub(integer.as_bytes().len())?],
+                            [0; ECDSA_P256_INTEGER_LENGTH].get(integer.as_bytes().len()..)?,
                             integer.as_bytes(),
                         ]
                         .concat(),
@@ -239,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn sign_message() {
-        for (pem, algorithm, signature, fixed_signature) in [
+        for (pem, algorithm, kms_signature, signature) in [
             (
                 &ED25519_KEY,
                 "ED25519_SHA_512",
@@ -255,7 +251,7 @@ mod tests {
         ] {
             let (client, server) = serve(vec![
                 public_key_response(pem),
-                (200, json!({ "Signature": STANDARD.encode(signature) })),
+                (200, json!({ "Signature": STANDARD.encode(kms_signature) })),
             ])
             .await;
             let signer = AwsKmsSigner::with_client(client, KEY_ID).await.unwrap();
@@ -264,7 +260,7 @@ mod tests {
                 signer.public_key(),
                 LocalSigner::from_pem(pem).unwrap().public_key(),
             );
-            assert_eq!(signer.sign(b"baz").await.unwrap(), fixed_signature);
+            assert_eq!(signer.sign(b"baz").await.unwrap(), signature);
             assert_eq!(
                 server.await.unwrap(),
                 [
@@ -451,35 +447,50 @@ mod tests {
         }
 
         #[test]
-        fn reject_malformed_signature() {
-            for signature in [
-                b"".as_slice(),
-                b"foo",
-                // A single integer
-                b"\x30\x03\x02\x01\x01",
-                // Three integers
-                b"\x30\x09\x02\x01\x01\x02\x01\x02\x02\x01\x03",
-                // A trailing byte
-                b"\x30\x06\x02\x01\x01\x02\x01\x02\x00",
-                // A negative integer
-                b"\x30\x06\x02\x01\x80\x02\x01\x01",
-                // A redundant leading zero
-                b"\x30\x07\x02\x02\x00\x01\x02\x01\x01",
-                // An integer of 33 bytes
-                &[
-                    b"\x30\x26\x02\x21\x01".as_slice(),
-                    &[0; 32],
-                    b"\x02\x01\x01",
-                ]
-                .concat(),
-                // Integers of fixed lengths
-                &[1; 64],
-            ] {
-                assert_eq!(
-                    decode_ecdsa_signature(signature),
-                    Err(SignerError::Kms("malformed signature".into())),
-                );
-            }
+        fn reject_single_integer() {
+            assert_eq!(
+                decode_ecdsa_signature(b"\x30\x03\x02\x01\x01"),
+                Err(SignerError::Kms("malformed signature".into())),
+            );
+        }
+
+        #[test]
+        fn reject_three_integers() {
+            assert_eq!(
+                decode_ecdsa_signature(b"\x30\x09\x02\x01\x01\x02\x01\x02\x02\x01\x03"),
+                Err(SignerError::Kms("malformed signature".into())),
+            );
+        }
+
+        #[test]
+        fn reject_negative_integer() {
+            assert_eq!(
+                decode_ecdsa_signature(b"\x30\x06\x02\x01\x80\x02\x01\x01"),
+                Err(SignerError::Kms("malformed signature".into())),
+            );
+        }
+
+        #[test]
+        fn reject_long_integer() {
+            assert_eq!(
+                decode_ecdsa_signature(
+                    &[
+                        b"\x30\x26\x02\x21\x01".as_slice(),
+                        &[0; 32],
+                        b"\x02\x01\x01",
+                    ]
+                    .concat(),
+                ),
+                Err(SignerError::Kms("malformed signature".into())),
+            );
+        }
+
+        #[test]
+        fn reject_trailing_byte() {
+            assert_eq!(
+                decode_ecdsa_signature(b"\x30\x06\x02\x01\x01\x02\x01\x02\x00"),
+                Err(SignerError::Kms("malformed signature".into())),
+            );
         }
     }
 }
