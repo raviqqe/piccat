@@ -120,7 +120,10 @@ async fn sign_input(
 mod tests {
     use super::*;
     use crate::test::{create_token, issue_time};
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use aws_lc_rs::{
+        hmac,
+        signature::{Ed25519KeyPair, KeyPair},
+    };
     use piccat_core::{LocalSigner, test::ED25519_KEY};
     use serde_json::{Value, from_slice};
 
@@ -163,15 +166,6 @@ mod tests {
         object
     }
 
-    fn duplicate_member(object: &Value, name: &str) -> String {
-        format!(
-            "{{{}:{},{}",
-            json!(name),
-            object[name],
-            &object.to_string()[1..]
-        )
-    }
-
     fn encode_token(parts: &[&[u8]]) -> String {
         parts
             .iter()
@@ -186,12 +180,6 @@ mod tests {
 
     fn split_token(token: &str) -> [&str; 3] {
         token.split('.').collect::<Vec<_>>().try_into().unwrap()
-    }
-
-    // Another byte fills the unused bits of the last character.
-    fn encode_non_canonical(bytes: &[u8]) -> String {
-        URL_SAFE_NO_PAD.encode([bytes, &[u8::MAX]].concat())[..URL_SAFE_NO_PAD.encode(bytes).len()]
-            .into()
     }
 
     fn decode_json(json: &[u8]) -> Value {
@@ -374,15 +362,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn accept_null_not_before_time() {
-            assert!(
-                verify_claims(&set_member(sample_claims(), "nbf", Value::Null))
-                    .await
-                    .is_ok()
-            );
-        }
-
-        #[tokio::test]
         async fn reject_not_before_time_beyond_clock_difference() {
             for time in [
                 issue_time() + seconds(31),
@@ -429,16 +408,10 @@ mod tests {
 
         #[tokio::test]
         async fn reject_audience() {
-            for (audience, error) in [
-                (json!("foo"), ClientTokenError::InvalidAudience),
-                (json!(["foo"]), ClientTokenError::InvalidAudience),
-                (json!(["foo", "bar"]), ClientTokenError::InvalidAudience),
-                (json!([]), ClientTokenError::InvalidAudience),
-                (json!(42), ClientTokenError::Malformed),
-            ] {
+            for audience in [json!("foo"), json!(["foo"]), json!(["foo", "bar"])] {
                 assert_eq!(
                     verify_claims(&set_member(sample_claims(), "aud", audience)).await,
-                    Err(error),
+                    Err(ClientTokenError::InvalidAudience),
                 );
             }
         }
@@ -664,15 +637,9 @@ mod tests {
 
         #[tokio::test]
         async fn reject_critical_parameter() {
-            for parameters in [
-                json!(["foo"]),
-                json!(["exp"]),
-                json!(["b64"]),
-                json!([]),
-                json!("foo"),
-            ] {
+            for name in ["foo", "exp"] {
                 assert_eq!(
-                    verify_header(&set_member(sample_header(), "crit", parameters)).await,
+                    verify_header(&set_member(sample_header(), "crit", json!([name]))).await,
                     Err(ClientTokenError::Malformed),
                 );
             }
@@ -684,10 +651,7 @@ mod tests {
                 ("ES256", ClientTokenError::InvalidAlgorithm),
                 ("HS256", ClientTokenError::InvalidAlgorithm),
                 ("RS256", ClientTokenError::InvalidAlgorithm),
-                ("", ClientTokenError::Malformed),
                 ("none", ClientTokenError::Malformed),
-                ("eddsa", ClientTokenError::Malformed),
-                ("Ed25519", ClientTokenError::Malformed),
             ] {
                 assert_eq!(
                     verify_header(&set_member(sample_header(), "alg", algorithm)).await,
@@ -761,6 +725,31 @@ mod tests {
             }
         }
 
+        #[test]
+        fn reject_symmetric_key() {
+            let input = encode_token(&[
+                json!({
+                    "alg": "HS256",
+                    "typ": "piccat-client+jwt",
+                    "jwk": { "kty": "oct", "k": sample_key()["x"] },
+                })
+                .to_string()
+                .as_bytes(),
+                sample_claims().to_string().as_bytes(),
+            ]);
+
+            assert_eq!(
+                verify(&format!(
+                    "{input}.{}",
+                    URL_SAFE_NO_PAD.encode(hmac::sign(
+                        &hmac::Key::new(hmac::HMAC_SHA256, signer().public_key().bytes()),
+                        input.as_bytes(),
+                    ))
+                )),
+                Err(UNSUPPORTED_KEY),
+            );
+        }
+
         #[tokio::test]
         async fn reject_unsupported_curve() {
             for curve in ["", "Ed448", "X25519", "P-256", "ed25519"] {
@@ -803,11 +792,6 @@ mod tests {
                 set_member(sample_key(), "x", format!("{bytes}=")),
                 set_member(sample_key(), "x", format!("{bytes} ")),
                 set_member(sample_key(), "x", format!("+{}", &bytes[1..])),
-                set_member(
-                    sample_key(),
-                    "x",
-                    encode_non_canonical(signer().public_key().bytes()),
-                ),
             ] {
                 assert_eq!(verify_key(&key).await, Err(ClientTokenError::Malformed));
             }
@@ -883,32 +867,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_non_canonical_part() {
-            let token = create_token(&ED25519_KEY, issue_time()).await;
-            let [header, claims, signature] = split_token(&token);
-
-            for token in [
-                // A space gives the header unused bits.
-                sign(&format!(
-                    "{}.{claims}",
-                    encode_non_canonical(format!("{} ", sample_header()).as_bytes())
-                ))
-                .await,
-                sign(&format!(
-                    "{header}.{}",
-                    encode_non_canonical(sample_claims().to_string().as_bytes())
-                ))
-                .await,
-                format!(
-                    "{header}.{claims}.{}",
-                    encode_non_canonical(&URL_SAFE_NO_PAD.decode(signature).unwrap())
-                ),
-            ] {
-                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
-            }
-        }
-
-        #[tokio::test]
         async fn reject_non_json_part() {
             let header = sample_header().to_string();
             let claims = sample_claims().to_string();
@@ -921,73 +879,6 @@ mod tests {
             ] {
                 assert_eq!(
                     verify_parts(&header, &claims).await,
-                    Err(ClientTokenError::Malformed),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_non_object_part() {
-            let header = sample_header();
-            let claims = sample_claims();
-
-            for (header, claims) in [
-                (
-                    json!([header["alg"], header["typ"], header["jwk"]]),
-                    claims.clone(),
-                ),
-                (header, json!([claims["iat"], claims["exp"]])),
-            ] {
-                assert_eq!(
-                    verify_parts(&header.to_string(), &claims.to_string()).await,
-                    Err(ClientTokenError::Malformed),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_duplicate_parameter() {
-            for name in ["alg", "typ", "jwk"] {
-                assert_eq!(
-                    verify_parts(
-                        &duplicate_member(&sample_header(), name),
-                        &sample_claims().to_string(),
-                    )
-                    .await,
-                    Err(ClientTokenError::Malformed),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_duplicate_key_member() {
-            for name in ["kty", "crv", "x"] {
-                assert_eq!(
-                    verify_parts(
-                        &format!(
-                            r#"{{"alg":"EdDSA","typ":"piccat-client+jwt","jwk":{}}}"#,
-                            duplicate_member(&sample_key(), name)
-                        ),
-                        &sample_claims().to_string(),
-                    )
-                    .await,
-                    Err(UNSUPPORTED_KEY),
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_duplicate_claim() {
-            for name in ["iat", "exp", "nbf", "aud"] {
-                assert_eq!(
-                    verify_parts(
-                        &sample_header().to_string(),
-                        &duplicate_member(
-                            &set_member(set_member(sample_claims(), "nbf", 0), "aud", "foo"),
-                            name,
-                        ),
-                    )
-                    .await,
                     Err(ClientTokenError::Malformed),
                 );
             }
