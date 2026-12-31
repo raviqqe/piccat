@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use http::{HeaderMap, header::AUTHORIZATION};
 use piccat_core::Timer;
 
-const MAX_TOKEN_LENGTH: usize = 8192;
+const MAX_TOKEN_LENGTH: usize = 1024;
 
 /// A client authenticator.
 pub struct Authenticator {
