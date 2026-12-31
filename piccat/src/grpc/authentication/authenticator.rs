@@ -294,10 +294,10 @@ mod tests {
     async fn reject_too_long_token() {
         for (length, error) in [
             (
-                1024,
+                MAX_TOKEN_LENGTH,
                 ClientTokenError::Jwt(ErrorKind::InvalidToken.into()).into(),
             ),
-            (1025, AuthenticationError::TokenTooLong),
+            (MAX_TOKEN_LENGTH + 1, AuthenticationError::TokenTooLong),
         ] {
             assert_eq!(
                 authenticate(&create_headers(&format!("Bearer {}", "A".repeat(length)))).await,
