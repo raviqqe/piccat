@@ -99,7 +99,7 @@ mod tests {
     };
     use http::HeaderMap;
     use jiff::Timestamp;
-    use piccat_core::test::{ED25519_KEY, ML_DSA_65_KEY};
+    use piccat_core::test::{ECDSA_P256_KEY, ED25519_KEY};
     use prost::Message;
     use prost_types::FileDescriptorSet;
     use tonic::{Code, body::Body};
@@ -183,7 +183,7 @@ mod tests {
             )),
             create_headers(&format!(
                 "Bearer {}",
-                create_token(&ML_DSA_65_KEY, Timestamp::now()).await
+                create_token(&ECDSA_P256_KEY, Timestamp::now()).await
             )),
         ] {
             let status = call("/piccat.v1.BrokerService/IsPaper", headers).await;

@@ -63,7 +63,7 @@ mod tests {
     use jiff::Timestamp;
     use piccat_core::{
         LocalSigner, PublicKeyError, Signer, StubTimer,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY},
     };
 
     async fn authenticate(headers: &HeaderMap) -> Result<Arc<Client>, AuthenticationError> {
@@ -113,11 +113,11 @@ mod tests {
         assert_eq!(
             authenticate(&create_headers(&format!(
                 "Bearer {}",
-                create_token(&ML_DSA_65_KEY, Timestamp::now()).await
+                create_token(&ECDSA_P256_KEY, Timestamp::now()).await
             )))
             .await,
             Err(AuthenticationError::UnknownClient(
-                LocalSigner::from_pem(&ML_DSA_65_KEY)
+                LocalSigner::from_pem(&ECDSA_P256_KEY)
                     .unwrap()
                     .public_key()
                     .into()
@@ -127,7 +127,7 @@ mod tests {
 
     #[tokio::test]
     async fn reject_unknown_client_with_invalid_signature() {
-        let mut token = create_token(&ML_DSA_65_KEY, Timestamp::now()).await;
+        let mut token = create_token(&ECDSA_P256_KEY, Timestamp::now()).await;
         token.replace_range(token.len() - 8..token.len() - 4, "AAAA");
 
         assert_eq!(
