@@ -55,8 +55,8 @@ mod tests {
     #[test]
     fn display_jwt() {
         assert_eq!(
-            ClientTokenError::Jwt(ErrorKind::InvalidSignature.into()).to_string(),
-            "InvalidSignature",
+            ClientTokenError::Jwt(ErrorKind::MissingRequiredClaim("exp".into()).into()).to_string(),
+            "Missing required claim: exp",
         );
     }
 
