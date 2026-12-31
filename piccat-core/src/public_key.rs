@@ -261,6 +261,7 @@ mod tests {
                     [key.as_bytes(), key.as_bytes()],
                     [key.as_bytes(), private_key],
                     [private_key, key.as_bytes()],
+                    [key.as_bytes(), encode_pem("CERTIFICATE", "Zm9v").as_bytes()],
                 ] {
                     assert_eq!(
                         PublicKey::from_pem(&keys.concat()),
