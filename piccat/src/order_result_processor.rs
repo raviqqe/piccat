@@ -46,7 +46,7 @@ pub struct OrderResultProcessor {
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     client_list: Arc<ClientList>,
-    order_result_notifier: OrderResultNotifier,
+    order_result_notifier: Arc<OrderResultNotifier>,
     metrics: Metrics,
 }
 
@@ -58,7 +58,7 @@ impl OrderResultProcessor {
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         client_list: Arc<ClientList>,
-        order_result_notifier: OrderResultNotifier,
+        order_result_notifier: Arc<OrderResultNotifier>,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -281,7 +281,7 @@ mod tests {
             database,
             external_order_store,
             trade_store,
-            OrderResultNotifier::new(),
+            OrderResultNotifier::new().into(),
         )
     }
 
@@ -290,7 +290,7 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-        order_result_notifier: OrderResultNotifier,
+        order_result_notifier: Arc<OrderResultNotifier>,
     ) -> OrderResultProcessor {
         create_processor_with_meter(
             client,
@@ -307,7 +307,7 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-        order_result_notifier: OrderResultNotifier,
+        order_result_notifier: Arc<OrderResultNotifier>,
         meter: &Meter,
     ) -> OrderResultProcessor {
         OrderResultProcessor::new(
@@ -427,7 +427,7 @@ mod tests {
                 &database,
                 external_order_store,
                 trade_store,
-                OrderResultNotifier::new(),
+                OrderResultNotifier::new().into(),
                 &provider.meter("test"),
             )
             .run()
@@ -457,7 +457,7 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-3").await;
-        let notifier = OrderResultNotifier::new();
+        let notifier = Arc::new(OrderResultNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
@@ -492,7 +492,7 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-4").await;
-        let notifier = OrderResultNotifier::new();
+        let notifier = Arc::new(OrderResultNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             ["transient outage", "insufficient funds"]

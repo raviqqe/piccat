@@ -7,7 +7,6 @@ use uuid::Uuid;
 pub(crate) const CAPACITY: usize = 1024;
 
 /// An order result notifier.
-#[derive(Clone)]
 pub struct OrderResultNotifier {
     sender: Sender<(AccountId, Uuid)>,
 }
@@ -70,17 +69,6 @@ mod tests {
             assert_eq!(receiver.try_recv(), Ok((LIVE_ACCOUNT, order_id)));
             assert_eq!(receiver.try_recv(), Ok((PAPER_ACCOUNT, other_order_id)));
         }
-    }
-
-    #[test]
-    fn notify_subscriber_through_clone() {
-        let notifier = OrderResultNotifier::new();
-        let mut receiver = notifier.subscribe();
-        let order_id = Uuid::now_v7();
-
-        notifier.clone().notify(LIVE_ACCOUNT, order_id);
-
-        assert_eq!(receiver.try_recv(), Ok((LIVE_ACCOUNT, order_id)));
     }
 
     #[test]
