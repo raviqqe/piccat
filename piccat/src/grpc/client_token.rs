@@ -873,15 +873,14 @@ mod tests {
         async fn reject_invalid_client_id() {
             for signer in signers() {
                 let header = sample_header(signer.public_key());
+                let id = header["kid"].as_str().unwrap();
 
                 for id in [
                     "",
                     "foo",
-                    header["kid"]
-                        .as_str()
-                        .unwrap()
-                        .strip_prefix("ni:///sha-256;")
-                        .unwrap(),
+                    id.strip_prefix("ni:///sha-256;").unwrap(),
+                    &format!(" {id}"),
+                    &format!("{id} "),
                 ] {
                     assert_eq!(
                         decode_client_id(
