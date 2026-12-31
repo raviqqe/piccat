@@ -6,9 +6,9 @@ use toml::de;
 /// A client list error.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum ClientListError {
-    /// A client ID shared by multiple clients.
-    #[error("client ID shared by {0} and {1}")]
-    DuplicateClientId(String, String),
+    /// A public key shared by multiple clients.
+    #[error("public key shared by {0} and {1}")]
+    DuplicatePublicKey(String, String),
     /// No clients.
     #[error("no clients in client list")]
     Empty,
@@ -37,10 +37,10 @@ mod tests {
     use serde::de::Error;
 
     #[test]
-    fn display_duplicate_client_id() {
+    fn display_duplicate_public_key() {
         assert_eq!(
-            ClientListError::DuplicateClientId("foo".into(), "bar".into()).to_string(),
-            "client ID shared by foo and bar",
+            ClientListError::DuplicatePublicKey("foo".into(), "bar".into()).to_string(),
+            "public key shared by foo and bar",
         );
     }
 

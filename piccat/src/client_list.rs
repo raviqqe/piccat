@@ -46,7 +46,7 @@ impl ClientList {
                 Entry::Occupied(entry) => {
                     let (client, _) = entry.get();
 
-                    return Err(ClientListError::DuplicateClientId(
+                    return Err(ClientListError::DuplicatePublicKey(
                         client.label().into(),
                         label,
                     ));
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_duplicate_client_id() {
+    fn reject_duplicate_public_key() {
         assert_eq!(
             parse(
                 &[
@@ -180,7 +180,7 @@ mod tests {
                 .concat(),
             )
             .err(),
-            Some(ClientListError::DuplicateClientId(
+            Some(ClientListError::DuplicatePublicKey(
                 "bar".into(),
                 "foo".into()
             )),
