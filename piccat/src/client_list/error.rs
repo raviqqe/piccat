@@ -12,9 +12,9 @@ pub enum ClientListError {
     /// No clients.
     #[error("no clients in client list")]
     Empty,
-    /// An invalid client ID.
-    #[error("invalid ID of client {0}")]
-    InvalidClientId(String),
+    /// An invalid public key.
+    #[error("invalid public key of client {0}")]
+    InvalidPublicKey(String),
     /// A parse error.
     #[error(transparent)]
     Parse(de::Error),
@@ -53,10 +53,10 @@ mod tests {
     }
 
     #[test]
-    fn display_invalid_client_id() {
+    fn display_invalid_public_key() {
         assert_eq!(
-            ClientListError::InvalidClientId("foo".into()).to_string(),
-            "invalid ID of client foo",
+            ClientListError::InvalidPublicKey("foo".into()).to_string(),
+            "invalid public key of client foo",
         );
     }
 

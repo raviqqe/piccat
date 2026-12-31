@@ -1,6 +1,6 @@
 //! Utilities for tests.
 
-use crate::PublicKey;
+use crate::{LocalSigner, Signer};
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::LazyLock;
@@ -27,9 +27,21 @@ pub static ED25519_KEY: LazyLock<Vec<u8>> = LazyLock::new(|| {
     )
 });
 
-/// Encodes a public key in the PEM format.
-pub fn encode_public_key(key: &PublicKey) -> String {
-    encode_pem("PUBLIC KEY", &STANDARD.encode(key.der()))
+/// Encodes a public key of a private key in the PEM format.
+///
+/// # Panics
+///
+/// Panics if a private key is invalid.
+pub fn encode_public_key(private_key: &[u8]) -> String {
+    encode_pem(
+        "PUBLIC KEY",
+        &STANDARD.encode(
+            LocalSigner::from_pem(private_key)
+                .unwrap()
+                .public_key()
+                .der(),
+        ),
+    )
 }
 
 pub(crate) fn encode_pem(label: &str, body: &str) -> String {

@@ -269,11 +269,9 @@ mod tests {
         #[test]
         fn decode_supported_key() {
             for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
-                let key = public_key(pem);
-
                 assert_eq!(
-                    PublicKey::from_pem(encode_public_key(&key).as_bytes()),
-                    Ok(key),
+                    PublicKey::from_pem(encode_public_key(pem).as_bytes()),
+                    Ok(public_key(pem)),
                 );
             }
         }
@@ -291,7 +289,7 @@ mod tests {
         #[test]
         fn reject_multiple_keys() {
             for private_key in [&ECDSA_P256_KEY, &ED25519_KEY] {
-                let key = encode_public_key(&public_key(private_key));
+                let key = encode_public_key(private_key);
 
                 for keys in [
                     [key.as_bytes(), key.as_bytes()],
@@ -330,7 +328,7 @@ mod tests {
         #[test]
         fn reject_invalid_label() {
             for pem in [&ECDSA_P256_KEY, &ED25519_KEY] {
-                let key = encode_public_key(&public_key(pem));
+                let key = encode_public_key(pem);
 
                 for label in ["CERTIFICATE", "PRIVATE KEY", "RSA PUBLIC KEY", "public key"] {
                     assert_eq!(
@@ -343,7 +341,7 @@ mod tests {
 
         #[test]
         fn reject_malformed_key() {
-            let key = encode_public_key(&public_key(&ED25519_KEY));
+            let key = encode_public_key(&ED25519_KEY);
 
             for pem in [
                 "",

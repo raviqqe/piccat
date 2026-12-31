@@ -1,8 +1,8 @@
 use crate::{
-    AccountId, BarCalculator, Broker, ClientId, ClientList, ContractNewsProvider,
-    MarketDataProvider, MarketDepthProvider, OrderResultNotifier, TursoBarStore,
-    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    AccountId, BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, OrderResultNotifier, TursoBarStore, TursoContractStore,
+    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
+    TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
@@ -19,8 +19,9 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce,
-    TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
+    OrderSide, OrderType, OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor,
+    test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
 
@@ -37,22 +38,19 @@ pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
-fn client_list(id: &str) -> ClientList {
+pub fn client_list_with_key(key: &[u8]) -> ClientList {
     ClientList::parse(
         &format!(
             r#"
             [clients.foo]
-            id = "{id}"
+            public_key = """{}"""
             account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
-            "#
+            "#,
+            encode_public_key(key),
         ),
         &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
     )
     .unwrap()
-}
-
-pub fn client_list_with_key(key: &[u8]) -> ClientList {
-    client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
 }
 
 pub fn create_authenticator() -> Authenticator {
