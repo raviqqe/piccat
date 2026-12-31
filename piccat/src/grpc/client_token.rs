@@ -8,7 +8,7 @@ use self::serialized::SerializedClaims;
 use crate::ClientId;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
-use jsonwebtoken::{Algorithm, DecodingKey, Header, Validation, decode, decode_header};
+use jsonwebtoken::{Algorithm, DecodingKey, Header, TokenData, Validation, decode, decode_header};
 use piccat_core::{KeyAlgorithm, PublicKey, Signer, SignerError};
 use serde_json::json;
 
@@ -47,13 +47,7 @@ pub async fn sign_token(
 
 /// Decodes a client ID of a token.
 pub fn decode_client_id(token: &str) -> Result<ClientId, ClientTokenError> {
-    let header = decode_header(token)?;
-
-    if header.typ.as_deref() != Some(TOKEN_TYPE) {
-        return Err(ClientTokenError::InvalidType);
-    }
-
-    Ok(header
+    Ok(decode_header(token)?
         .kid
         .ok_or(ClientTokenError::MissingClientId)?
         .parse()?)
@@ -61,7 +55,7 @@ pub fn decode_client_id(token: &str) -> Result<ClientId, ClientTokenError> {
 
 /// Verifies a token.
 pub fn verify_token(token: &str, key: &PublicKey, now: Timestamp) -> Result<(), ClientTokenError> {
-    let claims = decode::<SerializedClaims>(
+    let TokenData { header, claims } = decode::<SerializedClaims>(
         token,
         &match key.algorithm() {
             KeyAlgorithm::EcdsaP256 => DecodingKey::from_ec_der(key.der()),
@@ -72,10 +66,11 @@ pub fn verify_token(token: &str, key: &PublicKey, now: Timestamp) -> Result<(), 
             validate_exp: false,
             ..Validation::new(signature_algorithm(key.algorithm()))
         },
-    )?
-    .claims;
+    )?;
 
-    if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
+    if header.typ.as_deref() != Some(TOKEN_TYPE) {
+        Err(ClientTokenError::InvalidType)
+    } else if claims.exp <= claims.iat || claims.exp.duration_since(claims.iat) > LIFETIME {
         Err(ClientTokenError::InvalidLifetime)
     } else if claims.iat.duration_since(now) > MAX_CLOCK_DIFFERENCE {
         Err(ClientTokenError::NotYetValid)
@@ -228,6 +223,10 @@ mod tests {
         .await
     }
 
+    async fn sign_header(signer: &LocalSigner, header: &Value) -> String {
+        sign_parts(signer, &header.to_string(), &sample_claims().to_string()).await
+    }
+
     fn sign_header_with<T: AsRef<[u8]>>(header: &Value, sign: impl FnOnce(&[u8]) -> T) -> String {
         let input = encode_token(&[
             header.to_string().as_bytes(),
@@ -237,40 +236,33 @@ mod tests {
         format!("{input}.{}", URL_SAFE_NO_PAD.encode(sign(input.as_bytes())))
     }
 
-    fn verify(token: &str, key: &PublicKey) -> Result<ClientId, ClientTokenError> {
-        let id = decode_client_id(token)?;
-
-        verify_token(token, key, issue_time())?;
-
-        Ok(id)
+    fn verify(token: &str, key: &PublicKey) -> Result<(), ClientTokenError> {
+        verify_token(token, key, issue_time())
     }
 
     async fn verify_parts(
         signer: &LocalSigner,
         header: &str,
         claims: &str,
-    ) -> Result<ClientId, ClientTokenError> {
+    ) -> Result<(), ClientTokenError> {
         verify(
             &sign_parts(signer, header, claims).await,
             signer.public_key(),
         )
     }
 
-    async fn verify_header(
-        signer: &LocalSigner,
-        header: &Value,
-    ) -> Result<ClientId, ClientTokenError> {
-        verify_parts(signer, &header.to_string(), &sample_claims().to_string()).await
+    async fn verify_header(signer: &LocalSigner, header: &Value) -> Result<(), ClientTokenError> {
+        verify(&sign_header(signer, header).await, signer.public_key())
     }
 
-    async fn verify_claims(claims: &Value) -> Result<ClientId, ClientTokenError> {
+    async fn verify_claims(claims: &Value) -> Result<(), ClientTokenError> {
         verify(
             &sign_claims(&claims.to_string()).await,
             signer().public_key(),
         )
     }
 
-    fn extract_error_kind(result: Result<ClientId, ClientTokenError>) -> Option<ErrorKind> {
+    fn extract_error_kind<T>(result: Result<T, ClientTokenError>) -> Option<ErrorKind> {
         match result {
             Err(ClientTokenError::Jwt(error)) => Some(error.into_kind()),
             _ => None,
@@ -285,7 +277,7 @@ mod tests {
                     &sign_token(&signer, issue_time()).await.unwrap(),
                     signer.public_key(),
                 ),
-                Ok(signer.public_key().into()),
+                Ok(()),
             );
         }
     }
@@ -295,7 +287,7 @@ mod tests {
         for signer in signers() {
             assert_eq!(
                 verify_header(&signer, &sample_header(signer.public_key())).await,
-                Ok(signer.public_key().into()),
+                Ok(()),
             );
         }
     }
@@ -665,8 +657,7 @@ mod tests {
                             key_pair.sign(&SystemRandom::new(), input).unwrap()
                         }),
                         &key,
-                    )
-                    .map(|_| ()),
+                    ),
                     result,
                 );
             }
@@ -757,7 +748,7 @@ mod tests {
                             &set_member(sample_header(signer.public_key()), name, value),
                         )
                         .await,
-                        Ok(signer.public_key().into()),
+                        Ok(()),
                     );
                 }
             }
@@ -798,59 +789,6 @@ mod tests {
                         verify_header(&signer, &header).await,
                         Err(ClientTokenError::InvalidType),
                     );
-                }
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_missing_client_id() {
-            for signer in signers() {
-                for header in [
-                    remove_member(sample_header(signer.public_key()), "kid"),
-                    set_member(sample_header(signer.public_key()), "kid", Value::Null),
-                ] {
-                    assert_eq!(
-                        verify_header(&signer, &header).await,
-                        Err(ClientTokenError::MissingClientId),
-                    );
-                }
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_invalid_client_id() {
-            for signer in signers() {
-                let header = sample_header(signer.public_key());
-
-                for id in [
-                    "",
-                    "foo",
-                    header["kid"]
-                        .as_str()
-                        .unwrap()
-                        .strip_prefix("ni:///sha-256;")
-                        .unwrap(),
-                ] {
-                    assert_eq!(
-                        verify_header(&signer, &set_member(header.clone(), "kid", id)).await,
-                        Err(ClientIdError::Parse(id.into()).into()),
-                    );
-                }
-            }
-        }
-
-        #[tokio::test]
-        async fn reject_non_string_client_id() {
-            for signer in signers() {
-                let header = sample_header(signer.public_key());
-
-                for id in [json!(42), json!([header["kid"]])] {
-                    assert!(matches!(
-                        extract_error_kind(
-                            verify_header(&signer, &set_member(header.clone(), "kid", id)).await,
-                        ),
-                        Some(ErrorKind::Json(_)),
-                    ));
                 }
             }
         }
@@ -913,6 +851,75 @@ mod tests {
                 ] {
                     assert!(matches!(
                         extract_error_kind(verify_header(&signer, &header).await),
+                        Some(ErrorKind::Json(_)),
+                    ));
+                }
+            }
+        }
+    }
+
+    mod client_id {
+        use super::*;
+
+        #[tokio::test]
+        async fn decode_signed_client_id() {
+            for signer in signers() {
+                assert_eq!(
+                    decode_client_id(&sign_token(&signer, issue_time()).await.unwrap()),
+                    Ok(signer.public_key().into()),
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_missing_client_id() {
+            for signer in signers() {
+                for header in [
+                    remove_member(sample_header(signer.public_key()), "kid"),
+                    set_member(sample_header(signer.public_key()), "kid", Value::Null),
+                ] {
+                    assert_eq!(
+                        decode_client_id(&sign_header(&signer, &header).await),
+                        Err(ClientTokenError::MissingClientId),
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_invalid_client_id() {
+            for signer in signers() {
+                let header = sample_header(signer.public_key());
+
+                for id in [
+                    "",
+                    "foo",
+                    header["kid"]
+                        .as_str()
+                        .unwrap()
+                        .strip_prefix("ni:///sha-256;")
+                        .unwrap(),
+                ] {
+                    assert_eq!(
+                        decode_client_id(
+                            &sign_header(&signer, &set_member(header.clone(), "kid", id)).await,
+                        ),
+                        Err(ClientIdError::Parse(id.into()).into()),
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_non_string_client_id() {
+            for signer in signers() {
+                let header = sample_header(signer.public_key());
+
+                for id in [json!(42), json!([header["kid"]])] {
+                    assert!(matches!(
+                        extract_error_kind(decode_client_id(
+                            &sign_header(&signer, &set_member(header.clone(), "kid", id)).await,
+                        )),
                         Some(ErrorKind::Json(_)),
                     ));
                 }
