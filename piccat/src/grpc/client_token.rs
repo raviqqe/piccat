@@ -228,6 +228,12 @@ mod tests {
         token.split('.').collect::<Vec<_>>().try_into().unwrap()
     }
 
+    // Another byte fills the unused bits of the last character.
+    fn encode_non_canonical(bytes: &[u8]) -> String {
+        URL_SAFE_NO_PAD.encode([bytes, &[u8::MAX]].concat())[..URL_SAFE_NO_PAD.encode(bytes).len()]
+            .into()
+    }
+
     fn decode_json(json: &[u8]) -> Value {
         from_slice(json).unwrap()
     }
@@ -867,6 +873,8 @@ mod tests {
                 remove_member(sample_key(), "kty"),
                 remove_member(sample_key(), "crv"),
                 remove_member(sample_key(), "x"),
+                remove_member(sample_ml_dsa_65_key(), "alg"),
+                remove_member(sample_ml_dsa_65_key(), "pub"),
                 set_member(sample_key(), "kty", 42),
                 set_member(sample_key(), "kty", "AKP"),
                 set_member(sample_key(), "crv", 42),
@@ -874,6 +882,21 @@ mod tests {
                 set_member(sample_key(), "x", format!("{bytes}=")),
                 set_member(sample_key(), "x", format!("{bytes} ")),
                 set_member(sample_key(), "x", format!("+{}", &bytes[1..])),
+                set_member(
+                    sample_key(),
+                    "x",
+                    encode_non_canonical(signer().public_key().bytes()),
+                ),
+                set_member(
+                    sample_ml_dsa_65_key(),
+                    "pub",
+                    encode_non_canonical(
+                        LocalSigner::from_pem(&ML_DSA_65_KEY)
+                            .unwrap()
+                            .public_key()
+                            .bytes(),
+                    ),
+                ),
             ] {
                 assert_eq!(verify_key(&key).await, Err(ClientTokenError::Malformed));
             }
@@ -972,12 +995,29 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_non_canonical_signature() {
-            let mut token = create_token(&ED25519_KEY, issue_time()).await;
-            // The last character of a signature has four trailing bits of zero.
-            token.replace_range(token.len() - 1.., "B");
+        async fn reject_non_canonical_part() {
+            let token = create_token(&ED25519_KEY, issue_time()).await;
+            let [header, claims, signature] = split_token(&token);
 
-            assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
+            for token in [
+                // A space gives the header unused bits.
+                sign(&format!(
+                    "{}.{claims}",
+                    encode_non_canonical(format!("{} ", sample_header()).as_bytes())
+                ))
+                .await,
+                sign(&format!(
+                    "{header}.{}",
+                    encode_non_canonical(sample_claims().to_string().as_bytes())
+                ))
+                .await,
+                format!(
+                    "{header}.{claims}.{}",
+                    encode_non_canonical(&URL_SAFE_NO_PAD.decode(signature).unwrap())
+                ),
+            ] {
+                assert_eq!(verify(&token), Err(ClientTokenError::Malformed));
+            }
         }
 
         #[tokio::test]
