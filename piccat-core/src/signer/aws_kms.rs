@@ -136,6 +136,11 @@ mod tests {
         LocalSigner, PublicKeyError,
         test::{ECDSA_P256_KEY, ED25519_KEY},
     };
+    use aws_lc_rs::{
+        encoding::AsDer,
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair},
+    };
     use aws_sdk_kms::config::{BehaviorVersion, Credentials, Region};
     use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
@@ -334,6 +339,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_malformed_ecdsa_signature() {
+        let (client, _) = serve(vec![
+            public_key_response(&ECDSA_P256_KEY),
+            (200, json!({ "Signature": STANDARD.encode("foo") })),
+        ])
+        .await;
+
+        assert_eq!(
+            AwsKmsSigner::with_client(client, KEY_ID)
+                .await
+                .unwrap()
+                .sign(b"foo")
+                .await,
+            Err(SignerError::Kms("malformed signature".into())),
+        );
+    }
+
+    #[tokio::test]
     async fn describe_service_error() {
         let (client, _) = serve(vec![(
             400,
@@ -364,5 +387,99 @@ mod tests {
             .unwrap(),
             Err(SignerError::Kms(message)) if message.contains("timeout"),
         ));
+    }
+
+    mod decode_ecdsa_signature {
+        use super::*;
+
+        #[test]
+        fn decode_integers_of_full_length() {
+            assert_eq!(
+                decode_ecdsa_signature(
+                    &[
+                        b"\x30\x44\x02\x20".as_slice(),
+                        &[0x7f; 32],
+                        b"\x02\x20",
+                        &[0x7f; 32],
+                    ]
+                    .concat(),
+                ),
+                Ok(vec![0x7f; 64]),
+            );
+        }
+
+        #[test]
+        fn pad_short_integers() {
+            assert_eq!(
+                decode_ecdsa_signature(b"\x30\x06\x02\x01\x01\x02\x01\x02"),
+                Ok([[0; 31].as_slice(), &[1], &[0; 31], &[2]].concat()),
+            );
+        }
+
+        #[test]
+        fn drop_leading_zeros() {
+            assert_eq!(
+                decode_ecdsa_signature(
+                    &[
+                        b"\x30\x46\x02\x21\x00".as_slice(),
+                        &[0xff; 32],
+                        b"\x02\x21\x00",
+                        &[0xff; 32],
+                    ]
+                    .concat(),
+                ),
+                Ok(vec![0xff; 64]),
+            );
+        }
+
+        #[test]
+        fn decode_verifiable_signature() {
+            let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+
+            assert_eq!(
+                PublicKey::from_der(key.public_key().as_der().unwrap().as_ref().into())
+                    .unwrap()
+                    .verify(
+                        b"foo",
+                        &decode_ecdsa_signature(
+                            key.sign(&SystemRandom::new(), b"foo").unwrap().as_ref(),
+                        )
+                        .unwrap(),
+                    ),
+                Ok(()),
+            );
+        }
+
+        #[test]
+        fn reject_malformed_signature() {
+            for signature in [
+                b"".as_slice(),
+                b"foo",
+                // A single integer
+                b"\x30\x03\x02\x01\x01",
+                // Three integers
+                b"\x30\x09\x02\x01\x01\x02\x01\x02\x02\x01\x03",
+                // A trailing byte
+                b"\x30\x06\x02\x01\x01\x02\x01\x02\x00",
+                // A negative integer
+                b"\x30\x06\x02\x01\x80\x02\x01\x01",
+                // A redundant leading zero
+                b"\x30\x07\x02\x02\x00\x01\x02\x01\x01",
+                // An integer of 33 bytes
+                &[
+                    b"\x30\x26\x02\x21\x01".as_slice(),
+                    &[0; 32],
+                    b"\x02\x01\x01",
+                ]
+                .concat(),
+                // Integers of fixed lengths
+                &[1; 64],
+            ] {
+                assert_eq!(
+                    decode_ecdsa_signature(signature),
+                    Err(SignerError::Kms("malformed signature".into())),
+                );
+            }
+        }
     }
 }
