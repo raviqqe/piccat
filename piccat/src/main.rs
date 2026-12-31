@@ -271,7 +271,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    let order_result_notifier = OrderResultNotifier::new();
+    let order_result_notifier = Arc::new(OrderResultNotifier::new());
 
     let broker = Broker::new(
         client.clone(),

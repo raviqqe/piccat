@@ -271,7 +271,7 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             news_store.clone(),
-            OrderResultNotifier::new(),
+            OrderResultNotifier::new().into(),
             &opentelemetry::global::meter("piccat"),
         ),
         ContractNewsProvider::new(
