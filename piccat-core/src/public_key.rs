@@ -314,6 +314,7 @@ mod tests {
                 "foo",
                 key.strip_prefix("-----BEGIN PUBLIC KEY-----\n").unwrap(),
                 key.strip_suffix("-----END PUBLIC KEY-----\n").unwrap(),
+                &format!("{key}-----BEGIN PUBLIC KEY-----\n"),
                 &encode_pem("PUBLIC KEY", "foo"),
                 &encode_pem("PUBLIC KEY", "Zm9v"),
             ] {
