@@ -184,6 +184,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reject_unknown_client_with_invalid_type() {
+        assert_eq!(
+            authenticate(&create_headers(&format!(
+                "Bearer {}",
+                create_token_with_parameter(&ECDSA_P256_KEY, "typ", json!("JWT")).await
+            )))
+            .await,
+            Err(AuthenticationError::UnknownClient(
+                LocalSigner::from_pem(&ECDSA_P256_KEY)
+                    .unwrap()
+                    .public_key()
+                    .into()
+            )),
+        );
+    }
+
+    #[tokio::test]
     async fn reject_token_of_other_client() {
         for (client, signer, kind) in [
             (

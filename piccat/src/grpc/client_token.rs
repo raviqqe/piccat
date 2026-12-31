@@ -710,6 +710,27 @@ mod tests {
                 );
             }
         }
+
+        #[tokio::test]
+        async fn verify_signature_before_type() {
+            for signer in signers() {
+                let header = set_member(sample_header(signer.public_key()), "typ", "JWT");
+                let [_, claims, signature] =
+                    decode_token(&sign_token(&signer, issue_time()).await.unwrap());
+
+                assert_eq!(
+                    verify_header(&signer, &header).await,
+                    Err(ClientTokenError::InvalidType),
+                );
+                assert_eq!(
+                    verify(
+                        &encode_token(&[header.to_string().as_bytes(), &claims, &signature]),
+                        signer.public_key(),
+                    ),
+                    Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
+                );
+            }
+        }
     }
 
     mod header {
@@ -770,6 +791,31 @@ mod tests {
                 ] {
                     assert_eq!(
                         verify_header(&signer, &header).await,
+                        Err(ClientTokenError::InvalidType),
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn verify_type_before_times() {
+            for signer in signers() {
+                for claims in [
+                    set_member(sample_claims(), "exp", issue_time().as_second()),
+                    json!({ "iat": 0, "exp": 300 }),
+                    json!({
+                        "iat": Timestamp::MAX.as_second() - 300,
+                        "exp": Timestamp::MAX.as_second(),
+                    }),
+                ] {
+                    assert_eq!(
+                        verify_parts(
+                            &signer,
+                            &set_member(sample_header(signer.public_key()), "typ", "JWT")
+                                .to_string(),
+                            &claims.to_string(),
+                        )
+                        .await,
                         Err(ClientTokenError::InvalidType),
                     );
                 }
