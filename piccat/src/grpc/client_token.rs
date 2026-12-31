@@ -117,7 +117,7 @@ mod tests {
     use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
         LocalSigner,
-        test::{ECDSA_P256_KEY, ED25519_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY, generate_key},
     };
     use serde_json::{Value, from_slice};
 
@@ -131,28 +131,6 @@ mod tests {
 
     fn signer() -> LocalSigner {
         LocalSigner::from_pem(&ED25519_KEY).unwrap()
-    }
-
-    fn ecdsa_key(key_pair: &EcdsaKeyPair) -> PublicKey {
-        PublicKey::from_der(key_pair.public_key().as_der().unwrap().as_ref().into()).unwrap()
-    }
-
-    fn generate_key(algorithm: KeyAlgorithm) -> PublicKey {
-        match algorithm {
-            KeyAlgorithm::EcdsaP256 => {
-                ecdsa_key(&EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap())
-            }
-            KeyAlgorithm::Ed25519 => PublicKey::from_der(
-                Ed25519KeyPair::generate()
-                    .unwrap()
-                    .public_key()
-                    .as_der()
-                    .unwrap()
-                    .as_ref()
-                    .into(),
-            )
-            .unwrap(),
-        }
     }
 
     fn sample_header(key: &PublicKey) -> Value {
@@ -581,7 +559,9 @@ mod tests {
                 assert_eq!(
                     verify(
                         &sign_token(&signer, issue_time()).await.unwrap(),
-                        &generate_key(signer.public_key().algorithm()),
+                        LocalSigner::from_pem(&generate_key(signer.public_key().algorithm()))
+                            .unwrap()
+                            .public_key(),
                     ),
                     Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into())),
                 );
@@ -649,7 +629,9 @@ mod tests {
                 ),
             ] {
                 let key_pair = EcdsaKeyPair::from_pkcs8(algorithm, document.as_ref()).unwrap();
-                let key = ecdsa_key(&key_pair);
+                let key =
+                    PublicKey::from_der(key_pair.public_key().as_der().unwrap().as_ref().into())
+                        .unwrap();
 
                 assert_eq!(
                     verify(
