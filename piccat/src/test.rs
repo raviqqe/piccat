@@ -38,16 +38,21 @@ pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
-pub fn client_list_with_key(key: &[u8]) -> ClientList {
+pub fn create_client_list(clients: &[(&str, &[u8])]) -> ClientList {
     ClientList::parse(
-        &format!(
-            r#"
-            [clients.foo]
-            public_key = """{}"""
-            account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
-            "#,
-            encode_public_key(key),
-        ),
+        &clients
+            .iter()
+            .map(|(label, key)| {
+                format!(
+                    r#"
+                    [clients.{label}]
+                    public_key = """{}"""
+                    account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
+                    "#,
+                    encode_public_key(key),
+                )
+            })
+            .collect::<String>(),
         &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
     )
     .unwrap()
@@ -59,7 +64,7 @@ pub fn create_authenticator() -> Authenticator {
 
 pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list_with_key(key).into(),
+        create_client_list(&[("foo", key)]).into(),
         Arc::new(ClockTimer::new()),
     )
 }

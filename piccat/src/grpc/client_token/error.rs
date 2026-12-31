@@ -1,11 +1,14 @@
 //! A client token error.
 
-use piccat_core::PublicKeyError;
+use crate::ClientIdError;
 use thiserror::Error;
 
 /// A client token error.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum ClientTokenError {
+    /// A client ID error.
+    #[error(transparent)]
+    ClientId(#[from] ClientIdError),
     /// An expired token.
     #[error("token expired")]
     Expired,
@@ -18,18 +21,26 @@ pub enum ClientTokenError {
     /// A JWT error.
     #[error(transparent)]
     Jwt(#[from] jsonwebtoken::errors::Error),
+    /// A missing client ID.
+    #[error("missing client ID")]
+    MissingClientId,
     /// A token not valid yet.
     #[error("token not yet valid")]
     NotYetValid,
-    /// A public key error.
-    #[error(transparent)]
-    PublicKey(#[from] PublicKeyError),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use jsonwebtoken::errors::ErrorKind;
+
+    #[test]
+    fn display_client_id() {
+        assert_eq!(
+            ClientTokenError::from(ClientIdError::Parse("foo".into())).to_string(),
+            "invalid client ID: foo",
+        );
+    }
 
     #[test]
     fn display_expired() {
@@ -61,18 +72,18 @@ mod tests {
     }
 
     #[test]
-    fn display_not_yet_valid() {
+    fn display_missing_client_id() {
         assert_eq!(
-            ClientTokenError::NotYetValid.to_string(),
-            "token not yet valid",
+            ClientTokenError::MissingClientId.to_string(),
+            "missing client ID",
         );
     }
 
     #[test]
-    fn display_public_key() {
+    fn display_not_yet_valid() {
         assert_eq!(
-            ClientTokenError::from(PublicKeyError::UnsupportedKey).to_string(),
-            "unsupported public key",
+            ClientTokenError::NotYetValid.to_string(),
+            "token not yet valid",
         );
     }
 }
