@@ -45,7 +45,7 @@ Then, add the client with the public key to the client list, which is a secret i
 [clients.my_agent]
 public_key = """
 -----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=
+<public key>
 -----END PUBLIC KEY-----
 """
 account = { broker = "interactive_brokers", id = "U1234567" }
