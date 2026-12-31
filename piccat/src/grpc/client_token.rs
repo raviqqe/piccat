@@ -57,7 +57,7 @@ pub fn decode_client_id(token: &str) -> Result<ClientId, ClientTokenError> {
 pub fn verify_token(token: &str, key: &PublicKey, now: Timestamp) -> Result<(), ClientTokenError> {
     let TokenData { header, claims } = decode::<SerializedClaims>(
         token,
-        // The library's cryptography backend accepts keys in this encoding as well as raw keys.
+        // Only the AWS-LC backend of the library accepts keys in this encoding as well as raw keys.
         &match key.algorithm() {
             KeyAlgorithm::EcdsaP256 => DecodingKey::from_ec_der(key.der()),
             KeyAlgorithm::Ed25519 => DecodingKey::from_ed_der(key.der()),
