@@ -1,6 +1,5 @@
 //! A client token error.
 
-use crate::grpc::DecodeError;
 use piccat_core::PublicKeyError;
 use thiserror::Error;
 
@@ -13,9 +12,12 @@ pub enum ClientTokenError {
     /// An invalid lifetime of a token.
     #[error("invalid token lifetime")]
     InvalidLifetime,
-    /// A malformed token.
-    #[error("malformed token")]
-    Malformed,
+    /// An invalid type of a token.
+    #[error("invalid token type")]
+    InvalidType,
+    /// A JWT error.
+    #[error(transparent)]
+    Jwt(#[from] jsonwebtoken::errors::Error),
     /// A token not valid yet.
     #[error("token not yet valid")]
     NotYetValid,
@@ -24,27 +26,10 @@ pub enum ClientTokenError {
     PublicKey(#[from] PublicKeyError),
 }
 
-impl From<base64::DecodeError> for ClientTokenError {
-    fn from(_: base64::DecodeError) -> Self {
-        Self::Malformed
-    }
-}
-
-impl From<prost::DecodeError> for ClientTokenError {
-    fn from(_: prost::DecodeError) -> Self {
-        Self::Malformed
-    }
-}
-
-impl From<DecodeError> for ClientTokenError {
-    fn from(_: DecodeError) -> Self {
-        Self::Malformed
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jsonwebtoken::errors::ErrorKind;
 
     #[test]
     fn display_expired() {
@@ -60,8 +45,19 @@ mod tests {
     }
 
     #[test]
-    fn display_malformed() {
-        assert_eq!(ClientTokenError::Malformed.to_string(), "malformed token");
+    fn display_invalid_type() {
+        assert_eq!(
+            ClientTokenError::InvalidType.to_string(),
+            "invalid token type",
+        );
+    }
+
+    #[test]
+    fn display_jwt() {
+        assert_eq!(
+            ClientTokenError::Jwt(ErrorKind::MissingRequiredClaim("exp".into()).into()).to_string(),
+            "Missing required claim: exp",
+        );
     }
 
     #[test]
@@ -75,8 +71,8 @@ mod tests {
     #[test]
     fn display_public_key() {
         assert_eq!(
-            ClientTokenError::from(PublicKeyError::InvalidSignature).to_string(),
-            "invalid signature",
+            ClientTokenError::from(PublicKeyError::UnsupportedKey).to_string(),
+            "unsupported public key",
         );
     }
 }

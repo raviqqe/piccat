@@ -6,20 +6,23 @@ The broker.
 
 Piccat accepts calls only from registered clients. Each client signs short-lived tokens with its own private key, and Piccat finds the brokerage account of a client from its public key. Do not share a key between processes.
 
+Tokens are JSON Web Tokens (JWT) signed with the `EdDSA` algorithm for Ed25519 keys or the `ES256` algorithm for ECDSA P-256 keys. Each token has the `piccat-client+jwt` type, the public key of its client in the `jwk` header parameter, and the `iat` and `exp` claims at most 5 minutes apart. Piccat rejects tokens with the `aud` claim. The `iat` and `exp` claims are whole seconds. Piccat rejects tokens longer than 1,024 characters. Clients send tokens as `Bearer <token>` in the `authorization` metadata.
+
 Tokens in plain text can be copied and reused until they expire. Use TLS unless clients and Piccat run on the same trusted network.
 
 Clients log a warning when they send tokens in plain text to another host, and an error when they fail to refresh tokens. Both logs come from the `piccat` crate, so include it in `RUST_LOG`, such as `piccat=warn,piccat_agent=info`. Only errors are logged when `RUST_LOG` is unset.
 
 ### Creating a key
 
-Piccat supports Ed25519 and ML-DSA-65 keys. Create one of them with OpenSSL. ML-DSA-65 requires OpenSSL 3.5 or later.
+Piccat supports Ed25519 and ECDSA P-256 keys. Create one of them with OpenSSL.
 
 ```sh
 openssl genpkey -algorithm ed25519 -out key.pem
-openssl genpkey -algorithm ML-DSA-65 -out key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+  -pkeyopt ec_param_enc:named_curve -out key.pem
 ```
 
-Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ML_DSA_65` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
+Clients built with the `aws` feature can also use keys in AWS KMS with the key specs of `ECC_NIST_EDWARDS25519` and `ECC_NIST_P256` and the key usage of `SIGN_VERIFY`. They need permissions for the `kms:GetPublicKey` and `kms:Sign` actions.
 
 ### Registering a client
 

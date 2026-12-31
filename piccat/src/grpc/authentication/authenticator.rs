@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use http::{HeaderMap, header::AUTHORIZATION};
 use piccat_core::Timer;
 
-const MAX_TOKEN_LENGTH: usize = 8192;
+const MAX_TOKEN_LENGTH: usize = 1024;
 
 /// A client authenticator.
 pub struct Authenticator {
@@ -61,9 +61,10 @@ mod tests {
     use core::time::Duration;
     use http::HeaderValue;
     use jiff::Timestamp;
+    use jsonwebtoken::errors::ErrorKind;
     use piccat_core::{
-        LocalSigner, PublicKeyError, Signer, StubTimer,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        LocalSigner, Signer, StubTimer,
+        test::{ECDSA_P256_KEY, ED25519_KEY},
     };
 
     async fn authenticate(headers: &HeaderMap) -> Result<Arc<Client>, AuthenticationError> {
@@ -113,11 +114,11 @@ mod tests {
         assert_eq!(
             authenticate(&create_headers(&format!(
                 "Bearer {}",
-                create_token(&ML_DSA_65_KEY, Timestamp::now()).await
+                create_token(&ECDSA_P256_KEY, Timestamp::now()).await
             )))
             .await,
             Err(AuthenticationError::UnknownClient(
-                LocalSigner::from_pem(&ML_DSA_65_KEY)
+                LocalSigner::from_pem(&ECDSA_P256_KEY)
                     .unwrap()
                     .public_key()
                     .into()
@@ -127,12 +128,12 @@ mod tests {
 
     #[tokio::test]
     async fn reject_unknown_client_with_invalid_signature() {
-        let mut token = create_token(&ML_DSA_65_KEY, Timestamp::now()).await;
+        let mut token = create_token(&ECDSA_P256_KEY, Timestamp::now()).await;
         token.replace_range(token.len() - 8..token.len() - 4, "AAAA");
 
         assert_eq!(
             authenticate(&create_headers(&format!("Bearer {token}"))).await,
-            Err(ClientTokenError::from(PublicKeyError::InvalidSignature).into()),
+            Err(ClientTokenError::Jwt(ErrorKind::InvalidSignature.into()).into()),
         );
     }
 
@@ -169,20 +170,27 @@ mod tests {
 
     #[tokio::test]
     async fn reject_malformed_token() {
-        let token = create_token(&ED25519_KEY, Timestamp::now()).await;
-
-        for token in ["foo", &format!(" {token}")] {
-            assert_eq!(
-                authenticate(&create_headers(&format!("Bearer {token}"))).await,
-                Err(ClientTokenError::Malformed.into()),
-            );
-        }
+        assert_eq!(
+            authenticate(&create_headers("Bearer foo")).await,
+            Err(ClientTokenError::Jwt(ErrorKind::InvalidToken.into()).into()),
+        );
+        assert!(matches!(
+            authenticate(&create_headers(
+                &["Bearer ", " ", &create_token(&ED25519_KEY, Timestamp::now()).await].concat(),
+            ))
+            .await,
+            Err(AuthenticationError::ClientToken(ClientTokenError::Jwt(error)))
+                if matches!(error.kind(), ErrorKind::Base64(_)),
+        ));
     }
 
     #[tokio::test]
     async fn reject_too_long_token() {
         for (length, error) in [
-            (MAX_TOKEN_LENGTH, ClientTokenError::Malformed.into()),
+            (
+                MAX_TOKEN_LENGTH,
+                ClientTokenError::Jwt(ErrorKind::InvalidToken.into()).into(),
+            ),
             (MAX_TOKEN_LENGTH + 1, AuthenticationError::TokenTooLong),
         ] {
             assert_eq!(
