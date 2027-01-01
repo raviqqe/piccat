@@ -353,17 +353,17 @@ impl TradeStore for TursoTradeStore {
                           reason, created_at) \
                      values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
                      returning \
-                         sequence, \
-                         order_id, \
-                         kind, \
-                         execution_id, \
-                         execution_revision, \
-                         price, \
+                         sequence as event_sequence, \
+                         order_id as event_order_id, \
+                         kind as event_kind, \
+                         execution_id as event_execution_id, \
+                         execution_revision as event_execution_revision, \
+                         price as event_price, \
                          quantity as event_quantity, \
-                         executed_at, \
-                         commission_amount, \
-                         commission_currency, \
-                         reason, \
+                         executed_at as event_executed_at, \
+                         commission_amount as event_commission_amount, \
+                         commission_currency as event_commission_currency, \
+                         reason as event_reason, \
                          created_at as event_created_at",
                 )
                 .await?
@@ -411,17 +411,18 @@ impl TradeStore for TursoTradeStore {
                          orders.quantity, \
                          orders.time_in_force, \
                          orders.created_at, \
-                         order_events.sequence, \
-                         order_events.order_id, \
-                         order_events.kind, \
-                         order_events.execution_id, \
-                         order_events.execution_revision, \
-                         order_events.price, \
+                         order_events.sequence as event_sequence, \
+                         order_events.order_id as event_order_id, \
+                         order_events.kind as event_kind, \
+                         order_events.execution_id as event_execution_id, \
+                         order_events.execution_revision as event_execution_revision, \
+                         order_events.price as event_price, \
                          order_events.quantity as event_quantity, \
-                         order_events.executed_at, \
-                         order_events.commission_amount, \
-                         order_events.commission_currency, \
-                         order_events.reason, \
+                         order_events.executed_at as event_executed_at, \
+                         order_events.commission_amount as event_commission_amount, \
+                         order_events.commission_currency \
+                             as event_commission_currency, \
+                         order_events.reason as event_reason, \
                          order_events.created_at as event_created_at \
                      from orders \
                      left join limit_orders on limit_orders.order_id = orders.id \
@@ -456,17 +457,18 @@ impl TradeStore for TursoTradeStore {
                          orders.quantity, \
                          orders.time_in_force, \
                          orders.created_at, \
-                         order_events.sequence, \
-                         order_events.order_id, \
-                         order_events.kind, \
-                         order_events.execution_id, \
-                         order_events.execution_revision, \
-                         order_events.price, \
+                         order_events.sequence as event_sequence, \
+                         order_events.order_id as event_order_id, \
+                         order_events.kind as event_kind, \
+                         order_events.execution_id as event_execution_id, \
+                         order_events.execution_revision as event_execution_revision, \
+                         order_events.price as event_price, \
                          order_events.quantity as event_quantity, \
-                         order_events.executed_at, \
-                         order_events.commission_amount, \
-                         order_events.commission_currency, \
-                         order_events.reason, \
+                         order_events.executed_at as event_executed_at, \
+                         order_events.commission_amount as event_commission_amount, \
+                         order_events.commission_currency \
+                             as event_commission_currency, \
+                         order_events.reason as event_reason, \
                          order_events.created_at as event_created_at \
                      from orders \
                      left join limit_orders on limit_orders.order_id = orders.id \
@@ -498,17 +500,17 @@ impl TradeStore for TursoTradeStore {
         let mut rows = connect(&self.database)?
             .query(
                 "select \
-                     order_events.sequence, \
-                     order_events.order_id, \
-                     order_events.kind, \
-                     order_events.execution_id, \
-                     order_events.execution_revision, \
-                     order_events.price, \
+                     order_events.sequence as event_sequence, \
+                     order_events.order_id as event_order_id, \
+                     order_events.kind as event_kind, \
+                     order_events.execution_id as event_execution_id, \
+                     order_events.execution_revision as event_execution_revision, \
+                     order_events.price as event_price, \
                      order_events.quantity as event_quantity, \
-                     order_events.executed_at, \
-                     order_events.commission_amount, \
-                     order_events.commission_currency, \
-                     order_events.reason, \
+                     order_events.executed_at as event_executed_at, \
+                     order_events.commission_amount as event_commission_amount, \
+                     order_events.commission_currency as event_commission_currency, \
+                     order_events.reason as event_reason, \
                      order_events.created_at as event_created_at \
                  from order_events \
                  join orders on orders.id = order_events.order_id \
