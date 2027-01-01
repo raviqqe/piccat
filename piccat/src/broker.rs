@@ -277,16 +277,6 @@ impl Broker {
         let external_order = match self.client.submit_order(account, &order, &contract).await {
             Ok(external_order) => external_order,
             Err(error) => {
-                self.order_ledger
-                    .append(
-                        order.id(),
-                        account,
-                        OrderEventValue::Rejection {
-                            reason: error.to_string(),
-                        },
-                    )
-                    .await?;
-
                 self.metrics.orders_failed.add(1, &attributes);
                 self.metrics
                     .order_quantity_failed
@@ -301,6 +291,20 @@ impl Broker {
                     %error,
                     "order failed",
                 );
+
+                if let Err(error) = self
+                    .order_ledger
+                    .append(
+                        order.id(),
+                        account,
+                        OrderEventValue::Rejection {
+                            reason: error.to_string(),
+                        },
+                    )
+                    .await
+                {
+                    warn!(order_id = %order.id(), %error, "order rejection not recorded");
+                }
 
                 return Err(error.into());
             }
@@ -798,6 +802,28 @@ mod tests {
             assert_eq!(
                 stored_values(trade_store.as_ref(), order_id).await,
                 [sample_rejection()],
+            );
+        }
+
+        #[tokio::test]
+        async fn return_submission_failure_despite_unrecorded_rejection() {
+            let (broker, trade_store, _) = create_broker_with_client(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+            )
+            .await;
+
+            *trade_store.before_insertion.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+
+            assert_eq!(
+                broker
+                    .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
+                    .await,
+                Err(BrokerError::Client(ExternalBrokerClientError::new(
+                    "rejected"
+                ))),
             );
         }
     }
