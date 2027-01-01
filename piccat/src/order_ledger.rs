@@ -204,147 +204,18 @@ mod tests {
     use crate::{
         TursoTradeStore,
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, PAPER_ACCOUNT, sample_order_value, sample_time},
+        test::{HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, create_order, sample_time},
     };
-    use async_trait::async_trait;
     use core::{future::ready, time::Duration};
     use futures::{FutureExt, future::BoxFuture, join, poll};
-    use jiff::Timestamp;
     use piccat_core::{
-        ClockTimer, Currency, Execution, ExecutionCommission, Money, Order, OrderFulfillment,
-        OrderStatus, OrderValue, StoreError,
+        ClockTimer, Currency, Execution, ExecutionCommission, Money, OrderFulfillment, OrderStatus,
+        StoreError,
     };
     use rust_decimal::Decimal;
     use tokio::{sync::oneshot, task::yield_now, time::timeout};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-    type Hook = Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>;
-
-    struct HookedTradeStore {
-        store: TursoTradeStore,
-        before_insertion: Hook,
-        after_insertion: Hook,
-        after_ledger_read: Hook,
-        after_event_read: Hook,
-        after_sequence_read: Hook,
-        event_reads: Mutex<Vec<(u64, usize)>>,
-    }
-
-    #[async_trait]
-    impl TradeStore for HookedTradeStore {
-        async fn update_order_outcome(
-            &self,
-            order_id: Uuid,
-            outcome: &Result<OrderFulfillment, String>,
-        ) -> Result<bool, StoreError> {
-            self.store.update_order_outcome(order_id, outcome).await
-        }
-
-        async fn orders(
-            &self,
-            from: Timestamp,
-            to: Timestamp,
-            account: AccountId,
-        ) -> Result<Vec<Order>, StoreError> {
-            self.store.orders(from, to, account).await
-        }
-
-        async fn order_outcomes(
-            &self,
-            from: Timestamp,
-            to: Timestamp,
-            account: AccountId,
-        ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-            self.store.order_outcomes(from, to, account).await
-        }
-
-        async fn order_outcome(
-            &self,
-            order_id: Uuid,
-            account: AccountId,
-        ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
-            self.store.order_outcome(order_id, account).await
-        }
-
-        async fn create_order(
-            &self,
-            order: &OrderValue,
-            rationale: &str,
-            account: AccountId,
-        ) -> Result<Order, StoreError> {
-            self.store.create_order(order, rationale, account).await
-        }
-
-        async fn create_order_event(
-            &self,
-            order_id: Uuid,
-            event: &OrderEventValue,
-        ) -> Result<OrderEvent, StoreError> {
-            run_hook(&self.before_insertion).await?;
-
-            let event = self.store.create_order_event(order_id, event).await?;
-
-            run_hook(&self.after_insertion).await?;
-
-            Ok(event)
-        }
-
-        async fn order_ledger(
-            &self,
-            order_id: Uuid,
-            account: AccountId,
-        ) -> Result<Option<(Order, Vec<OrderEvent>)>, StoreError> {
-            let ledger = self.store.order_ledger(order_id, account).await?;
-
-            run_hook(&self.after_ledger_read).await?;
-
-            Ok(ledger)
-        }
-
-        async fn order_ledgers(
-            &self,
-            from: Timestamp,
-            to: Timestamp,
-            account: AccountId,
-        ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
-            self.store.order_ledgers(from, to, account).await
-        }
-
-        async fn order_events_after(
-            &self,
-            sequence: u64,
-            account: AccountId,
-            limit: usize,
-        ) -> Result<Vec<OrderEvent>, StoreError> {
-            self.event_reads.lock().await.push((sequence, limit));
-
-            let events = self
-                .store
-                .order_events_after(sequence, account, limit)
-                .await?;
-
-            run_hook(&self.after_event_read).await?;
-
-            Ok(events)
-        }
-
-        async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
-            let sequence = self.store.latest_order_event_sequence().await?;
-
-            run_hook(&self.after_sequence_read).await?;
-
-            Ok(sequence)
-        }
-    }
-
-    async fn run_hook(hook: &Hook) -> Result<(), StoreError> {
-        if let Some(hook) = hook.lock().await.take() {
-            hook.await?;
-        }
-
-        Ok(())
-    }
 
     fn create_gate() -> (
         BoxFuture<'static, Result<(), StoreError>>,
@@ -386,15 +257,10 @@ mod tests {
     }
 
     async fn create_store() -> Arc<HookedTradeStore> {
-        HookedTradeStore {
-            store: TursoTradeStore::new(create_test_database().await, Arc::new(ClockTimer::new())),
-            before_insertion: Default::default(),
-            after_insertion: Default::default(),
-            after_ledger_read: Default::default(),
-            after_event_read: Default::default(),
-            after_sequence_read: Default::default(),
-            event_reads: Default::default(),
-        }
+        HookedTradeStore::new(TursoTradeStore::new(
+            create_test_database().await,
+            Arc::new(ClockTimer::new()),
+        ))
         .into()
     }
 
@@ -402,13 +268,6 @@ mod tests {
         let store = create_store().await;
 
         (OrderLedger::new(store.clone()).await.unwrap(), store)
-    }
-
-    async fn create_order(store: &HookedTradeStore, account: AccountId) -> Order {
-        store
-            .create_order(&sample_order_value(), "appending", account)
-            .await
-            .unwrap()
     }
 
     async fn append_event(
