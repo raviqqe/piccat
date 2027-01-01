@@ -332,7 +332,7 @@ mod tests {
     };
     use alloc::collections::BTreeSet;
     use core::{cell::Cell, future::pending, time::Duration};
-    use piccat_core::{ClockTimer, ContractValue, Currency};
+    use piccat_core::{ClockTimer, ContractValue, Currency, JobError};
     use std::sync::mpsc::channel;
     use tokio::{
         sync::oneshot,
@@ -1050,6 +1050,35 @@ mod tests {
             fail(&map, id, *CLIENT, sender).await;
 
             assert!(subscribe(&map, other_id, *CLIENT).await.unwrap().is_some());
+        }
+    }
+
+    mod consumer {
+        use super::*;
+
+        async fn panicking_consumer() -> Result<ExternalBrokerClientError, SubscriptionMapError> {
+            panic!("test panic")
+        }
+
+        #[tokio::test]
+        async fn report_panic() {
+            let (map, _, [id]) = create_map(None).await;
+
+            map.join(id, *CLIENT)
+                .await
+                .unwrap()
+                .unwrap()
+                .start((), panicking_consumer())
+                .await
+                .unwrap();
+
+            assert!(matches!(
+                timeout(TEST_TIMEOUT, map.transient_job_processor.run())
+                    .await
+                    .unwrap(),
+                Err(JobError::Job(message))
+                    if message.starts_with("join: ") && message.contains("test panic"),
+            ));
         }
     }
 
