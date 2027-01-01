@@ -1647,26 +1647,42 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn reject_out_of_range_sequence() {
-            let (_contract_store, store) = $create_stores;
+        async fn query_no_order_events_after_out_of_range_sequence() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+
+            create_order_events(&store, [(order.id(), OrderEventValue::Acceptance)]).await;
 
             assert!(
                 store
                     .order_events_after(u64::MAX, LIVE_ACCOUNT, 10)
                     .await
-                    .is_err()
+                    .unwrap()
+                    .is_empty()
             );
         }
 
         #[tokio::test]
-        async fn reject_out_of_range_limit() {
-            let (_contract_store, store) = $create_stores;
+        async fn query_order_events_with_out_of_range_limit() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
-            assert!(
+            assert_eq!(
                 store
                     .order_events_after(0, LIVE_ACCOUNT, usize::MAX)
                     .await
-                    .is_err()
+                    .unwrap(),
+                events,
             );
         }
 

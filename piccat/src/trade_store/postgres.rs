@@ -550,9 +550,9 @@ impl TradeStore for PostgresTradeStore {
                     )
                     .await?,
                 &[
-                    &i64::try_from(sequence)?,
+                    &i64::try_from(sequence).unwrap_or(i64::MAX),
                     &i16::try_from(account.value())?,
-                    &i64::try_from(limit)?,
+                    &i64::try_from(limit).unwrap_or(i64::MAX),
                 ],
             )
             .await?
