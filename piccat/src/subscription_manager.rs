@@ -289,10 +289,11 @@ mod tests {
 
     fn create_manager_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
+        kind: SubscriptionKind,
         limit: Option<usize>,
     ) -> Arc<SubscriptionManager<T>> {
         SubscriptionManager::new(
-            KIND,
+            kind,
             limit,
             store,
             TransientJobProcessor::new().into(),
@@ -311,7 +312,11 @@ mod tests {
         let (store, ids) = create_store().await;
         let store = Arc::new(store);
 
-        (create_manager_with_limit(store.clone(), limit), store, ids)
+        (
+            create_manager_with_limit(store.clone(), KIND, limit),
+            store,
+            ids,
+        )
     }
 
     async fn create_paused_manager<const N: usize>(
@@ -325,7 +330,11 @@ mod tests {
         let (store, ids) = create_store().await;
         let store = Arc::new(PausedSubscriptionStore::new(store, operation));
 
-        (create_manager_with_limit(store.clone(), limit), store, ids)
+        (
+            create_manager_with_limit(store.clone(), KIND, limit),
+            store,
+            ids,
+        )
     }
 
     async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SubscriptionManagerError> {
@@ -474,6 +483,32 @@ mod tests {
             assert!(!manager.is_subscribed(id).await);
             assert!(receiver.has_changed().is_err());
             assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn delete_only_own_kind_on_leave() {
+            for kind in SubscriptionKind::ALL {
+                let (store, [id]) = create_store().await;
+                let store = Arc::new(store);
+                let manager = create_manager_with_limit(store.clone(), kind, None);
+
+                for kind in SubscriptionKind::ALL {
+                    store
+                        .create(&Subscription::new(id, kind, sample_time()))
+                        .await
+                        .unwrap();
+                }
+
+                let _sender = subscribe(&manager, id).await.unwrap();
+                manager.leave(id).await.unwrap();
+
+                for other_kind in SubscriptionKind::ALL {
+                    assert_eq!(
+                        store.list(other_kind).await.unwrap().is_empty(),
+                        other_kind == kind,
+                    );
+                }
+            }
         }
 
         #[tokio::test]
@@ -643,7 +678,7 @@ mod tests {
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
         async fn keep_consumer_from_changing_new_stream() {
             let (store, [id]) = create_store().await;
-            let manager = create_manager_with_limit::<usize>(Arc::new(store), None);
+            let manager = create_manager_with_limit::<usize>(Arc::new(store), KIND, None);
             let (start_sender, start_receiver) = oneshot::channel();
             let (resume_sender, resume_receiver) = channel();
             let (end_sender, end_receiver) = oneshot::channel();
@@ -987,6 +1022,31 @@ mod tests {
                     .len(),
                 1,
             );
+        }
+
+        #[tokio::test]
+        async fn delete_only_own_kind_beyond_limit() {
+            for kind in SubscriptionKind::ALL {
+                let (store, [id]) = create_store().await;
+                let store = Arc::new(store);
+                let manager = create_manager_with_limit(store.clone(), kind, Some(0));
+
+                for kind in SubscriptionKind::ALL {
+                    store
+                        .create(&Subscription::new(id, kind, sample_time()))
+                        .await
+                        .unwrap();
+                }
+
+                assert_eq!(restore(&manager).await, 0);
+
+                for other_kind in SubscriptionKind::ALL {
+                    assert_eq!(
+                        store.list(other_kind).await.unwrap().is_empty(),
+                        other_kind == kind,
+                    );
+                }
+            }
         }
 
         #[tokio::test]
