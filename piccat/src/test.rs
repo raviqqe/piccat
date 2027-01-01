@@ -294,7 +294,6 @@ pub fn histogram_count(exporter: &InMemoryMetricExporter, name: &str) -> Option<
 
 type Hook = Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>;
 
-/// A trade store that runs hooks around its calls.
 pub struct HookedTradeStore {
     store: TursoTradeStore,
     pub before_insertion: Hook,
@@ -536,7 +535,6 @@ pub async fn create_broker(
     )
 }
 
-/// Fills an order with the sample fulfillment.
 pub async fn fill_order(order_ledger: &OrderLedger, order_id: Uuid, account: AccountId) {
     for event in sample_fill_events() {
         order_ledger.append(order_id, account, event).await.unwrap();
