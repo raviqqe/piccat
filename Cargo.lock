@@ -3544,7 +3544,7 @@ dependencies = [
 
 [[package]]
 name = "piccat"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -3589,7 +3589,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-agent"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "async-openai",
  "async-trait",
@@ -3629,7 +3629,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-core"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-droid"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "any-fn",
  "async-trait",
@@ -3694,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "piccat-health"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "clap",
  "piccat-core",
