@@ -160,16 +160,12 @@ fn stream_events(
                         .order_events_after(sequence, account, PAGE_SIZE)
                         .await?;
 
-                    // A page not full holds every event up to the latest published sequence.
-                    sequence = events
-                        .last()
-                        .map(OrderEvent::sequence)
-                        .unwrap_or_default()
-                        .max(if events.len() < PAGE_SIZE {
-                            latest
-                        } else {
-                            sequence
-                        });
+                    sequence = events.last().map_or(sequence, OrderEvent::sequence);
+
+                    // A short page holds every event up to the latest published sequence.
+                    if events.len() < PAGE_SIZE {
+                        sequence = sequence.max(latest);
+                    }
 
                     if !events.is_empty() {
                         return Ok::<_, OrderLedgerError>(Some((
