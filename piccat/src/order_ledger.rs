@@ -1143,16 +1143,11 @@ mod tests {
             let store = create_store().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let events = futures::stream::iter(0..=PAGE_SIZE)
-                .then(|index| {
-                    let store = &store;
-                    let order = &order;
-
-                    async move {
-                        store
-                            .create_order_event(order.id(), &execution(&index.to_string(), 0))
-                            .await
-                            .unwrap()
-                    }
+                .then(async |index| {
+                    store
+                        .create_order_event(order.id(), &execution(&index.to_string(), 0))
+                        .await
+                        .unwrap()
                 })
                 .collect::<Vec<_>>()
                 .await;
@@ -1188,7 +1183,7 @@ mod tests {
             let event_count = 20;
             let orders = futures::stream::iter(accounts)
                 .flat_map(|account| futures::stream::repeat(account).take(order_count))
-                .then(|account| create_order(&store, account).map(move |order| (order, account)))
+                .then(async |account| (create_order(&store, account).await, account))
                 .collect::<Vec<_>>()
                 .await;
             let readers = accounts.map(|account| {
