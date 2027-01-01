@@ -32,8 +32,8 @@ impl PublicKey {
     pub fn from_pem(pem: &[u8]) -> Result<Self, PublicKeyError> {
         let mut sections = <(SectionKind, Vec<u8>)>::pem_slice_iter(pem);
 
-        match (sections.next(), sections.next()) {
-            (Some(Ok((SectionKind::PublicKey, der))), None) => Self::from_der(der),
+        match (sections.next().transpose()?, sections.next().transpose()?) {
+            (Some((SectionKind::PublicKey, der)), None) => Self::from_der(der),
             _ => Err(PublicKeyError::UnsupportedKey),
         }
     }
@@ -314,8 +314,6 @@ mod tests {
                 "",
                 "foo",
                 key.strip_prefix("-----BEGIN PUBLIC KEY-----\n").unwrap(),
-                key.strip_suffix("-----END PUBLIC KEY-----\n").unwrap(),
-                &format!("{key}-----BEGIN PUBLIC KEY-----\n"),
                 &encode_pem("PUBLIC KEY", "foo"),
                 &encode_pem("PUBLIC KEY", "Zm9v"),
             ] {
@@ -324,6 +322,31 @@ mod tests {
                     Err(PublicKeyError::UnsupportedKey),
                 );
             }
+        }
+
+        #[test]
+        fn reject_malformed_section() {
+            let key = encode_public_key(&ED25519_KEY);
+
+            for pem in [
+                key.strip_suffix("-----END PUBLIC KEY-----\n").unwrap(),
+                &format!("{key}-----BEGIN PUBLIC KEY-----\n"),
+                &key.replacen("-----\n", "----\n", 1),
+                &encode_pem("PUBLIC KEY", "<public key>"),
+            ] {
+                assert!(matches!(
+                    PublicKey::from_pem(pem.as_bytes()),
+                    Err(PublicKeyError::Pem(_)),
+                ));
+            }
+        }
+
+        #[test]
+        fn describe_malformed_section() {
+            assert!(matches!(
+                PublicKey::from_pem(encode_pem("PUBLIC KEY", "<public key>").as_bytes()),
+                Err(PublicKeyError::Pem(message)) if message.contains("base64"),
+            ));
         }
     }
 }
