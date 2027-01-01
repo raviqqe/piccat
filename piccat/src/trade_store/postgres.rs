@@ -368,9 +368,8 @@ impl TradeStore for PostgresTradeStore {
                                  (order_id, kind, execution_id, execution_revision, price, \
                                   quantity, executed_at, commission_amount, commission_currency, \
                                   reason, created_at) \
-                             values \
-                                 ($1, $2::text::order_event_kind, $3, $4, $5, $6, $7, $8, \
-                                  $9::text::currency, $10, $11) \
+                             values ($1, $2::text::order_event_kind, $3, $4, $5, $6, $7, $8, \
+                                     $9::text::currency, $10, $11) \
                              returning \
                                  sequence as event_sequence, \
                                  order_id as event_order_id, \
