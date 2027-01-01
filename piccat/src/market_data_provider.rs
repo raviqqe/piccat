@@ -87,8 +87,8 @@ pub struct MarketDataProvider {
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
+    subscription_manager: Arc<SubscriptionManager<watch::Sender<()>>>,
     metrics: Metrics,
-    subscription_manager: Arc<SubscriptionManager<Arc<watch::Sender<()>>>>,
 }
 
 impl MarketDataProvider {
@@ -159,12 +159,12 @@ impl MarketDataProvider {
 
     async fn start_subscription(
         &self,
-        slot: SubscriptionSlot<Arc<watch::Sender<()>>>,
+        slot: SubscriptionSlot<watch::Sender<()>>,
     ) -> Result<(), MarketDataError> {
         let contract_id = slot.contract_id();
         let contract = self.contract_store.get(contract_id).await?;
         let mut stream = self.client.subscribe_market_data(&contract).await?;
-        let sender = Arc::new(watch::Sender::new(()));
+        let sender = watch::Sender::new(());
         let price_tick_store = self.price_tick_store.clone();
         let size_tick_store = self.size_tick_store.clone();
         let bar_calculator = self.bar_calculator.clone();
@@ -319,7 +319,10 @@ impl MarketDataProvider {
                     while receiver.borrow().is_none() && {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
+                        // Bars might belong to a newer subscription. Check closure first because
+                        // errors precede it.
                         if !receiver.is_closed()
+                            && receiver.borrow().is_none()
                             && let Some(bar) = bars.last()
                         {
                             let since = bar.opened_at() + interval;
@@ -621,8 +624,7 @@ mod tests {
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
 
-        // Subscription times are persisted at whole-second precision on Turso.
-        let before = current_second();
+        let before = Timestamp::now();
         provider
             .subscribe(&[sample_contract().id()].into())
             .await
