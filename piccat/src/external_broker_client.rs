@@ -4,6 +4,7 @@ mod contract_rule;
 mod error;
 mod external_order;
 mod interactive_brokers;
+mod order_event_entry;
 mod order_outcome_entry;
 #[cfg(test)]
 mod stub;
@@ -13,7 +14,7 @@ pub use self::stub::StubExternalBrokerClient;
 pub use self::{
     contract_rule::ContractRule, error::ExternalBrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersExternalBrokerClient,
-    order_outcome_entry::OrderOutcomeEntry,
+    order_event_entry::OrderEventEntry, order_outcome_entry::OrderOutcomeEntry,
 };
 use crate::AccountId;
 use alloc::collections::BTreeMap;
@@ -25,6 +26,10 @@ use piccat_core::{
     OrderAnalysis, OrderValue, Position, TickSet, TradingDay,
 };
 use rust_decimal::Decimal;
+
+/// A stream of order events.
+pub type OrderEventStream =
+    Pin<Box<dyn Stream<Item = Result<OrderEventEntry, ExternalBrokerClientError>> + Send>>;
 
 /// A stream of order outcomes.
 pub type OrderOutcomeStream =
@@ -123,6 +128,9 @@ pub trait ExternalBrokerClient {
         order: &Order,
         contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
+
+    /// Returns order events.
+    async fn order_events(&self) -> Result<OrderEventStream, ExternalBrokerClientError>;
 
     /// Returns order outcomes.
     // TODO Refactor this.
