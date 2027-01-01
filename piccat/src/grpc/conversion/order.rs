@@ -251,53 +251,53 @@ impl TryFrom<proto::OrderFulfillment> for OrderFulfillment {
     }
 }
 
-/// Builds an order-result message.
-pub fn encode_order_result(
+/// Builds an order-outcome message.
+pub fn encode_order_outcome(
     order: Order,
-    result: Option<Result<OrderFulfillment, String>>,
-) -> Result<proto::OrderResult, EncodeError> {
-    Ok(proto::OrderResult {
+    outcome: Option<Result<OrderFulfillment, String>>,
+) -> Result<proto::OrderOutcome, EncodeError> {
+    Ok(proto::OrderOutcome {
         order: Some(order.try_into()?),
-        result: result
-            .map(|result| {
-                Ok::<_, EncodeError>(match result {
+        outcome: outcome
+            .map(|outcome| {
+                Ok::<_, EncodeError>(match outcome {
                     Ok(fulfillment) => {
-                        proto::order_result::Result::Fulfillment(fulfillment.try_into()?)
+                        proto::order_outcome::Outcome::Fulfillment(fulfillment.try_into()?)
                     }
-                    Err(message) => proto::order_result::Result::Error(message),
+                    Err(message) => proto::order_outcome::Outcome::Error(message),
                 })
             })
             .transpose()?,
     })
 }
 
-/// Parses an order-result message.
-pub fn decode_order_result(
-    message: proto::OrderResult,
+/// Parses an order-outcome message.
+pub fn decode_order_outcome(
+    message: proto::OrderOutcome,
 ) -> Result<(Order, Option<Result<OrderFulfillment, String>>), DecodeError> {
     Ok((
         Order::try_from(message.order.ok_or(DecodeError::MissingField("order"))?)?,
         message
-            .result
-            .map(|result| {
-                Ok::<_, DecodeError>(match result {
-                    proto::order_result::Result::Fulfillment(fulfillment) => {
+            .outcome
+            .map(|outcome| {
+                Ok::<_, DecodeError>(match outcome {
+                    proto::order_outcome::Outcome::Fulfillment(fulfillment) => {
                         Ok(fulfillment.try_into()?)
                     }
-                    proto::order_result::Result::Error(message) => Err(message),
+                    proto::order_outcome::Outcome::Error(message) => Err(message),
                 })
             })
             .transpose()?,
     ))
 }
 
-/// Parses an order-result message that must carry a result.
-pub fn decode_completed_order_result(
-    message: proto::OrderResult,
+/// Parses an order-outcome message that must carry an outcome.
+pub fn decode_completed_order_outcome(
+    message: proto::OrderOutcome,
 ) -> Result<(Order, Result<OrderFulfillment, String>), DecodeError> {
-    let (order, result) = decode_order_result(message)?;
+    let (order, outcome) = decode_order_outcome(message)?;
 
-    Ok((order, result.ok_or(DecodeError::MissingField("result"))?))
+    Ok((order, outcome.ok_or(DecodeError::MissingField("outcome"))?))
 }
 
 #[cfg(test)]
@@ -601,7 +601,7 @@ mod tests {
         }
     }
 
-    mod order_result {
+    mod order_outcome {
         use super::*;
 
         fn sample_order() -> Order {
@@ -619,8 +619,8 @@ mod tests {
         #[test]
         fn round_trip_fulfillment() {
             assert_eq!(
-                decode_order_result(
-                    encode_order_result(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
+                decode_order_outcome(
+                    encode_order_outcome(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
                 )
                 .unwrap(),
                 (sample_order(), Some(Ok(sample_fulfillment()))),
@@ -630,8 +630,8 @@ mod tests {
         #[test]
         fn round_trip_error() {
             assert_eq!(
-                decode_order_result(
-                    encode_order_result(sample_order(), Some(Err("rejected".into()))).unwrap(),
+                decode_order_outcome(
+                    encode_order_outcome(sample_order(), Some(Err("rejected".into()))).unwrap(),
                 )
                 .unwrap(),
                 (sample_order(), Some(Err("rejected".into()))),
@@ -641,7 +641,7 @@ mod tests {
         #[test]
         fn round_trip_pending() {
             assert_eq!(
-                decode_order_result(encode_order_result(sample_order(), None).unwrap()).unwrap(),
+                decode_order_outcome(encode_order_outcome(sample_order(), None).unwrap()).unwrap(),
                 (sample_order(), None),
             );
         }
@@ -649,8 +649,8 @@ mod tests {
         #[test]
         fn decode_completed_fulfillment() {
             assert_eq!(
-                decode_completed_order_result(
-                    encode_order_result(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
+                decode_completed_order_outcome(
+                    encode_order_outcome(sample_order(), Some(Ok(sample_fulfillment()))).unwrap(),
                 )
                 .unwrap(),
                 (sample_order(), Ok(sample_fulfillment())),
@@ -660,8 +660,8 @@ mod tests {
         #[test]
         fn decode_completed_error() {
             assert_eq!(
-                decode_completed_order_result(
-                    encode_order_result(sample_order(), Some(Err("rejected".into()))).unwrap(),
+                decode_completed_order_outcome(
+                    encode_order_outcome(sample_order(), Some(Err("rejected".into()))).unwrap(),
                 )
                 .unwrap(),
                 (sample_order(), Err("rejected".into())),
@@ -671,9 +671,9 @@ mod tests {
         #[test]
         fn reject_missing_order() {
             assert_eq!(
-                decode_order_result(proto::OrderResult {
+                decode_order_outcome(proto::OrderOutcome {
                     order: None,
-                    result: Some(proto::order_result::Result::Error("rejected".into())),
+                    outcome: Some(proto::order_outcome::Outcome::Error("rejected".into())),
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("order"),
@@ -681,11 +681,11 @@ mod tests {
         }
 
         #[test]
-        fn reject_missing_result_when_completed() {
+        fn reject_missing_outcome_when_completed() {
             assert_eq!(
-                decode_completed_order_result(encode_order_result(sample_order(), None).unwrap())
+                decode_completed_order_outcome(encode_order_outcome(sample_order(), None).unwrap())
                     .unwrap_err(),
-                DecodeError::MissingField("result"),
+                DecodeError::MissingField("outcome"),
             );
         }
     }

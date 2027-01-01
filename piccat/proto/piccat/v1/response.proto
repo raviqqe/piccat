@@ -97,16 +97,16 @@ message SubmitOrderResponse {
   Order order = 1;
 }
 
-message GetOrderResultResponse {
-  OrderResult result = 1;
+message GetOrderOutcomeResponse {
+  OrderOutcome outcome = 1;
 }
 
-message ListOrderResultsResponse {
-  repeated OrderResult results = 1;
+message ListOrderOutcomesResponse {
+  repeated OrderOutcome outcomes = 1;
 }
 
-message StreamOrderResultsResponse {
-  OrderResult result = 1;
+message StreamOrderOutcomesResponse {
+  OrderOutcome outcome = 1;
 }
 
 message CancelOrderResponse {}

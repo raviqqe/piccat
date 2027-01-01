@@ -7,7 +7,7 @@ mod gap;
 mod market_depth;
 mod news;
 mod notice;
-mod order_result;
+mod order_outcome;
 mod trading_day;
 
 use self::{
@@ -17,14 +17,14 @@ use self::{
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
     notice::process_notice,
-    order_result::convert_order_updates,
+    order_outcome::convert_order_updates,
     trading_day::convert_trading_days,
 };
 use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     AccountId,
     account_store::AccountStore,
-    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderResultStream},
+    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderOutcomeStream},
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -617,7 +617,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         .await
     }
 
-    async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError> {
+    async fn order_outcomes(&self) -> Result<OrderOutcomeStream, ExternalBrokerClientError> {
         debug!("subscribing to order updates");
 
         let accounts = Arc::new(
@@ -1369,9 +1369,9 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_order_results_for_what_if_order() {
+        async fn skip_order_outcomes_for_what_if_order() {
             let (client, account) = create_client(108).await;
-            let mut results = client.order_results().await.unwrap();
+            let mut outcomes = client.order_outcomes().await.unwrap();
 
             let error = client
                 .analyze_order(
@@ -1390,7 +1390,7 @@ mod tests {
                 .to_string();
 
             assert!(error.starts_with("[201]"), "unexpected error: {error}");
-            timeout(Duration::from_secs(5), results.next())
+            timeout(Duration::from_secs(5), outcomes.next())
                 .await
                 .unwrap_err();
         }

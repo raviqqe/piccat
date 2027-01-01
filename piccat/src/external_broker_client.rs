@@ -4,7 +4,7 @@ mod contract_rule;
 mod error;
 mod external_order;
 mod interactive_brokers;
-mod order_result_entry;
+mod order_outcome_entry;
 #[cfg(test)]
 mod stub;
 
@@ -13,7 +13,7 @@ pub use self::stub::StubExternalBrokerClient;
 pub use self::{
     contract_rule::ContractRule, error::ExternalBrokerClientError, external_order::ExternalOrder,
     interactive_brokers::InteractiveBrokersExternalBrokerClient,
-    order_result_entry::OrderResultEntry,
+    order_outcome_entry::OrderOutcomeEntry,
 };
 use crate::AccountId;
 use alloc::collections::BTreeMap;
@@ -26,9 +26,9 @@ use piccat_core::{
 };
 use rust_decimal::Decimal;
 
-/// A stream of order results.
-pub type OrderResultStream =
-    Pin<Box<dyn Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send>>;
+/// A stream of order outcomes.
+pub type OrderOutcomeStream =
+    Pin<Box<dyn Stream<Item = Result<OrderOutcomeEntry, ExternalBrokerClientError>> + Send>>;
 
 /// A stream of market depth events.
 pub type MarketDepthStream =
@@ -124,9 +124,9 @@ pub trait ExternalBrokerClient {
         contract: &ContractValue,
     ) -> Result<ExternalOrder, ExternalBrokerClientError>;
 
-    /// Returns order results.
+    /// Returns order outcomes.
     // TODO Refactor this.
-    async fn order_results(&self) -> Result<OrderResultStream, ExternalBrokerClientError>;
+    async fn order_outcomes(&self) -> Result<OrderOutcomeStream, ExternalBrokerClientError>;
 
     /// Cancels an order.
     async fn cancel_order(

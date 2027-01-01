@@ -8,7 +8,7 @@ pub use self::arguments::BrokerClientArguments;
 use self::{signer_arguments::SignerArguments, token_interceptor::TokenInterceptor};
 use super::{
     conversion::{
-        DecodeError, EncodeError, decode_completed_order_result, decode_order_result,
+        DecodeError, EncodeError, decode_completed_order_outcome, decode_order_outcome,
         encode_timestamp,
     },
     proto,
@@ -451,24 +451,24 @@ impl crate::BrokerClient for BrokerClient {
             .try_into()?)
     }
 
-    async fn order_result(
+    async fn order_outcome(
         &self,
         order_id: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError> {
         Ok(self
             .client
             .clone()
-            .get_order_result(proto::GetOrderResultRequest {
+            .get_order_outcome(proto::GetOrderOutcomeRequest {
                 order_id: Some(order_id.into()),
             })
             .await?
             .into_inner()
-            .result
-            .map(decode_order_result)
+            .outcome
+            .map(decode_order_outcome)
             .transpose()?)
     }
 
-    async fn order_results(
+    async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
@@ -476,19 +476,19 @@ impl crate::BrokerClient for BrokerClient {
         Ok(self
             .client
             .clone()
-            .list_order_results(proto::ListOrderResultsRequest {
+            .list_order_outcomes(proto::ListOrderOutcomesRequest {
                 from: Some(encode_timestamp(from)),
                 to: Some(encode_timestamp(to)),
             })
             .await?
             .into_inner()
-            .results
+            .outcomes
             .into_iter()
-            .map(decode_completed_order_result)
+            .map(decode_completed_order_outcome)
             .collect::<Result<_, _>>()?)
     }
 
-    async fn stream_order_results(
+    async fn stream_order_outcomes(
         &self,
         since: Timestamp,
     ) -> Result<
@@ -498,16 +498,16 @@ impl crate::BrokerClient for BrokerClient {
         Ok(self
             .client
             .clone()
-            .stream_order_results(proto::StreamOrderResultsRequest {
+            .stream_order_outcomes(proto::StreamOrderOutcomesRequest {
                 since: Some(encode_timestamp(since)),
             })
             .await?
             .into_inner()
             .map(|response| {
-                Ok(decode_completed_order_result(
+                Ok(decode_completed_order_outcome(
                     response?
-                        .result
-                        .ok_or(DecodeError::MissingField("result"))?,
+                        .outcome
+                        .ok_or(DecodeError::MissingField("outcome"))?,
                 )?)
             })
             .boxed())
@@ -1312,7 +1312,7 @@ mod tests {
         use super::*;
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn submit_then_query_pending_result() {
+        async fn submit_then_query_pending_outcome() {
             let client = connect_default().await;
 
             let order = client
@@ -1320,13 +1320,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            let (returned, result) = client.order_result(order.id()).await.unwrap().unwrap();
+            let (returned, outcome) = client.order_outcome(order.id()).await.unwrap().unwrap();
 
             assert_eq!(returned.id(), order.id());
-            assert!(result.is_none());
+            assert!(outcome.is_none());
             assert!(
                 client
-                    .order_results(sample_time(), Timestamp::now())
+                    .order_outcomes(sample_time(), Timestamp::now())
                     .await
                     .unwrap()
                     .is_empty(),
@@ -1334,11 +1334,11 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn query_unknown_order_result_as_absent() {
+        async fn query_unknown_order_outcome_as_absent() {
             assert!(
                 connect_default()
                     .await
-                    .order_result(Uuid::now_v7())
+                    .order_outcome(Uuid::now_v7())
                     .await
                     .unwrap()
                     .is_none(),
@@ -1346,7 +1346,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn return_fulfilled_result() {
+        async fn return_fulfilled_outcome() {
             let (
                 broker,
                 contract_news_provider,
@@ -1372,14 +1372,14 @@ mod tests {
                 .unwrap();
 
             trade_store
-                .update_order_result(order.id(), &Ok(sample_fulfillment()))
+                .update_order_outcome(order.id(), &Ok(sample_fulfillment()))
                 .await
                 .unwrap();
 
-            let (returned, result) = client.order_result(order.id()).await.unwrap().unwrap();
+            let (returned, outcome) = client.order_outcome(order.id()).await.unwrap().unwrap();
 
             assert_eq!(returned.id(), order.id());
-            assert_eq!(result.unwrap().unwrap(), sample_fulfillment());
+            assert_eq!(outcome.unwrap().unwrap(), sample_fulfillment());
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1427,26 +1427,26 @@ mod tests {
         }
     }
 
-    mod order_result_stream {
+    mod order_outcome_stream {
         use super::*;
         use futures::channel::oneshot;
         use tokio::time::timeout;
 
-        type OrderResultStream =
+        type OrderOutcomeStream =
             BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
 
-        async fn stream_order_results(client: &BrokerClient) -> OrderResultStream {
-            client.stream_order_results(sample_time()).await.unwrap()
+        async fn stream_order_outcomes(client: &BrokerClient) -> OrderOutcomeStream {
+            client.stream_order_outcomes(sample_time()).await.unwrap()
         }
 
         async fn next(
-            stream: &mut OrderResultStream,
+            stream: &mut OrderOutcomeStream,
         ) -> Result<(Order, Result<OrderFulfillment, String>), ClientError> {
             timeout(TEST_TIMEOUT, stream.next()).await.unwrap().unwrap()
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn yield_stored_and_live_results() {
+        async fn yield_stored_and_live_outcomes() {
             let (
                 broker,
                 contract_news_provider,
@@ -1473,25 +1473,25 @@ mod tests {
                 .unwrap();
 
             trade_store
-                .update_order_result(order.id(), &Ok(sample_fulfillment()))
+                .update_order_outcome(order.id(), &Ok(sample_fulfillment()))
                 .await
                 .unwrap();
 
-            let mut stream = stream_order_results(&client).await;
-            let (stored, result) = next(&mut stream).await.unwrap();
+            let mut stream = stream_order_outcomes(&client).await;
+            let (stored, outcome) = next(&mut stream).await.unwrap();
 
             assert_eq!(stored.id(), order.id());
-            assert_eq!(result, Ok(sample_fulfillment()));
+            assert_eq!(outcome, Ok(sample_fulfillment()));
 
             client
                 .submit_order(&sample_order_value(), "expecting rejection")
                 .await
                 .unwrap_err();
 
-            let (rejected, result) = next(&mut stream).await.unwrap();
+            let (rejected, outcome) = next(&mut stream).await.unwrap();
 
             assert_ne!(rejected.id(), order.id());
-            assert_eq!(result, Err("rejected".into()));
+            assert_eq!(outcome, Err("rejected".into()));
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1499,7 +1499,7 @@ mod tests {
             let (sender, receiver) = oneshot::channel::<()>();
             let shutdown = receiver.map(|_| ()).shared();
             let (client, server) = connect_with_shutdown(shutdown.clone(), shutdown).await;
-            let mut stream = stream_order_results(&client).await;
+            let mut stream = stream_order_outcomes(&client).await;
 
             sender.send(()).unwrap();
 
@@ -1515,7 +1515,7 @@ mod tests {
             let (sender, receiver) = oneshot::channel::<()>();
             let (client, server) = connect_with_shutdown(pending(), receiver.map(|_| ())).await;
 
-            drop(stream_order_results(&client).await);
+            drop(stream_order_outcomes(&client).await);
             sender.send(()).unwrap();
 
             // The server waits for open streams.
