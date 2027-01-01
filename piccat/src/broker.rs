@@ -496,7 +496,7 @@ mod tests {
         test::{
             LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, create_order_ledger,
             fill_order, sample_cancellation, sample_contract, sample_fulfillment, sample_rejection,
-            sample_trading_day, stored_values,
+            sample_time, sample_trading_day, stored_values,
         },
         trade_store::TradeStore,
     };
@@ -751,13 +751,14 @@ mod tests {
                 .await
                 .unwrap_err();
 
-            let orders = trade_store
+            let order_id = trade_store
                 .orders(Timestamp::UNIX_EPOCH, Timestamp::MAX, LIVE_ACCOUNT)
                 .await
-                .unwrap();
+                .unwrap()[0]
+                .id();
 
             assert_eq!(
-                stored_values(trade_store.as_ref(), orders[0].id()).await,
+                stored_values(trade_store.as_ref(), order_id).await,
                 [sample_rejection()],
             );
         }
@@ -934,17 +935,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn fail_for_unknown_order() {
-            let (broker, ..) = create_broker().await;
-            let order_id = Uuid::now_v7();
-
-            assert_eq!(
-                broker.cancel_order(order_id, LIVE_ACCOUNT).await,
-                Err(BrokerError::OrderNotFound(order_id)),
-            );
-        }
-
-        #[tokio::test]
         async fn delegate_for_partially_filled_order() {
             let (broker, client, _, order_ledger) = create_broker().await;
             let order = broker
@@ -965,7 +955,7 @@ mod tests {
                     0,
                     Decimal::new(15000, 2),
                     Decimal::new(1, 0),
-                    Timestamp::now(),
+                    sample_time(),
                 )),
             )
             .await;
@@ -973,6 +963,17 @@ mod tests {
             broker.cancel_order(order.id(), LIVE_ACCOUNT).await.unwrap();
 
             assert_eq!(client.cancelled_orders().await, ["stub-1".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn fail_for_unknown_order() {
+            let (broker, ..) = create_broker().await;
+            let order_id = Uuid::now_v7();
+
+            assert_eq!(
+                broker.cancel_order(order_id, LIVE_ACCOUNT).await,
+                Err(BrokerError::OrderNotFound(order_id)),
+            );
         }
 
         #[tokio::test]
@@ -1266,6 +1267,16 @@ mod tests {
             )
         }
 
+        fn sample_large_order_value() -> OrderValue {
+            OrderValue::new(
+                sample_contract().id(),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(20, 0),
+                TimeInForce::Day,
+            )
+        }
+
         #[tokio::test]
         async fn return_order_outcome_by_id() {
             let (broker, _, trade_store, _) = create_broker().await;
@@ -1341,17 +1352,7 @@ mod tests {
         async fn return_reason_of_cancelled_order() {
             let (broker, _, trade_store, order_ledger) = create_broker().await;
             let order = trade_store
-                .create_order(
-                    &OrderValue::new(
-                        sample_contract().id(),
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(20, 0),
-                        TimeInForce::Day,
-                    ),
-                    "querying",
-                    LIVE_ACCOUNT,
-                )
+                .create_order(&sample_large_order_value(), "querying", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -1400,17 +1401,7 @@ mod tests {
         async fn return_no_outcome_for_partially_filled_order() {
             let (broker, _, trade_store, order_ledger) = create_broker().await;
             let order = trade_store
-                .create_order(
-                    &OrderValue::new(
-                        sample_contract().id(),
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(20, 0),
-                        TimeInForce::Day,
-                    ),
-                    "querying",
-                    LIVE_ACCOUNT,
-                )
+                .create_order(&sample_large_order_value(), "querying", LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
@@ -1499,9 +1490,7 @@ mod tests {
         use crate::{
             OrderEventProcessor, OrderEventProcessorError, OrderLedgerError,
             external_broker_client::OrderEventEntry,
-            test::{
-                HookedTradeStore, create_order, sample_fill_events, sample_order_value, sample_time,
-            },
+            test::{HookedTradeStore, create_order, sample_fill_events, sample_order_value},
         };
         use core::future::ready;
         use futures::{FutureExt, poll};
