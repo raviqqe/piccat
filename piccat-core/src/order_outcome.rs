@@ -269,10 +269,19 @@ mod tests {
             revision: u32,
             amount: impl Into<Decimal>,
         ) -> OrderEventValue {
+            commission_with_currency(execution_id, revision, amount, Currency::Usd)
+        }
+
+        fn commission_with_currency(
+            execution_id: &str,
+            revision: u32,
+            amount: impl Into<Decimal>,
+            currency: Currency,
+        ) -> OrderEventValue {
             OrderEventValue::Commission(ExecutionCommission::new(
                 execution_id.into(),
                 revision,
-                Money::new(amount.into(), Currency::Usd),
+                Money::new(amount.into(), currency),
             ))
         }
 
@@ -690,11 +699,7 @@ mod tests {
             assert_eq!(
                 create_outcome([
                     execution("foo", 0, 150, 40),
-                    OrderEventValue::Commission(ExecutionCommission::new(
-                        "foo".into(),
-                        0,
-                        Money::new(Decimal::new(1, 0), Currency::Jpy),
-                    )),
+                    commission_with_currency("foo", 0, 1, Currency::Jpy),
                 ])
                 .fulfillment(),
                 Some(&OrderFulfillment::new(
@@ -711,11 +716,7 @@ mod tests {
             let values = [
                 execution("foo", 0, 150, 40),
                 commission("foo", 0, 1),
-                OrderEventValue::Commission(ExecutionCommission::new(
-                    "bar".into(),
-                    0,
-                    Money::new(Decimal::new(1, 0), Currency::Jpy),
-                )),
+                commission_with_currency("bar", 0, 1, Currency::Jpy),
             ];
             let outcome = create_outcome(values.clone());
 
