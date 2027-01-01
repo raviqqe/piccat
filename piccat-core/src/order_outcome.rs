@@ -297,6 +297,28 @@ mod tests {
         }
 
         #[test]
+        fn create_filled() {
+            assert_eq!(
+                create_outcome([
+                    OrderEventValue::Acceptance,
+                    execution("foo", 0, 150, 40),
+                    execution("bar", 0, 155, 60),
+                    commission("foo", 0, 1),
+                    commission("bar", 0, 2),
+                ]),
+                OrderOutcome::new(OrderStatus::Filled, Some(fulfillment(153, 100, 3)), None),
+            );
+        }
+
+        #[test]
+        fn create_filled_above_order_quantity() {
+            assert_eq!(
+                create_outcome([execution("foo", 0, 150, 120)]),
+                OrderOutcome::new(OrderStatus::Filled, Some(fulfillment(150, 120, 0)), None),
+            );
+        }
+
+        #[test]
         fn create_cancelled_after_partial_fill() {
             let outcome = create_outcome([
                 OrderEventValue::Acceptance,
@@ -308,6 +330,34 @@ mod tests {
             assert_eq!(outcome.status(), OrderStatus::Cancelled);
             assert_eq!(outcome.fulfillment(), Some(&fulfillment(150, 40, 1)));
             assert_eq!(outcome.reason(), Some("cancelled"));
+        }
+
+        #[test]
+        fn create_rejected() {
+            assert_eq!(
+                create_outcome([rejection("rejected")]),
+                OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into())),
+            );
+        }
+
+        #[test]
+        fn create_rejected_after_partial_fill() {
+            assert_eq!(
+                create_outcome([execution("foo", 0, 150, 40), rejection("rejected")]),
+                OrderOutcome::new(
+                    OrderStatus::Rejected,
+                    Some(fulfillment(150, 40, 0)),
+                    Some("rejected".into()),
+                ),
+            );
+        }
+
+        #[test]
+        fn require_execution_for_fill() {
+            assert_eq!(
+                create_outcome_with_quantity(0, [rejection("rejected")]),
+                OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into())),
+            );
         }
 
         #[test]
@@ -327,24 +377,55 @@ mod tests {
         }
 
         #[test]
-        fn create_filled() {
+        fn prefer_fill_to_cancellation() {
             assert_eq!(
-                create_outcome([
-                    OrderEventValue::Acceptance,
-                    execution("foo", 0, 150, 40),
-                    execution("bar", 0, 155, 60),
-                    commission("foo", 0, 1),
-                    commission("bar", 0, 2),
-                ]),
-                OrderOutcome::new(OrderStatus::Filled, Some(fulfillment(153, 100, 3)), None),
+                create_outcome([execution("foo", 0, 150, 100), cancellation("cancelled")]),
+                OrderOutcome::new(
+                    OrderStatus::Filled,
+                    Some(fulfillment(150, 100, 0)),
+                    Some("cancelled".into()),
+                ),
             );
         }
 
         #[test]
-        fn create_rejected() {
+        fn prefer_fill_to_rejection() {
             assert_eq!(
-                create_outcome([rejection("rejected")]),
-                OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into())),
+                create_outcome([rejection("rejected"), execution("foo", 0, 150, 100)]),
+                OrderOutcome::new(
+                    OrderStatus::Filled,
+                    Some(fulfillment(150, 100, 0)),
+                    Some("rejected".into()),
+                ),
+            );
+        }
+
+        #[test]
+        fn prefer_cancellation_to_rejection() {
+            for values in [
+                [cancellation("cancelled"), rejection("rejected")],
+                [rejection("rejected"), cancellation("cancelled")],
+            ] {
+                assert_eq!(
+                    create_outcome(values),
+                    OrderOutcome::new(OrderStatus::Cancelled, None, Some("cancelled".into())),
+                );
+            }
+        }
+
+        #[test]
+        fn keep_reason_of_first_cancellation() {
+            assert_eq!(
+                create_outcome([cancellation("foo"), cancellation("bar")]).reason(),
+                Some("foo"),
+            );
+        }
+
+        #[test]
+        fn keep_reason_of_first_rejection() {
+            assert_eq!(
+                create_outcome([rejection("foo"), rejection("bar")]).reason(),
+                Some("foo"),
             );
         }
 
@@ -396,6 +477,25 @@ mod tests {
         }
 
         #[test]
+        fn omit_fulfillment_for_zero_executed_quantity() {
+            assert_eq!(
+                create_outcome([OrderEventValue::Acceptance, execution("foo", 0, 150, 0)]),
+                OrderOutcome::new(OrderStatus::Accepted, None, None),
+            );
+        }
+
+        #[test]
+        fn round_average_price() {
+            assert_eq!(
+                create_outcome([execution("foo", 0, 10, 1), execution("bar", 0, 11, 2)])
+                    .fulfillment()
+                    .unwrap()
+                    .price(),
+                Decimal::new(1_066_666_667, 8),
+            );
+        }
+
+        #[test]
         fn count_commission_without_execution() {
             assert_eq!(
                 create_outcome([
@@ -412,14 +512,6 @@ mod tests {
         fn omit_fulfillment_without_execution() {
             assert_eq!(
                 create_outcome([OrderEventValue::Acceptance, commission("foo", 0, 1)]),
-                OrderOutcome::new(OrderStatus::Accepted, None, None),
-            );
-        }
-
-        #[test]
-        fn omit_fulfillment_for_zero_executed_quantity() {
-            assert_eq!(
-                create_outcome([OrderEventValue::Acceptance, execution("foo", 0, 150, 0)]),
                 OrderOutcome::new(OrderStatus::Accepted, None, None),
             );
         }
@@ -473,90 +565,6 @@ mod tests {
         }
 
         #[test]
-        fn round_average_price() {
-            assert_eq!(
-                create_outcome([execution("foo", 0, 10, 1), execution("bar", 0, 11, 2)])
-                    .fulfillment()
-                    .unwrap()
-                    .price(),
-                Decimal::new(1_066_666_667, 8),
-            );
-        }
-
-        #[test]
-        fn create_filled_above_order_quantity() {
-            assert_eq!(
-                create_outcome([execution("foo", 0, 150, 120)]),
-                OrderOutcome::new(OrderStatus::Filled, Some(fulfillment(150, 120, 0)), None),
-            );
-        }
-
-        #[test]
-        fn prefer_fill_to_cancellation() {
-            assert_eq!(
-                create_outcome([execution("foo", 0, 150, 100), cancellation("cancelled")]),
-                OrderOutcome::new(
-                    OrderStatus::Filled,
-                    Some(fulfillment(150, 100, 0)),
-                    Some("cancelled".into()),
-                ),
-            );
-        }
-
-        #[test]
-        fn prefer_fill_to_rejection() {
-            assert_eq!(
-                create_outcome([rejection("rejected"), execution("foo", 0, 150, 100)]),
-                OrderOutcome::new(
-                    OrderStatus::Filled,
-                    Some(fulfillment(150, 100, 0)),
-                    Some("rejected".into()),
-                ),
-            );
-        }
-
-        #[test]
-        fn create_rejected_after_partial_fill() {
-            assert_eq!(
-                create_outcome([execution("foo", 0, 150, 40), rejection("rejected")]),
-                OrderOutcome::new(
-                    OrderStatus::Rejected,
-                    Some(fulfillment(150, 40, 0)),
-                    Some("rejected".into()),
-                ),
-            );
-        }
-
-        #[test]
-        fn prefer_cancellation_to_rejection() {
-            for values in [
-                [cancellation("cancelled"), rejection("rejected")],
-                [rejection("rejected"), cancellation("cancelled")],
-            ] {
-                assert_eq!(
-                    create_outcome(values),
-                    OrderOutcome::new(OrderStatus::Cancelled, None, Some("cancelled".into())),
-                );
-            }
-        }
-
-        #[test]
-        fn keep_reason_of_first_cancellation() {
-            assert_eq!(
-                create_outcome([cancellation("foo"), cancellation("bar")]).reason(),
-                Some("foo"),
-            );
-        }
-
-        #[test]
-        fn keep_reason_of_first_rejection() {
-            assert_eq!(
-                create_outcome([rejection("foo"), rejection("bar")]).reason(),
-                Some("foo"),
-            );
-        }
-
-        #[test]
         fn ignore_event_order() {
             let values = [
                 OrderEventValue::Acceptance,
@@ -585,14 +593,6 @@ mod tests {
                 ),
             );
             assert_eq!(create_outcome(values.into_iter().rev()), outcome);
-        }
-
-        #[test]
-        fn require_execution_for_fill() {
-            assert_eq!(
-                create_outcome_with_quantity(0, [rejection("rejected")]),
-                OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into())),
-            );
         }
     }
 }
