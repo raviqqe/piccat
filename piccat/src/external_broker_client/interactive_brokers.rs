@@ -654,6 +654,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .chain(self.paper_client.as_ref().map(|client| (client, "paper")))
         {
             streams.push(order_event_stream(
+                client.clone(),
                 client.order_update_stream().await?,
                 self.cache.clone(),
                 namespace.into(),

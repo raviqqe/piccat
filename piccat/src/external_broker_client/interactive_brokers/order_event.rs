@@ -3,18 +3,27 @@ use crate::{
     external_broker_client::{
         ExternalBrokerClientError, OrderEventEntry, OrderEventStream,
         interactive_brokers::{
-            cache_key::cache_key, date_time::convert_time, gap::convert_gap, notice::process_notice,
+            cache_key::cache_key, date_time::convert_time, notice::process_notice,
         },
     },
 };
-use alloc::{collections::BTreeMap, sync::Arc};
-use core::time::Duration;
-use futures::{StreamExt, stream};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+use core::{
+    future::{Future, ready},
+    time::Duration,
+};
+use futures::{Stream, StreamExt, TryStreamExt, stream};
 use ibapi::{
-    WireTime,
-    notices::Notice,
-    orders::{Execution as IbExecution, OrderStatusKind, OrderUpdate},
-    subscriptions::{Subscription, SubscriptionItem},
+    Client, WireTime,
+    notices::{Notice, NoticeEvent},
+    orders::{
+        ApiOnly, CompletedOrder, Execution as IbExecution, ExecutionFilter, Executions,
+        Order as IbOrder, OrderState, OrderStatusKind, OrderUpdate, Orders,
+    },
+    subscriptions::{Gap, Subscription, SubscriptionItem},
 };
 use jiff::{Timestamp, tz::TimeZone};
 use piccat_core::{Cache, Execution, ExecutionCommission, Money, OrderEventValue};
@@ -27,12 +36,31 @@ const ACCOUNT_KEY_KIND: &str = "account";
 const EXECUTION_KEY_KIND: &str = "execution";
 const ORDER_REFERENCE_KEY_KIND: &str = "order_reference";
 const REJECT_REASON_KEY_KIND: &str = "reject_reason";
+const CONNECTIVITY_RESTORED_CODES: &[i32] = &[1101, 1102];
+// Gateways return no executions for more days.
+const EXECUTION_DAYS: i32 = 7;
+const REJECTED_COMPLETED_STATUS_PREFIX: &str = "Rejected";
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct OrderSnapshot {
+    open_orders: Vec<Orders>,
+    completed_orders: Vec<CompletedOrder>,
+    executions: Vec<Executions>,
+}
+
+enum OrderInput {
+    Replay,
+    Update(Box<Result<SubscriptionItem<OrderUpdate>, ibapi::Error>>),
+    Notice(NoticeEvent),
+}
 
 struct OrderUpdateHandler {
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
     accounts: Arc<BTreeMap<String, AccountId>>,
+    client_id: i32,
 }
 
 impl OrderUpdateHandler {
@@ -41,13 +69,134 @@ impl OrderUpdateHandler {
         namespace: String,
         ttl: Duration,
         accounts: Arc<BTreeMap<String, AccountId>>,
+        client_id: i32,
     ) -> Self {
         Self {
             cache,
             namespace,
             ttl,
             accounts,
+            client_id,
         }
+    }
+
+    async fn process<
+        F: Future<Output = Result<Option<OrderSnapshot>, ExternalBrokerClientError>>,
+    >(
+        &self,
+        input: OrderInput,
+        fetch_snapshot: impl Fn() -> F,
+    ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
+        Ok(match input {
+            OrderInput::Replay => self.replay(fetch_snapshot).await?,
+            OrderInput::Update(item) => match (*item)? {
+                SubscriptionItem::Data(update) => self.handle(update).await?.into_iter().collect(),
+                SubscriptionItem::Notice(notice) => {
+                    self.handle_notice(&notice).await?.into_iter().collect()
+                }
+                SubscriptionItem::Gap(gap) => {
+                    warn!(%gap, "order update gap");
+
+                    self.replay(fetch_snapshot).await?
+                }
+            },
+            OrderInput::Notice(event) => {
+                if is_replay_trigger(&event) {
+                    info!(%event, "order replay triggered");
+
+                    self.replay(fetch_snapshot).await?
+                } else {
+                    vec![]
+                }
+            }
+        })
+    }
+
+    async fn replay<
+        F: Future<Output = Result<Option<OrderSnapshot>, ExternalBrokerClientError>>,
+    >(
+        &self,
+        fetch_snapshot: impl Fn() -> F,
+    ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
+        info!(namespace = self.namespace, "replaying order events");
+
+        let entries = if let Some(snapshot) = fetch_snapshot().await? {
+            self.handle_snapshot(snapshot).await?
+        } else {
+            vec![]
+        };
+
+        info!(
+            count = entries.len(),
+            namespace = self.namespace,
+            "order events replayed",
+        );
+
+        Ok(entries)
+    }
+
+    async fn handle_snapshot(
+        &self,
+        snapshot: OrderSnapshot,
+    ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
+        // Commission reports carry no client IDs, so only their execution IDs tell their clients.
+        let execution_ids = snapshot
+            .executions
+            .iter()
+            .filter_map(|row| match row {
+                Executions::ExecutionData(data) if data.execution.client_id == self.client_id => {
+                    Some(data.execution.execution_id.clone())
+                }
+                Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
+            })
+            .collect::<BTreeSet<_>>();
+        // Commission reports follow their executions.
+        let (executions, reports) = snapshot
+            .executions
+            .into_iter()
+            .filter_map(|row| match row {
+                Executions::ExecutionData(data) => execution_ids
+                    .contains(&data.execution.execution_id)
+                    .then_some(OrderUpdate::ExecutionData(data)),
+                Executions::CommissionAndFeesReport(report) => execution_ids
+                    .contains(&report.execution_id)
+                    .then_some(OrderUpdate::CommissionAndFeesReport(report)),
+            })
+            .partition::<Vec<_>, _>(|update| matches!(update, OrderUpdate::ExecutionData(_)));
+
+        stream::iter(
+            snapshot
+                .open_orders
+                .into_iter()
+                .filter_map(|row| match row {
+                    Orders::OpenOrder(data) if data.order.client_id == self.client_id => {
+                        Some(OrderUpdate::OpenOrder(data))
+                    }
+                    Orders::OrderStatus(status) if status.client_id == self.client_id => {
+                        Some(OrderUpdate::OrderStatus(status))
+                    }
+                    Orders::OpenOrder(_) | Orders::OrderStatus(_) => None,
+                }),
+        )
+        .then(|update| self.handle(update))
+        .chain(
+            stream::iter(
+                snapshot
+                    .completed_orders
+                    .into_iter()
+                    // Completed orders without order IDs are unidentifiable.
+                    .filter(|order| {
+                        order.order.client_id == self.client_id && order.order.order_id != 0
+                    }),
+            )
+            .then(|order| self.handle_completed_order(order)),
+        )
+        .chain(
+            stream::iter(executions.into_iter().chain(reports)).then(|update| self.handle(update)),
+        )
+        .try_filter_map(|entry| ready(Ok(entry)))
+        .try_collect()
+        .await
     }
 
     async fn handle(
@@ -72,10 +221,9 @@ impl OrderUpdateHandler {
                         self.entry(
                             status.order_id,
                             OrderEventValue::Cancellation {
-                                reason: format!(
-                                    "order cancelled as {}: {}",
-                                    status.status,
-                                    self.reject_reason(status.order_id).await?,
+                                reason: cancellation_reason(
+                                    &status.status,
+                                    &self.reject_reason(status.order_id).await?,
                                 ),
                             },
                         )
@@ -172,17 +320,7 @@ impl OrderUpdateHandler {
                     "open order"
                 );
 
-                self.set_order_account(data.order.order_id, &data.order.account)
-                    .await?;
-                self.set_order_reference(data.order.order_id, &data.order.order_ref)
-                    .await?;
-                self.cache
-                    .set(
-                        &reject_reason_key(&self.namespace, data.order.order_id),
-                        &data.order_state.reject_reason,
-                        Some(self.ttl),
-                    )
-                    .await?;
+                self.set_order_state(&data.order, &data.order_state).await?;
 
                 None
             }
@@ -197,6 +335,62 @@ impl OrderUpdateHandler {
                 None
             }
         })
+    }
+
+    async fn handle_completed_order(
+        &self,
+        order: CompletedOrder,
+    ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
+        if order.order.what_if {
+            info!(order_id = order.order.order_id, "skipping what-if order");
+
+            return Ok(None);
+        }
+
+        info!(
+            account = order.order.account,
+            completed_status = order.order_state.completed_status,
+            order_id = order.order.order_id,
+            perm_id = order.order.perm_id,
+            status = order.order_state.status.as_str(),
+            "completed order",
+        );
+
+        self.set_order_state(&order.order, &order.order_state)
+            .await?;
+
+        Ok(
+            if matches!(
+                order.order_state.status,
+                OrderStatusKind::ApiCancelled | OrderStatusKind::Cancelled,
+            ) {
+                Some(
+                    self.entry(
+                        order.order.order_id,
+                        // Gateways list orders rejected on submission as cancelled ones.
+                        if order
+                            .order_state
+                            .completed_status
+                            .starts_with(REJECTED_COMPLETED_STATUS_PREFIX)
+                        {
+                            OrderEventValue::Rejection {
+                                reason: order.order_state.completed_status,
+                            }
+                        } else {
+                            OrderEventValue::Cancellation {
+                                reason: cancellation_reason(
+                                    &order.order_state.status,
+                                    &order.order_state.reject_reason,
+                                ),
+                            }
+                        },
+                    )
+                    .await?,
+                )
+            } else {
+                None
+            },
+        )
     }
 
     async fn handle_notice(
@@ -310,6 +504,26 @@ impl OrderUpdateHandler {
         Ok(())
     }
 
+    async fn set_order_state(
+        &self,
+        order: &IbOrder,
+        state: &OrderState,
+    ) -> Result<(), ExternalBrokerClientError> {
+        self.set_order_account(order.order_id, &order.account)
+            .await?;
+        self.set_order_reference(order.order_id, &order.order_ref)
+            .await?;
+        self.cache
+            .set(
+                &reject_reason_key(&self.namespace, order.order_id),
+                &state.reject_reason,
+                Some(self.ttl),
+            )
+            .await?;
+
+        Ok(())
+    }
+
     async fn reject_reason(&self, order_id: i32) -> Result<String, ExternalBrokerClientError> {
         Ok(self
             .cache
@@ -317,6 +531,60 @@ impl OrderUpdateHandler {
             .await?
             .unwrap_or_default())
     }
+}
+
+fn cancellation_reason(status: &OrderStatusKind, reject_reason: &str) -> String {
+    format!("order cancelled as {status}: {reject_reason}")
+}
+
+fn is_replay_trigger(event: &NoticeEvent) -> bool {
+    match event {
+        NoticeEvent::Notice(notice) => CONNECTIVITY_RESTORED_CODES.contains(&notice.code),
+        // The order update stream reports the same reconnection.
+        NoticeEvent::Gap(Gap::Reconnected) | NoticeEvent::DroppedFrame(_) => false,
+        NoticeEvent::Gap(_) => true,
+    }
+}
+
+fn is_snapshot_interruption(error: &ibapi::Error) -> bool {
+    error.is_connection_lost() || matches!(error, ibapi::Error::TwsLinkLost | ibapi::Error::Timeout)
+}
+
+async fn fetch_order_snapshot(
+    client: &Client,
+) -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
+    match request_order_snapshot(client).await {
+        Ok(snapshot) => Ok(Some(snapshot)),
+        Err(error) if is_snapshot_interruption(&error) => {
+            warn!(%error, "order snapshot interrupted");
+
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn request_order_snapshot(client: &Client) -> Result<OrderSnapshot, ibapi::Error> {
+    Ok(OrderSnapshot {
+        open_orders: client
+            .open_orders()
+            .await?
+            .collect_to_end_within(SNAPSHOT_TIMEOUT)
+            .await?,
+        completed_orders: client
+            .completed_orders(ApiOnly::No)
+            .await?
+            .collect_to_end_within(SNAPSHOT_TIMEOUT)
+            .await?,
+        executions: client
+            .executions(ExecutionFilter {
+                last_n_days: EXECUTION_DAYS,
+                ..Default::default()
+            })
+            .await?
+            .collect_to_end_within(SNAPSHOT_TIMEOUT)
+            .await?,
+    })
 }
 
 fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
@@ -384,49 +652,64 @@ fn reject_reason_key(namespace: &str, order_id: i32) -> String {
 }
 
 pub fn order_event_stream(
+    client: Arc<Client>,
     subscription: Subscription<OrderUpdate>,
     cache: Arc<dyn Cache + Send + Sync>,
     namespace: String,
     ttl: Duration,
     accounts: Arc<BTreeMap<String, AccountId>>,
 ) -> OrderEventStream {
-    Box::pin(stream::unfold(
-        (
-            subscription,
-            OrderUpdateHandler::new(cache, namespace, ttl, accounts),
-        ),
-        |(mut subscription, handler)| async move {
-            Some((
-                loop {
-                    match subscription.next().await? {
-                        Ok(SubscriptionItem::Data(update)) => {
-                            if let Some(result) = handler.handle(update).await.transpose() {
-                                break result;
-                            }
-                        }
-                        Ok(SubscriptionItem::Notice(notice)) => {
-                            if let Some(result) = handler.handle_notice(&notice).await.transpose() {
-                                break result;
-                            }
-                        }
-                        Ok(SubscriptionItem::Gap(gap)) => {
-                            break Err(convert_gap(gap, "order update"));
-                        }
-                        Err(error) => break Err(error.into()),
-                    }
-                },
-                (subscription, handler),
-            ))
+    process_order_inputs(
+        subscription,
+        client.notice_stream(),
+        OrderUpdateHandler::new(cache, namespace, ttl, accounts, client.client_id()),
+        move || {
+            let client = client.clone();
+
+            async move { fetch_order_snapshot(&client).await }
         },
-    ))
+    )
+}
+
+fn process_order_inputs<
+    F: Future<Output = Result<Option<OrderSnapshot>, ExternalBrokerClientError>> + Send,
+>(
+    updates: impl Stream<Item = Result<SubscriptionItem<OrderUpdate>, ibapi::Error>> + Send + 'static,
+    notices: impl Stream<Item = NoticeEvent> + Send + 'static,
+    handler: OrderUpdateHandler,
+    fetch_snapshot: impl Fn() -> F + Send + Sync + 'static,
+) -> OrderEventStream {
+    let handler = Arc::new(handler);
+    let fetch_snapshot = Arc::new(fetch_snapshot);
+
+    Box::pin(
+        stream::once(ready(Some(OrderInput::Replay)))
+            .chain(stream::select(
+                // The order event stream ends with its order updates.
+                updates
+                    .map(|item| Some(OrderInput::Update(item.into())))
+                    .chain(stream::once(ready(None))),
+                notices.map(|event| Some(OrderInput::Notice(event))),
+            ))
+            .take_while(|input| ready(input.is_some()))
+            .filter_map(ready)
+            .then(move |input| {
+                let handler = handler.clone();
+                let fetch_snapshot = fetch_snapshot.clone();
+
+                async move { handler.process(input, fetch_snapshot.as_ref()).await }
+            })
+            .map_ok(|entries| stream::iter(entries.into_iter().map(Ok)))
+            .try_flatten(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::sync::atomic::{AtomicUsize, Ordering};
     use ibapi::orders::{
-        CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderState,
-        OrderStatus,
+        CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderStatus,
     };
     use piccat_core::{Currency, MemoryCache};
 
@@ -434,6 +717,8 @@ mod tests {
     const TEST_NAMESPACE: &str = "live";
     const TEST_IB_ACCOUNT: &str = "DU0000000";
     const TEST_ACCOUNT: AccountId = AccountId::new(1);
+    const TEST_CLIENT_ID: i32 = 1;
+    const TEST_ORDER_REFERENCE: &str = "0190a000-0000-7000-8000-000000000001";
 
     fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
         BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
@@ -445,6 +730,7 @@ mod tests {
             TEST_NAMESPACE.to_owned(),
             TEST_TTL,
             test_accounts(),
+            TEST_CLIENT_ID,
         )
     }
 
@@ -566,6 +852,114 @@ mod tests {
             error_time: None,
             advanced_order_reject_json: Default::default(),
         }
+    }
+
+    fn snapshot_order(order_id: i32, client_id: i32) -> Order {
+        Order {
+            order_id,
+            client_id,
+            account: TEST_IB_ACCOUNT.into(),
+            order_ref: TEST_ORDER_REFERENCE.into(),
+            ..Default::default()
+        }
+    }
+
+    fn snapshot_open_order(order_id: i32, client_id: i32, reject_reason: &str) -> Orders {
+        Orders::OpenOrder(OrderData {
+            order: snapshot_order(order_id, client_id),
+            order_state: OrderState {
+                reject_reason: reject_reason.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn snapshot_order_status(order_id: i32, client_id: i32, status: OrderStatusKind) -> Orders {
+        Orders::OrderStatus(OrderStatus {
+            order_id,
+            client_id,
+            status,
+            ..Default::default()
+        })
+    }
+
+    fn completed_order(
+        order_id: i32,
+        client_id: i32,
+        status: OrderStatusKind,
+        completed_status: &str,
+    ) -> CompletedOrder {
+        CompletedOrder {
+            order: snapshot_order(order_id, client_id),
+            order_state: OrderState {
+                status,
+                completed_status: completed_status.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn snapshot_execution(order_id: i32, client_id: i32, execution_id: &str) -> Executions {
+        Executions::ExecutionData(ExecutionData {
+            execution: IbExecution {
+                order_id,
+                client_id,
+                execution_id: execution_id.into(),
+                order_ref: TEST_ORDER_REFERENCE.into(),
+                ..sample_execution()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn snapshot_commission(execution_id: &str) -> Executions {
+        Executions::CommissionAndFeesReport(CommissionAndFeesReport {
+            execution_id: execution_id.into(),
+            commission_and_fees: 1.5,
+            currency: "USD".into(),
+            ..Default::default()
+        })
+    }
+
+    fn snapshot_entry(order_id: i32, event: OrderEventValue) -> OrderEventEntry {
+        OrderEventEntry {
+            account: TEST_ACCOUNT,
+            external_id: order_id.to_string(),
+            order_id: Some(TEST_ORDER_REFERENCE.parse().unwrap()),
+            event,
+        }
+    }
+
+    fn cancelled_snapshot() -> OrderSnapshot {
+        OrderSnapshot {
+            completed_orders: vec![completed_order(
+                3,
+                TEST_CLIENT_ID,
+                OrderStatusKind::Cancelled,
+                "Cancelled by Trader",
+            )],
+            ..Default::default()
+        }
+    }
+
+    fn snapshot_cancellation() -> OrderEventEntry {
+        snapshot_entry(
+            3,
+            OrderEventValue::Cancellation {
+                reason: "order cancelled as Cancelled: ".into(),
+            },
+        )
+    }
+
+    async fn fetch_cancelled_snapshot() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError>
+    {
+        Ok(Some(cancelled_snapshot()))
+    }
+
+    async fn fail_fetch() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
+        panic!("unexpected snapshot fetch")
     }
 
     #[tokio::test]
@@ -781,6 +1175,7 @@ mod tests {
                     ("DU222".to_owned(), account),
                 ])
                 .into(),
+                TEST_CLIENT_ID,
             )
             .handle(execution_for_account(5, "foo.01", "DU222"))
             .await
@@ -813,6 +1208,7 @@ mod tests {
                 TEST_NAMESPACE.to_owned(),
                 TEST_TTL,
                 test_accounts(),
+                TEST_CLIENT_ID,
             )
             .handle(execution_update(7, ""))
             .await
@@ -1004,6 +1400,7 @@ mod tests {
             TEST_NAMESPACE.to_owned(),
             TEST_TTL,
             test_accounts(),
+            TEST_CLIENT_ID,
         );
 
         handler
@@ -1031,6 +1428,7 @@ mod tests {
                 TEST_NAMESPACE.to_owned(),
                 TEST_TTL,
                 test_accounts(),
+                TEST_CLIENT_ID,
             )
             .handle(what_if_order_update(41))
             .await
@@ -1257,6 +1655,510 @@ mod tests {
                 .order_id,
             None,
         );
+    }
+
+    #[tokio::test]
+    async fn replay_nothing_for_empty_snapshot() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(Default::default())
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_cancellation_from_open_orders() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    open_orders: vec![
+                        snapshot_open_order(2, TEST_CLIENT_ID, "foo"),
+                        snapshot_order_status(2, TEST_CLIENT_ID, OrderStatusKind::Cancelled),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [snapshot_entry(
+                2,
+                OrderEventValue::Cancellation {
+                    reason: "order cancelled as Cancelled: foo".into(),
+                },
+            )],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_open_orders_of_other_clients() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    open_orders: vec![
+                        snapshot_open_order(2, TEST_CLIENT_ID + 1, ""),
+                        snapshot_order_status(2, TEST_CLIENT_ID + 1, OrderStatusKind::Cancelled),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn refill_cache_from_open_orders() {
+        let handler = create_handler();
+
+        handler
+            .handle_snapshot(OrderSnapshot {
+                open_orders: vec![snapshot_open_order(2, TEST_CLIENT_ID, "foo")],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(2, OrderStatusKind::Cancelled))
+                .await
+                .unwrap(),
+            Some(snapshot_entry(
+                2,
+                OrderEventValue::Cancellation {
+                    reason: "order cancelled as Cancelled: foo".into(),
+                },
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_cancellation_from_completed_orders() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(cancelled_snapshot())
+                .await
+                .unwrap(),
+            [snapshot_cancellation()],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_api_cancellation_from_completed_orders() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![completed_order(
+                        3,
+                        TEST_CLIENT_ID,
+                        OrderStatusKind::ApiCancelled,
+                        "Cancelled by System: foo",
+                    )],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [snapshot_entry(
+                3,
+                OrderEventValue::Cancellation {
+                    reason: "order cancelled as ApiCancelled: ".into(),
+                },
+            )],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_rejection_from_completed_orders() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![completed_order(
+                        3,
+                        TEST_CLIENT_ID,
+                        OrderStatusKind::Cancelled,
+                        "Rejected by System: No Trading Permission",
+                    )],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [snapshot_entry(
+                3,
+                OrderEventValue::Rejection {
+                    reason: "Rejected by System: No Trading Permission".into(),
+                },
+            )],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_filled_completed_orders() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![completed_order(
+                        3,
+                        TEST_CLIENT_ID,
+                        OrderStatusKind::Filled,
+                        "Filled",
+                    )],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_completed_orders_of_other_clients() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![completed_order(
+                        3,
+                        TEST_CLIENT_ID + 1,
+                        OrderStatusKind::Cancelled,
+                        "Cancelled by Trader",
+                    )],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_completed_orders_without_order_id() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![completed_order(
+                        0,
+                        TEST_CLIENT_ID,
+                        OrderStatusKind::Cancelled,
+                        "Cancelled by Trader",
+                    )],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_what_if_completed_orders() {
+        let mut order = completed_order(
+            3,
+            TEST_CLIENT_ID,
+            OrderStatusKind::Cancelled,
+            "Rejected by System: foo",
+        );
+        order.order.what_if = true;
+
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![order],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_executions_before_commissions() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    executions: vec![
+                        snapshot_commission("foo.01"),
+                        snapshot_execution(7, TEST_CLIENT_ID, "foo.01"),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [
+                snapshot_entry(7, execution("foo", 1)),
+                snapshot_entry(
+                    7,
+                    OrderEventValue::Commission(ExecutionCommission::new(
+                        "foo".into(),
+                        1,
+                        Money::new(Decimal::new(15, 1), Currency::Usd),
+                    )),
+                ),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_executions_of_other_clients() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    executions: vec![
+                        snapshot_execution(7, TEST_CLIENT_ID + 1, "foo.01"),
+                        snapshot_commission("foo.01"),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_open_orders_completed_orders_and_executions_in_order() {
+        assert_eq!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    open_orders: vec![
+                        snapshot_open_order(2, TEST_CLIENT_ID, ""),
+                        snapshot_order_status(2, TEST_CLIENT_ID, OrderStatusKind::Cancelled),
+                    ],
+                    completed_orders: cancelled_snapshot().completed_orders,
+                    executions: vec![snapshot_execution(7, TEST_CLIENT_ID, "foo.01")],
+                })
+                .await
+                .unwrap(),
+            [
+                snapshot_entry(
+                    2,
+                    OrderEventValue::Cancellation {
+                        reason: "order cancelled as Cancelled: ".into(),
+                    },
+                ),
+                snapshot_cancellation(),
+                snapshot_entry(7, execution("foo", 1)),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_on_start() {
+        assert_eq!(
+            create_handler()
+                .process(OrderInput::Replay, fetch_cancelled_snapshot)
+                .await
+                .unwrap(),
+            [snapshot_cancellation()],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_on_order_update_gap() {
+        for gap in [Gap::Lagged { skipped: 1 }, Gap::Reconnected] {
+            assert_eq!(
+                create_handler()
+                    .process(
+                        OrderInput::Update(Ok(SubscriptionItem::Gap(gap)).into()),
+                        fetch_cancelled_snapshot,
+                    )
+                    .await
+                    .unwrap(),
+                [snapshot_cancellation()],
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn replay_on_restored_connectivity() {
+        for code in [1101, 1102] {
+            assert_eq!(
+                create_handler()
+                    .process(
+                        OrderInput::Notice(NoticeEvent::Notice(notice(None, code, "restored"))),
+                        fetch_cancelled_snapshot,
+                    )
+                    .await
+                    .unwrap(),
+                [snapshot_cancellation()],
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn replay_on_notice_gap() {
+        assert_eq!(
+            create_handler()
+                .process(
+                    OrderInput::Notice(NoticeEvent::Gap(Gap::Lagged { skipped: 1 })),
+                    fetch_cancelled_snapshot,
+                )
+                .await
+                .unwrap(),
+            [snapshot_cancellation()],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_replay_on_other_notices() {
+        for event in [
+            NoticeEvent::Notice(notice(None, 1100, "lost")),
+            NoticeEvent::Notice(notice(None, 2104, "farm connection is OK")),
+            NoticeEvent::Gap(Gap::Reconnected),
+        ] {
+            assert_eq!(
+                create_handler()
+                    .process(OrderInput::Notice(event), fail_fetch)
+                    .await
+                    .unwrap(),
+                [],
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn skip_interrupted_replay() {
+        assert_eq!(
+            create_handler()
+                .process(OrderInput::Replay, || ready(Ok(None)))
+                .await
+                .unwrap(),
+            [],
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_replay_on_snapshot_error() {
+        assert_eq!(
+            create_handler()
+                .process(OrderInput::Replay, || ready(Err(
+                    ExternalBrokerClientError::new("foo")
+                )))
+                .await,
+            Err(ExternalBrokerClientError::new("foo")),
+        );
+    }
+
+    #[tokio::test]
+    async fn process_order_update() {
+        assert_eq!(
+            create_handler()
+                .process(
+                    OrderInput::Update(
+                        Ok(SubscriptionItem::Data(execution_update(7, "foo.01"))).into(),
+                    ),
+                    fail_fetch,
+                )
+                .await
+                .unwrap(),
+            [OrderEventEntry {
+                account: TEST_ACCOUNT,
+                external_id: "7".into(),
+                order_id: None,
+                event: execution("foo", 1),
+            }],
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_on_order_update_error() {
+        assert!(
+            create_handler()
+                .process(
+                    OrderInput::Update(Err(ibapi::Error::Shutdown).into()),
+                    fail_fetch
+                )
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_before_order_updates() {
+        assert_eq!(
+            process_order_inputs(
+                stream::iter([Ok(SubscriptionItem::Data(execution_update(7, "foo.01")))]),
+                stream::pending(),
+                create_handler(),
+                fetch_cancelled_snapshot,
+            )
+            .collect::<Vec<_>>()
+            .await,
+            [
+                Ok(snapshot_cancellation()),
+                Ok(OrderEventEntry {
+                    account: TEST_ACCOUNT,
+                    external_id: "7".into(),
+                    order_id: None,
+                    event: execution("foo", 1),
+                }),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_on_notice_in_stream() {
+        let count = Arc::new(AtomicUsize::new(0));
+
+        assert_eq!(
+            process_order_inputs(
+                stream::pending(),
+                stream::iter([NoticeEvent::Notice(notice(None, 1102, "restored"))]),
+                create_handler(),
+                {
+                    let count = count.clone();
+
+                    move || {
+                        count.fetch_add(1, Ordering::SeqCst);
+
+                        fetch_cancelled_snapshot()
+                    }
+                },
+            )
+            .take(2)
+            .collect::<Vec<_>>()
+            .await,
+            [Ok(snapshot_cancellation()), Ok(snapshot_cancellation())],
+        );
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn continue_after_order_update_error() {
+        assert_eq!(
+            process_order_inputs(
+                stream::iter([
+                    Err(ibapi::Error::Shutdown),
+                    Ok(SubscriptionItem::Data(execution_update(7, "foo.01"))),
+                ]),
+                stream::pending(),
+                create_handler(),
+                || ready(Ok(None)),
+            )
+            .map(|result| result.is_ok())
+            .collect::<Vec<_>>()
+            .await,
+            [false, true],
+        );
+    }
+
+    #[test]
+    fn interrupt_snapshot_on_connection_loss() {
+        for error in [
+            ibapi::Error::ConnectionReset,
+            ibapi::Error::Reconnecting,
+            ibapi::Error::TwsLinkLost,
+            ibapi::Error::Timeout,
+        ] {
+            assert!(is_snapshot_interruption(&error));
+        }
+    }
+
+    #[test]
+    fn fail_snapshot_on_other_errors() {
+        for error in [ibapi::Error::Shutdown, ibapi::Error::UnexpectedEndOfStream] {
+            assert!(!is_snapshot_interruption(&error));
+        }
     }
 
     #[test]
