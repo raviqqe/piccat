@@ -1203,8 +1203,6 @@ mod tests {
     mod stream_order_outcomes {
         use super::*;
         use crate::{
-            OrderOutcomeProcessor, OrderOutcomeProcessorError,
-            external_broker_client::OrderOutcomeEntry,
             order_outcome_notifier,
             test::{sample_fulfillment, sample_order_value, sample_time},
         };
@@ -1466,47 +1464,6 @@ mod tests {
             assert_eq!(
                 next(&mut stream).await.unwrap().unwrap().1,
                 Err("rejected".into()),
-            );
-        }
-
-        #[tokio::test]
-        async fn yield_outcome_from_processor() {
-            let database = create_database_with_sample_contract().await;
-            let timer = Arc::new(ClockTimer::new());
-            let client = Arc::new(
-                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
-                    .close_streams_after_items()
-                    .enqueue_order_outcome(Ok(OrderOutcomeEntry {
-                        account: LIVE_ACCOUNT,
-                        external_id: "stub-1".into(),
-                        outcome: Ok(sample_fulfillment()),
-                    })),
-            );
-            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
-            let (broker, notifier) =
-                create_broker_with_trade_store(&database, client.clone(), trade_store.clone());
-            let order = broker
-                .submit_order(&sample_order_value(), "streaming", LIVE_ACCOUNT)
-                .await
-                .unwrap();
-            let mut stream = stream_order_outcomes(&broker, Timestamp::MAX).await;
-
-            assert_eq!(
-                OrderOutcomeProcessor::new(
-                    client,
-                    Arc::new(TursoContractStore::new(database.clone())),
-                    Arc::new(TursoExternalOrderStore::new(database, timer)),
-                    trade_store,
-                    notifier,
-                    &opentelemetry::global::meter("piccat"),
-                )
-                .run()
-                .await,
-                Err(OrderOutcomeProcessorError::StreamEnded),
-            );
-            assert_eq!(
-                next(&mut stream).await,
-                Some(Ok((order.id(), Ok(sample_fulfillment())))),
             );
         }
 

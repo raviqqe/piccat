@@ -19,7 +19,7 @@ use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
-    data::{AggregatedMetrics, MetricData},
+    data::{AggregatedMetrics, MetricData, Sum},
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, Order, OrderEvent,
@@ -202,20 +202,34 @@ fn find_metric<T>(
         .and_then(|metric| extract(metric.data()))
 }
 
+fn find_sum<T: Copy>(sum: &Sum<T>, attributes: &[KeyValue]) -> Option<T> {
+    sum.data_points()
+        .find(|point| {
+            attributes
+                .iter()
+                .all(|attribute| point.attributes().any(|other| other == attribute))
+        })
+        .map(|point| point.value())
+}
+
 pub fn counter_value(
     exporter: &InMemoryMetricExporter,
     name: &str,
     attributes: &[KeyValue],
 ) -> Option<u64> {
     find_metric(exporter, name, |data| match data {
-        AggregatedMetrics::U64(MetricData::Sum(sum)) => sum
-            .data_points()
-            .find(|point| {
-                attributes
-                    .iter()
-                    .all(|attribute| point.attributes().any(|other| other == attribute))
-            })
-            .map(|point| point.value()),
+        AggregatedMetrics::U64(MetricData::Sum(sum)) => find_sum(sum, attributes),
+        _ => None,
+    })
+}
+
+pub fn f64_counter_value(
+    exporter: &InMemoryMetricExporter,
+    name: &str,
+    attributes: &[KeyValue],
+) -> Option<f64> {
+    find_metric(exporter, name, |data| match data {
+        AggregatedMetrics::F64(MetricData::Sum(sum)) => find_sum(sum, attributes),
         _ => None,
     })
 }
