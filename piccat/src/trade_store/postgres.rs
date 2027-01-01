@@ -372,17 +372,17 @@ impl TradeStore for PostgresTradeStore {
                                  ($1, $2::text::order_event_kind, $3, $4, $5, $6, $7, $8, \
                                   $9::text::currency, $10, $11) \
                              returning \
-                                 sequence, \
-                                 order_id, \
-                                 kind::text, \
-                                 execution_id, \
-                                 execution_revision, \
-                                 price, \
+                                 sequence as event_sequence, \
+                                 order_id as event_order_id, \
+                                 kind::text as event_kind, \
+                                 execution_id as event_execution_id, \
+                                 execution_revision as event_execution_revision, \
+                                 price as event_price, \
                                  quantity as event_quantity, \
-                                 executed_at, \
-                                 commission_amount, \
-                                 commission_currency::text, \
-                                 reason, \
+                                 executed_at as event_executed_at, \
+                                 commission_amount as event_commission_amount, \
+                                 commission_currency::text as event_commission_currency, \
+                                 reason as event_reason, \
                                  created_at as event_created_at",
                         )
                         .await?,
@@ -435,17 +435,18 @@ impl TradeStore for PostgresTradeStore {
                                  orders.quantity, \
                                  orders.time_in_force::text, \
                                  orders.created_at, \
-                                 order_events.sequence, \
-                                 order_events.order_id, \
-                                 order_events.kind::text, \
-                                 order_events.execution_id, \
-                                 order_events.execution_revision, \
-                                 order_events.price, \
+                                 order_events.sequence as event_sequence, \
+                                 order_events.order_id as event_order_id, \
+                                 order_events.kind::text as event_kind, \
+                                 order_events.execution_id as event_execution_id, \
+                                 order_events.execution_revision as event_execution_revision, \
+                                 order_events.price as event_price, \
                                  order_events.quantity as event_quantity, \
-                                 order_events.executed_at, \
-                                 order_events.commission_amount, \
-                                 order_events.commission_currency::text, \
-                                 order_events.reason, \
+                                 order_events.executed_at as event_executed_at, \
+                                 order_events.commission_amount as event_commission_amount, \
+                                 order_events.commission_currency::text \
+                                     as event_commission_currency, \
+                                 order_events.reason as event_reason, \
                                  order_events.created_at as event_created_at \
                              from orders \
                              left join limit_orders on limit_orders.order_id = orders.id \
@@ -485,17 +486,18 @@ impl TradeStore for PostgresTradeStore {
                                  orders.quantity, \
                                  orders.time_in_force::text, \
                                  orders.created_at, \
-                                 order_events.sequence, \
-                                 order_events.order_id, \
-                                 order_events.kind::text, \
-                                 order_events.execution_id, \
-                                 order_events.execution_revision, \
-                                 order_events.price, \
+                                 order_events.sequence as event_sequence, \
+                                 order_events.order_id as event_order_id, \
+                                 order_events.kind::text as event_kind, \
+                                 order_events.execution_id as event_execution_id, \
+                                 order_events.execution_revision as event_execution_revision, \
+                                 order_events.price as event_price, \
                                  order_events.quantity as event_quantity, \
-                                 order_events.executed_at, \
-                                 order_events.commission_amount, \
-                                 order_events.commission_currency::text, \
-                                 order_events.reason, \
+                                 order_events.executed_at as event_executed_at, \
+                                 order_events.commission_amount as event_commission_amount, \
+                                 order_events.commission_currency::text \
+                                     as event_commission_currency, \
+                                 order_events.reason as event_reason, \
                                  order_events.created_at as event_created_at \
                              from orders \
                              left join limit_orders on limit_orders.order_id = orders.id \
@@ -528,17 +530,17 @@ impl TradeStore for PostgresTradeStore {
                 &client
                     .prepare_cached(
                         "select \
-                             order_events.sequence, \
-                             order_events.order_id, \
-                             order_events.kind::text, \
-                             order_events.execution_id, \
-                             order_events.execution_revision, \
-                             order_events.price, \
+                             order_events.sequence as event_sequence, \
+                             order_events.order_id as event_order_id, \
+                             order_events.kind::text as event_kind, \
+                             order_events.execution_id as event_execution_id, \
+                             order_events.execution_revision as event_execution_revision, \
+                             order_events.price as event_price, \
                              order_events.quantity as event_quantity, \
-                             order_events.executed_at, \
-                             order_events.commission_amount, \
-                             order_events.commission_currency::text, \
-                             order_events.reason, \
+                             order_events.executed_at as event_executed_at, \
+                             order_events.commission_amount as event_commission_amount, \
+                             order_events.commission_currency::text as event_commission_currency, \
+                             order_events.reason as event_reason, \
                              order_events.created_at as event_created_at \
                          from order_events \
                          join orders on orders.id = order_events.order_id \
@@ -634,7 +636,7 @@ fn order_ledgers_from_rows(rows: &[Row]) -> Result<Vec<(Order, Vec<OrderEvent>)>
         .try_fold(vec![], |mut ledgers: Vec<(Order, Vec<_>)>, row| {
             let order = decode_order(row)?;
             let event = row
-                .try_get::<_, Option<i64>>("sequence")?
+                .try_get::<_, Option<i64>>("event_sequence")?
                 .map(|_| order_event_from_row(row))
                 .transpose()?;
 
@@ -649,30 +651,33 @@ fn order_ledgers_from_rows(rows: &[Row]) -> Result<Vec<(Order, Vec<OrderEvent>)>
 
 fn order_event_from_row(row: &Row) -> Result<OrderEvent, StoreError> {
     Ok(OrderEvent::new(
-        row.try_get::<_, i64>("sequence")?.try_into()?,
-        row.try_get("order_id")?,
-        match row.try_get::<_, String>("kind")?.parse()? {
+        row.try_get::<_, i64>("event_sequence")?.try_into()?,
+        row.try_get("event_order_id")?,
+        match row.try_get::<_, String>("event_kind")?.parse()? {
             OrderEventKind::Acceptance => OrderEventValue::Acceptance,
             OrderEventKind::Execution => OrderEventValue::Execution(Execution::new(
-                row.try_get("execution_id")?,
-                row.try_get::<_, i64>("execution_revision")?.try_into()?,
-                row.try_get("price")?,
+                row.try_get("event_execution_id")?,
+                row.try_get::<_, i64>("event_execution_revision")?
+                    .try_into()?,
+                row.try_get("event_price")?,
                 row.try_get("event_quantity")?,
-                row.try_get("executed_at")?,
+                row.try_get("event_executed_at")?,
             )),
             OrderEventKind::Commission => OrderEventValue::Commission(ExecutionCommission::new(
-                row.try_get("execution_id")?,
-                row.try_get::<_, i64>("execution_revision")?.try_into()?,
+                row.try_get("event_execution_id")?,
+                row.try_get::<_, i64>("event_execution_revision")?
+                    .try_into()?,
                 Money::new(
-                    row.try_get("commission_amount")?,
-                    row.try_get::<_, String>("commission_currency")?.parse()?,
+                    row.try_get("event_commission_amount")?,
+                    row.try_get::<_, String>("event_commission_currency")?
+                        .parse()?,
                 ),
             )),
             OrderEventKind::Cancellation => OrderEventValue::Cancellation {
-                reason: row.try_get("reason")?,
+                reason: row.try_get("event_reason")?,
             },
             OrderEventKind::Rejection => OrderEventValue::Rejection {
-                reason: row.try_get("reason")?,
+                reason: row.try_get("event_reason")?,
             },
         },
         row.try_get("event_created_at")?,
