@@ -1,5 +1,5 @@
 create table if not exists order_events (
-    sequence integer primary key,
+    sequence integer primary key autoincrement,
     order_id uuid not null references orders(id),
     kind text not null check (
         kind in (
