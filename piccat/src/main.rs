@@ -9,8 +9,9 @@ use futures::FutureExt;
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, NewsStore, NewsSubscriber, OrderOutcomeNotifier, OrderOutcomeProcessor,
-    PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderEventProcessor, OrderLedger,
+    OrderOutcomeNotifier, PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore,
+    TradeStore,
     grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
 #[cfg(feature = "postgres")]
@@ -269,14 +270,15 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     );
 
     let order_outcome_notifier = Arc::new(OrderOutcomeNotifier::new());
+    let order_ledger = Arc::new(OrderLedger::new(trade_store.clone()).await?);
 
     let broker = Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
-        trade_store.clone(),
+        trade_store,
         news_store.clone(),
-        order_outcome_notifier.clone(),
+        order_outcome_notifier,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -294,12 +296,11 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     market_data_provider.restore_subscriptions().await?;
     market_depth_provider.restore_subscriptions().await?;
 
-    let order_outcome_processor = OrderOutcomeProcessor::new(
+    let order_event_processor = OrderEventProcessor::new(
         client.clone(),
         contract_store,
         external_order_store,
-        trade_store,
-        order_outcome_notifier,
+        order_ledger,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -331,7 +332,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         result = router.serve_with_shutdown(address, shutdown) => result?,
         result = transient_job_processor.run() => result?,
         result = permanent_job_processor.run() => result?,
-        result = order_outcome_processor.run() => result?,
+        result = order_event_processor.run() => result?,
         result = news_subscriber.run() => result?,
         result = subscription_monitor.run() => result?,
         result = health_check::serve(arguments.health_check_port) => result?,

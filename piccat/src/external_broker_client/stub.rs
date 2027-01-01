@@ -4,8 +4,7 @@ use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, Exter
 use crate::{
     AccountId,
     external_broker_client::{
-        MarketDepthStream, NewsArticleStream, OrderEventStream, OrderOutcomeEntry,
-        OrderOutcomeStream,
+        MarketDepthStream, NewsArticleStream, OrderEventEntry, OrderEventStream,
     },
     test::{LIVE_ACCOUNT, sample_contract_rule},
 };
@@ -48,7 +47,7 @@ pub struct StubExternalBrokerClient {
     submissions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     analyses: Mutex<VecDeque<Result<OrderAnalysis, ExternalBrokerClientError>>>,
     cancellations: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
-    order_outcomes: Mutex<VecDeque<Result<OrderOutcomeEntry, ExternalBrokerClientError>>>,
+    order_events: Mutex<VecDeque<Result<OrderEventEntry, ExternalBrokerClientError>>>,
     market_data_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     depth_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
     news_subscriptions: Mutex<VecDeque<Result<(), ExternalBrokerClientError>>>,
@@ -89,7 +88,7 @@ impl StubExternalBrokerClient {
             submissions: Default::default(),
             analyses: Default::default(),
             cancellations: Default::default(),
-            order_outcomes: Default::default(),
+            order_events: Default::default(),
             market_data_subscriptions: Default::default(),
             depth_subscriptions: Default::default(),
             news_subscriptions: Default::default(),
@@ -312,12 +311,12 @@ impl StubExternalBrokerClient {
     }
 
     /// Queues a result to surface from the next call to
-    /// [`ExternalBrokerClient::order_outcomes`].
-    pub fn enqueue_order_outcome(
+    /// [`ExternalBrokerClient::order_events`].
+    pub fn enqueue_order_event(
         mut self,
-        result: Result<OrderOutcomeEntry, ExternalBrokerClientError>,
+        result: Result<OrderEventEntry, ExternalBrokerClientError>,
     ) -> Self {
-        self.order_outcomes.get_mut().push_back(result);
+        self.order_events.get_mut().push_back(result);
         self
     }
 
@@ -554,15 +553,7 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
     }
 
     async fn order_events(&self) -> Result<OrderEventStream, ExternalBrokerClientError> {
-        Ok(if self.close_streams_after_items {
-            Box::pin(stream::empty())
-        } else {
-            Box::pin(stream::pending())
-        })
-    }
-
-    async fn order_outcomes(&self) -> Result<OrderOutcomeStream, ExternalBrokerClientError> {
-        let items = stream::iter(take(&mut *self.order_outcomes.lock().await));
+        let items = stream::iter(take(&mut *self.order_events.lock().await));
 
         Ok(if self.close_streams_after_items {
             Box::pin(items)
