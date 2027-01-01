@@ -1064,6 +1064,77 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn create_negative_commission() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+            let events = create_order_events(
+                &store,
+                [(
+                    order.id(),
+                    OrderEventValue::Commission(ExecutionCommission::new(
+                        "foo".into(),
+                        0,
+                        Money::new(Decimal::new(-125, 2), Currency::Usd),
+                    )),
+                )],
+            )
+            .await;
+
+            assert_eq!(
+                store
+                    .order_ledger(order.id(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
+                events,
+            );
+        }
+
+        #[tokio::test]
+        async fn create_execution_and_commission_of_maximum_scale() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+            let value = Decimal::new(i64::MAX, 28);
+            let events = create_order_events(
+                &store,
+                [
+                    (
+                        order.id(),
+                        OrderEventValue::Execution(Execution::new(
+                            "foo".into(),
+                            0,
+                            value,
+                            value,
+                            sample_time(),
+                        )),
+                    ),
+                    (
+                        order.id(),
+                        OrderEventValue::Commission(ExecutionCommission::new(
+                            "foo".into(),
+                            0,
+                            Money::new(value, Currency::Usd),
+                        )),
+                    ),
+                ],
+            )
+            .await;
+
+            assert_eq!(
+                store
+                    .order_ledger(order.id(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
+                events,
+            );
+        }
+
+        #[tokio::test]
         async fn create_same_execution_and_commission_for_other_order() {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
@@ -1610,6 +1681,25 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn query_no_order_events_after_end() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+            let events =
+                create_order_events(&store, [(order.id(), OrderEventValue::Acceptance)]).await;
+
+            for sequence in [events[0].sequence() + 1, i64::MAX as u64] {
+                assert!(
+                    store
+                        .order_events_after(sequence, LIVE_ACCOUNT, 10)
+                        .await
+                        .unwrap()
+                        .is_empty()
+                );
+            }
+        }
+
+        #[tokio::test]
         async fn limit_order_events() {
             let (contract_store, store) = $create_stores;
             let order =
@@ -1627,6 +1717,23 @@ macro_rules! trade_store_tests {
             assert_eq!(
                 store.order_events_after(0, LIVE_ACCOUNT, 2).await.unwrap(),
                 events[..2],
+            );
+        }
+
+        #[tokio::test]
+        async fn limit_order_events_to_zero() {
+            let (contract_store, store) = $create_stores;
+            let order =
+                create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+
+            create_order_events(&store, [(order.id(), OrderEventValue::Acceptance)]).await;
+
+            assert!(
+                store
+                    .order_events_after(0, LIVE_ACCOUNT, 0)
+                    .await
+                    .unwrap()
+                    .is_empty()
             );
         }
 
