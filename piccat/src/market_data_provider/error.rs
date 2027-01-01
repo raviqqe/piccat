@@ -2,7 +2,7 @@
 
 use crate::{
     bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
-    subscription_map::SubscriptionMapError,
+    subscription_manager::SubscriptionManagerError,
 };
 use core::time::Duration;
 use piccat_core::StoreError;
@@ -20,9 +20,9 @@ pub enum MarketDataError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
-    /// A subscription map error.
+    /// A subscription manager error.
     #[error(transparent)]
-    SubscriptionMap(#[from] SubscriptionMapError),
+    SubscriptionManager(#[from] SubscriptionManagerError),
     /// An unsupported bar interval.
     #[error("unsupported bar interval: {0:?}")]
     UnsupportedInterval(Duration),
@@ -60,9 +60,10 @@ mod tests {
     }
 
     #[test]
-    fn display_subscription_map() {
+    fn display_subscription_manager() {
         assert_eq!(
-            MarketDataError::SubscriptionMap(SubscriptionMapError::LimitReached(40)).to_string(),
+            MarketDataError::SubscriptionManager(SubscriptionManagerError::LimitReached(40))
+                .to_string(),
             "subscription limit of 40 reached",
         );
     }

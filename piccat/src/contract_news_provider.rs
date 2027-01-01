@@ -9,7 +9,7 @@ use crate::{
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     news_store::NewsStore,
     subscription::SubscriptionKind,
-    subscription_map::{SubscriptionMap, SubscriptionSlot},
+    subscription_manager::{SubscriptionManager, SubscriptionSlot},
     subscription_store::SubscriptionStore,
 };
 use alloc::sync::Arc;
@@ -24,7 +24,7 @@ pub struct ContractNewsProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    subscriptions: Arc<SubscriptionMap<()>>,
+    subscriptions: Arc<SubscriptionManager<()>>,
 }
 
 impl ContractNewsProvider {
@@ -42,7 +42,7 @@ impl ContractNewsProvider {
             client,
             contract_store,
             news_store,
-            subscriptions: SubscriptionMap::new(
+            subscriptions: SubscriptionManager::new(
                 SubscriptionKind::ContractNews,
                 subscription_limit,
                 subscription_store,
@@ -138,7 +138,7 @@ mod tests {
         TursoContractStore, TursoNewsStore, TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
-        subscription_map::SubscriptionMapError,
+        subscription_manager::SubscriptionManagerError,
         test::{CLIENT, OTHER_CLIENT, sample_contract, sample_time},
     };
     use core::time::Duration;
@@ -226,8 +226,8 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::SubscriptionMap(
-                SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
+            Err(ContractNewsError::SubscriptionManager(
+                SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
             )),
         );
     }
@@ -374,8 +374,8 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::SubscriptionMap(
-                SubscriptionMapError::Client(_)
+            Err(ContractNewsError::SubscriptionManager(
+                SubscriptionManagerError::Client(_)
             )),
         ));
     }
@@ -404,8 +404,8 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::SubscriptionMap(
-                SubscriptionMapError::Client(_)
+            Err(ContractNewsError::SubscriptionManager(
+                SubscriptionManagerError::Client(_)
             )),
         ));
 
@@ -448,8 +448,8 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::SubscriptionMap(
-                SubscriptionMapError::Client(_)
+            Err(ContractNewsError::SubscriptionManager(
+                SubscriptionManagerError::Client(_)
             )),
         ));
         assert!(
@@ -468,8 +468,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -491,8 +491,8 @@ mod tests {
                 provider
                     .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -512,8 +512,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -571,8 +571,8 @@ mod tests {
                 provider
                     .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -594,14 +594,14 @@ mod tests {
 
             assert_eq!(
                 provider.articles(id, Timestamp::MIN, *OTHER_CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(id)
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(id)
                 )),
             );
             assert_eq!(
                 provider.unsubscribe(id, *OTHER_CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(id)
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(id)
                 )),
             );
             provider
@@ -679,15 +679,15 @@ mod tests {
 
             assert_eq!(
                 provider.subscribe(other, *CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::LimitReached(1)
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::LimitReached(1)
                 )),
             );
             assert_eq!(client.contract_news_subscription_count(), 1);
             assert_eq!(
                 provider.articles(other, Timestamp::MIN, *CLIENT).await,
-                Err(ContractNewsError::SubscriptionMap(
-                    SubscriptionMapError::ContractNotSubscribed(other)
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(other)
                 )),
             );
             assert!(

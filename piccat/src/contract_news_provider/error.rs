@@ -1,7 +1,8 @@
 //! A contract news provider error.
 
 use crate::{
-    external_broker_client::ExternalBrokerClientError, subscription_map::SubscriptionMapError,
+    external_broker_client::ExternalBrokerClientError,
+    subscription_manager::SubscriptionManagerError,
 };
 use piccat_core::StoreError;
 use thiserror::Error;
@@ -15,9 +16,9 @@ pub enum ContractNewsError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
-    /// A subscription map error.
+    /// A subscription manager error.
     #[error(transparent)]
-    SubscriptionMap(#[from] SubscriptionMapError),
+    SubscriptionManager(#[from] SubscriptionManagerError),
 }
 
 #[cfg(test)]
@@ -41,9 +42,10 @@ mod tests {
     }
 
     #[test]
-    fn display_subscription_map() {
+    fn display_subscription_manager() {
         assert_eq!(
-            ContractNewsError::SubscriptionMap(SubscriptionMapError::LimitReached(20)).to_string(),
+            ContractNewsError::SubscriptionManager(SubscriptionManagerError::LimitReached(20))
+                .to_string(),
             "subscription limit of 20 reached",
         );
     }

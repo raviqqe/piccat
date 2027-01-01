@@ -30,7 +30,7 @@ mod price_tick_store;
 mod size_tick_store;
 mod store;
 mod subscription;
-mod subscription_map;
+mod subscription_manager;
 mod subscription_monitor;
 mod subscription_store;
 mod telemetry;

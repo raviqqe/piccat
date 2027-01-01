@@ -1,13 +1,13 @@
-//! A subscription map error.
+//! A subscription manager error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
 use piccat_core::{ContractId, JobError, StoreError};
 use thiserror::Error;
 use tokio::task::JoinError;
 
-/// A subscription map error.
+/// A subscription manager error.
 #[derive(Debug, Eq, Error, PartialEq)]
-pub enum SubscriptionMapError {
+pub enum SubscriptionManagerError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
@@ -28,7 +28,7 @@ pub enum SubscriptionMapError {
     Store(#[from] StoreError),
 }
 
-impl From<JoinError> for SubscriptionMapError {
+impl From<JoinError> for SubscriptionManagerError {
     fn from(error: JoinError) -> Self {
         Self::Join(error.to_string())
     }
@@ -41,7 +41,7 @@ mod tests {
     #[test]
     fn display_client() {
         assert_eq!(
-            SubscriptionMapError::Client(ExternalBrokerClientError::new("foo")).to_string(),
+            SubscriptionManagerError::Client(ExternalBrokerClientError::new("foo")).to_string(),
             ExternalBrokerClientError::new("foo").to_string(),
         );
     }
@@ -49,7 +49,7 @@ mod tests {
     #[test]
     fn display_contract_not_subscribed() {
         assert_eq!(
-            SubscriptionMapError::ContractNotSubscribed(ContractId::new(1)).to_string(),
+            SubscriptionManagerError::ContractNotSubscribed(ContractId::new(1)).to_string(),
             "contract 1 not subscribed",
         );
     }
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn display_job() {
         assert_eq!(
-            SubscriptionMapError::Job(JobError::Job("foo".into())).to_string(),
+            SubscriptionManagerError::Job(JobError::Job("foo".into())).to_string(),
             "job: foo",
         );
     }
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn display_join() {
         assert_eq!(
-            SubscriptionMapError::Join("cancelled".into()).to_string(),
+            SubscriptionManagerError::Join("cancelled".into()).to_string(),
             "join: cancelled",
         );
     }
@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn display_limit_reached() {
         assert_eq!(
-            SubscriptionMapError::LimitReached(3).to_string(),
+            SubscriptionManagerError::LimitReached(3).to_string(),
             "subscription limit of 3 reached",
         );
     }
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn display_store() {
         assert_eq!(
-            SubscriptionMapError::Store(StoreError::new("connection lost")).to_string(),
+            SubscriptionManagerError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
         );
     }

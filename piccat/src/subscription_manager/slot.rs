@@ -1,6 +1,6 @@
 //! A subscription slot.
 
-use super::{SubscriptionMap, SubscriptionMapError, SubscriptionStream};
+use super::{SubscriptionManager, SubscriptionManagerError, SubscriptionStream};
 use crate::{
     contract_lock_set::ContractLock, external_broker_client::ExternalBrokerClientError,
     subscription::Subscription,
@@ -13,7 +13,7 @@ use tokio_util::task::TaskTracker;
 
 /// A subscription slot.
 pub struct SubscriptionSlot<T> {
-    map: Arc<SubscriptionMap<T>>,
+    manager: Arc<SubscriptionManager<T>>,
     subscription: Subscription,
     permit: OwnedSemaphorePermit,
     lock: ContractLock,
@@ -21,13 +21,13 @@ pub struct SubscriptionSlot<T> {
 
 impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
     pub(super) const fn new(
-        map: Arc<SubscriptionMap<T>>,
+        manager: Arc<SubscriptionManager<T>>,
         subscription: Subscription,
         permit: OwnedSemaphorePermit,
         lock: ContractLock,
     ) -> Self {
         Self {
-            map,
+            manager,
             subscription,
             permit,
             lock,
@@ -40,37 +40,38 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
     }
 
     /// Starts a stream with a consumer.
-    pub async fn start<E: Error + From<SubscriptionMapError> + Send + 'static>(
+    pub async fn start<E: Error + From<SubscriptionManagerError> + Send + 'static>(
         self,
         state: T,
         consumer: impl Future<Output = Result<ExternalBrokerClientError, E>> + Send + 'static,
-    ) -> Result<(), SubscriptionMapError> {
+    ) -> Result<(), SubscriptionManagerError> {
         // Keep the store and memory consistent on cancellation.
         spawn(async move {
             let Self {
-                map,
+                manager,
                 subscription,
                 permit,
                 lock: _lock,
             } = self;
             let contract_id = subscription.contract_id();
 
-            map.store.create(&subscription).await?;
+            manager.store.create(&subscription).await?;
 
             // Keep the entry so that an immediate failure reaches the client.
-            let mut entry = map
+            let mut entry = manager
                 .subscriptions
                 .entry_async(contract_id)
                 .await
                 .or_default();
             let tracker = TaskTracker::new();
             let consumer = tracker.spawn({
-                let map = map.clone();
+                let manager = manager.clone();
 
                 async move {
                     let error = consumer.await?;
 
-                    map.subscriptions
+                    manager
+                        .subscriptions
                         .update_async(&contract_id, |_, subscription| subscription.fail(&error))
                         .await;
 
@@ -88,11 +89,11 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
             entry.get_mut().add_client(subscription.client());
             drop(entry);
 
-            map.transient_job_processor.spawn(async move {
+            manager.transient_job_processor.spawn(async move {
                 match consumer.await {
                     Ok(result) => result,
                     Err(error) if error.is_cancelled() => Ok(()),
-                    Err(error) => Err(SubscriptionMapError::from(error).into()),
+                    Err(error) => Err(SubscriptionManagerError::from(error).into()),
                 }
             })?;
 
