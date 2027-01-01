@@ -1080,6 +1080,26 @@ mod tests {
                     if message.starts_with("join: ") && message.contains("test panic"),
             ));
         }
+
+        #[tokio::test]
+        async fn ignore_cancellation() {
+            let (map, _, [id]) = create_map(None).await;
+
+            map.join(id, *CLIENT)
+                .await
+                .unwrap()
+                .unwrap()
+                .start((), pending::<Result<_, SubscriptionMapError>>())
+                .await
+                .unwrap();
+            map.leave(id, *CLIENT).await.unwrap();
+
+            assert!(
+                timeout(BLOCK_TIMEOUT, map.transient_job_processor.run())
+                    .await
+                    .is_err()
+            );
+        }
     }
 
     mod restoration {
