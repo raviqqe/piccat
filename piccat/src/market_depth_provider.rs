@@ -21,8 +21,8 @@ const SUBSCRIPTION_STREAM_ENDED_MESSAGE: &str = "subscription stream ended";
 pub struct MarketDepthProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
-    timer: Arc<dyn Timer + Send + Sync>,
     subscription_manager: Arc<SubscriptionManager<MarketDepth>>,
+    timer: Arc<dyn Timer + Send + Sync>,
 }
 
 impl MarketDepthProvider {
