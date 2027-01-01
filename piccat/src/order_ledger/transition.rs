@@ -52,8 +52,9 @@ impl OrderTransition {
 mod tests {
     use super::*;
     use crate::test::sample_time;
-    use core::slice;
-    use piccat_core::{ContractId, OrderEventValue, OrderSide, OrderType, TimeInForce};
+    use piccat_core::{
+        ContractId, OrderEventValue, OrderSide, OrderStatus, OrderType, TimeInForce,
+    };
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
@@ -69,8 +70,8 @@ mod tests {
             sample_time(),
         );
         let event = OrderEvent::new(1, order.id(), OrderEventValue::Acceptance, sample_time());
-        let before = OrderOutcome::from_events(&order, &[]);
-        let after = OrderOutcome::from_events(&order, slice::from_ref(&event));
+        let before = OrderOutcome::new(OrderStatus::Pending, None, None);
+        let after = OrderOutcome::new(OrderStatus::Accepted, None, None);
         let transition =
             OrderTransition::new(order.clone(), event.clone(), before.clone(), after.clone());
 
