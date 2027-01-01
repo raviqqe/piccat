@@ -7,8 +7,7 @@ on:
 concurrency:
   group: document-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-permissions:
-  contents: read
+permissions: {}
 jobs:
   build:
     permissions:
