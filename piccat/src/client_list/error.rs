@@ -15,7 +15,7 @@ pub enum ClientListError {
     Empty,
     /// An invalid public key.
     #[error("invalid public key of client {0}: {1}")]
-    InvalidPublicKey(String, PublicKeyError),
+    InvalidPublicKey(String, #[source] PublicKeyError),
     /// A parse error.
     #[error(transparent)]
     Parse(de::Error),
