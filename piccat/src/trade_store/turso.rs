@@ -23,7 +23,7 @@ use turso::{
 };
 use uuid::Uuid;
 
-const ORDER_EVENT_INDEX: usize = 7;
+const ORDER_EVENT_COLUMN_INDEX: usize = 7;
 
 /// A trade store by Turso.
 pub struct TursoTradeStore {
@@ -351,19 +351,21 @@ impl TradeStore for TursoTradeStore {
                          (order_id, kind, execution_id, execution_revision, price, \
                           quantity, executed_at, commission_amount, commission_currency, \
                           reason, created_at) \
-                     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                     select ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
+                            ?9, ?10, ?11 \
+                     where exists (select 1 from orders where id = ?1) \
                      returning \
-                         sequence, \
-                         order_id, \
-                         kind, \
-                         execution_id, \
-                         execution_revision, \
-                         price, \
+                         sequence as event_sequence, \
+                         order_id as event_order_id, \
+                         kind as event_kind, \
+                         execution_id as event_execution_id, \
+                         execution_revision as event_execution_revision, \
+                         price as event_price, \
                          quantity as event_quantity, \
-                         executed_at, \
-                         commission_amount, \
-                         commission_currency, \
-                         reason, \
+                         executed_at as event_executed_at, \
+                         commission_amount as event_commission_amount, \
+                         commission_currency as event_commission_currency, \
+                         reason as event_reason, \
                          created_at as event_created_at",
                 )
                 .await?
@@ -375,16 +377,13 @@ impl TradeStore for TursoTradeStore {
                         .or(commission.map(ExecutionCommission::execution_id)),
                     execution
                         .map(Execution::revision)
-                        .or(commission.map(ExecutionCommission::revision)),
+                        .or(commission.map(ExecutionCommission::revision))
+                        .map(i64::from),
                     execution.map(|execution| execution.price().to_string()),
                     execution.map(|execution| execution.quantity().to_string()),
                     execution.map(|execution| format_timestamp(execution.executed_at())),
-                    commission
-                        .map(ExecutionCommission::commission)
-                        .map(|money| money.amount().to_string()),
-                    commission
-                        .map(ExecutionCommission::commission)
-                        .map(|money| money.currency().to_string()),
+                    commission.map(|commission| commission.commission().amount().to_string()),
+                    commission.map(|commission| commission.commission().currency().to_string()),
                     reason,
                     format_timestamp(self.timer.now().await),
                 ))
@@ -411,17 +410,18 @@ impl TradeStore for TursoTradeStore {
                          orders.quantity, \
                          orders.time_in_force, \
                          orders.created_at, \
-                         order_events.sequence, \
-                         order_events.order_id, \
-                         order_events.kind, \
-                         order_events.execution_id, \
-                         order_events.execution_revision, \
-                         order_events.price, \
+                         order_events.sequence as event_sequence, \
+                         order_events.order_id as event_order_id, \
+                         order_events.kind as event_kind, \
+                         order_events.execution_id as event_execution_id, \
+                         order_events.execution_revision as event_execution_revision, \
+                         order_events.price as event_price, \
                          order_events.quantity as event_quantity, \
-                         order_events.executed_at, \
-                         order_events.commission_amount, \
-                         order_events.commission_currency, \
-                         order_events.reason, \
+                         order_events.executed_at as event_executed_at, \
+                         order_events.commission_amount as event_commission_amount, \
+                         order_events.commission_currency \
+                             as event_commission_currency, \
+                         order_events.reason as event_reason, \
                          order_events.created_at as event_created_at \
                      from orders \
                      left join limit_orders on limit_orders.order_id = orders.id \
@@ -456,25 +456,26 @@ impl TradeStore for TursoTradeStore {
                          orders.quantity, \
                          orders.time_in_force, \
                          orders.created_at, \
-                         order_events.sequence, \
-                         order_events.order_id, \
-                         order_events.kind, \
-                         order_events.execution_id, \
-                         order_events.execution_revision, \
-                         order_events.price, \
+                         order_events.sequence as event_sequence, \
+                         order_events.order_id as event_order_id, \
+                         order_events.kind as event_kind, \
+                         order_events.execution_id as event_execution_id, \
+                         order_events.execution_revision as event_execution_revision, \
+                         order_events.price as event_price, \
                          order_events.quantity as event_quantity, \
-                         order_events.executed_at, \
-                         order_events.commission_amount, \
-                         order_events.commission_currency, \
-                         order_events.reason, \
+                         order_events.executed_at as event_executed_at, \
+                         order_events.commission_amount as event_commission_amount, \
+                         order_events.commission_currency \
+                             as event_commission_currency, \
+                         order_events.reason as event_reason, \
                          order_events.created_at as event_created_at \
                      from orders \
                      left join limit_orders on limit_orders.order_id = orders.id \
                      join order_events on order_events.order_id = orders.id \
-                     where orders.account = ?3 and orders.id in ( \
+                     where orders.id in ( \
                          select order_id from order_events \
                          where created_at between ?1 and ?2 \
-                     ) \
+                     ) and orders.account = ?3 \
                      order by orders.created_at, orders.id, order_events.sequence",
                     (
                         format_timestamp(from),
@@ -498,17 +499,17 @@ impl TradeStore for TursoTradeStore {
         let mut rows = connect(&self.database)?
             .query(
                 "select \
-                     order_events.sequence, \
-                     order_events.order_id, \
-                     order_events.kind, \
-                     order_events.execution_id, \
-                     order_events.execution_revision, \
-                     order_events.price, \
+                     order_events.sequence as event_sequence, \
+                     order_events.order_id as event_order_id, \
+                     order_events.kind as event_kind, \
+                     order_events.execution_id as event_execution_id, \
+                     order_events.execution_revision as event_execution_revision, \
+                     order_events.price as event_price, \
                      order_events.quantity as event_quantity, \
-                     order_events.executed_at, \
-                     order_events.commission_amount, \
-                     order_events.commission_currency, \
-                     order_events.reason, \
+                     order_events.executed_at as event_executed_at, \
+                     order_events.commission_amount as event_commission_amount, \
+                     order_events.commission_currency as event_commission_currency, \
+                     order_events.reason as event_reason, \
                      order_events.created_at as event_created_at \
                  from order_events \
                  join orders on orders.id = order_events.order_id \
@@ -516,9 +517,9 @@ impl TradeStore for TursoTradeStore {
                  order by order_events.sequence \
                  limit ?3",
                 (
-                    i64::try_from(sequence)?,
+                    i64::try_from(sequence).unwrap_or(i64::MAX),
                     i64::from(account.value()),
-                    i64::try_from(limit)?,
+                    i64::try_from(limit).unwrap_or(i64::MAX),
                 ),
             )
             .await?;
@@ -550,9 +551,7 @@ impl TradeStore for TursoTradeStore {
 
 fn order_from_row(row: &Row) -> Result<Order, StoreError> {
     Ok(Order::new(
-        text_column(row, 0)?
-            .parse()
-            .map_err(|error| StoreError::new(format!("invalid order id: {error}")))?,
+        parse_order_id(&text_column(row, 0)?)?,
         ContractId::new(integer_column(row, 1)? as u32),
         if integer_column(row, 2)? == 0 {
             OrderSide::Sell
@@ -578,8 +577,8 @@ async fn order_ledgers_from_rows(
 
     while let Some(row) = rows.next().await? {
         let order = order_from_row(&row)?;
-        let event = (row.get_value(ORDER_EVENT_INDEX)? != Value::Null)
-            .then(|| order_event_from_row(&row, ORDER_EVENT_INDEX))
+        let event = (row.get_value(ORDER_EVENT_COLUMN_INDEX)? != Value::Null)
+            .then(|| order_event_from_row(&row, ORDER_EVENT_COLUMN_INDEX))
             .transpose()?;
 
         match ledgers.last_mut() {
@@ -594,9 +593,7 @@ async fn order_ledgers_from_rows(
 fn order_event_from_row(row: &Row, index: usize) -> Result<OrderEvent, StoreError> {
     Ok(OrderEvent::new(
         integer_column(row, index)?.try_into()?,
-        text_column(row, index + 1)?
-            .parse()
-            .map_err(|error| StoreError::new(format!("invalid order id: {error}")))?,
+        parse_order_id(&text_column(row, index + 1)?)?,
         match text_column(row, index + 2)?.parse()? {
             OrderEventKind::Acceptance => OrderEventValue::Acceptance,
             OrderEventKind::Execution => OrderEventValue::Execution(Execution::new(
@@ -654,6 +651,12 @@ fn order_outcome_from_row(
     }
 }
 
+fn parse_order_id(value: &str) -> Result<Uuid, StoreError> {
+    value
+        .parse()
+        .map_err(|error| StoreError::new(format!("invalid order id: {error}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{super::test::trade_store_tests, *};
@@ -676,4 +679,35 @@ mod tests {
             )
         }
     );
+
+    #[tokio::test]
+    async fn skip_sequence_of_deleted_order_event() {
+        let database = create_test_database().await;
+        let store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let order = create_order(
+            &store,
+            create_contract(&TursoContractStore::new(database.clone())).await,
+            LIVE_ACCOUNT,
+        )
+        .await;
+
+        store
+            .create_order_event(order.id(), &OrderEventValue::Acceptance)
+            .await
+            .unwrap();
+        connect(&database)
+            .unwrap()
+            .execute("delete from order_events", ())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store
+                .create_order_event(order.id(), &OrderEventValue::Acceptance)
+                .await
+                .unwrap()
+                .sequence(),
+            2,
+        );
+    }
 }
