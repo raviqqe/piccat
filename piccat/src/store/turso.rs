@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/turso/20260522000000_create_bars.sql"),
     include_str!("../../migrations/turso/20260602000001_create_accounts.sql"),
     include_str!("../../migrations/turso/20260605000000_create_subscriptions.sql"),
+    include_str!("../../migrations/turso/20270101000000_create_order_events.sql"),
 ];
 
 /// Runs migrations.
