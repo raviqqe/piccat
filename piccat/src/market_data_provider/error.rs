@@ -7,7 +7,6 @@ use crate::{
 use core::time::Duration;
 use piccat_core::StoreError;
 use thiserror::Error;
-use tokio::task::JoinError;
 
 /// A market data error.
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -18,9 +17,6 @@ pub enum MarketDataError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
-    /// A task join error.
-    #[error("join: {0}")]
-    Join(String),
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
@@ -30,12 +26,6 @@ pub enum MarketDataError {
     /// An unsupported bar interval.
     #[error("unsupported bar interval: {0:?}")]
     UnsupportedInterval(Duration),
-}
-
-impl From<JoinError> for MarketDataError {
-    fn from(error: JoinError) -> Self {
-        Self::Join(error.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -58,14 +48,6 @@ mod tests {
         assert_eq!(
             MarketDataError::Client(ExternalBrokerClientError::new("refused")).to_string(),
             "refused",
-        );
-    }
-
-    #[test]
-    fn display_join() {
-        assert_eq!(
-            MarketDataError::Join("cancelled".into()).to_string(),
-            "join: cancelled",
         );
     }
 

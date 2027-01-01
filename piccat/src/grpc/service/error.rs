@@ -31,9 +31,7 @@ impl From<ContractNewsError> for Status {
         match error {
             ContractNewsError::SubscriptionMap(error) => error.into(),
             ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
-            ContractNewsError::Join(_) | ContractNewsError::Store(_) => {
-                Self::internal(error.to_string())
-            }
+            ContractNewsError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -44,9 +42,9 @@ impl From<MarketDataError> for Status {
             MarketDataError::SubscriptionMap(error) => error.into(),
             MarketDataError::Client(_) => Self::unavailable(error.to_string()),
             MarketDataError::UnsupportedInterval(_) => Self::invalid_argument(error.to_string()),
-            MarketDataError::BarCalculator(_)
-            | MarketDataError::Join(_)
-            | MarketDataError::Store(_) => Self::internal(error.to_string()),
+            MarketDataError::BarCalculator(_) | MarketDataError::Store(_) => {
+                Self::internal(error.to_string())
+            }
         }
     }
 }
@@ -56,9 +54,7 @@ impl From<MarketDepthError> for Status {
         match error {
             MarketDepthError::SubscriptionMap(error) => error.into(),
             MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
-            MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
-                Self::internal(error.to_string())
-            }
+            MarketDepthError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -223,13 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn map_market_depth_join_error_to_internal() {
-        let status = Status::from(MarketDepthError::Join("cancelled".into()));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
     fn map_market_depth_store_error_to_internal() {
         let status = Status::from(MarketDepthError::Store(StoreError::new("connection lost")));
 
@@ -267,13 +256,6 @@ mod tests {
         let status = Status::from(MarketDataError::BarCalculator(BarCalculatorError::Store(
             StoreError::new("boom"),
         )));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_market_data_join_error_to_internal() {
-        let status = Status::from(MarketDataError::Join("cancelled".into()));
 
         assert_eq!(status.code(), tonic::Code::Internal);
     }

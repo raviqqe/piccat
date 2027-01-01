@@ -8,7 +8,7 @@ use crate::{
 use alloc::sync::Arc;
 use core::{error::Error, future::Future};
 use piccat_core::ContractId;
-use tokio::{spawn, sync::OwnedSemaphorePermit, task::JoinError};
+use tokio::{spawn, sync::OwnedSemaphorePermit};
 use tokio_util::task::TaskTracker;
 
 /// A subscription slot.
@@ -40,7 +40,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
     }
 
     /// Starts a stream with a consumer.
-    pub async fn start<E: Error + From<JoinError> + Send + 'static>(
+    pub async fn start<E: Error + From<SubscriptionMapError> + Send + 'static>(
         self,
         state: T,
         consumer: impl Future<Output = Result<ExternalBrokerClientError, E>> + Send + 'static,
@@ -92,7 +92,7 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
                 match consumer.await {
                     Ok(result) => result,
                     Err(error) if error.is_cancelled() => Ok(()),
-                    Err(error) => Err(error.into()),
+                    Err(error) => Err(SubscriptionMapError::from(error).into()),
                 }
             })?;
 
