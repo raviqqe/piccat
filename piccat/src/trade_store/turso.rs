@@ -23,7 +23,7 @@ use turso::{
 };
 use uuid::Uuid;
 
-const ORDER_EVENT_INDEX: usize = 7;
+const ORDER_EVENT_COLUMN_INDEX: usize = 7;
 
 /// A trade store by Turso.
 pub struct TursoTradeStore {
@@ -579,8 +579,8 @@ async fn order_ledgers_from_rows(
 
     while let Some(row) = rows.next().await? {
         let order = order_from_row(&row)?;
-        let event = (row.get_value(ORDER_EVENT_INDEX)? != Value::Null)
-            .then(|| order_event_from_row(&row, ORDER_EVENT_INDEX))
+        let event = (row.get_value(ORDER_EVENT_COLUMN_INDEX)? != Value::Null)
+            .then(|| order_event_from_row(&row, ORDER_EVENT_COLUMN_INDEX))
             .transpose()?;
 
         match ledgers.last_mut() {
