@@ -580,6 +580,15 @@ mod tests {
         )
     }
 
+    async fn append_event(
+        order_ledger: &OrderLedger,
+        order_id: Uuid,
+        account: AccountId,
+        event: OrderEventValue,
+    ) {
+        order_ledger.append(order_id, account, event).await.unwrap();
+    }
+
     mod submit_order {
         use super::*;
         use crate::external_order_store::ExternalOrderStore;
@@ -947,20 +956,19 @@ mod tests {
                 .await
                 .unwrap();
 
-            order_ledger
-                .append(
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Execution(Execution::new(
-                        "execution-1".into(),
-                        0,
-                        Decimal::new(15000, 2),
-                        Decimal::new(1, 0),
-                        Timestamp::now(),
-                    )),
-                )
-                .await
-                .unwrap();
+            append_event(
+                &order_ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Execution(Execution::new(
+                    "execution-1".into(),
+                    0,
+                    Decimal::new(15000, 2),
+                    Decimal::new(1, 0),
+                    Timestamp::now(),
+                )),
+            )
+            .await;
 
             broker.cancel_order(order.id(), LIVE_ACCOUNT).await.unwrap();
 
@@ -1000,10 +1008,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            order_ledger
-                .append(order.id(), LIVE_ACCOUNT, sample_cancellation())
-                .await
-                .unwrap();
+            append_event(
+                &order_ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                sample_cancellation(),
+            )
+            .await;
 
             assert_eq!(
                 broker.cancel_order(order.id(), LIVE_ACCOUNT).await,
@@ -1255,13 +1266,6 @@ mod tests {
             )
         }
 
-        async fn append_event(order_ledger: &OrderLedger, order_id: Uuid, event: OrderEventValue) {
-            order_ledger
-                .append(order_id, LIVE_ACCOUNT, event)
-                .await
-                .unwrap();
-        }
-
         #[tokio::test]
         async fn return_order_outcome_by_id() {
             let (broker, _, trade_store, _) = create_broker().await;
@@ -1352,7 +1356,13 @@ mod tests {
                 .unwrap();
 
             fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
-            append_event(&order_ledger, order.id(), sample_cancellation()).await;
+            append_event(
+                &order_ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                sample_cancellation(),
+            )
+            .await;
 
             assert_eq!(
                 broker
@@ -1373,7 +1383,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            append_event(&order_ledger, order.id(), sample_rejection()).await;
+            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection()).await;
 
             assert_eq!(
                 broker
@@ -1404,7 +1414,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            append_event(&order_ledger, order.id(), OrderEventValue::Acceptance).await;
+            append_event(
+                &order_ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
             fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
 
             assert_eq!(
@@ -1456,8 +1472,14 @@ mod tests {
                 .await
                 .unwrap();
 
-            append_event(&order_ledger, order.id(), OrderEventValue::Acceptance).await;
-            append_event(&order_ledger, other.id(), sample_rejection()).await;
+            append_event(
+                &order_ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+            append_event(&order_ledger, other.id(), LIVE_ACCOUNT, sample_rejection()).await;
 
             assert_eq!(
                 broker
@@ -1532,15 +1554,6 @@ mod tests {
             .await;
 
             (broker, trade_store, order_ledger)
-        }
-
-        async fn append_event(
-            order_ledger: &OrderLedger,
-            order_id: Uuid,
-            account: AccountId,
-            event: OrderEventValue,
-        ) {
-            order_ledger.append(order_id, account, event).await.unwrap();
         }
 
         async fn stream_order_outcomes(broker: &Broker, since: Timestamp) -> OrderOutcomeStream {
