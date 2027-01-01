@@ -422,9 +422,9 @@ mod tests {
         account: AccountId,
         event: OrderEventValue,
     ) -> OrderEvent {
-        ledger
-            .append(order_id, account, event)
+        timeout(TEST_TIMEOUT, ledger.append(order_id, account, event))
             .await
+            .unwrap()
             .unwrap()
             .unwrap()
             .event()
@@ -827,17 +827,13 @@ mod tests {
                 Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
             );
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
         }
 
         #[tokio::test]
@@ -855,17 +851,13 @@ mod tests {
                 Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
             );
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
 
             assert_eq!(
                 stored_values(&store, order.id()).await,
@@ -926,17 +918,13 @@ mod tests {
                 Err(OrderLedgerError::Join(_)),
             ));
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
         }
     }
 
