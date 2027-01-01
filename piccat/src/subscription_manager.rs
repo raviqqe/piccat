@@ -587,7 +587,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-        async fn wait_for_consumer_on_leave() {
+        async fn start_new_stream_after_old_consumer_ends() {
             let (manager, _, [id]) = create_manager(None).await;
             let (start_sender, start_receiver) = oneshot::channel();
             let (resume_sender, resume_receiver) = channel();
@@ -606,13 +606,26 @@ mod tests {
 
             let mut leave = spawn_leave(&manager, id);
 
+            wait_until(async || !manager.is_subscribed(id).await).await;
+
+            let mut subscription = spawn_subscription(&manager, id);
+
             assert_blocked(&mut leave).await;
+            assert_blocked(&mut subscription).await;
             resume_sender.send(()).unwrap();
             timeout(TEST_TIMEOUT, leave)
                 .await
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            assert!(
+                timeout(TEST_TIMEOUT, subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some()
+            );
         }
 
         #[tokio::test]
