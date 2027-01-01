@@ -186,9 +186,8 @@ mod tests {
     use core::iter::from_fn;
     use opentelemetry::{KeyValue, metrics::MeterProvider};
     use piccat_core::{
-        BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-        OrderValue, PublicKey, TimeInForce,
-        test::{ED25519_KEY, encode_public_key},
+        BrokerKind, ClockTimer, ContractValue, Currency, LocalSigner, OrderFulfillment, OrderSide,
+        OrderType, OrderValue, Signer, TimeInForce, test::ED25519_KEY,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -400,11 +399,9 @@ mod tests {
 
     #[tokio::test]
     async fn tag_metrics_with_client_label() {
-        for (client, label) in [
+        for (client_id, label) in [
             (
-                ClientId::from(
-                    &PublicKey::from_pem(encode_public_key(&ED25519_KEY).as_bytes()).unwrap(),
-                ),
+                ClientId::from(LocalSigner::from_pem(&ED25519_KEY).unwrap().public_key()),
                 "foo",
             ),
             (SAMPLE_CLIENT_ID.parse().unwrap(), "unknown"),
@@ -420,7 +417,7 @@ mod tests {
                 &trade_store,
                 &external_order_store,
                 "ext-1",
-                client,
+                client_id,
             )
             .await;
 
