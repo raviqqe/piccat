@@ -138,6 +138,7 @@ mod tests {
         TursoContractStore, TursoNewsStore, TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
+        subscription_map::SubscriptionMapError,
         test::{CLIENT, OTHER_CLIENT, sample_contract, sample_time},
     };
     use core::time::Duration;
@@ -225,8 +226,8 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::ContractNotSubscribed(
-                sample_contract().id()
+            Err(ContractNewsError::SubscriptionMap(
+                SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
             )),
         );
     }
@@ -373,7 +374,9 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::Client(_)),
+            Err(ContractNewsError::SubscriptionMap(
+                SubscriptionMapError::Client(_)
+            )),
         ));
     }
 
@@ -401,7 +404,9 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::Client(_)),
+            Err(ContractNewsError::SubscriptionMap(
+                SubscriptionMapError::Client(_)
+            )),
         ));
 
         provider
@@ -443,7 +448,9 @@ mod tests {
             provider
                 .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
-            Err(ContractNewsError::Client(_)),
+            Err(ContractNewsError::SubscriptionMap(
+                SubscriptionMapError::Client(_)
+            )),
         ));
         assert!(
             timeout(Duration::from_millis(50), transient_job_processor.run())
@@ -461,8 +468,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(ContractNewsError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -484,8 +491,8 @@ mod tests {
                 provider
                     .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
-                Err(ContractNewsError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -505,8 +512,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(ContractNewsError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -564,8 +571,8 @@ mod tests {
                 provider
                     .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
-                Err(ContractNewsError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -587,11 +594,15 @@ mod tests {
 
             assert_eq!(
                 provider.articles(id, Timestamp::MIN, *OTHER_CLIENT).await,
-                Err(ContractNewsError::ContractNotSubscribed(id)),
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(id)
+                )),
             );
             assert_eq!(
                 provider.unsubscribe(id, *OTHER_CLIENT).await,
-                Err(ContractNewsError::ContractNotSubscribed(id)),
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(id)
+                )),
             );
             provider
                 .articles(id, Timestamp::MIN, *CLIENT)
@@ -668,12 +679,16 @@ mod tests {
 
             assert_eq!(
                 provider.subscribe(other, *CLIENT).await,
-                Err(ContractNewsError::SubscriptionLimitReached(1)),
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::LimitReached(1)
+                )),
             );
             assert_eq!(client.contract_news_subscription_count(), 1);
             assert_eq!(
                 provider.articles(other, Timestamp::MIN, *CLIENT).await,
-                Err(ContractNewsError::ContractNotSubscribed(other)),
+                Err(ContractNewsError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(other)
+                )),
             );
             assert!(
                 TursoSubscriptionStore::new(database)

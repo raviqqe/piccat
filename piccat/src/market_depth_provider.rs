@@ -150,6 +150,7 @@ mod tests {
         TursoContractStore, TursoSubscriptionStore,
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
+        subscription_map::SubscriptionMapError,
         test::{CLIENT, OTHER_CLIENT, sample_contract, sample_time},
     };
     use core::time::Duration;
@@ -291,8 +292,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -312,8 +313,8 @@ mod tests {
 
             assert_eq!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -359,11 +360,15 @@ mod tests {
 
             assert_eq!(
                 provider.depth(id, *OTHER_CLIENT).await,
-                Err(MarketDepthError::ContractNotSubscribed(id)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(id)
+                )),
             );
             assert_eq!(
                 provider.unsubscribe(id, *OTHER_CLIENT).await,
-                Err(MarketDepthError::ContractNotSubscribed(id)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(id)
+                )),
             );
             provider.depth(id, *CLIENT).await.unwrap();
         }
@@ -438,7 +443,9 @@ mod tests {
 
             assert_eq!(
                 provider.subscribe(other, *CLIENT).await,
-                Err(MarketDepthError::SubscriptionLimitReached(1)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::LimitReached(1)
+                )),
             );
             assert_eq!(client.depth_subscription_count(), 1);
             assert!(!provider.is_subscribed(other, *CLIENT).await);
@@ -487,8 +494,8 @@ mod tests {
 
             assert_eq!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -751,9 +758,9 @@ mod tests {
 
             assert_eq!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::Client(ExternalBrokerClientError::new(
-                    "stream broken",
-                ))),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                )),
             );
         }
 
@@ -775,7 +782,9 @@ mod tests {
             for _ in 0..3 {
                 assert!(matches!(
                     provider.depth(sample_contract().id(), *CLIENT).await,
-                    Err(MarketDepthError::Client(_)),
+                    Err(MarketDepthError::SubscriptionMap(
+                        SubscriptionMapError::Client(_)
+                    )),
                 ));
             }
         }
@@ -797,7 +806,9 @@ mod tests {
 
             assert!(matches!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::Client(_)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
             assert!(
                 timeout(Duration::from_millis(50), transient_job_processor.run())
@@ -828,7 +839,9 @@ mod tests {
 
             assert!(matches!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::Client(_)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
         }
 
@@ -849,7 +862,9 @@ mod tests {
 
             assert!(matches!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
-                Err(MarketDepthError::Client(_)),
+                Err(MarketDepthError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
 
             provider

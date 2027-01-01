@@ -12,7 +12,9 @@ use crate::{
     price_tick_store::PriceTickStore,
     size_tick_store::SizeTickStore,
     subscription::SubscriptionKind,
-    subscription_map::{SubscriptionMap, SubscriptionSlot, SubscriptionStream},
+    subscription_map::{
+        SubscriptionMap, SubscriptionMapError, SubscriptionSlot, SubscriptionStream,
+    },
     subscription_store::SubscriptionStore,
 };
 use alloc::{collections::BTreeSet, sync::Arc};
@@ -350,10 +352,14 @@ impl MarketDataProvider {
                         }
                     } {}
 
-                    Err(receiver.borrow().clone().map_or(
-                        MarketDataError::ContractNotSubscribed(contract_id),
-                        Into::into,
-                    ))
+                    Err(receiver
+                        .borrow()
+                        .clone()
+                        .map_or(
+                            SubscriptionMapError::ContractNotSubscribed(contract_id),
+                            Into::into,
+                        )
+                        .into())
                 }
             },
         )
@@ -628,8 +634,8 @@ mod tests {
 
         assert_eq!(
             provider.data(sample_contract().id(), *CLIENT).await,
-            Err(MarketDataError::ContractNotSubscribed(
-                sample_contract().id()
+            Err(MarketDataError::SubscriptionMap(
+                SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
             )),
         );
     }
@@ -695,9 +701,9 @@ mod tests {
 
             assert_eq!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::Client(ExternalBrokerClientError::new(
-                    "stream broken",
-                ))),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                )),
             );
         }
 
@@ -726,9 +732,9 @@ mod tests {
                         *CLIENT
                     )
                     .await,
-                Err(MarketDataError::Client(ExternalBrokerClientError::new(
-                    "stream broken",
-                ))),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                )),
             );
         }
 
@@ -750,7 +756,9 @@ mod tests {
             for _ in 0..3 {
                 assert!(matches!(
                     provider.data(sample_contract().id(), *CLIENT).await,
-                    Err(MarketDataError::Client(_)),
+                    Err(MarketDataError::SubscriptionMap(
+                        SubscriptionMapError::Client(_)
+                    )),
                 ));
             }
         }
@@ -772,7 +780,9 @@ mod tests {
 
             assert!(matches!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::Client(_)),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
             assert!(
                 timeout(Duration::from_millis(50), transient_job_processor.run())
@@ -803,7 +813,9 @@ mod tests {
 
             assert!(matches!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::Client(_)),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
         }
 
@@ -824,7 +836,9 @@ mod tests {
 
             assert!(matches!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::Client(_)),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
 
             provider
@@ -883,7 +897,9 @@ mod tests {
 
             assert!(matches!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::Client(_)),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(_)
+                )),
             ));
 
             assert_eq!(
@@ -1066,8 +1082,8 @@ mod tests {
                         *CLIENT
                     )
                     .await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -1333,8 +1349,8 @@ mod tests {
                 provider
                     .latest_bar(sample_contract().id(), Duration::from_mins(1), *CLIENT)
                     .await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -1477,8 +1493,8 @@ mod tests {
                         *CLIENT
                     )
                     .await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -1897,8 +1913,8 @@ mod tests {
                     .stream_bars(sample_contract().id(), INTERVAL, Timestamp::MIN, *CLIENT)
                     .await
                     .err(),
-                Some(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Some(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -1958,8 +1974,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -1985,8 +2001,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -2010,8 +2026,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -2043,8 +2059,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 ))),
             );
         }
@@ -2060,8 +2076,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::Client(
-                    ExternalBrokerClientError::new("stream broken")
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -2078,8 +2094,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::Client(
-                    ExternalBrokerClientError::new("stream broken")
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -2119,8 +2135,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::Client(
-                    ExternalBrokerClientError::new("stream broken")
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 ))),
             );
             assert_eq!(next(&mut stream).await, None);
@@ -2136,8 +2152,8 @@ mod tests {
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(MarketDataError::Client(
-                    ExternalBrokerClientError::new("stream broken")
+                Some(Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 ))),
             );
         }
@@ -2244,8 +2260,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -2265,8 +2281,8 @@ mod tests {
 
             assert_eq!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -2286,8 +2302,8 @@ mod tests {
 
             assert_eq!(
                 provider.unsubscribe(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -2343,8 +2359,8 @@ mod tests {
 
             assert_eq!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
@@ -2358,7 +2374,8 @@ mod tests {
             let (provider, ..) = create_provider_with_stores().await;
             let id = sample_contract().id();
             let interval = Duration::from_mins(1);
-            let error = MarketDataError::ContractNotSubscribed(id);
+            let error =
+                MarketDataError::SubscriptionMap(SubscriptionMapError::ContractNotSubscribed(id));
 
             provider.subscribe(&[id].into(), *CLIENT).await.unwrap();
 
@@ -2472,7 +2489,9 @@ mod tests {
 
             assert_eq!(
                 provider.subscribe(&[other].into(), *CLIENT).await,
-                Err(MarketDataError::SubscriptionLimitReached(1)),
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::LimitReached(1)
+                )),
             );
             assert_eq!(client.subscription_count(), 1);
             assert!(!provider.is_subscribed(other, *CLIENT).await);
@@ -2952,16 +2971,16 @@ mod tests {
             );
             assert_eq!(
                 provider.data(sample_contract().id(), *CLIENT).await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
             assert_eq!(
                 provider
                     .history(sample_contract().id(), Timestamp::MIN, &[], &[], *CLIENT)
                     .await,
-                Err(MarketDataError::ContractNotSubscribed(
-                    sample_contract().id()
+                Err(MarketDataError::SubscriptionMap(
+                    SubscriptionMapError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
         }
