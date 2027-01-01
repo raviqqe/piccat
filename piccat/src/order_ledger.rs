@@ -88,8 +88,7 @@ impl OrderLedger {
             let event = match trade_store.create_order_event(order_id, &event).await {
                 Ok(event) => event,
                 Err(error) => {
-                    // An insertion can fail on the client but commit on the server. Readers
-                    // skip one that commits after a later insertion.
+                    // The store might hold the event even though its insertion failed.
                     if let Ok(Some(sequence)) = trade_store.latest_order_event_sequence().await
                         && sequence > *sender.borrow()
                     {
