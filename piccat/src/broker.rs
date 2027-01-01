@@ -724,7 +724,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "delegating to broker client",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -741,7 +741,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "persisting an order",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -770,7 +770,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "persisting an external order",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -795,7 +795,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "skipping rule",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -818,7 +818,7 @@ mod tests {
                         Uuid::now_v7(),
                         sample_order_value(),
                         "expecting rejection",
-                        client_for_account(LIVE_ACCOUNT).into()
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await,
                 Err(BrokerError::Client(_)),
@@ -839,7 +839,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "expecting rejection",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap_err();
@@ -869,7 +869,7 @@ mod tests {
                             id,
                             sample_order_value(),
                             "resubmitting",
-                            client_for_account(LIVE_ACCOUNT).into(),
+                            client_for_account(LIVE_ACCOUNT),
                         )
                         .await
                         .unwrap()
@@ -891,7 +891,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "resubmitting",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
             };
@@ -921,7 +921,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "resubmitting",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
             };
@@ -964,7 +964,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "resubmitting",
-                        client_for_account(LIVE_ACCOUNT).into()
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await,
                 Err(BrokerError::OrderOutcomeUnknown(id)),
@@ -988,7 +988,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "dropping",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
             };
@@ -1026,7 +1026,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "dropping",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
             };
@@ -1064,7 +1064,7 @@ mod tests {
                     id,
                     sample_order_value(),
                     "shutting down",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 ),
                 async || !client.submitted_orders().await.is_empty(),
             )
@@ -1099,7 +1099,7 @@ mod tests {
                         Uuid::now_v7(),
                         sample_order_value(),
                         "panicking",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await,
                 Err(BrokerError::Join(message)) if message == "order submission aborted",
@@ -1120,7 +1120,7 @@ mod tests {
                     id,
                     sample_order_value(),
                     "shutting down",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 ),
                 async || !client.submitted_orders().await.is_empty(),
             )
@@ -1146,7 +1146,7 @@ mod tests {
                         Uuid::now_v7(),
                         sample_order_value(),
                         "shutting down",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await,
                 Err(BrokerError::ShuttingDown),
@@ -1169,7 +1169,7 @@ mod tests {
                     id,
                     sample_order_value(),
                     "submitting first",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1199,13 +1199,11 @@ mod tests {
                 (
                     sample_order_value(),
                     "submitting first",
-                    Client::new(other_public_key(), "bar".into(), LIVE_ACCOUNT),
+                    Client::new(other_public_key(), "bar".into(), LIVE_ACCOUNT).into(),
                 ),
             ] {
                 assert_eq!(
-                    broker
-                        .submit_order(id, order, rationale, client.into())
-                        .await,
+                    broker.submit_order(id, order, rationale, client).await,
                     Err(BrokerError::OrderAlreadyExists(id)),
                 );
             }
@@ -1229,7 +1227,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "resubmitting",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
                     .unwrap();
@@ -1407,7 +1405,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "preparing for cancellation",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1436,7 +1434,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "preparing for cancellation",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1460,7 +1458,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "preparing for cancellation",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1480,7 +1478,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "preparing for cancellation",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1510,7 +1508,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "preparing for cancellation",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1570,7 +1568,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "paper order",
-                    client_for_account(PAPER_ACCOUNT).into(),
+                    client_for_account(PAPER_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1589,7 +1587,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "live order",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1608,7 +1606,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "paper order",
-                    client_for_account(PAPER_ACCOUNT).into(),
+                    client_for_account(PAPER_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1631,7 +1629,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "live order",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -1653,7 +1651,7 @@ mod tests {
                         Uuid::now_v7(),
                         sample_order_value(),
                         "unknown account",
-                        client_for_account(account).into()
+                        client_for_account(account),
                     )
                     .await
                     .unwrap_err(),
@@ -1681,7 +1679,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "paper order",
-                    client_for_account(PAPER_ACCOUNT).into(),
+                    client_for_account(PAPER_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -2054,7 +2052,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "expecting rejection",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap_err();
@@ -2088,7 +2086,7 @@ mod tests {
                         id,
                         sample_order_value(),
                         "dropping",
-                        client_for_account(LIVE_ACCOUNT).into(),
+                        client_for_account(LIVE_ACCOUNT),
                     )
                     .await
             };
@@ -2130,7 +2128,7 @@ mod tests {
                     Uuid::now_v7(),
                     sample_order_value(),
                     "streaming",
-                    client_for_account(LIVE_ACCOUNT).into(),
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();

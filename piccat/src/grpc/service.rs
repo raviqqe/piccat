@@ -740,9 +740,7 @@ mod tests {
     fn request_for_account<T>(account: AccountId, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
-        request
-            .extensions_mut()
-            .insert(Arc::new(client_for_account(account)));
+        request.extensions_mut().insert(client_for_account(account));
 
         request
     }

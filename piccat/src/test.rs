@@ -39,8 +39,8 @@ pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
-pub fn client_for_account(account: AccountId) -> Client {
-    Client::new(sample_public_key(), "foo".into(), account)
+pub fn client_for_account(account: AccountId) -> Arc<Client> {
+    Client::new(sample_public_key(), "foo".into(), account).into()
 }
 
 pub fn sample_public_key() -> PublicKey {
