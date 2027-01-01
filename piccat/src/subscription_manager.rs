@@ -337,6 +337,31 @@ mod tests {
         )
     }
 
+    async fn create_manager_with_every_kind(
+        kind: SubscriptionKind,
+        limit: Option<usize>,
+    ) -> (
+        Arc<SubscriptionManager<()>>,
+        Arc<TursoSubscriptionStore>,
+        ContractId,
+    ) {
+        let (store, [id]) = create_store().await;
+        let store = Arc::new(store);
+
+        for other_kind in SubscriptionKind::ALL {
+            store
+                .create(&Subscription::new(id, other_kind, sample_time()))
+                .await
+                .unwrap();
+        }
+
+        (
+            create_manager_with_limit(store.clone(), kind, limit),
+            store,
+            id,
+        )
+    }
+
     async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SubscriptionManagerError> {
         let (sender, receiver) = oneshot::channel();
 
@@ -428,6 +453,15 @@ mod tests {
         assert!(timeout(BLOCK_TIMEOUT, handle).await.is_err());
     }
 
+    async fn assert_only_kind_deleted(store: &impl SubscriptionStore, kind: SubscriptionKind) {
+        for other_kind in SubscriptionKind::ALL {
+            assert_eq!(
+                store.list(other_kind).await.unwrap().is_empty(),
+                other_kind == kind,
+            );
+        }
+    }
+
     mod stream {
         use super::*;
 
@@ -488,26 +522,12 @@ mod tests {
         #[tokio::test]
         async fn delete_only_own_kind_on_leave() {
             for kind in SubscriptionKind::ALL {
-                let (store, [id]) = create_store().await;
-                let store = Arc::new(store);
-                let manager = create_manager_with_limit(store.clone(), kind, None);
-
-                for kind in SubscriptionKind::ALL {
-                    store
-                        .create(&Subscription::new(id, kind, sample_time()))
-                        .await
-                        .unwrap();
-                }
-
+                let (manager, store, id) = create_manager_with_every_kind(kind, None).await;
                 let _sender = subscribe(&manager, id).await.unwrap();
+
                 manager.leave(id).await.unwrap();
 
-                for other_kind in SubscriptionKind::ALL {
-                    assert_eq!(
-                        store.list(other_kind).await.unwrap().is_empty(),
-                        other_kind == kind,
-                    );
-                }
+                assert_only_kind_deleted(store.as_ref(), kind).await;
             }
         }
 
@@ -1049,25 +1069,10 @@ mod tests {
         #[tokio::test]
         async fn delete_only_own_kind_beyond_limit() {
             for kind in SubscriptionKind::ALL {
-                let (store, [id]) = create_store().await;
-                let store = Arc::new(store);
-                let manager = create_manager_with_limit(store.clone(), kind, Some(0));
-
-                for kind in SubscriptionKind::ALL {
-                    store
-                        .create(&Subscription::new(id, kind, sample_time()))
-                        .await
-                        .unwrap();
-                }
+                let (manager, store, _) = create_manager_with_every_kind(kind, Some(0)).await;
 
                 assert_eq!(restore(&manager).await, 0);
-
-                for other_kind in SubscriptionKind::ALL {
-                    assert_eq!(
-                        store.list(other_kind).await.unwrap().is_empty(),
-                        other_kind == kind,
-                    );
-                }
+                assert_only_kind_deleted(store.as_ref(), kind).await;
             }
         }
 
