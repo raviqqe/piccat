@@ -130,8 +130,8 @@ impl OrderEventProcessor {
                 "order fulfilled",
             );
         } else if let Some(reason) = after.reason()
-            && is_cancelled(after.status())
-            && !is_cancelled(before.status())
+            && is_cancelled_or_rejected(after.status())
+            && !is_cancelled_or_rejected(before.status())
         {
             self.metrics.orders_cancelled.add(1, &attributes);
             self.metrics.order_quantity_cancelled.add(
@@ -177,7 +177,7 @@ fn executed_quantity(outcome: &OrderOutcome) -> Decimal {
         .unwrap_or_default()
 }
 
-const fn is_cancelled(status: OrderStatus) -> bool {
+const fn is_cancelled_or_rejected(status: OrderStatus) -> bool {
     matches!(status, OrderStatus::Cancelled | OrderStatus::Rejected)
 }
 
