@@ -77,8 +77,13 @@ macro_rules! trade_store_tests {
             events: impl IntoIterator<Item = (Uuid, OrderEventValue)>,
         ) -> Vec<OrderEvent> {
             stream::iter(events)
-                .then(async |(order_id, event)| {
-                    store.create_order_event(order_id, &event).await.unwrap()
+                .then(async |(order_id, value)| {
+                    let event = store.create_order_event(order_id, &value).await.unwrap();
+
+                    assert_eq!(event.order_id(), order_id);
+                    assert_eq!(event.value(), &value);
+
+                    event
                 })
                 .collect()
                 .await
@@ -1097,7 +1102,7 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let value = Decimal::new(i64::MAX, 28);
+            let value = Decimal::from_i128_with_scale(Decimal::MAX.mantissa(), 28);
             let events = create_order_events(
                 &store,
                 [
