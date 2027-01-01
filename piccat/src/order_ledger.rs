@@ -195,6 +195,7 @@ mod tests {
         before_insertion: Hook,
         after_ledger_read: Hook,
         after_event_read: Hook,
+        after_sequence_read: Hook,
         event_reads: Mutex<Vec<(u64, usize)>>,
     }
 
@@ -293,7 +294,11 @@ mod tests {
         }
 
         async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
-            self.store.latest_order_event_sequence().await
+            let sequence = self.store.latest_order_event_sequence().await?;
+
+            run_hook(&self.after_sequence_read).await?;
+
+            Ok(sequence)
         }
     }
 
@@ -350,6 +355,7 @@ mod tests {
             before_insertion: Default::default(),
             after_ledger_read: Default::default(),
             after_event_read: Default::default(),
+            after_sequence_read: Default::default(),
             event_reads: Default::default(),
         }
         .into()
@@ -399,6 +405,23 @@ mod tests {
         stream: &mut BoxStream<'static, Result<OrderEvent, OrderLedgerError>>,
     ) -> Option<Result<OrderEvent, OrderLedgerError>> {
         timeout(TEST_TIMEOUT, stream.next()).await.unwrap()
+    }
+
+    mod new {
+        use super::*;
+
+        #[tokio::test]
+        async fn fail_on_store_failure() {
+            let store = create_store().await;
+
+            *store.after_sequence_read.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+
+            assert_eq!(
+                OrderLedger::new(store).await.err(),
+                Some(OrderLedgerError::Store(StoreError::new("connection lost"))),
+            );
+        }
     }
 
     mod append {
@@ -731,6 +754,34 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn propagate_store_failure_on_ledger_read() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+
+            *store.after_ledger_read.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+
+            assert_eq!(
+                ledger
+                    .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                    .await,
+                Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
+            );
+
+            timeout(
+                TEST_TIMEOUT,
+                append_event(
+                    &ledger,
+                    order.id(),
+                    LIVE_ACCOUNT,
+                    OrderEventValue::Acceptance,
+                ),
+            )
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
         async fn propagate_store_failure_on_insertion() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
@@ -761,6 +812,33 @@ mod tests {
                 stored_values(&store, order.id()).await,
                 [OrderEventValue::Acceptance],
             );
+        }
+
+        #[tokio::test]
+        async fn fail_on_store_panic() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+
+            *store.before_insertion.lock().await = Some(async { panic!("store panic") }.boxed());
+
+            assert!(matches!(
+                ledger
+                    .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                    .await,
+                Err(OrderLedgerError::Join(_)),
+            ));
+
+            timeout(
+                TEST_TIMEOUT,
+                append_event(
+                    &ledger,
+                    order.id(),
+                    LIVE_ACCOUNT,
+                    OrderEventValue::Acceptance,
+                ),
+            )
+            .await
+            .unwrap();
         }
     }
 
@@ -1068,6 +1146,20 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn release_store_on_drop() {
+            let (ledger, store) = create_ledger().await;
+            let count = Arc::strong_count(&store);
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+
+            assert!(poll!(stream.next()).is_pending());
+            assert!(Arc::strong_count(&store) > count);
+
+            drop(stream);
+
+            assert_eq!(Arc::strong_count(&store), count);
+        }
+
+        #[tokio::test]
         async fn reject_sequence_after_latest_event_on_call() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
@@ -1119,6 +1211,36 @@ mod tests {
             drop(ledger);
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn yield_event_in_insertion_before_end_on_ledger_drop() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+            let (gate, entrance, release) = create_gate();
+
+            *store.before_insertion.lock().await = Some(gate);
+
+            let mut append = ledger
+                .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                .boxed();
+
+            assert!(poll!(&mut append).is_pending());
+
+            drop(append);
+            entrance.await.unwrap();
+            drop(ledger);
+
+            assert!(poll!(stream.next()).is_pending());
+
+            release.send(()).unwrap();
+
+            assert_eq!(
+                next(&mut stream).await.unwrap().unwrap().value(),
+                &OrderEventValue::Acceptance,
+            );
             assert_eq!(next(&mut stream).await, None);
         }
 
