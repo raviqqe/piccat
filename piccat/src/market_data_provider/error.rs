@@ -2,11 +2,11 @@
 
 use crate::{
     bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
+    subscription_manager::SubscriptionManagerError,
 };
 use core::time::Duration;
-use piccat_core::{ContractId, JobError, StoreError};
+use piccat_core::StoreError;
 use thiserror::Error;
-use tokio::task::JoinError;
 
 /// A market data error.
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -17,30 +17,15 @@ pub enum MarketDataError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
-    /// A contract not subscribed.
-    #[error("contract {0} not subscribed")]
-    ContractNotSubscribed(ContractId),
-    /// A job error.
-    #[error("job: {0}")]
-    Job(#[from] JobError),
-    /// A task join error.
-    #[error("join: {0}")]
-    Join(String),
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
-    /// A subscription limit reached.
-    #[error("market data subscription limit of {0} reached")]
-    SubscriptionLimitReached(usize),
+    /// A subscription manager error.
+    #[error(transparent)]
+    SubscriptionManager(#[from] SubscriptionManagerError),
     /// An unsupported bar interval.
     #[error("unsupported bar interval: {0:?}")]
     UnsupportedInterval(Duration),
-}
-
-impl From<JoinError> for MarketDataError {
-    fn from(error: JoinError) -> Self {
-        Self::Join(error.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -67,30 +52,6 @@ mod tests {
     }
 
     #[test]
-    fn display_contract_not_subscribed() {
-        assert_eq!(
-            MarketDataError::ContractNotSubscribed(ContractId::new(42)).to_string(),
-            "contract 42 not subscribed",
-        );
-    }
-
-    #[test]
-    fn display_job() {
-        assert_eq!(
-            MarketDataError::Job(JobError::Job("boom".into())).to_string(),
-            "job: boom",
-        );
-    }
-
-    #[test]
-    fn display_join() {
-        assert_eq!(
-            MarketDataError::Join("cancelled".into()).to_string(),
-            "join: cancelled",
-        );
-    }
-
-    #[test]
     fn display_store() {
         assert_eq!(
             MarketDataError::Store(StoreError::new("connection lost")).to_string(),
@@ -99,10 +60,11 @@ mod tests {
     }
 
     #[test]
-    fn display_subscription_limit_reached() {
+    fn display_subscription_manager() {
         assert_eq!(
-            MarketDataError::SubscriptionLimitReached(40).to_string(),
-            "market data subscription limit of 40 reached",
+            MarketDataError::SubscriptionManager(SubscriptionManagerError::LimitReached(40))
+                .to_string(),
+            "subscription limit of 40 reached",
         );
     }
 

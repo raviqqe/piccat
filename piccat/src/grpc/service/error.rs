@@ -1,4 +1,7 @@
-use crate::{BrokerError, ContractNewsError, MarketDataError, MarketDepthError};
+use crate::{
+    BrokerError, ContractNewsError, MarketDataError, MarketDepthError,
+    subscription_manager::SubscriptionManagerError,
+};
 use tonic::Status;
 
 impl From<BrokerError> for Status {
@@ -41,16 +44,12 @@ impl From<ContractNewsError> for Status {
 impl From<MarketDataError> for Status {
     fn from(error: MarketDataError) -> Self {
         match error {
-            MarketDataError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
-            MarketDataError::SubscriptionLimitReached(_) => {
-                Self::resource_exhausted(error.to_string())
-            }
+            MarketDataError::SubscriptionManager(error) => error.into(),
             MarketDataError::Client(_) => Self::unavailable(error.to_string()),
             MarketDataError::UnsupportedInterval(_) => Self::invalid_argument(error.to_string()),
-            MarketDataError::BarCalculator(_)
-            | MarketDataError::Job(_)
-            | MarketDataError::Join(_)
-            | MarketDataError::Store(_) => Self::internal(error.to_string()),
+            MarketDataError::BarCalculator(_) | MarketDataError::Store(_) => {
+                Self::internal(error.to_string())
+            }
         }
     }
 }
@@ -66,6 +65,23 @@ impl From<MarketDepthError> for Status {
             MarketDepthError::Job(_) | MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
                 Self::internal(error.to_string())
             }
+        }
+    }
+}
+
+impl From<SubscriptionManagerError> for Status {
+    fn from(error: SubscriptionManagerError) -> Self {
+        match error {
+            SubscriptionManagerError::ContractNotSubscribed(_) => {
+                Self::not_found(error.to_string())
+            }
+            SubscriptionManagerError::LimitReached(_) => {
+                Self::resource_exhausted(error.to_string())
+            }
+            SubscriptionManagerError::Client(_) => Self::unavailable(error.to_string()),
+            SubscriptionManagerError::Job(_)
+            | SubscriptionManagerError::Join(_)
+            | SubscriptionManagerError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -242,17 +258,13 @@ mod tests {
     }
 
     #[test]
-    fn map_market_data_contract_not_subscribed_to_not_found() {
-        let status = Status::from(MarketDataError::ContractNotSubscribed(ContractId::new(1)));
-
-        assert_eq!(status.code(), tonic::Code::NotFound);
-    }
-
-    #[test]
-    fn map_market_data_subscription_limit_reached_to_resource_exhausted() {
-        let status = Status::from(MarketDataError::SubscriptionLimitReached(40));
+    fn map_market_data_subscription_manager_error_to_resource_exhausted() {
+        let status = Status::from(MarketDataError::SubscriptionManager(
+            SubscriptionManagerError::LimitReached(40),
+        ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 40 reached");
     }
 
     #[test]
@@ -281,20 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn map_market_data_job_error_to_internal() {
-        let status = Status::from(MarketDataError::Job(JobError::Job("boom".into())));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_market_data_join_error_to_internal() {
-        let status = Status::from(MarketDataError::Join("cancelled".into()));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
     fn map_market_data_store_error_to_internal() {
         let status = Status::from(MarketDataError::Store(StoreError::new("connection lost")));
 
@@ -306,5 +304,53 @@ mod tests {
         let status = Status::from(ContractNewsError::SubscriptionLimitReached(20));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+    }
+
+    #[test]
+    fn map_subscription_manager_contract_not_subscribed_to_not_found() {
+        let status = Status::from(SubscriptionManagerError::ContractNotSubscribed(
+            ContractId::new(1),
+        ));
+
+        assert_eq!(status.code(), tonic::Code::NotFound);
+    }
+
+    #[test]
+    fn map_subscription_manager_limit_reached_to_resource_exhausted() {
+        let status = Status::from(SubscriptionManagerError::LimitReached(3));
+
+        assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+    }
+
+    #[test]
+    fn map_subscription_manager_client_error_to_unavailable() {
+        let status = Status::from(SubscriptionManagerError::Client(
+            ExternalBrokerClientError::new("refused"),
+        ));
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[test]
+    fn map_subscription_manager_job_error_to_internal() {
+        let status = Status::from(SubscriptionManagerError::Job(JobError::Job("boom".into())));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_subscription_manager_join_error_to_internal() {
+        let status = Status::from(SubscriptionManagerError::Join("cancelled".into()));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_subscription_manager_store_error_to_internal() {
+        let status = Status::from(SubscriptionManagerError::Store(StoreError::new(
+            "connection lost",
+        )));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
     }
 }
