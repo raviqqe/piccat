@@ -7,8 +7,6 @@ use thiserror::Error;
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum PublicKeyError {
     /// A PEM error.
-    ///
-    /// Its message might contain parts of input, such as a key without line breaks.
     #[error("PEM: {0}")]
     Pem(String),
     /// An unsupported public key.
