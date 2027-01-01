@@ -381,12 +381,8 @@ impl TradeStore for TursoTradeStore {
                     execution.map(|execution| execution.price().to_string()),
                     execution.map(|execution| execution.quantity().to_string()),
                     execution.map(|execution| format_timestamp(execution.executed_at())),
-                    commission
-                        .map(ExecutionCommission::commission)
-                        .map(|money| money.amount().to_string()),
-                    commission
-                        .map(ExecutionCommission::commission)
-                        .map(|money| money.currency().to_string()),
+                    commission.map(|commission| commission.commission().amount().to_string()),
+                    commission.map(|commission| commission.commission().currency().to_string()),
                     reason,
                     format_timestamp(self.timer.now().await),
                 ))
