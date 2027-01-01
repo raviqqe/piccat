@@ -1,11 +1,8 @@
+use super::date_time::{convert_date, convert_time};
 use crate::external_broker_client::ExternalBrokerClientError;
 use alloc::collections::{BTreeMap, BTreeSet};
 use ibapi::contracts::{ContractDetails, TradingSession as IbTradingSession};
-use jiff::{
-    Timestamp,
-    civil::{Date, DateTime, Time},
-    tz::TimeZone,
-};
+use jiff::{civil::Date, tz::TimeZone};
 use piccat_core::{TradingDay, TradingSession};
 use time::PrimitiveDateTime;
 
@@ -76,33 +73,10 @@ fn convert_session(
     Ok(TradingSession::new(start, end))
 }
 
-fn convert_date(date: time::Date) -> Result<Date, ExternalBrokerClientError> {
-    Ok(Date::new(
-        date.year().try_into()?,
-        u8::from(date.month()).try_into()?,
-        date.day().try_into()?,
-    )?)
-}
-
-fn convert_time(
-    time: PrimitiveDateTime,
-    time_zone: &TimeZone,
-) -> Result<Timestamp, ExternalBrokerClientError> {
-    Ok(time_zone.to_timestamp(DateTime::from_parts(
-        convert_date(time.date())?,
-        Time::new(
-            time.hour().try_into()?,
-            time.minute().try_into()?,
-            time.second().try_into()?,
-            time.nanosecond().try_into()?,
-        )?,
-    ))?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::civil::date;
+    use jiff::{Timestamp, civil::date};
 
     fn details(time_zone: &str, trading_hours: &[&str], liquid_hours: &[&str]) -> ContractDetails {
         ContractDetails {
