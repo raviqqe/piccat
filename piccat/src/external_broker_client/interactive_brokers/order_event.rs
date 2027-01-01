@@ -13,11 +13,12 @@ use futures::{StreamExt, stream};
 use ibapi::{
     WireTime,
     notices::Notice,
-    orders::{OrderStatusKind, OrderUpdate},
+    orders::{Execution as IbExecution, OrderStatusKind, OrderUpdate},
     subscriptions::{Subscription, SubscriptionItem},
 };
 use jiff::{Timestamp, tz::TimeZone};
 use piccat_core::{Cache, Execution, ExecutionCommission, Money, OrderEventValue};
+use rust_decimal::Decimal;
 use tracing::{error, info, warn};
 
 const KEY_NAMESPACE: &[&str] = &["order_update"];
@@ -90,6 +91,8 @@ impl OrderUpdateHandler {
                     "execution data received"
                 );
 
+                let execution = convert_execution(&data.execution)?;
+
                 self.set_order_account(data.execution.order_id, &data.execution.account)
                     .await?;
                 self.cache
@@ -100,18 +103,10 @@ impl OrderUpdateHandler {
                     )
                     .await?;
 
-                let (id, revision) = split_execution_id(&data.execution.execution_id);
-
                 Some(
                     self.entry(
                         data.execution.order_id,
-                        OrderEventValue::Execution(Execution::new(
-                            id.into(),
-                            revision,
-                            data.execution.price.try_into()?,
-                            data.execution.shares.try_into()?,
-                            convert_execution_time(&data.execution.time)?,
-                        )),
+                        OrderEventValue::Execution(execution),
                     )
                     .await?,
                 )
@@ -282,6 +277,30 @@ impl OrderUpdateHandler {
     }
 }
 
+fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
+    let (id, revision) = split_execution_id(&execution.execution_id);
+    let quantity = Decimal::try_from(execution.shares)?;
+
+    if id.is_empty() {
+        Err(ExternalBrokerClientError::new(format!(
+            "execution of order {} reported with no ID",
+            execution.order_id,
+        )))
+    } else if quantity <= Decimal::ZERO {
+        Err(ExternalBrokerClientError::new(format!(
+            "invalid execution quantity: {quantity}",
+        )))
+    } else {
+        Ok(Execution::new(
+            id.into(),
+            revision,
+            execution.price.try_into()?,
+            quantity,
+            convert_execution_time(&execution.time)?,
+        ))
+    }
+}
+
 fn split_execution_id(id: &str) -> (&str, u32) {
     id.rsplit_once('.')
         .and_then(|(id, revision)| Some((id, revision.parse().ok()?)))
@@ -360,11 +379,10 @@ pub fn order_event_stream(
 mod tests {
     use super::*;
     use ibapi::orders::{
-        CommissionAndFeesReport, Execution as IbExecution, ExecutionData, Order, OrderBound,
-        OrderData, OrderState, OrderStatus,
+        CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderState,
+        OrderStatus,
     };
     use piccat_core::{Currency, MemoryCache};
-    use rust_decimal::Decimal;
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_NAMESPACE: &str = "live";
@@ -392,6 +410,18 @@ mod tests {
         })
     }
 
+    fn sample_execution() -> IbExecution {
+        IbExecution {
+            order_id: 7,
+            execution_id: "foo.01".into(),
+            account: TEST_IB_ACCOUNT.into(),
+            price: 150.25,
+            shares: 4.0,
+            time: "20261223-14:30:00Z".into(),
+            ..Default::default()
+        }
+    }
+
     fn execution_update(order_id: i32, execution_id: &str) -> OrderUpdate {
         execution_for_account(order_id, execution_id, TEST_IB_ACCOUNT)
     }
@@ -402,10 +432,7 @@ mod tests {
                 order_id,
                 execution_id: execution_id.into(),
                 account: account.into(),
-                price: 150.25,
-                shares: 4.0,
-                time: "20261223-14:30:00Z".into(),
-                ..Default::default()
+                ..sample_execution()
             },
             ..Default::default()
         })
@@ -704,23 +731,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_execution_with_invalid_time() {
+    async fn fail_execution_without_id() {
+        let cache = Arc::new(MemoryCache::new());
+
         assert_eq!(
-            create_handler()
-                .handle(OrderUpdate::ExecutionData(ExecutionData {
-                    execution: IbExecution {
-                        order_id: 7,
-                        execution_id: "foo.01".into(),
-                        account: TEST_IB_ACCOUNT.into(),
-                        time: "foo".into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }))
+            OrderUpdateHandler::new(
+                cache.clone(),
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                test_accounts(),
+            )
+            .handle(execution_update(7, ""))
+            .await
+            .unwrap_err()
+            .to_string(),
+            "execution of order 7 reported with no ID",
+        );
+        assert!(
+            cache
+                .get(&execution_key(TEST_NAMESPACE, ""))
                 .await
-                .unwrap_err()
-                .to_string(),
-            "invalid execution time: foo",
+                .unwrap()
+                .is_none()
         );
     }
 
@@ -747,6 +779,27 @@ mod tests {
                     Money::new(Decimal::new(125, 2), Currency::Usd),
                 )),
             }),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_negative_commission() {
+        let handler = create_handler();
+
+        handler.handle(execution_update(7, "foo.01")).await.unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", -0.25, "USD"))
+                .await
+                .unwrap()
+                .unwrap()
+                .event,
+            OrderEventValue::Commission(ExecutionCommission::new(
+                "foo".into(),
+                1,
+                Money::new(Decimal::new(-25, 2), Currency::Usd),
+            )),
         );
     }
 
@@ -1009,6 +1062,49 @@ mod tests {
                 .handle_notice(&notice(None, 504, "Not connected"))
                 .await
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn reject_execution_without_id() {
+        for execution_id in ["", ".01"] {
+            assert_eq!(
+                convert_execution(&IbExecution {
+                    execution_id: execution_id.into(),
+                    ..sample_execution()
+                })
+                .unwrap_err()
+                .to_string(),
+                "execution of order 7 reported with no ID",
+            );
+        }
+    }
+
+    #[test]
+    fn reject_execution_with_non_positive_quantity() {
+        for (shares, quantity) in [(0.0, "0"), (-1.0, "-1")] {
+            assert_eq!(
+                convert_execution(&IbExecution {
+                    shares,
+                    ..sample_execution()
+                })
+                .unwrap_err()
+                .to_string(),
+                format!("invalid execution quantity: {quantity}"),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_execution_with_invalid_time() {
+        assert_eq!(
+            convert_execution(&IbExecution {
+                time: "foo".into(),
+                ..sample_execution()
+            })
+            .unwrap_err()
+            .to_string(),
+            "invalid execution time: foo",
         );
     }
 
