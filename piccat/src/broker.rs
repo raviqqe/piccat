@@ -1211,7 +1211,7 @@ mod tests {
         use async_trait::async_trait;
         use core::future::ready;
         use futures::{FutureExt, future::BoxFuture, poll};
-        use piccat_core::{StoreError, StubTimer};
+        use piccat_core::{OrderEvent, OrderEventValue, StoreError, StubTimer};
         use tokio::{sync::Mutex, time::timeout};
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1286,6 +1286,46 @@ mod tests {
                 account: AccountId,
             ) -> Result<Order, StoreError> {
                 self.store.create_order(order, rationale, account).await
+            }
+
+            async fn create_order_event(
+                &self,
+                order_id: Uuid,
+                event: &OrderEventValue,
+            ) -> Result<OrderEvent, StoreError> {
+                self.store.create_order_event(order_id, event).await
+            }
+
+            async fn order_ledger(
+                &self,
+                order_id: Uuid,
+                account: AccountId,
+            ) -> Result<Option<(Order, Vec<OrderEvent>)>, StoreError> {
+                self.store.order_ledger(order_id, account).await
+            }
+
+            async fn order_ledgers(
+                &self,
+                from: Timestamp,
+                to: Timestamp,
+                account: AccountId,
+            ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
+                self.store.order_ledgers(from, to, account).await
+            }
+
+            async fn order_events_after(
+                &self,
+                sequence: u64,
+                account: AccountId,
+                limit: usize,
+            ) -> Result<Vec<OrderEvent>, StoreError> {
+                self.store
+                    .order_events_after(sequence, account, limit)
+                    .await
+            }
+
+            async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
+                self.store.latest_order_event_sequence().await
             }
         }
 
