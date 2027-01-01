@@ -7,10 +7,13 @@ use crate::{
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
     run_turso_migrations,
+    trade_store::TradeStore,
 };
 use alloc::sync::Arc;
+use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
+use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
@@ -19,12 +22,15 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey, Tick, TickSet, TickType,
-    TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, Order, OrderEvent,
+    OrderEventValue, OrderFulfillment, OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey,
+    StoreError, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
+    TransientJobProcessor,
     test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
+use tokio::sync::Mutex;
+use uuid::Uuid;
 
 // The sample client ID is equal to a digest of the sample public key by OpenSSL, but in the
 // URL-safe alphabet without padding:
@@ -221,6 +227,155 @@ pub fn histogram_count(exporter: &InMemoryMetricExporter, name: &str) -> Option<
         }
         _ => None,
     })
+}
+
+type Hook = Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>;
+
+/// A trade store that runs hooks around its calls.
+pub struct HookedTradeStore {
+    store: TursoTradeStore,
+    pub before_insertion: Hook,
+    pub after_insertion: Hook,
+    pub after_ledger_read: Hook,
+    pub after_event_read: Hook,
+    pub after_sequence_read: Hook,
+    pub event_reads: Mutex<Vec<(u64, usize)>>,
+}
+
+impl HookedTradeStore {
+    pub fn new(store: TursoTradeStore) -> Self {
+        Self {
+            store,
+            before_insertion: Default::default(),
+            after_insertion: Default::default(),
+            after_ledger_read: Default::default(),
+            after_event_read: Default::default(),
+            after_sequence_read: Default::default(),
+            event_reads: Default::default(),
+        }
+    }
+}
+
+#[async_trait]
+impl TradeStore for HookedTradeStore {
+    async fn update_order_outcome(
+        &self,
+        order_id: Uuid,
+        outcome: &Result<OrderFulfillment, String>,
+    ) -> Result<bool, StoreError> {
+        self.store.update_order_outcome(order_id, outcome).await
+    }
+
+    async fn orders(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<Order>, StoreError> {
+        self.store.orders(from, to, account).await
+    }
+
+    async fn order_outcomes(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
+        self.store.order_outcomes(from, to, account).await
+    }
+
+    async fn order_outcome(
+        &self,
+        order_id: Uuid,
+        account: AccountId,
+    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
+        self.store.order_outcome(order_id, account).await
+    }
+
+    async fn create_order(
+        &self,
+        order: &OrderValue,
+        rationale: &str,
+        account: AccountId,
+    ) -> Result<Order, StoreError> {
+        self.store.create_order(order, rationale, account).await
+    }
+
+    async fn create_order_event(
+        &self,
+        order_id: Uuid,
+        event: &OrderEventValue,
+    ) -> Result<OrderEvent, StoreError> {
+        run_hook(&self.before_insertion).await?;
+
+        let event = self.store.create_order_event(order_id, event).await?;
+
+        run_hook(&self.after_insertion).await?;
+
+        Ok(event)
+    }
+
+    async fn order_ledger(
+        &self,
+        order_id: Uuid,
+        account: AccountId,
+    ) -> Result<Option<(Order, Vec<OrderEvent>)>, StoreError> {
+        let ledger = self.store.order_ledger(order_id, account).await?;
+
+        run_hook(&self.after_ledger_read).await?;
+
+        Ok(ledger)
+    }
+
+    async fn order_ledgers(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
+        self.store.order_ledgers(from, to, account).await
+    }
+
+    async fn order_events_after(
+        &self,
+        sequence: u64,
+        account: AccountId,
+        limit: usize,
+    ) -> Result<Vec<OrderEvent>, StoreError> {
+        self.event_reads.lock().await.push((sequence, limit));
+
+        let events = self
+            .store
+            .order_events_after(sequence, account, limit)
+            .await?;
+
+        run_hook(&self.after_event_read).await?;
+
+        Ok(events)
+    }
+
+    async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
+        let sequence = self.store.latest_order_event_sequence().await?;
+
+        run_hook(&self.after_sequence_read).await?;
+
+        Ok(sequence)
+    }
+}
+
+async fn run_hook(hook: &Hook) -> Result<(), StoreError> {
+    if let Some(hook) = hook.lock().await.take() {
+        hook.await?;
+    }
+
+    Ok(())
+}
+
+pub async fn create_order(store: &HookedTradeStore, account: AccountId) -> Order {
+    store
+        .create_order(&sample_order_value(), "creating an order", account)
+        .await
+        .unwrap()
 }
 
 async fn create_database() -> turso::Database {
