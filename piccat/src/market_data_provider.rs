@@ -87,8 +87,8 @@ pub struct MarketDataProvider {
     size_tick_store: Arc<dyn SizeTickStore + Send + Sync>,
     bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
-    metrics: Metrics,
     subscription_manager: Arc<SubscriptionManager<watch::Sender<()>>>,
+    metrics: Metrics,
 }
 
 impl MarketDataProvider {
