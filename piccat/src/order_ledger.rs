@@ -546,7 +546,7 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
-            *store.after_ledger_read.lock().await = Some(yield_now().map(Ok).boxed());
+            *store.before_insertion.lock().await = Some(yield_now().map(Ok).boxed());
 
             let (first, second) = join!(
                 ledger.append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance),
