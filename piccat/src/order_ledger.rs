@@ -88,8 +88,7 @@ impl OrderLedger {
             let event = match trade_store.create_order_event(order_id, &event).await {
                 Ok(event) => event,
                 Err(error) => {
-                    // An insertion can fail on the client but commit on the server. Readers
-                    // skip one that commits after a later insertion.
+                    // The store might hold the event even though its insertion failed.
                     if let Ok(Some(sequence)) = trade_store.latest_order_event_sequence().await
                         && sequence > *sender.borrow()
                     {
@@ -160,16 +159,12 @@ fn stream_events(
                         .order_events_after(sequence, account, PAGE_SIZE)
                         .await?;
 
-                    // A page not full holds every event up to the latest published sequence.
-                    sequence = events
-                        .last()
-                        .map(OrderEvent::sequence)
-                        .unwrap_or_default()
-                        .max(if events.len() < PAGE_SIZE {
-                            latest
-                        } else {
-                            sequence
-                        });
+                    sequence = events.last().map_or(sequence, OrderEvent::sequence);
+
+                    // A short page holds every event up to the latest published sequence.
+                    if events.len() < PAGE_SIZE {
+                        sequence = sequence.max(latest);
+                    }
 
                     if !events.is_empty() {
                         return Ok::<_, OrderLedgerError>(Some((
@@ -281,9 +276,9 @@ mod tests {
         account: AccountId,
         event: OrderEventValue,
     ) -> OrderEvent {
-        ledger
-            .append(order_id, account, event)
+        timeout(TEST_TIMEOUT, ledger.append(order_id, account, event))
             .await
+            .unwrap()
             .unwrap()
             .unwrap()
             .event()
@@ -431,6 +426,26 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn append_revisions_of_executions_and_commissions() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let events = [
+                execution("foo", 0),
+                execution("foo", 1),
+                execution("bar", 0),
+                commission("foo", 0, Currency::Usd),
+                commission("foo", 1, Currency::Usd),
+                commission("bar", 0, Currency::Usd),
+            ];
+
+            for event in events.clone() {
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
+            }
+
+            assert_eq!(stored_values(&store, order.id()).await, events);
+        }
+
+        #[tokio::test]
         async fn skip_duplicate_events() {
             for (event, duplicate) in [
                 (OrderEventValue::Acceptance, OrderEventValue::Acceptance),
@@ -540,26 +555,6 @@ mod tests {
                 next(&mut stream).await.unwrap().unwrap().value(),
                 &cancellation,
             );
-        }
-
-        #[tokio::test]
-        async fn append_revisions_of_executions_and_commissions() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-            let events = [
-                execution("foo", 0),
-                execution("foo", 1),
-                execution("bar", 0),
-                commission("foo", 0, Currency::Usd),
-                commission("foo", 1, Currency::Usd),
-                commission("bar", 0, Currency::Usd),
-            ];
-
-            for event in events.clone() {
-                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
-            }
-
-            assert_eq!(stored_values(&store, order.id()).await, events);
         }
 
         #[tokio::test]
@@ -686,17 +681,13 @@ mod tests {
                 Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
             );
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
         }
 
         #[tokio::test]
@@ -714,17 +705,13 @@ mod tests {
                 Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
             );
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
 
             assert_eq!(
                 stored_values(&store, order.id()).await,
@@ -785,17 +772,13 @@ mod tests {
                 Err(OrderLedgerError::Join(_)),
             ));
 
-            timeout(
-                TEST_TIMEOUT,
-                append_event(
-                    &ledger,
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                ),
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
             )
-            .await
-            .unwrap();
+            .await;
         }
     }
 
