@@ -296,7 +296,16 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
             revision,
             execution.price.try_into()?,
             quantity,
-            convert_execution_time(&execution.time)?,
+            convert_execution_time(&execution.time).unwrap_or_else(|error| {
+                warn!(
+                    execution_id = execution.execution_id,
+                    time = execution.time,
+                    %error,
+                    "execution time replaced with receipt time",
+                );
+
+                Timestamp::now()
+            }),
         ))
     }
 }
@@ -314,7 +323,7 @@ fn split_execution_id(id: &str) -> (&str, u32) {
 fn convert_execution_time(time: &str) -> Result<Timestamp, ExternalBrokerClientError> {
     match WireTime::parse(time) {
         Some(WireTime::Utc(time)) => Ok(Timestamp::from_nanosecond(time.unix_timestamp_nanos())?),
-        Some(WireTime::Zoned { local, zone }) => convert_time(local, &TimeZone::get(&zone)?),
+        Some(WireTime::Zoned { local, zone }) => convert_time(local, &TimeZone::get(zone.trim())?),
         Some(WireTime::Other(_)) | None => Err(ExternalBrokerClientError::new(format!(
             "invalid execution time: {time}",
         ))),
@@ -1041,6 +1050,21 @@ mod tests {
     }
 
     #[test]
+    fn use_receipt_time_for_invalid_execution_time() {
+        for time in ["foo", "20261110 20:17:28 Foo/Bar"] {
+            let before = Timestamp::now();
+            let executed_at = convert_execution(&IbExecution {
+                time: time.into(),
+                ..sample_execution()
+            })
+            .unwrap()
+            .executed_at();
+
+            assert!((before..=Timestamp::now()).contains(&executed_at), "{time}");
+        }
+    }
+
+    #[test]
     fn reject_execution_without_id() {
         for execution_id in ["", ".01"] {
             assert_eq!(
@@ -1068,19 +1092,6 @@ mod tests {
                 format!("invalid execution quantity: {quantity}"),
             );
         }
-    }
-
-    #[test]
-    fn reject_execution_with_invalid_time() {
-        assert_eq!(
-            convert_execution(&IbExecution {
-                time: "foo".into(),
-                ..sample_execution()
-            })
-            .unwrap_err()
-            .to_string(),
-            "invalid execution time: foo",
-        );
     }
 
     #[test]
@@ -1120,6 +1131,20 @@ mod tests {
         for time in [
             "20261110 20:17:28 US/Central",
             "20261111 02:17:28 Europe/London",
+        ] {
+            assert_eq!(
+                convert_execution_time(time).unwrap(),
+                "2026-11-11T02:17:28Z".parse::<Timestamp>().unwrap(),
+                "{time}",
+            );
+        }
+    }
+
+    #[test]
+    fn trim_time_zone_of_execution_time() {
+        for time in [
+            "20261110 20:17:28 US/Central ",
+            "20261110 20:17:28  US/Central",
         ] {
             assert_eq!(
                 convert_execution_time(time).unwrap(),
