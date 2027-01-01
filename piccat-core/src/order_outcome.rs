@@ -269,11 +269,10 @@ mod tests {
 
         #[test]
         fn create_pending() {
-            let outcome = create_outcome([]);
-
-            assert_eq!(outcome.status(), OrderStatus::Pending);
-            assert_eq!(outcome.fulfillment(), None);
-            assert_eq!(outcome.reason(), None);
+            assert_eq!(
+                create_outcome([]),
+                OrderOutcome::new(OrderStatus::Pending, None, None),
+            );
         }
 
         #[test]
@@ -320,16 +319,19 @@ mod tests {
 
         #[test]
         fn create_cancelled_after_partial_fill() {
-            let outcome = create_outcome([
-                OrderEventValue::Acceptance,
-                execution("foo", 0, 150, 40),
-                commission("foo", 0, 1),
-                cancellation("cancelled"),
-            ]);
-
-            assert_eq!(outcome.status(), OrderStatus::Cancelled);
-            assert_eq!(outcome.fulfillment(), Some(&fulfillment(150, 40, 1)));
-            assert_eq!(outcome.reason(), Some("cancelled"));
+            assert_eq!(
+                create_outcome([
+                    OrderEventValue::Acceptance,
+                    execution("foo", 0, 150, 40),
+                    commission("foo", 0, 1),
+                    cancellation("cancelled"),
+                ]),
+                OrderOutcome::new(
+                    OrderStatus::Cancelled,
+                    Some(fulfillment(150, 40, 1)),
+                    Some("cancelled".into()),
+                ),
+            );
         }
 
         #[test]
