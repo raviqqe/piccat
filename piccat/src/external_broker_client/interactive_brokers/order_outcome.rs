@@ -1084,7 +1084,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tag_terminal_outcome_with_per_order_account() {
+    async fn tag_outcome_with_per_order_account() {
         let account_a = AccountId::new(10);
         let account_b = AccountId::new(20);
         let handler = OrderUpdateHandler::new(
@@ -1115,7 +1115,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_terminal_outcome_without_known_account() {
+    async fn fail_outcome_without_known_account() {
         assert!(
             create_handler()
                 .handle(status_update(9, OrderStatusKind::Filled, 100.0, 1.0))
@@ -1125,7 +1125,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_terminal_outcome_for_unmanaged_account() {
+    async fn fail_outcome_for_unmanaged_account() {
         let handler = create_handler();
 
         handler
