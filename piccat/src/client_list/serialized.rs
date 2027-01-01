@@ -12,7 +12,7 @@ pub struct SerializedClientList {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SerializedClient {
-    pub id: String,
+    pub public_key: String,
     pub account: SerializedAccount,
 }
 

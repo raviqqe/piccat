@@ -11,6 +11,7 @@ use alloc::{
     collections::{BTreeMap, btree_map::Entry},
     sync::Arc,
 };
+use piccat_core::PublicKey;
 use toml::from_str;
 
 /// A client list.
@@ -27,10 +28,8 @@ impl ClientList {
         let mut clients = BTreeMap::<_, Arc<Client>>::new();
 
         for (label, client) in from_str::<SerializedClientList>(source)?.clients {
-            let id = client
-                .id
-                .parse()
-                .map_err(|_| ClientListError::InvalidClientId(label.clone()))?;
+            let key = PublicKey::from_pem(client.public_key.as_bytes())
+                .map_err(|error| ClientListError::InvalidPublicKey(label.clone(), error))?;
             let account = client
                 .account
                 .broker
@@ -38,15 +37,16 @@ impl ClientList {
                 .ok()
                 .and_then(|broker| broker_client.account(broker, &client.account.id))
                 .ok_or_else(|| ClientListError::UnknownAccount(label.clone()))?;
+            let client = Client::new(key, label, account);
 
-            match clients.entry(id) {
+            match clients.entry(client.id()) {
                 Entry::Vacant(entry) => {
-                    entry.insert(Client::new(id, label, account).into());
+                    entry.insert(client.into());
                 }
                 Entry::Occupied(entry) => {
-                    return Err(ClientListError::DuplicateClientId(
+                    return Err(ClientListError::DuplicatePublicKey(
                         entry.get().label().into(),
-                        label,
+                        client.label().into(),
                     ));
                 }
             }
@@ -77,6 +77,10 @@ mod tests {
         external_broker_client::StubExternalBrokerClient,
         test::{LIVE_ACCOUNT, OTHER_CLIENT_ID, PAPER_ACCOUNT, SAMPLE_CLIENT_ID},
     };
+    use piccat_core::{
+        PublicKeyError,
+        test::{ECDSA_P256_KEY, ED25519_KEY, encode_public_key},
+    };
 
     fn parse(source: &str) -> Result<ClientList, ClientListError> {
         ClientList::parse(
@@ -86,22 +90,33 @@ mod tests {
         )
     }
 
-    fn client(label: &str, id: &str, broker: &str, account: &str) -> String {
+    fn client(label: &str, key: &[u8], broker: &str, account: &str) -> String {
         format!(
             r#"
             [clients.{label}]
-            id = "{id}"
+            public_key = """{}"""
             account = {{ broker = "{broker}", id = "{account}" }}
-            "#
+            "#,
+            encode_public_key(key),
         )
+    }
+
+    fn parse_client(public_key: &str) -> Result<ClientList, ClientListError> {
+        parse(&format!(
+            r#"
+            [clients.foo]
+            public_key = """{public_key}"""
+            account = {{ broker = "stub", id = "1" }}
+            "#
+        ))
     }
 
     #[test]
     fn parse_clients() {
         let list = parse(
             &[
-                client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
-                client("bar", OTHER_CLIENT_ID, "stub", "2"),
+                client("foo", &ECDSA_P256_KEY, "stub", "1"),
+                client("bar", &ED25519_KEY, "stub", "2"),
             ]
             .concat(),
         )
@@ -109,15 +124,15 @@ mod tests {
 
         assert_eq!(list.clients().count(), 2);
 
-        for (label, id, account) in [
-            ("foo", SAMPLE_CLIENT_ID, LIVE_ACCOUNT),
-            ("bar", OTHER_CLIENT_ID, PAPER_ACCOUNT),
+        for (label, key, account) in [
+            ("foo", &ECDSA_P256_KEY, LIVE_ACCOUNT),
+            ("bar", &ED25519_KEY, PAPER_ACCOUNT),
         ] {
-            let id = id.parse().unwrap();
+            let key = PublicKey::from_pem(encode_public_key(key).as_bytes()).unwrap();
 
             assert_eq!(
-                **list.client(&id).unwrap(),
-                Client::new(id, label.into(), account),
+                **list.client(&ClientId::from(&key)).unwrap(),
+                Client::new(key, label.into(), account),
             );
         }
     }
@@ -126,8 +141,8 @@ mod tests {
     fn share_account() {
         let list = parse(
             &[
-                client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
-                client("bar", OTHER_CLIENT_ID, "stub", "1"),
+                client("foo", &ECDSA_P256_KEY, "stub", "1"),
+                client("bar", &ED25519_KEY, "stub", "1"),
             ]
             .concat(),
         )
@@ -142,7 +157,7 @@ mod tests {
     #[test]
     fn return_none_for_unknown_client() {
         assert_eq!(
-            parse(&client("foo", SAMPLE_CLIENT_ID, "stub", "1"))
+            parse(&client("foo", &ED25519_KEY, "stub", "1"))
                 .unwrap()
                 .client(&OTHER_CLIENT_ID.parse().unwrap()),
             None,
@@ -163,17 +178,17 @@ mod tests {
     }
 
     #[test]
-    fn reject_duplicate_client_id() {
+    fn reject_duplicate_public_key() {
         assert_eq!(
             parse(
                 &[
-                    client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
-                    client("bar", SAMPLE_CLIENT_ID, "stub", "2"),
+                    client("foo", &ED25519_KEY, "stub", "1"),
+                    client("bar", &ED25519_KEY, "stub", "2"),
                 ]
                 .concat(),
             )
             .err(),
-            Some(ClientListError::DuplicateClientId(
+            Some(ClientListError::DuplicatePublicKey(
                 "bar".into(),
                 "foo".into()
             )),
@@ -185,8 +200,8 @@ mod tests {
         assert!(matches!(
             parse(
                 &[
-                    client("foo", SAMPLE_CLIENT_ID, "stub", "1"),
-                    client("foo", OTHER_CLIENT_ID, "stub", "1"),
+                    client("foo", &ECDSA_P256_KEY, "stub", "1"),
+                    client("foo", &ED25519_KEY, "stub", "1"),
                 ]
                 .concat(),
             ),
@@ -195,11 +210,36 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_client_id() {
-        assert_eq!(
-            parse(&client("foo", "bar", "stub", "1")).err(),
-            Some(ClientListError::InvalidClientId("foo".into())),
-        );
+    fn reject_unsupported_public_key() {
+        for key in [
+            "",
+            "foo",
+            SAMPLE_CLIENT_ID,
+            str::from_utf8(&ED25519_KEY).unwrap(),
+            &encode_public_key(&ED25519_KEY).repeat(2),
+        ] {
+            assert_eq!(
+                parse_client(key).err(),
+                Some(ClientListError::InvalidPublicKey(
+                    "foo".into(),
+                    PublicKeyError::UnsupportedKey,
+                )),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_malformed_public_key() {
+        for key in [
+            "-----BEGIN PUBLIC KEY-----\n",
+            "-----BEGIN PUBLIC KEY-----\n<public key>\n-----END PUBLIC KEY-----\n",
+        ] {
+            assert!(matches!(
+                parse_client(key),
+                Err(ClientListError::InvalidPublicKey(label, PublicKeyError::Pem(_)))
+                    if label == "foo",
+            ));
+        }
     }
 
     #[test]
@@ -211,7 +251,7 @@ mod tests {
             ("foo", "1"),
         ] {
             assert_eq!(
-                parse(&client("foo", SAMPLE_CLIENT_ID, broker, account)).err(),
+                parse(&client("foo", &ED25519_KEY, broker, account)).err(),
                 Some(ClientListError::UnknownAccount("foo".into())),
             );
         }
@@ -220,14 +260,15 @@ mod tests {
     #[test]
     fn reject_unknown_field() {
         for source in [
-            format!("foo = 1\n{}", client("foo", SAMPLE_CLIENT_ID, "stub", "1")),
-            format!("{}\nfoo = 1", client("foo", SAMPLE_CLIENT_ID, "stub", "1")),
+            format!("foo = 1\n{}", client("foo", &ED25519_KEY, "stub", "1")),
+            format!("{}\nfoo = 1", client("foo", &ED25519_KEY, "stub", "1")),
             format!(
                 r#"
                 [clients.foo]
-                id = "{SAMPLE_CLIENT_ID}"
+                public_key = """{}"""
                 account = {{ broker = "stub", id = "1", foo = 1 }}
-                "#
+                "#,
+                encode_public_key(&ED25519_KEY),
             ),
         ] {
             assert!(matches!(
@@ -239,16 +280,18 @@ mod tests {
 
     #[test]
     fn hide_other_clients_from_parse_error() {
-        for source in ["[clients.bar]\nid = 1", "[clients.bar]\nid ="] {
-            let error =
-                parse(&[&client("foo", SAMPLE_CLIENT_ID, "stub", "U1234567"), source].concat())
-                    .err()
-                    .unwrap();
+        for source in [
+            "[clients.bar]\npublic_key = 1",
+            "[clients.bar]\npublic_key =",
+        ] {
+            let error = parse(&[&client("foo", &ED25519_KEY, "stub", "U1234567"), source].concat())
+                .err()
+                .unwrap();
 
             assert!(matches!(error, ClientListError::Parse(_)));
 
             for message in [error.to_string(), format!("{error:?}")] {
-                assert!(!message.contains(SAMPLE_CLIENT_ID));
+                assert!(!message.contains("PUBLIC KEY"));
                 assert!(!message.contains("U1234567"));
             }
         }

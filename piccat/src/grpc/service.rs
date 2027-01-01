@@ -781,7 +781,7 @@ mod tests {
 
     fn other_client_request<T>(message: T) -> Request<T> {
         request_for_client(
-            Client::new(*OTHER_CLIENT, "bar".into(), TEST_ACCOUNT),
+            Client::new(other_public_key(), "bar".into(), TEST_ACCOUNT),
             message,
         )
     }

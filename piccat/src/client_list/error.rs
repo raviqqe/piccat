@@ -1,20 +1,21 @@
 //! A client list error.
 
+use piccat_core::PublicKeyError;
 use thiserror::Error;
 use toml::de;
 
 /// A client list error.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum ClientListError {
-    /// A client ID shared by multiple clients.
-    #[error("client ID shared by {0} and {1}")]
-    DuplicateClientId(String, String),
+    /// A public key shared by multiple clients.
+    #[error("public key shared by {0} and {1}")]
+    DuplicatePublicKey(String, String),
     /// No clients.
     #[error("no clients in client list")]
     Empty,
-    /// An invalid client ID.
-    #[error("invalid ID of client {0}")]
-    InvalidClientId(String),
+    /// An invalid public key.
+    #[error("invalid public key of client {0}: {1}")]
+    InvalidPublicKey(String, #[source] PublicKeyError),
     /// A parse error.
     #[error(transparent)]
     Parse(de::Error),
@@ -37,10 +38,10 @@ mod tests {
     use serde::de::Error;
 
     #[test]
-    fn display_duplicate_client_id() {
+    fn display_duplicate_public_key() {
         assert_eq!(
-            ClientListError::DuplicateClientId("foo".into(), "bar".into()).to_string(),
-            "client ID shared by foo and bar",
+            ClientListError::DuplicatePublicKey("foo".into(), "bar".into()).to_string(),
+            "public key shared by foo and bar",
         );
     }
 
@@ -53,10 +54,11 @@ mod tests {
     }
 
     #[test]
-    fn display_invalid_client_id() {
+    fn display_invalid_public_key() {
         assert_eq!(
-            ClientListError::InvalidClientId("foo".into()).to_string(),
-            "invalid ID of client foo",
+            ClientListError::InvalidPublicKey("foo".into(), PublicKeyError::UnsupportedKey)
+                .to_string(),
+            "invalid public key of client foo: unsupported public key",
         );
     }
 
