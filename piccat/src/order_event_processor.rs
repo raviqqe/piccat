@@ -243,6 +243,7 @@ mod tests {
         Ok(OrderEventEntry {
             account: LIVE_ACCOUNT,
             external_id: external_id.into(),
+            order_id: None,
             event,
         })
     }

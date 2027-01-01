@@ -1702,6 +1702,7 @@ mod tests {
                         client.enqueue_order_event(Ok(OrderEventEntry {
                             account: LIVE_ACCOUNT,
                             external_id: "stub-1".into(),
+                            order_id: None,
                             event,
                         }))
                     },

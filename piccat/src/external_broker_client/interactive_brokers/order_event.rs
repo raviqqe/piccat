@@ -20,10 +20,12 @@ use jiff::{Timestamp, tz::TimeZone};
 use piccat_core::{Cache, Execution, ExecutionCommission, Money, OrderEventValue};
 use rust_decimal::Decimal;
 use tracing::{error, info, warn};
+use uuid::Uuid;
 
 const KEY_NAMESPACE: &[&str] = &["order_update"];
 const ACCOUNT_KEY_KIND: &str = "account";
 const EXECUTION_KEY_KIND: &str = "execution";
+const ORDER_REFERENCE_KEY_KIND: &str = "order_reference";
 const REJECT_REASON_KEY_KIND: &str = "reject_reason";
 
 struct OrderUpdateHandler {
@@ -94,6 +96,8 @@ impl OrderUpdateHandler {
                 let execution = convert_execution(&data.execution)?;
 
                 self.set_order_account(data.execution.order_id, &data.execution.account)
+                    .await?;
+                self.set_order_reference(data.execution.order_id, &data.execution.order_ref)
                     .await?;
                 self.cache
                     .set(
@@ -170,6 +174,8 @@ impl OrderUpdateHandler {
 
                 self.set_order_account(data.order.order_id, &data.order.account)
                     .await?;
+                self.set_order_reference(data.order.order_id, &data.order.order_ref)
+                    .await?;
                 self.cache
                     .set(
                         &reject_reason_key(&self.namespace, data.order.order_id),
@@ -211,6 +217,7 @@ impl OrderUpdateHandler {
                 Some(OrderEventEntry {
                     account,
                     external_id: order_id.to_string(),
+                    order_id: self.order_reference(order_id).await?,
                     event: OrderEventValue::Rejection {
                         reason: error.to_string(),
                     },
@@ -231,6 +238,7 @@ impl OrderUpdateHandler {
         Ok(OrderEventEntry {
             account: self.order_account(order_id).await?,
             external_id: order_id.to_string(),
+            order_id: self.order_reference(order_id).await?,
             event,
         })
     }
@@ -264,6 +272,40 @@ impl OrderUpdateHandler {
                 Some(self.ttl),
             )
             .await?;
+
+        Ok(())
+    }
+
+    async fn order_reference(
+        &self,
+        order_id: i32,
+    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+        Ok(self
+            .cache
+            .get(&order_reference_key(&self.namespace, order_id))
+            .await?
+            .and_then(|reference| {
+                Uuid::parse_str(&reference)
+                    .inspect_err(|error| warn!(reference, %error, "invalid order reference"))
+                    .ok()
+            }))
+    }
+
+    async fn set_order_reference(
+        &self,
+        order_id: i32,
+        reference: &str,
+    ) -> Result<(), ExternalBrokerClientError> {
+        // An empty reference never overwrites one that another message reported.
+        if !reference.is_empty() {
+            self.cache
+                .set(
+                    &order_reference_key(&self.namespace, order_id),
+                    reference,
+                    Some(self.ttl),
+                )
+                .await?;
+        }
 
         Ok(())
     }
@@ -331,6 +373,10 @@ fn account_key(namespace: &str, order_id: i32) -> String {
 
 fn execution_key(namespace: &str, execution_id: &str) -> String {
     key(&[namespace, EXECUTION_KEY_KIND, execution_id])
+}
+
+fn order_reference_key(namespace: &str, order_id: i32) -> String {
+    key(&[namespace, ORDER_REFERENCE_KEY_KIND, &order_id.to_string()])
 }
 
 fn reject_reason_key(namespace: &str, order_id: i32) -> String {
@@ -438,6 +484,18 @@ mod tests {
         })
     }
 
+    fn execution_with_reference(order_id: i32, execution_id: &str, reference: &str) -> OrderUpdate {
+        OrderUpdate::ExecutionData(ExecutionData {
+            execution: IbExecution {
+                order_id,
+                execution_id: execution_id.into(),
+                order_ref: reference.into(),
+                ..sample_execution()
+            },
+            ..Default::default()
+        })
+    }
+
     fn execution(id: &str, revision: u32) -> OrderEventValue {
         OrderEventValue::Execution(Execution::new(
             id.into(),
@@ -470,6 +528,18 @@ mod tests {
             },
             order_state: OrderState {
                 reject_reason: reject_reason.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn open_order_with_reference(order_id: i32, reference: &str) -> OrderUpdate {
+        OrderUpdate::OpenOrder(OrderData {
+            order: Order {
+                order_id,
+                account: TEST_IB_ACCOUNT.into(),
+                order_ref: reference.into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -549,6 +619,7 @@ mod tests {
             Some(OrderEventEntry {
                 account: TEST_ACCOUNT,
                 external_id: "9".into(),
+                order_id: None,
                 event: OrderEventValue::Cancellation {
                     reason: "order cancelled as Cancelled: ".into(),
                 },
@@ -570,6 +641,7 @@ mod tests {
             Some(OrderEventEntry {
                 account: TEST_ACCOUNT,
                 external_id: "10".into(),
+                order_id: None,
                 event: OrderEventValue::Cancellation {
                     reason: "order cancelled as ApiCancelled: ".into(),
                 },
@@ -663,6 +735,7 @@ mod tests {
             Some(OrderEventEntry {
                 account: TEST_ACCOUNT,
                 external_id: "7".into(),
+                order_id: None,
                 event: execution("0000e1a7.6b0717ad.01", 1),
             }),
         );
@@ -773,6 +846,7 @@ mod tests {
             Some(OrderEventEntry {
                 account: TEST_ACCOUNT,
                 external_id: "7".into(),
+                order_id: None,
                 event: OrderEventValue::Commission(ExecutionCommission::new(
                     "0000e1a7.6b0717ad.01".into(),
                     1,
@@ -1004,6 +1078,7 @@ mod tests {
             Some(OrderEventEntry {
                 account: TEST_ACCOUNT,
                 external_id: "50".into(),
+                order_id: None,
                 event: OrderEventValue::Rejection {
                     reason: "order update error 201: Order rejected - reason:foo".into(),
                 },
@@ -1062,6 +1137,125 @@ mod tests {
                 .handle_notice(&notice(None, 504, "Not connected"))
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_order_id_from_open_order() {
+        let handler = create_handler();
+        let id = Uuid::now_v7();
+
+        handler
+            .handle(open_order_with_reference(60, &id.to_string()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(60, OrderStatusKind::Cancelled))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(id),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_order_id_from_execution() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            create_handler()
+                .handle(execution_with_reference(61, "foo.01", &id.to_string()))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(id),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_order_id_for_commission() {
+        let handler = create_handler();
+        let id = Uuid::now_v7();
+
+        handler
+            .handle(execution_with_reference(62, "foo.01", &id.to_string()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", 1.25, "USD"))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(id),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_order_id_for_rejection() {
+        let handler = create_handler();
+        let id = Uuid::now_v7();
+
+        handler
+            .handle(open_order_with_reference(63, &id.to_string()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle_notice(&notice(Some(63), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(id),
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_order_id_for_execution_without_reference() {
+        let handler = create_handler();
+        let id = Uuid::now_v7();
+
+        handler
+            .handle(open_order_with_reference(64, &id.to_string()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(execution_update(64, "foo.01"))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(id),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_invalid_order_reference() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_with_reference(65, "foo"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(65, OrderStatusKind::Cancelled))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            None,
         );
     }
 
@@ -1180,6 +1374,10 @@ mod tests {
             "interactive_brokers:order_update:live:execution:exec-30",
         );
         assert_eq!(
+            order_reference_key("live", 30),
+            "interactive_brokers:order_update:live:order_reference:30",
+        );
+        assert_eq!(
             reject_reason_key("live", 30),
             "interactive_brokers:order_update:live:reject_reason:30",
         );
@@ -1189,6 +1387,10 @@ mod tests {
     fn isolate_state_by_namespace() {
         assert_ne!(account_key("live", 30), account_key("paper", 30));
         assert_ne!(execution_key("live", "foo"), execution_key("paper", "foo"));
+        assert_ne!(
+            order_reference_key("live", 30),
+            order_reference_key("paper", 30)
+        );
         assert_ne!(
             reject_reason_key("live", 30),
             reject_reason_key("paper", 30)
