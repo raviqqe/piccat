@@ -22,6 +22,8 @@ mod order;
 mod order_analysis;
 mod order_event;
 mod order_fulfillment;
+mod order_outcome;
+mod order_status;
 mod portfolio;
 mod position;
 mod public_key;
@@ -60,6 +62,8 @@ pub use self::{
     order_analysis::OrderAnalysis,
     order_event::{OrderEvent, OrderEventValue},
     order_fulfillment::OrderFulfillment,
+    order_outcome::OrderOutcome,
+    order_status::OrderStatus,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
     public_key::{KeyAlgorithm, PublicKey, PublicKeyError},
