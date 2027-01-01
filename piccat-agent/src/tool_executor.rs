@@ -28,7 +28,7 @@ use opentelemetry::{
 };
 use piccat::BrokerClient;
 use piccat_core::{
-    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
+    Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
     OrderAnalysis, OrderSide, OrderValue, Portfolio, Position, Timer,
 };
 use rust_decimal::Decimal;
@@ -421,10 +421,7 @@ impl ToolExecutor {
             .order_outcomes(self.since(input.duration).await?, self.timer.now().await)
             .await?
             .into_iter()
-            .map(|(order, outcome)| OrderOutcomeOutput {
-                order,
-                outcome: Some(outcome),
-            })
+            .map(|(order, outcome)| OrderOutcomeOutput { order, outcome })
             .collect())
     }
 
@@ -434,7 +431,7 @@ impl ToolExecutor {
     ) -> Result<Box<OrderOutcomeOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
 
-        if let Some((order, outcome)) = self.broker.order_outcome(input.order_id).await? {
+        if let Some((order, outcome, _)) = self.broker.order_outcome(input.order_id).await? {
             Ok(OrderOutcomeOutput { order, outcome }.into())
         } else {
             Err(ToolError::Execution(format!(
@@ -586,10 +583,7 @@ impl ToolExecutor {
             .await?)
     }
 
-    async fn submit_order(
-        &self,
-        input: &OrderSubmissionInput,
-    ) -> Result<Box<OrderOutcomeOutput>, ToolError> {
+    async fn submit_order(&self, input: &OrderSubmissionInput) -> Result<Box<Order>, ToolError> {
         info!(
             contract_id = %input.order.contract_id(),
             side = %input.order.side(),
@@ -600,14 +594,11 @@ impl ToolExecutor {
 
         self.validate_order(input).await?;
 
-        Ok(OrderOutcomeOutput {
-            order: self
-                .broker
-                .submit_order(&input.order, &input.rationale)
-                .await?,
-            outcome: None,
-        }
-        .into())
+        Ok(self
+            .broker
+            .submit_order(&input.order, &input.rationale)
+            .await?
+            .into())
     }
 
     async fn portfolio(&self) -> Result<Box<Portfolio>, ToolError> {
@@ -744,8 +735,8 @@ mod tests {
     use core::time::Duration;
     use piccat::StubBrokerClient;
     use piccat_core::{
-        ContractId, MarketDataHistory, Order, OrderFulfillment, OrderType, RiskLimit, StubTimer,
-        Tick, TickType, TimeInForce,
+        ContractId, MarketDataHistory, OrderFulfillment, OrderOutcome, OrderStatus, OrderType,
+        RiskLimit, StubTimer, Tick, TickType, TimeInForce,
     };
     use uuid::Uuid;
 
@@ -1532,6 +1523,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn return_order_outcome() {
+        #[expect(clippy::inconsistent_digit_grouping)]
+        let outcome = || {
+            OrderOutcome::new(
+                OrderStatus::Cancelled,
+                Some(OrderFulfillment::new(
+                    Decimal::new(150_00, 2),
+                    Decimal::new(1, 0),
+                    Decimal::new(125, 2),
+                    Currency::Usd,
+                )),
+                Some("cancelled".into()),
+            )
+        };
+        let order = canned_buy_order();
+        let executor = create_executor(
+            default_stub().with_order_outcomes(vec![(order.clone(), outcome())]),
+            default_executor_config(),
+        )
+        .await;
+
+        let output = executor
+            .execute(&ToolCall::new(
+                "call-outcome".into(),
+                ToolInput::OrderOutcomeQuery(OrderOutcomeInput {
+                    order_id: Uuid::nil(),
+                }),
+            ))
+            .await;
+
+        assert_eq!(
+            *output.value(),
+            ToolOutput::OrderOutcomeQuery(Ok(OrderOutcomeOutput {
+                order,
+                outcome: outcome(),
+            }
+            .into())),
+        );
+    }
+
+    #[tokio::test]
     async fn list_empty_order_outcomes() {
         let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
@@ -1576,7 +1608,10 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let stub = default_stub()
             .with_pending_orders(vec![canned_buy_order()])
-            .with_order_outcomes(vec![(completed, Ok(fulfillment))]);
+            .with_order_outcomes(vec![(
+                completed,
+                OrderOutcome::new(OrderStatus::Filled, Some(fulfillment), None),
+            )]);
         let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
         let output = executor
@@ -1626,13 +1661,12 @@ mod tests {
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected submit order success");
         };
-        assert_eq!(status.outcome, None);
-        assert_eq!(status.order.id(), canned_id);
-        assert_eq!(status.order.contract_id(), AAPL_ID);
-        assert_eq!(status.order.side(), OrderSide::Buy);
+        assert_eq!(order.id(), canned_id);
+        assert_eq!(order.contract_id(), AAPL_ID);
+        assert_eq!(order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
@@ -1670,10 +1704,10 @@ mod tests {
 
         let output = executor.execute(&submit_limit_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected submit order success");
         };
-        assert_eq!(status.order.id(), canned_id);
+        assert_eq!(order.id(), canned_id);
     }
 
     #[tokio::test]
@@ -1777,12 +1811,12 @@ mod tests {
 
         let output = executor.execute(&jpy_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected jpy submission success");
         };
 
-        assert_eq!(status.order.contract_id(), JPY_ID);
-        assert_eq!(status.order.side(), OrderSide::Buy);
+        assert_eq!(order.contract_id(), JPY_ID);
+        assert_eq!(order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
@@ -1810,12 +1844,12 @@ mod tests {
 
         let output = executor.execute(&jpy_order_input()).await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected jpy submission success");
         };
 
-        assert_eq!(status.order.contract_id(), JPY_ID);
-        assert_eq!(status.order.side(), OrderSide::Buy);
+        assert_eq!(order.contract_id(), JPY_ID);
+        assert_eq!(order.side(), OrderSide::Buy);
     }
 
     #[tokio::test]
@@ -1952,10 +1986,10 @@ mod tests {
             .execute(&sell_order_input(Decimal::new(1, 0)))
             .await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected sell success");
         };
-        assert_eq!(status.order.side(), OrderSide::Sell);
+        assert_eq!(order.side(), OrderSide::Sell);
     }
 
     #[tokio::test]
@@ -1967,13 +2001,13 @@ mod tests {
             .execute(&sell_order_input(Decimal::new(10, 0)))
             .await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = output.value() else {
             panic!("expected sell success");
         };
 
-        assert_eq!(status.order.contract_id(), AAPL_ID);
-        assert_eq!(status.order.side(), OrderSide::Sell);
-        assert_eq!(status.order.quantity(), Decimal::new(10, 0));
+        assert_eq!(order.contract_id(), AAPL_ID);
+        assert_eq!(order.side(), OrderSide::Sell);
+        assert_eq!(order.quantity(), Decimal::new(10, 0));
     }
 
     #[tokio::test]
@@ -2054,12 +2088,16 @@ mod tests {
         let executor = create_executor(
             default_stub().with_order_outcomes(vec![(
                 canned_buy_order(),
-                Ok(OrderFulfillment::new(
-                    Decimal::new(150_00, 2),
-                    Decimal::new(1, 0),
-                    Decimal::new(125, 2),
-                    Currency::Usd,
-                )),
+                OrderOutcome::new(
+                    OrderStatus::Filled,
+                    Some(OrderFulfillment::new(
+                        Decimal::new(150_00, 2),
+                        Decimal::new(1, 0),
+                        Decimal::new(125, 2),
+                        Currency::Usd,
+                    )),
+                    None,
+                ),
             )]),
             default_executor_config(),
         )

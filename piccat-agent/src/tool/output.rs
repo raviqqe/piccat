@@ -5,7 +5,7 @@ use crate::{ChatMessage, Memory, MemoryKey};
 use alloc::collections::BTreeMap;
 use piccat_core::{
     Bar, Contract, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle, Order,
-    OrderAnalysis, OrderFulfillment, Portfolio,
+    OrderAnalysis, OrderOutcome, Portfolio,
 };
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -69,7 +69,7 @@ pub enum ToolOutput {
     /// An order outcome.
     OrderOutcomeQuery(Result<Box<OrderOutcomeOutput>, ToolError>),
     /// An order submission.
-    OrderSubmissionCommand(Result<Box<OrderOutcomeOutput>, ToolError>),
+    OrderSubmissionCommand(Result<Box<Order>, ToolError>),
     /// A portfolio.
     PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// A sleep.
@@ -244,9 +244,8 @@ impl ToolOutput {
 pub struct OrderOutcomeOutput {
     /// The order.
     pub order: Order,
-    /// The fulfillment on success, an error message on failure, or `None`
-    /// while still pending.
-    pub outcome: Option<Result<OrderFulfillment, String>>,
+    /// The outcome.
+    pub outcome: OrderOutcome,
 }
 
 #[cfg(test)]

@@ -314,9 +314,9 @@ mod tests {
             panic!("expected submission output");
         };
 
-        assert_eq!(output.order.contract_id(), AAPL_ID);
-        assert_eq!(output.order.side(), OrderSide::Buy);
-        assert_eq!(output.order.quantity(), Decimal::new(5, 0));
+        assert_eq!(output.contract_id(), AAPL_ID);
+        assert_eq!(output.side(), OrderSide::Buy);
+        assert_eq!(output.quantity(), Decimal::new(5, 0));
     }
 
     #[tokio::test]
@@ -351,7 +351,7 @@ mod tests {
             panic!("expected submission output");
         };
 
-        assert_eq!(output.order.side(), OrderSide::Sell);
+        assert_eq!(output.side(), OrderSide::Sell);
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]

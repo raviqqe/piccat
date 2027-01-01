@@ -1,0 +1,35 @@
+---
+source: piccat-agent/src/reporter.rs
+expression: "build_report(fixed_now(), INTERVAL, false,\n&portfolio([(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\nDefault::default(),), &contracts(),\n&[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),\n&[(order(0x0000_0000_0000_0006, MSFT, OrderSide::Sell, OrderType::Limit\n{ price: Decimal::new(30500, 2), }, Decimal::new(3, 0),),\nOrderOutcome::new(OrderStatus::Cancelled,\nSome(OrderFulfillment::new(Decimal::new(30500, 2), Decimal::new(1, 0),\nDecimal::new(100, 2), Currency::Usd,)), Some(\"cancelled by user\".into()),),)],\n&BTreeMap::new(), &BTreeMap::new(),).unwrap()"
+---
+# Piccat Agent report
+
+- Generated at: 2026-05-15T12:00:00+00:00
+- Account type: live
+- Reporting window: 24 hours
+
+## Cash balances
+
+- USD: 100000.00
+
+## Positions
+
+- (none)
+
+## Total values
+
+- USD: 100000.00
+
+## Trading activity
+
+| Created | Side | Quantity | Symbol | Currency | Type | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-05-15T03:00:00+00:00 | sell | 3 | MSFT | USD | limit@305.00 | cancelled after filling 1 @ 305.00 (commission 1.00 USD): cancelled by user |
+
+## Memories
+
+*(no memories recorded)*
+
+## Conversations
+
+*(no conversations recorded)*
