@@ -34,12 +34,12 @@ pub enum Error {
     /// A look-back duration overflowed when subtracted from a bar time.
     #[error("look-back duration overflow")]
     LookBackOverflow,
+    /// An order event stream ended.
+    #[error("order event stream ended")]
+    OrderEventStreamEnded,
     /// An order not found.
     #[error("order not found: {0}")]
     OrderNotFound(Uuid),
-    /// An order outcome stream ended.
-    #[error("order outcome stream ended")]
-    OrderOutcomeStreamEnded,
     /// A risk limit error.
     #[error("risk limit: {0}")]
     RiskLimit(#[from] RiskLimitError),
