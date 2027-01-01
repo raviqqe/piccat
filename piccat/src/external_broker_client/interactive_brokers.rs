@@ -376,6 +376,10 @@ const fn decode_tick_type(tick_type: TickType) -> Result<piccat_core::TickType, 
 
 #[async_trait]
 impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
+    fn broker(&self) -> BrokerKind {
+        BrokerKind::InteractiveBrokers
+    }
+
     fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId> {
         if broker != BrokerKind::InteractiveBrokers {
             return None;
