@@ -1287,7 +1287,8 @@ macro_rules! trade_store_tests {
 
         #[tokio::test]
         async fn query_order_ledger_of_limit_order() {
-            let (contract_store, store) = $create_stores;
+            let (contract_store, store) =
+                ($build_stores)(Arc::new(StubTimer::new(vec![time(1), time(2), time(3)]))).await;
             let order = store
                 .create_order(
                     &OrderValue::new(
@@ -1313,23 +1314,10 @@ macro_rules! trade_store_tests {
             )
             .await;
 
-            let (queried, queried_events) = store
-                .order_ledger(order.id(), LIVE_ACCOUNT)
-                .await
-                .unwrap()
-                .unwrap();
-
-            assert_eq!(queried.id(), order.id());
-            assert_eq!(queried.side(), OrderSide::Sell);
             assert_eq!(
-                queried.r#type(),
-                OrderType::Limit {
-                    price: Decimal::new(200, 0),
-                },
+                store.order_ledger(order.id(), LIVE_ACCOUNT).await.unwrap(),
+                Some((order, events)),
             );
-            assert_eq!(queried.quantity(), Decimal::new(5, 0));
-            assert_eq!(queried.time_in_force(), TimeInForce::ImmediateOrCancel);
-            assert_eq!(queried_events, events);
         }
 
         #[tokio::test]
@@ -1449,24 +1437,20 @@ macro_rules! trade_store_tests {
 
         #[tokio::test]
         async fn query_order_ledgers_until_maximum_time() {
-            let (contract_store, store) = $create_stores;
+            let (contract_store, store) =
+                ($build_stores)(Arc::new(StubTimer::new(vec![time(1), time(2)]))).await;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
+            let events =
+                create_order_events(&store, [(order.id(), OrderEventValue::Acceptance)]).await;
 
-            let before = Timestamp::now();
-            let event = store
-                .create_order_event(order.id(), &OrderEventValue::Acceptance)
-                .await
-                .unwrap();
-
-            let ledgers = store
-                .order_ledgers(before, Timestamp::MAX, LIVE_ACCOUNT)
-                .await
-                .unwrap();
-
-            assert_eq!(ledgers.len(), 1);
-            assert_eq!(ledgers[0].0.id(), order.id());
-            assert_eq!(ledgers[0].1, [event]);
+            assert_eq!(
+                store
+                    .order_ledgers(time(2), Timestamp::MAX, LIVE_ACCOUNT)
+                    .await
+                    .unwrap(),
+                [(order, events)],
+            );
         }
 
         #[tokio::test]
@@ -1575,34 +1559,39 @@ macro_rules! trade_store_tests {
 
         #[tokio::test]
         async fn filter_order_ledgers_by_account() {
-            let (contract_store, store) = $create_stores;
+            let (contract_store, store) = ($build_stores)(Arc::new(StubTimer::new(vec![
+                time(1),
+                time(2),
+                time(3),
+                time(4),
+            ])))
+            .await;
             let contract_id = create_contract(&contract_store).await;
-
-            let before = Timestamp::now();
             let live_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let paper_order = create_order(&store, contract_id, PAPER_ACCOUNT).await;
-            let live_event = store
-                .create_order_event(live_order.id(), &OrderEventValue::Acceptance)
-                .await
-                .unwrap();
-            let paper_event = store
-                .create_order_event(paper_order.id(), &OrderEventValue::Acceptance)
-                .await
-                .unwrap();
+            let events = create_order_events(
+                &store,
+                [
+                    (live_order.id(), OrderEventValue::Acceptance),
+                    (paper_order.id(), OrderEventValue::Acceptance),
+                ],
+            )
+            .await;
 
-            for (account, order, event) in [
-                (LIVE_ACCOUNT, live_order, live_event),
-                (PAPER_ACCOUNT, paper_order, paper_event),
-            ] {
-                let ledgers = store
-                    .order_ledgers(before, Timestamp::now(), account)
+            assert_eq!(
+                store
+                    .order_ledgers(time(3), time(4), LIVE_ACCOUNT)
                     .await
-                    .unwrap();
-
-                assert_eq!(ledgers.len(), 1);
-                assert_eq!(ledgers[0].0.id(), order.id());
-                assert_eq!(ledgers[0].1, [event]);
-            }
+                    .unwrap(),
+                [(live_order, vec![events[0].clone()])],
+            );
+            assert_eq!(
+                store
+                    .order_ledgers(time(3), time(4), PAPER_ACCOUNT)
+                    .await
+                    .unwrap(),
+                [(paper_order, vec![events[1].clone()])],
+            );
         }
 
         #[tokio::test]
