@@ -352,14 +352,12 @@ impl MarketDataProvider {
                         }
                     } {}
 
-                    Err(receiver
-                        .borrow()
-                        .clone()
-                        .map_or(
+                    Err(MarketDataError::SubscriptionMap(
+                        receiver.borrow().clone().map_or(
                             SubscriptionMapError::ContractNotSubscribed(contract_id),
                             Into::into,
-                        )
-                        .into())
+                        ),
+                    ))
                 }
             },
         )
@@ -702,7 +700,7 @@ mod tests {
             assert_eq!(
                 provider.data(sample_contract().id(), *CLIENT).await,
                 Err(MarketDataError::SubscriptionMap(
-                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 )),
             );
         }
@@ -733,7 +731,7 @@ mod tests {
                     )
                     .await,
                 Err(MarketDataError::SubscriptionMap(
-                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 )),
             );
         }

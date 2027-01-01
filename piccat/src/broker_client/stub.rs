@@ -355,7 +355,7 @@ impl BrokerClient for StubBrokerClient {
             Ok(())
         } else {
             Err(ClientError::Status(Status::not_found(format!(
-                "contract {contract_id} news not subscribed"
+                "contract {contract_id} not subscribed"
             ))))
         }
     }
@@ -367,7 +367,7 @@ impl BrokerClient for StubBrokerClient {
     ) -> Result<Vec<NewsArticle>, ClientError> {
         if !self.subscribed_news_contract_ids.contains(&contract_id) {
             return Err(ClientError::Status(Status::not_found(format!(
-                "contract {contract_id} news not subscribed"
+                "contract {contract_id} not subscribed"
             ))));
         }
 

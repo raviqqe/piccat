@@ -29,8 +29,8 @@ impl From<BrokerError> for Status {
 impl From<ContractNewsError> for Status {
     fn from(error: ContractNewsError) -> Self {
         match error {
-            ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
             ContractNewsError::SubscriptionMap(error) => error.into(),
+            ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
             ContractNewsError::Join(_) | ContractNewsError::Store(_) => {
                 Self::internal(error.to_string())
             }
@@ -41,8 +41,8 @@ impl From<ContractNewsError> for Status {
 impl From<MarketDataError> for Status {
     fn from(error: MarketDataError) -> Self {
         match error {
-            MarketDataError::Client(_) => Self::unavailable(error.to_string()),
             MarketDataError::SubscriptionMap(error) => error.into(),
+            MarketDataError::Client(_) => Self::unavailable(error.to_string()),
             MarketDataError::UnsupportedInterval(_) => Self::invalid_argument(error.to_string()),
             MarketDataError::BarCalculator(_)
             | MarketDataError::Join(_)
@@ -54,8 +54,8 @@ impl From<MarketDataError> for Status {
 impl From<MarketDepthError> for Status {
     fn from(error: MarketDepthError) -> Self {
         match error {
-            MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
             MarketDepthError::SubscriptionMap(error) => error.into(),
+            MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
             MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
                 Self::internal(error.to_string())
             }
@@ -210,6 +210,7 @@ mod tests {
         ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 3 reached");
     }
 
     #[test]
@@ -242,6 +243,7 @@ mod tests {
         ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 40 reached");
     }
 
     #[test]
@@ -290,6 +292,7 @@ mod tests {
         ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 20 reached");
     }
 
     #[test]

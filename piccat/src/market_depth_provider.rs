@@ -759,7 +759,7 @@ mod tests {
             assert_eq!(
                 provider.depth(sample_contract().id(), *CLIENT).await,
                 Err(MarketDepthError::SubscriptionMap(
-                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken",))
+                    SubscriptionMapError::Client(ExternalBrokerClientError::new("stream broken"))
                 )),
             );
         }
