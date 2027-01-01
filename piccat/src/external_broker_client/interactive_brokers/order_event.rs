@@ -499,25 +499,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_submitted_status() {
-        assert!(
-            create_handler()
-                .handle(status_update(1, OrderStatusKind::Submitted))
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn skip_filled_status() {
-        assert!(
-            create_handler()
-                .handle(status_update(2, OrderStatusKind::Filled))
-                .await
-                .unwrap()
-                .is_none()
-        );
+    async fn skip_submitted_and_filled_statuses() {
+        for status in [OrderStatusKind::Submitted, OrderStatusKind::Filled] {
+            assert!(
+                create_handler()
+                    .handle(status_update(1, status))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
     }
 
     #[tokio::test]
@@ -536,45 +527,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_cancellation_for_cancelled_status() {
-        let handler = create_handler();
+    async fn emit_cancellation_for_cancelled_statuses() {
+        for (status, reason) in [
+            (OrderStatusKind::Cancelled, "order cancelled as Cancelled: "),
+            (
+                OrderStatusKind::ApiCancelled,
+                "order cancelled as ApiCancelled: ",
+            ),
+        ] {
+            let handler = create_handler();
 
-        handler.handle(open_order_update(9, "")).await.unwrap();
+            handler.handle(open_order_update(9, "")).await.unwrap();
 
-        assert_eq!(
-            handler
-                .handle(status_update(9, OrderStatusKind::Cancelled))
-                .await
-                .unwrap(),
-            Some(OrderEventEntry {
-                account: TEST_ACCOUNT,
-                external_id: "9".into(),
-                event: OrderEventValue::Cancellation {
-                    reason: "order cancelled as Cancelled: ".into(),
-                },
-            }),
-        );
-    }
-
-    #[tokio::test]
-    async fn emit_cancellation_for_api_cancelled_status() {
-        let handler = create_handler();
-
-        handler.handle(open_order_update(10, "")).await.unwrap();
-
-        assert_eq!(
-            handler
-                .handle(status_update(10, OrderStatusKind::ApiCancelled))
-                .await
-                .unwrap(),
-            Some(OrderEventEntry {
-                account: TEST_ACCOUNT,
-                external_id: "10".into(),
-                event: OrderEventValue::Cancellation {
-                    reason: "order cancelled as ApiCancelled: ".into(),
-                },
-            }),
-        );
+            assert_eq!(
+                handler.handle(status_update(9, status)).await.unwrap(),
+                Some(OrderEventEntry {
+                    account: TEST_ACCOUNT,
+                    external_id: "9".into(),
+                    event: OrderEventValue::Cancellation {
+                        reason: reason.into(),
+                    },
+                }),
+            );
+        }
     }
 
     #[tokio::test]
