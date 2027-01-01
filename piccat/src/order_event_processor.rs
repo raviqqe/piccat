@@ -185,11 +185,10 @@ const fn is_cancelled(status: OrderStatus) -> bool {
 mod tests {
     use super::*;
     use crate::{
-        TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
+        OrderLedgerError, TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
         external_broker_client::{
             ExternalBrokerClientError, ExternalOrder, OrderEventEntry, StubExternalBrokerClient,
         },
-        order_ledger::OrderLedgerError,
         store::turso::create_test_database,
         test::{
             LIVE_ACCOUNT, commission, counter_value, create_order_ledger, execution,
