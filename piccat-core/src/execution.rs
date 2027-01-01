@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn create() {
-        let executed_at = "2026-12-23T14:30:00Z".parse().unwrap();
+        let executed_at = Timestamp::now();
         let execution = Execution::new(
             "foo".into(),
             1,
