@@ -518,9 +518,9 @@ impl TradeStore for TursoTradeStore {
                  order by order_events.sequence \
                  limit ?3",
                 (
-                    i64::try_from(sequence)?,
+                    i64::try_from(sequence).unwrap_or(i64::MAX),
                     i64::from(account.value()),
-                    i64::try_from(limit)?,
+                    i64::try_from(limit).unwrap_or(i64::MAX),
                 ),
             )
             .await?;
