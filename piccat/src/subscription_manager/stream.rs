@@ -15,7 +15,7 @@ pub struct SubscriptionStream<T> {
 
 impl<T> SubscriptionStream<T> {
     /// Creates a subscription stream.
-    pub const fn new(
+    pub(super) const fn new(
         state: T,
         subscribed_at: Timestamp,
         handle: AbortHandle,
