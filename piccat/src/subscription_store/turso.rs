@@ -59,30 +59,6 @@ impl SubscriptionStore for TursoSubscriptionStore {
         Ok(())
     }
 
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError> {
-        let mut rows = connect(&self.database)?
-            .query(
-                "select contract_id, kind, subscribed_at from subscriptions \
-                 where contract_id = ?1 and kind = ?2",
-                (i64::from(contract_id.value()), kind.to_string()),
-            )
-            .await?;
-
-        Ok(if let Some(row) = rows.next().await? {
-            Some(Subscription::new(
-                ContractId::new(integer_column(&row, 0)? as u32),
-                text_column(&row, 1)?.parse()?,
-                parse_timestamp(&text_column(&row, 2)?)?,
-            ))
-        } else {
-            None
-        })
-    }
-
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         let mut rows = connect(&self.database)?
             .query(

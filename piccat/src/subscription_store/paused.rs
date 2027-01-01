@@ -68,14 +68,6 @@ impl SubscriptionStore for PausedSubscriptionStore {
         self.store.delete(contract_id, kind).await
     }
 
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError> {
-        self.store.get(contract_id, kind).await
-    }
-
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         self.store.list(kind).await
     }
