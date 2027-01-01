@@ -63,10 +63,10 @@ pub enum ToolInput {
     OrderAnalysisQuery(OrderSubmissionInput),
     /// Cancels a previously submitted trade order.
     OrderCancellationCommand(OrderCancellationInput),
-    /// Queries order results completed within a recent time window.
-    OrderResultListQuery(OrderResultListInput),
-    /// Queries the result of an order.
-    OrderResultQuery(OrderResultInput),
+    /// Queries order outcomes within a recent time window.
+    OrderOutcomeListQuery(OrderOutcomeListInput),
+    /// Queries the outcome of an order.
+    OrderOutcomeQuery(OrderOutcomeInput),
     /// Submits a trade order.
     OrderSubmissionCommand(OrderSubmissionInput),
     /// Queries the current portfolio.
@@ -106,8 +106,8 @@ impl ToolInput {
             Self::NewsArticleQuery(_) => "news_article_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
-            Self::OrderResultListQuery(_) => "order_result_list_query",
-            Self::OrderResultQuery(_) => "order_result_query",
+            Self::OrderOutcomeListQuery(_) => "order_outcome_list_query",
+            Self::OrderOutcomeQuery(_) => "order_outcome_query",
             Self::OrderSubmissionCommand(_) => "order_submission_command",
             Self::PortfolioQuery => "portfolio_query",
             Self::SleepCommand(_) => "sleep_command",
@@ -262,16 +262,16 @@ pub struct OrderCancellationInput {
     pub order_id: Uuid,
 }
 
-/// An order result list input.
+/// An order outcome list input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct OrderResultListInput {
+pub struct OrderOutcomeListInput {
     /// A look-back window measured from the current time.
     pub duration: Duration,
 }
 
-/// An order result input.
+/// An order outcome input.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq)]
-pub struct OrderResultInput {
+pub struct OrderOutcomeInput {
     /// A UUID of a previously submitted order.
     pub order_id: Uuid,
 }
@@ -417,11 +417,11 @@ mod tests {
             "sleep_command"
         );
         assert_eq!(
-            ToolInput::OrderResultListQuery(OrderResultListInput {
+            ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                 duration: Duration::ZERO
             })
             .name(),
-            "order_result_list_query",
+            "order_outcome_list_query",
         );
         assert_eq!(
             ToolInput::ContractResolutionQuery(ContractResolutionInput {

@@ -1,7 +1,7 @@
 use crate::{
     AccountId,
     external_broker_client::{
-        ExternalBrokerClientError, OrderResultEntry,
+        ExternalBrokerClientError, OrderOutcomeEntry,
         interactive_brokers::{
             TERMINAL_ORDER_STATUSES, cache_key::cache_key, gap::convert_gap, notice::process_notice,
         },
@@ -51,7 +51,7 @@ impl OrderUpdateHandler {
     async fn handle(
         &self,
         update: OrderUpdate,
-    ) -> Result<Option<OrderResultEntry>, ExternalBrokerClientError> {
+    ) -> Result<Option<OrderOutcomeEntry>, ExternalBrokerClientError> {
         Ok(match update {
             OrderUpdate::OrderStatus(status) => {
                 info!(
@@ -76,12 +76,15 @@ impl OrderUpdateHandler {
 
                     self.set_fill(status.order_id, price, quantity).await?;
 
-                    Some(self.filled_result(status.order_id, price, quantity).await?)
+                    Some(
+                        self.filled_outcome(status.order_id, price, quantity)
+                            .await?,
+                    )
                 } else if TERMINAL_ORDER_STATUSES.contains(&status.status) {
-                    Some(OrderResultEntry {
+                    Some(OrderOutcomeEntry {
                         account: self.order_account(status.order_id).await?,
                         external_id: status.order_id.to_string(),
-                        result: Err(format!(
+                        outcome: Err(format!(
                             "order cancelled as {}: {}",
                             status.status,
                             self.reject_reason(status.order_id).await?,
@@ -148,7 +151,7 @@ impl OrderUpdateHandler {
                         .await?;
 
                     if let Some((price, quantity)) = self.fill(order_id).await? {
-                        Some(self.filled_result(order_id, price, quantity).await?)
+                        Some(self.filled_outcome(order_id, price, quantity).await?)
                     } else {
                         None
                     }
@@ -206,7 +209,7 @@ impl OrderUpdateHandler {
     async fn handle_notice(
         &self,
         notice: &Notice,
-    ) -> Result<Option<OrderResultEntry>, ExternalBrokerClientError> {
+    ) -> Result<Option<OrderOutcomeEntry>, ExternalBrokerClientError> {
         let Err(error) = process_notice(notice, "order update") else {
             return Ok(None);
         };
@@ -218,10 +221,10 @@ impl OrderUpdateHandler {
         // submitters record the rejections instead.
         Ok(
             if let Some(account) = self.find_order_account(order_id).await? {
-                Some(OrderResultEntry {
+                Some(OrderOutcomeEntry {
                     account,
                     external_id: order_id.to_string(),
-                    result: Err(error.to_string()),
+                    outcome: Err(error.to_string()),
                 })
             } else {
                 warn!(order_id, %error, "order update error for unknown order");
@@ -318,16 +321,16 @@ impl OrderUpdateHandler {
             .unwrap_or_default())
     }
 
-    async fn filled_result(
+    async fn filled_outcome(
         &self,
         order_id: i32,
         price: Decimal,
         quantity: Decimal,
-    ) -> Result<OrderResultEntry, ExternalBrokerClientError> {
-        Ok(OrderResultEntry {
+    ) -> Result<OrderOutcomeEntry, ExternalBrokerClientError> {
+        Ok(OrderOutcomeEntry {
             account: self.order_account(order_id).await?,
             external_id: order_id.to_string(),
-            result: Ok(Self::finalize_fulfillment(
+            outcome: Ok(Self::finalize_fulfillment(
                 order_id,
                 price,
                 quantity,
@@ -393,7 +396,7 @@ pub fn convert_order_updates(
     namespace: String,
     ttl: Duration,
     accounts: Arc<BTreeMap<String, AccountId>>,
-) -> impl Stream<Item = Result<OrderResultEntry, ExternalBrokerClientError>> + Send {
+) -> impl Stream<Item = Result<OrderOutcomeEntry, ExternalBrokerClientError>> + Send {
     stream::unfold(
         (
             subscription,
@@ -519,7 +522,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_filled_result_with_commission() {
+    async fn emit_filled_outcome_with_commission() {
         let handler = create_handler();
 
         assert!(
@@ -543,10 +546,10 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            OrderResultEntry {
+            OrderOutcomeEntry {
                 account: TEST_ACCOUNT,
                 external_id: "7".into(),
-                result: Ok(OrderFulfillment::new(
+                outcome: Ok(OrderFulfillment::new(
                     Decimal::new(15025, 2),
                     Decimal::new(4, 0),
                     Decimal::new(125, 2),
@@ -557,7 +560,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_filled_result_without_commission() {
+    async fn emit_filled_outcome_without_commission() {
         let handler = create_handler();
 
         handler.handle(execution_update(8, "exec-8")).await.unwrap();
@@ -568,10 +571,10 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            OrderResultEntry {
+            OrderOutcomeEntry {
                 account: TEST_ACCOUNT,
                 external_id: "8".into(),
-                result: Ok(OrderFulfillment::new(
+                outcome: Ok(OrderFulfillment::new(
                     Decimal::new(100, 0),
                     Decimal::new(2, 0),
                     Decimal::ZERO,
@@ -632,9 +635,9 @@ mod tests {
             .await
             .unwrap();
 
-        let OrderResultEntry {
+        let OrderOutcomeEntry {
             external_id,
-            result: fulfillment,
+            outcome: fulfillment,
             ..
         } = handler
             .handle(status_update(9, OrderStatusKind::Cancelled, 0.0, 0.0))
@@ -659,8 +662,8 @@ mod tests {
             .await
             .unwrap();
 
-        let OrderResultEntry {
-            result: fulfillment,
+        let OrderOutcomeEntry {
+            outcome: fulfillment,
             ..
         } = handler
             .handle(status_update(16, OrderStatusKind::Cancelled, 0.0, 0.0))
@@ -691,8 +694,8 @@ mod tests {
             .await
             .unwrap();
 
-        let OrderResultEntry {
-            result: fulfillment,
+        let OrderOutcomeEntry {
+            outcome: fulfillment,
             ..
         } = handler
             .handle(status_update(19, OrderStatusKind::Cancelled, 0.0, 0.0))
@@ -759,7 +762,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_updated_filled_result_on_duplicate_status() {
+    async fn emit_updated_filled_outcome_on_duplicate_status() {
         let handler = create_handler();
 
         handler
@@ -777,7 +780,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .result,
+                .outcome,
             Ok(OrderFulfillment::new(
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
@@ -801,7 +804,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .result,
+                .outcome,
             Ok(OrderFulfillment::new(
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
@@ -812,7 +815,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_updated_result_for_late_commissions() {
+    async fn emit_updated_outcome_for_late_commissions() {
         let handler = create_handler();
 
         handler
@@ -826,7 +829,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .result,
+                .outcome,
             Ok(OrderFulfillment::new(
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
@@ -841,10 +844,10 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            OrderResultEntry {
+            OrderOutcomeEntry {
                 account: TEST_ACCOUNT,
                 external_id: "25".into(),
-                result: Ok(OrderFulfillment::new(
+                outcome: Ok(OrderFulfillment::new(
                     Decimal::new(100, 0),
                     Decimal::new(1, 0),
                     Decimal::new(125, 2),
@@ -864,7 +867,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .result,
+                .outcome,
             Ok(OrderFulfillment::new(
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
@@ -937,7 +940,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .result,
+                .outcome,
             Ok(OrderFulfillment::new(
                 Decimal::new(100, 0),
                 Decimal::new(1, 0),
@@ -1081,7 +1084,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tag_terminal_result_with_per_order_account() {
+    async fn tag_terminal_outcome_with_per_order_account() {
         let account_a = AccountId::new(10);
         let account_b = AccountId::new(20);
         let handler = OrderUpdateHandler::new(
@@ -1112,7 +1115,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_terminal_result_without_known_account() {
+    async fn fail_terminal_outcome_without_known_account() {
         assert!(
             create_handler()
                 .handle(status_update(9, OrderStatusKind::Filled, 100.0, 1.0))
@@ -1122,7 +1125,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_terminal_result_for_unmanaged_account() {
+    async fn fail_terminal_outcome_for_unmanaged_account() {
         let handler = create_handler();
 
         handler
@@ -1139,7 +1142,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_filled_result_without_average_fill_price() {
+    async fn fail_filled_outcome_without_average_fill_price() {
         let handler = create_handler();
 
         handler
@@ -1186,10 +1189,10 @@ mod tests {
                 .handle_notice(&notice(Some(50), 201, "Order rejected - reason:foo"))
                 .await
                 .unwrap(),
-            Some(OrderResultEntry {
+            Some(OrderOutcomeEntry {
                 account: TEST_ACCOUNT,
                 external_id: "50".into(),
-                result: Err("order update error 201: Order rejected - reason:foo".into()),
+                outcome: Err("order update error 201: Order rejected - reason:foo".into()),
             }),
         );
     }

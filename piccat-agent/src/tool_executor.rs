@@ -14,7 +14,7 @@ use crate::{
         MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
         MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
         MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderResultOutput, OrderSubmissionInput,
+        OrderOutcomeInput, OrderOutcomeListInput, OrderOutcomeOutput, OrderSubmissionInput,
         SleepInput, ToolCall, ToolError, ToolInput, ToolOutput,
     },
 };
@@ -221,11 +221,11 @@ impl ToolExecutor {
             ToolInput::OrderCancellationCommand(value) => {
                 ToolOutput::OrderCancellationCommand(self.cancel_order(value).await)
             }
-            ToolInput::OrderResultListQuery(value) => {
-                ToolOutput::OrderResultListQuery(self.order_results(value).await)
+            ToolInput::OrderOutcomeListQuery(value) => {
+                ToolOutput::OrderOutcomeListQuery(self.order_outcomes(value).await)
             }
-            ToolInput::OrderResultQuery(value) => {
-                ToolOutput::OrderResultQuery(self.order_result(value).await)
+            ToolInput::OrderOutcomeQuery(value) => {
+                ToolOutput::OrderOutcomeQuery(self.order_outcome(value).await)
             }
             ToolInput::OrderSubmissionCommand(value) => {
                 ToolOutput::OrderSubmissionCommand(self.submit_order(value).await)
@@ -407,35 +407,35 @@ impl ToolExecutor {
         Ok(self.broker.cancel_order(input.order_id).await?)
     }
 
-    async fn order_results(
+    async fn order_outcomes(
         &self,
-        input: &OrderResultListInput,
-    ) -> Result<Vec<OrderResultOutput>, ToolError> {
+        input: &OrderOutcomeListInput,
+    ) -> Result<Vec<OrderOutcomeOutput>, ToolError> {
         info!(
             duration = input.duration.as_secs(),
-            "querying recent order results"
+            "querying recent order outcomes"
         );
 
         Ok(self
             .broker
-            .order_results(self.since(input.duration).await?, self.timer.now().await)
+            .order_outcomes(self.since(input.duration).await?, self.timer.now().await)
             .await?
             .into_iter()
-            .map(|(order, result)| OrderResultOutput {
+            .map(|(order, outcome)| OrderOutcomeOutput {
                 order,
-                result: Some(result),
+                outcome: Some(outcome),
             })
             .collect())
     }
 
-    async fn order_result(
+    async fn order_outcome(
         &self,
-        input: &OrderResultInput,
-    ) -> Result<Box<OrderResultOutput>, ToolError> {
+        input: &OrderOutcomeInput,
+    ) -> Result<Box<OrderOutcomeOutput>, ToolError> {
         info!(order_id = %input.order_id, "querying order status");
 
-        if let Some((order, result)) = self.broker.order_result(input.order_id).await? {
-            Ok(OrderResultOutput { order, result }.into())
+        if let Some((order, outcome)) = self.broker.order_outcome(input.order_id).await? {
+            Ok(OrderOutcomeOutput { order, outcome }.into())
         } else {
             Err(ToolError::Execution(format!(
                 "order {} not found",
@@ -589,7 +589,7 @@ impl ToolExecutor {
     async fn submit_order(
         &self,
         input: &OrderSubmissionInput,
-    ) -> Result<Box<OrderResultOutput>, ToolError> {
+    ) -> Result<Box<OrderOutcomeOutput>, ToolError> {
         info!(
             contract_id = %input.order.contract_id(),
             side = %input.order.side(),
@@ -600,12 +600,12 @@ impl ToolExecutor {
 
         self.validate_order(input).await?;
 
-        Ok(OrderResultOutput {
+        Ok(OrderOutcomeOutput {
             order: self
                 .broker
                 .submit_order(&input.order, &input.rationale)
                 .await?,
-            result: None,
+            outcome: None,
         }
         .into())
     }
@@ -737,7 +737,7 @@ mod tests {
             ContractNewsSubscriptionInput, ContractNewsUnsubscriptionInput, ContractSearchInput,
             MarketDataHistoryInput, MarketDataSubscriptionInput, MarketDataUnsubscriptionInput,
             MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
-            MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderResultListInput, tools,
+            MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderOutcomeListInput, tools,
         },
     };
     use alloc::collections::{BTreeMap, BTreeSet};
@@ -1514,45 +1514,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn return_not_found_for_unknown_order_result() {
+    async fn return_not_found_for_unknown_order_outcome() {
         let executor = create_executor(default_stub(), default_executor_config()).await;
         let input = ToolCall::new(
             "call-4".into(),
-            ToolInput::OrderResultQuery(OrderResultInput {
+            ToolInput::OrderOutcomeQuery(OrderOutcomeInput {
                 order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::OrderResultQuery(Err(error)) = output.value() else {
+        let ToolOutput::OrderOutcomeQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(error.to_string().contains("not found"));
     }
 
     #[tokio::test]
-    async fn list_empty_order_results() {
+    async fn list_empty_order_outcomes() {
         let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
         let input = ToolCall::new(
             "call-list-empty".into(),
-            ToolInput::OrderResultListQuery(OrderResultListInput {
+            ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                 duration: Duration::from_secs(3_600),
             }),
         );
 
         let output = executor.execute(&input).await;
 
-        let ToolOutput::OrderResultListQuery(Ok(results)) = output.value() else {
-            panic!("expected order result list");
+        let ToolOutput::OrderOutcomeListQuery(Ok(outcomes)) = output.value() else {
+            panic!("expected order outcome list");
         };
-        assert!(results.is_empty());
+        assert!(outcomes.is_empty());
     }
 
     #[tokio::test]
-    async fn skip_pending_order_in_result_list() {
+    async fn skip_pending_order_in_outcome_list() {
         let completed_id = Uuid::from_u128(1);
         #[expect(clippy::inconsistent_digit_grouping)]
         let completed = Order::new(
@@ -1576,28 +1576,28 @@ mod tests {
         let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let stub = default_stub()
             .with_pending_orders(vec![canned_buy_order()])
-            .with_order_results(vec![(completed, Ok(fulfillment))]);
+            .with_order_outcomes(vec![(completed, Ok(fulfillment))]);
         let executor = create_executor_with_timer(stub, default_executor_config(), timer).await;
 
         let output = executor
             .execute(&ToolCall::new(
                 "call-list".into(),
-                ToolInput::OrderResultListQuery(OrderResultListInput {
+                ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                     duration: Duration::from_secs(3_600),
                 }),
             ))
             .await;
 
-        let ToolOutput::OrderResultListQuery(Ok(results)) = output.value() else {
-            panic!("expected order result list");
+        let ToolOutput::OrderOutcomeListQuery(Ok(outcomes)) = output.value() else {
+            panic!("expected order outcome list");
         };
 
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].order.id(), completed_id);
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].order.id(), completed_id);
     }
 
     #[tokio::test]
-    async fn reject_order_result_list_duration_overflow() {
+    async fn reject_order_outcome_list_duration_overflow() {
         let timer = Arc::new(StubTimer::new(vec![Timestamp::now()]));
         let executor =
             create_executor_with_timer(default_stub(), default_executor_config(), timer).await;
@@ -1605,13 +1605,13 @@ mod tests {
         let output = executor
             .execute(&ToolCall::new(
                 "call-list-overflow".into(),
-                ToolInput::OrderResultListQuery(OrderResultListInput {
+                ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                     duration: Duration::MAX,
                 }),
             ))
             .await;
 
-        let ToolOutput::OrderResultListQuery(Err(error)) = output.value() else {
+        let ToolOutput::OrderOutcomeListQuery(Err(error)) = output.value() else {
             panic!("expected error");
         };
         assert!(matches!(error, ToolError::OutOfRange(_)));
@@ -1629,7 +1629,7 @@ mod tests {
         let ToolOutput::OrderSubmissionCommand(Ok(status)) = output.value() else {
             panic!("expected submit order success");
         };
-        assert_eq!(status.result, None);
+        assert_eq!(status.outcome, None);
         assert_eq!(status.order.id(), canned_id);
         assert_eq!(status.order.contract_id(), AAPL_ID);
         assert_eq!(status.order.side(), OrderSide::Buy);
@@ -2052,7 +2052,7 @@ mod tests {
     async fn reject_order_cancellation_for_completed_order() {
         #[expect(clippy::inconsistent_digit_grouping)]
         let executor = create_executor(
-            default_stub().with_order_results(vec![(
+            default_stub().with_order_outcomes(vec![(
                 canned_buy_order(),
                 Ok(OrderFulfillment::new(
                     Decimal::new(150_00, 2),

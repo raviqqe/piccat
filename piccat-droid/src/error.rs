@@ -37,9 +37,9 @@ pub enum Error {
     /// An order not found.
     #[error("order not found: {0}")]
     OrderNotFound(Uuid),
-    /// An order result stream ended.
-    #[error("order result stream ended")]
-    OrderResultStreamEnded,
+    /// An order outcome stream ended.
+    #[error("order outcome stream ended")]
+    OrderOutcomeStreamEnded,
     /// A risk limit error.
     #[error("risk limit: {0}")]
     RiskLimit(#[from] RiskLimitError),

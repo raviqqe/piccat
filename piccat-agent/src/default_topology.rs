@@ -51,8 +51,8 @@ const NEWS_TOOLS: &[&str] = &[
 
 const ORDER_INSPECTION_TOOLS: &[&str] = &[
     "order_analysis_query",
-    "order_result_list_query",
-    "order_result_query",
+    "order_outcome_list_query",
+    "order_outcome_query",
 ];
 
 const ORDER_EXECUTION_TOOLS: &[&str] = &["order_cancellation_command", "order_submission_command"];

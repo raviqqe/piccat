@@ -60,9 +60,9 @@ message OrderFulfillment {
   Money commission = 3;
 }
 
-message OrderResult {
+message OrderOutcome {
   Order order = 1;
-  oneof result {
+  oneof outcome {
     OrderFulfillment fulfillment = 2;
     string error = 3;
   }

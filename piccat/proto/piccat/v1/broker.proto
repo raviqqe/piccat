@@ -51,10 +51,10 @@ service BrokerService {
   // TODO Accept order IDs from clients so that clients can retry submissions idempotently after
   // ambiguous failures, such as timeouts and connection resets.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
-  rpc GetOrderResult(GetOrderResultRequest) returns (GetOrderResultResponse);
+  rpc GetOrderOutcome(GetOrderOutcomeRequest) returns (GetOrderOutcomeResponse);
   // TODO List pending orders so that clients can find their working orders after restarts.
-  rpc ListOrderResults(ListOrderResultsRequest) returns (ListOrderResultsResponse);
-  rpc StreamOrderResults(StreamOrderResultsRequest) returns (stream StreamOrderResultsResponse);
+  rpc ListOrderOutcomes(ListOrderOutcomesRequest) returns (ListOrderOutcomesResponse);
+  rpc StreamOrderOutcomes(StreamOrderOutcomesRequest) returns (stream StreamOrderOutcomesResponse);
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
 
   // Profile
