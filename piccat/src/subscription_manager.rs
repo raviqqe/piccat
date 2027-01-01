@@ -176,7 +176,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
     /// Returns whether a contract is subscribed.
     pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
         self.subscriptions
-            .read_async(&contract_id, |_, subscription| subscription.is_active())
+            .read_async(&contract_id, |_, subscription| subscription.is_subscribed())
             .await
             .unwrap_or(false)
     }
@@ -187,7 +187,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
 
         self.subscriptions
             .iter_async(|id, subscription| {
-                if subscription.is_active() {
+                if subscription.is_subscribed() {
                     ids.push(*id);
                 }
 
@@ -563,7 +563,7 @@ mod tests {
         #[tokio::test]
         async fn start_one_stream_for_concurrent_subscriptions() {
             let (manager, _, [id]) = create_manager(None).await;
-            let subscriptions = [(); 2].map(|()| spawn_subscription(&manager, id));
+            let subscriptions = [0; 2].map(|_| spawn_subscription(&manager, id));
             let mut senders = vec![];
 
             for subscription in subscriptions {
@@ -576,6 +576,7 @@ mod tests {
 
         #[tokio::test]
         async fn use_other_contracts_with_occupied_slot() {
+            // Some other contracts almost surely share a map bucket with the first one.
             let (manager, _, [id, other_ids @ ..]) = create_manager::<17>(None).await;
             let mut senders = vec![];
 
@@ -595,6 +596,48 @@ mod tests {
             })
             .await
             .unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn start_new_stream_after_old_consumer_ends() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let (start_sender, start_receiver) = oneshot::channel();
+            let (resume_sender, resume_receiver) = channel();
+            let slot = manager.join(id).await.unwrap().unwrap();
+
+            slot.start((), async move {
+                start_sender.send(()).unwrap();
+                // Block the thread to delay cancellation.
+                resume_receiver.recv().unwrap();
+
+                pending::<Result<_, SubscriptionManagerError>>().await
+            })
+            .await
+            .unwrap();
+            start_receiver.await.unwrap();
+
+            let mut leave = spawn_leave(&manager, id);
+
+            wait_until(async || !manager.is_subscribed(id).await).await;
+
+            let mut subscription = spawn_subscription(&manager, id);
+
+            assert_blocked(&mut leave).await;
+            assert_blocked(&mut subscription).await;
+            resume_sender.send(()).unwrap();
+            timeout(TEST_TIMEOUT, leave)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(
+                timeout(TEST_TIMEOUT, subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some()
+            );
         }
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -727,7 +770,7 @@ mod tests {
                     .unwrap()
                     .unwrap()
                     .unwrap()
-                    .is_some(),
+                    .is_some()
             );
         }
 
