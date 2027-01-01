@@ -640,7 +640,7 @@ mod tests {
                         .await
                         .unwrap()
                         .len(),
-                    1
+                    1,
                 );
             }
         }

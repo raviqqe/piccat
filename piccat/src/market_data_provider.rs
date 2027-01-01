@@ -2628,7 +2628,7 @@ mod tests {
 
             assert_eq!(
                 provider.subscriptions(*CLIENT).await,
-                vec![sample_contract().id()]
+                vec![sample_contract().id()],
             );
         }
     }

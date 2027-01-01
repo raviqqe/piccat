@@ -31,7 +31,7 @@ pub struct SubscriptionManager<T> {
     kind: SubscriptionKind,
     limit: usize,
     permits: Arc<Semaphore>,
-    // Entries block other contracts too. Hold these locks across slow operations instead.
+    // Map entries block other contracts too. Hold these locks across slow operations instead.
     locks: ContractLockSet,
     subscriptions: HashMap<ContractId, SharedSubscription<T>>,
     store: Arc<dyn SubscriptionStore + Send + Sync>,
@@ -569,7 +569,7 @@ mod tests {
             assert_eq!(manager.contract_ids(*OTHER_CLIENT).await, []);
             assert_eq!(
                 read(&manager, id, *OTHER_CLIENT).await.as_ref(),
-                Err(&error)
+                Err(&error),
             );
             assert_eq!(
                 manager.receiver(id, *OTHER_CLIENT).await.err().as_ref(),
