@@ -160,15 +160,23 @@ fn stream_events(
                         .order_events_after(sequence, account, PAGE_SIZE)
                         .await?;
 
-                    if let Some(sequence) = events.last().map(OrderEvent::sequence) {
+                    // A page not full holds every event up to the latest published sequence.
+                    sequence = events
+                        .last()
+                        .map(OrderEvent::sequence)
+                        .unwrap_or_default()
+                        .max(if events.len() < PAGE_SIZE {
+                            latest
+                        } else {
+                            sequence
+                        });
+
+                    if !events.is_empty() {
                         return Ok::<_, OrderLedgerError>(Some((
                             stream::iter(events.into_iter().map(Ok)),
                             (receiver, sequence),
                         )));
                     }
-
-                    // The read saw every event up to the latest published one.
-                    sequence = latest;
                 }
 
                 if receiver.changed().await.is_err() {
@@ -1247,6 +1255,33 @@ mod tests {
                 *store.event_reads.lock().await,
                 [(0, PAGE_SIZE), (other_event.sequence(), PAGE_SIZE)],
             );
+        }
+
+        #[tokio::test]
+        async fn skip_read_after_short_page() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let other = create_order(&store, PAPER_ACCOUNT).await;
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+            let event = append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+
+            append_event(
+                &ledger,
+                other.id(),
+                PAPER_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+
+            assert_eq!(next(&mut stream).await, Some(Ok(event)));
+            assert!(poll!(stream.next()).is_pending());
+            assert_eq!(*store.event_reads.lock().await, [(0, PAGE_SIZE)]);
         }
 
         #[tokio::test]
