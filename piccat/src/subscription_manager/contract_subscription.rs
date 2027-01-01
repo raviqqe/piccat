@@ -27,6 +27,11 @@ impl<T> ContractSubscription<T> {
         }
     }
 
+    /// Returns a mutable stream.
+    pub const fn stream_mut(&mut self) -> Option<&mut SubscriptionStream<T>> {
+        self.stream.as_mut()
+    }
+
     /// Returns a receiver of an error.
     pub fn receiver(&self) -> watch::Receiver<Option<ExternalBrokerClientError>> {
         self.sender.subscribe()
@@ -100,6 +105,7 @@ mod tests {
         subscription.fail(&error);
 
         assert!(!subscription.is_active());
+        assert!(subscription.stream_mut().is_none());
         assert_eq!(subscription.stream().unwrap().err(), Some(error.clone()));
         assert_eq!(*receiver.borrow(), Some(error));
         assert_eq!(semaphore.available_permits(), 1);

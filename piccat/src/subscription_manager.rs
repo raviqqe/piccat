@@ -224,6 +224,17 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
             .await
             .ok_or(SubscriptionManagerError::ContractNotSubscribed(contract_id))
     }
+
+    /// Updates a state of a stream.
+    pub async fn update(&self, contract_id: ContractId, update: impl FnOnce(&mut T)) {
+        self.subscriptions
+            .update_async(&contract_id, |_, subscription| {
+                if let Some(stream) = subscription.stream_mut() {
+                    update(stream.state_mut());
+                }
+            })
+            .await;
+    }
 }
 
 #[cfg(test)]

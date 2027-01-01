@@ -36,6 +36,11 @@ impl<T> SubscriptionStream<T> {
         &self.state
     }
 
+    /// Returns a mutable state.
+    pub const fn state_mut(&mut self) -> &mut T {
+        &mut self.state
+    }
+
     /// Returns a start time.
     pub const fn subscribed_at(&self) -> Timestamp {
         self.subscribed_at

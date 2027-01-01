@@ -57,14 +57,9 @@ impl From<MarketDataError> for Status {
 impl From<MarketDepthError> for Status {
     fn from(error: MarketDepthError) -> Self {
         match error {
-            MarketDepthError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
-            MarketDepthError::SubscriptionLimitReached(_) => {
-                Self::resource_exhausted(error.to_string())
-            }
+            MarketDepthError::SubscriptionManager(error) => error.into(),
             MarketDepthError::Client(_) => Self::unavailable(error.to_string()),
-            MarketDepthError::Job(_) | MarketDepthError::Join(_) | MarketDepthError::Store(_) => {
-                Self::internal(error.to_string())
-            }
+            MarketDepthError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -214,17 +209,13 @@ mod tests {
     }
 
     #[test]
-    fn map_market_depth_contract_not_subscribed_to_not_found() {
-        let status = Status::from(MarketDepthError::ContractNotSubscribed(ContractId::new(1)));
-
-        assert_eq!(status.code(), tonic::Code::NotFound);
-    }
-
-    #[test]
-    fn map_market_depth_subscription_limit_reached_to_resource_exhausted() {
-        let status = Status::from(MarketDepthError::SubscriptionLimitReached(3));
+    fn map_market_depth_subscription_manager_error_to_resource_exhausted() {
+        let status = Status::from(MarketDepthError::SubscriptionManager(
+            SubscriptionManagerError::LimitReached(3),
+        ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 3 reached");
     }
 
     #[test]
@@ -234,20 +225,6 @@ mod tests {
         )));
 
         assert_eq!(status.code(), tonic::Code::Unavailable);
-    }
-
-    #[test]
-    fn map_market_depth_job_error_to_internal() {
-        let status = Status::from(MarketDepthError::Job(JobError::Job("boom".into())));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_market_depth_join_error_to_internal() {
-        let status = Status::from(MarketDepthError::Join("cancelled".into()));
-
-        assert_eq!(status.code(), tonic::Code::Internal);
     }
 
     #[test]
