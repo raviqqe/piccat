@@ -197,6 +197,22 @@ impl InteractiveBrokersExternalBrokerClient {
         })
     }
 
+    fn build_submitted_order(
+        account: &str,
+        order: &piccat_core::Order,
+    ) -> Result<Order, ExternalBrokerClientError> {
+        Ok(Order {
+            order_ref: order.id().to_string(),
+            ..Self::build_order(
+                account,
+                order.side(),
+                order.r#type(),
+                order.quantity(),
+                order.time_in_force(),
+            )?
+        })
+    }
+
     fn tick_stream(
         subscription: Subscription<TickTypes>,
     ) -> impl Stream<Item = Result<TickSet, ExternalBrokerClientError>> + Send {
@@ -660,13 +676,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .place_order(
                 order_id,
                 &build_contract(contract),
-                &Self::build_order(
-                    &connection.ib_account,
-                    order.side(),
-                    order.r#type(),
-                    order.quantity(),
-                    order.time_in_force(),
-                )?,
+                &Self::build_submitted_order(&connection.ib_account, order)?,
             )
             .await?;
 
@@ -897,8 +907,14 @@ mod tests {
     }
 
     mod submission {
-        use super::super::{ends_submission, is_submitted_status};
+        use super::super::{
+            InteractiveBrokersExternalBrokerClient, ends_submission, is_submitted_status,
+        };
+        use crate::test::sample_time;
         use ibapi::orders::OrderStatusKind;
+        use piccat_core::{ContractId, Order, OrderSide, OrderType, TimeInForce};
+        use rust_decimal::Decimal;
+        use uuid::Uuid;
 
         #[test]
         fn accept_filled_status() {
@@ -940,6 +956,26 @@ mod tests {
         #[test]
         fn continue_on_unknown_status() {
             assert!(!ends_submission(&OrderStatusKind::Unknown("Foo".into())));
+        }
+
+        #[test]
+        fn set_order_reference() {
+            let order = Order::new(
+                Uuid::now_v7(),
+                ContractId::new(1),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(1, 0),
+                TimeInForce::Day,
+                sample_time(),
+            );
+
+            assert_eq!(
+                InteractiveBrokersExternalBrokerClient::build_submitted_order("DU0000000", &order)
+                    .unwrap()
+                    .order_ref,
+                order.id().to_string(),
+            );
         }
     }
 
