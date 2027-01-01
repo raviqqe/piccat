@@ -143,9 +143,9 @@ mod tests {
         for pem in [
             vec![],
             b"foo".into(),
-            encode_pem("PRIVATE KEY", "foo"),
-            encode_pem("PRIVATE KEY", "Zm9v"),
-            encode_pem("PUBLIC KEY", "Zm9v"),
+            encode_pem("PRIVATE KEY", "foo").into(),
+            encode_pem("PRIVATE KEY", "Zm9v").into(),
+            encode_pem("PUBLIC KEY", "Zm9v").into(),
         ] {
             assert_eq!(
                 LocalSigner::from_pem(&pem).err(),

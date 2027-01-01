@@ -735,7 +735,7 @@ mod tests {
         let mut request = Request::new(message);
 
         request.extensions_mut().insert(Arc::new(Client::new(
-            SAMPLE_CLIENT_ID.parse().unwrap(),
+            sample_public_key(),
             "foo".into(),
             account,
         )));

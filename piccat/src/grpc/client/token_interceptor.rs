@@ -155,9 +155,10 @@ mod tests {
                 )
                 .strip_prefix("Bearer ")
                 .unwrap(),
+                signer.public_key(),
                 issue_time(),
             ),
-            Ok(signer.public_key().into()),
+            Ok(()),
         );
     }
 
