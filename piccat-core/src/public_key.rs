@@ -331,7 +331,7 @@ mod tests {
             for pem in [
                 key.strip_suffix("-----END PUBLIC KEY-----\n").unwrap(),
                 &format!("{key}-----BEGIN PUBLIC KEY-----\n"),
-                &key.replacen("-----\n", "----\n", 1),
+                &key.replace("BEGIN PUBLIC KEY-----", "BEGIN PUBLIC KEY----"),
                 &encode_pem("PUBLIC KEY", "<public key>"),
             ] {
                 assert!(matches!(
