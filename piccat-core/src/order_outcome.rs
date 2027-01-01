@@ -586,10 +586,12 @@ mod tests {
 
         #[test]
         fn saturate_executed_quantity() {
+            let quantity = Decimal::MAX / Decimal::TWO + Decimal::ONE;
+
             assert_eq!(
                 create_outcome([
-                    execution("foo", 0, 1, Decimal::MAX),
-                    execution("bar", 0, 1, Decimal::MAX),
+                    execution("foo", 0, 1, quantity),
+                    execution("bar", 0, 1, quantity),
                 ]),
                 OrderOutcome::new(
                     OrderStatus::Filled,
@@ -609,12 +611,11 @@ mod tests {
 
         #[test]
         fn saturate_total_turnover() {
+            let price = Decimal::MAX / Decimal::TWO + Decimal::ONE;
+
             assert_eq!(
-                create_outcome([
-                    execution("foo", 0, Decimal::MAX, 1),
-                    execution("bar", 0, Decimal::MAX, 1),
-                ])
-                .fulfillment(),
+                create_outcome([execution("foo", 0, price, 1), execution("bar", 0, price, 1)])
+                    .fulfillment(),
                 Some(&fulfillment(Decimal::MAX / Decimal::TWO, 2, 0)),
             );
         }
