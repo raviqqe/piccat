@@ -551,9 +551,7 @@ impl TradeStore for TursoTradeStore {
 
 fn order_from_row(row: &Row) -> Result<Order, StoreError> {
     Ok(Order::new(
-        text_column(row, 0)?
-            .parse()
-            .map_err(|error| StoreError::new(format!("invalid order id: {error}")))?,
+        parse_order_id(&text_column(row, 0)?)?,
         ContractId::new(integer_column(row, 1)? as u32),
         if integer_column(row, 2)? == 0 {
             OrderSide::Sell
@@ -595,9 +593,7 @@ async fn order_ledgers_from_rows(
 fn order_event_from_row(row: &Row, index: usize) -> Result<OrderEvent, StoreError> {
     Ok(OrderEvent::new(
         integer_column(row, index)?.try_into()?,
-        text_column(row, index + 1)?
-            .parse()
-            .map_err(|error| StoreError::new(format!("invalid order id: {error}")))?,
+        parse_order_id(&text_column(row, index + 1)?)?,
         match text_column(row, index + 2)?.parse()? {
             OrderEventKind::Acceptance => OrderEventValue::Acceptance,
             OrderEventKind::Execution => OrderEventValue::Execution(Execution::new(
@@ -653,6 +649,12 @@ fn order_outcome_from_row(
         (None, Some(message)) => Ok(Some(Err(message))),
         (None, None) => Ok(None),
     }
+}
+
+fn parse_order_id(value: &str) -> Result<Uuid, StoreError> {
+    value
+        .parse()
+        .map_err(|error| StoreError::new(format!("invalid order id: {error}")))
 }
 
 #[cfg(test)]
