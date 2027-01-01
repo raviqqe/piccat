@@ -733,7 +733,7 @@ mod tests {
                         Timestamp::MIN,
                         &[TickType::Last],
                         &[TickType::Volume],
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await,
                 Err(MarketDataError::SubscriptionManager(
@@ -1085,7 +1085,7 @@ mod tests {
                         Timestamp::MIN,
                         ALL_PRICE_TICK_TYPES,
                         ALL_SIZE_TICK_TYPES,
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await,
                 Err(MarketDataError::SubscriptionManager(
@@ -1396,7 +1396,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await
                     .unwrap(),
@@ -1433,7 +1433,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await
                     .unwrap(),
@@ -1471,7 +1471,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         time + Duration::from_mins(2),
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await
                     .unwrap(),
@@ -1496,7 +1496,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(1),
                         Timestamp::MIN,
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await,
                 Err(MarketDataError::SubscriptionManager(
@@ -1935,7 +1935,7 @@ mod tests {
                         sample_contract().id(),
                         Duration::from_mins(2),
                         Timestamp::MIN,
-                        *CLIENT
+                        *CLIENT,
                     )
                     .await
                     .err(),
