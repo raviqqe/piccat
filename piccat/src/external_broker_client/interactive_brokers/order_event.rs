@@ -296,16 +296,7 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
             revision,
             execution.price.try_into()?,
             quantity,
-            convert_execution_time(&execution.time).unwrap_or_else(|error| {
-                warn!(
-                    execution_id = execution.execution_id,
-                    time = execution.time,
-                    %error,
-                    "execution time replaced with receipt time",
-                );
-
-                Timestamp::now()
-            }),
+            convert_execution_time(&execution.time)?,
         ))
     }
 }
@@ -1050,21 +1041,6 @@ mod tests {
     }
 
     #[test]
-    fn use_receipt_time_for_invalid_execution_time() {
-        for time in ["foo", "20261110 20:17:28 Foo/Bar"] {
-            let before = Timestamp::now();
-            let executed_at = convert_execution(&IbExecution {
-                time: time.into(),
-                ..sample_execution()
-            })
-            .unwrap()
-            .executed_at();
-
-            assert!((before..=Timestamp::now()).contains(&executed_at), "{time}");
-        }
-    }
-
-    #[test]
     fn reject_execution_without_id() {
         for execution_id in ["", ".01"] {
             assert_eq!(
@@ -1090,6 +1066,20 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
                 format!("invalid execution quantity: {quantity}"),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_execution_with_invalid_time() {
+        for time in ["foo", "20261110 20:17:28 Foo/Bar"] {
+            assert!(
+                convert_execution(&IbExecution {
+                    time: time.into(),
+                    ..sample_execution()
+                })
+                .is_err(),
+                "{time}",
             );
         }
     }
