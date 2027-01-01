@@ -296,6 +296,14 @@ mod tests {
         }
 
         #[test]
+        fn create_pending_with_commission() {
+            assert_eq!(
+                create_outcome([commission("foo", 0, 1)]),
+                OrderOutcome::new(OrderStatus::Pending, None, None),
+            );
+        }
+
+        #[test]
         fn create_accepted() {
             assert_eq!(
                 create_outcome([OrderEventValue::Acceptance]),
@@ -436,6 +444,22 @@ mod tests {
         }
 
         #[test]
+        fn prefer_cancellation_to_acceptance() {
+            assert_eq!(
+                create_outcome([OrderEventValue::Acceptance, cancellation("cancelled")]),
+                OrderOutcome::new(OrderStatus::Cancelled, None, Some("cancelled".into())),
+            );
+        }
+
+        #[test]
+        fn prefer_rejection_to_acceptance() {
+            assert_eq!(
+                create_outcome([OrderEventValue::Acceptance, rejection("rejected")]),
+                OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into())),
+            );
+        }
+
+        #[test]
         fn keep_reason_of_first_cancellation() {
             assert_eq!(
                 create_outcome([cancellation("foo"), cancellation("bar")]).reason(),
@@ -499,9 +523,26 @@ mod tests {
         }
 
         #[test]
+        fn keep_first_execution_of_revision() {
+            assert_eq!(
+                create_outcome([execution("foo", 0, 150, 40), execution("foo", 0, 151, 60)])
+                    .fulfillment(),
+                Some(&fulfillment(150, 40, 0)),
+            );
+        }
+
+        #[test]
         fn omit_fulfillment_for_zero_executed_quantity() {
             assert_eq!(
                 create_outcome([OrderEventValue::Acceptance, execution("foo", 0, 150, 0)]),
+                OrderOutcome::new(OrderStatus::Accepted, None, None),
+            );
+        }
+
+        #[test]
+        fn omit_fulfillment_for_negative_executed_quantity() {
+            assert_eq!(
+                create_outcome([OrderEventValue::Acceptance, execution("foo", 0, 150, -40)]),
                 OrderOutcome::new(OrderStatus::Accepted, None, None),
             );
         }
@@ -515,6 +556,22 @@ mod tests {
                     .price(),
                 Decimal::new(1_066_666_667, 8),
             );
+        }
+
+        #[test]
+        fn round_average_price_half_to_even() {
+            for price in [1, 3] {
+                assert_eq!(
+                    create_outcome([
+                        execution("foo", 0, Decimal::new(price, 8), 1),
+                        execution("bar", 0, Decimal::new(2, 8), 1),
+                    ])
+                    .fulfillment()
+                    .unwrap()
+                    .price(),
+                    Decimal::new(2, 8),
+                );
+            }
         }
 
         #[test]
@@ -615,6 +672,19 @@ mod tests {
         }
 
         #[test]
+        fn keep_first_commission_of_revision() {
+            assert_eq!(
+                create_outcome([
+                    execution("foo", 0, 150, 40),
+                    commission("foo", 0, 1),
+                    commission("foo", 0, 2),
+                ])
+                .fulfillment(),
+                Some(&fulfillment(150, 40, 1)),
+            );
+        }
+
+        #[test]
         fn use_commission_currency() {
             assert_eq!(
                 create_outcome([
@@ -633,6 +703,26 @@ mod tests {
                     Currency::Jpy,
                 )),
             );
+        }
+
+        #[test]
+        fn use_commission_currency_of_smallest_execution_id() {
+            let values = [
+                execution("foo", 0, 150, 40),
+                commission("foo", 0, 1),
+                OrderEventValue::Commission(ExecutionCommission::new(
+                    "bar".into(),
+                    0,
+                    Money::new(Decimal::new(1, 0), Currency::Jpy),
+                )),
+            ];
+            let outcome = create_outcome(values.clone());
+
+            assert_eq!(
+                outcome.fulfillment().unwrap().commission_currency(),
+                Currency::Jpy,
+            );
+            assert_eq!(create_outcome(values.into_iter().rev()), outcome);
         }
 
         #[test]
