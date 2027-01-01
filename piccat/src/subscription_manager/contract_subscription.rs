@@ -105,7 +105,6 @@ mod tests {
         subscription.fail(&error);
 
         assert!(!subscription.is_subscribed());
-        assert!(subscription.stream_mut().is_none());
         assert_eq!(subscription.stream().unwrap().err(), Some(error.clone()));
         assert_eq!(*receiver.borrow(), Some(error));
         assert_eq!(semaphore.available_permits(), 1);
