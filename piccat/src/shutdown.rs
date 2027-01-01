@@ -16,24 +16,24 @@ const SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Runs a server and jobs until a shutdown.
 pub async fn run_until_shutdown(
     server: impl Future<Output = Result<(), Box<dyn Error>>>,
-    order_result_job: impl Future<Output = Result<(), Box<dyn Error>>>,
+    order_outcome_job: impl Future<Output = Result<(), Box<dyn Error>>>,
     jobs: impl Future<Output = Result<(), Box<dyn Error>>>,
     submissions: impl Future<Output = ()>,
     signal: impl Future<Output = ()>,
     shutdown: CancellationToken,
 ) -> Result<(), Box<dyn Error>> {
     let mut server = pin!(server);
-    let mut order_result_job = pin!(order_result_job);
+    let mut order_outcome_job = pin!(order_outcome_job);
     let mut server_running = true;
-    let mut order_result_job_running = true;
+    let mut order_outcome_job_running = true;
 
     let result = select! {
         result = &mut server => {
             server_running = false;
             result
         }
-        result = &mut order_result_job => {
-            order_result_job_running = false;
+        result = &mut order_outcome_job => {
+            order_outcome_job_running = false;
             result
         }
         result = jobs => result,
@@ -51,8 +51,8 @@ pub async fn run_until_shutdown(
             }
         } => {}
         () = async {
-            if order_result_job_running && let Err(error) = order_result_job.await {
-                error!(%error, "order result job failed on shutdown");
+            if order_outcome_job_running && let Err(error) = order_outcome_job.await {
+                error!(%error, "order outcome job failed on shutdown");
             }
 
             pending().await
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn process_order_results_until_submissions_finish() {
+    async fn process_order_outcomes_until_submissions_finish() {
         for (jobs, signal) in [
             (Either::Left(pending()), Either::Left(ready(()))),
             (
@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn wait_for_submissions_after_order_result_job_failure() {
+    async fn wait_for_submissions_after_order_outcome_job_failure() {
         for delay in [Duration::ZERO, SUBMISSION_DURATION / 2] {
             let start = Instant::now();
 

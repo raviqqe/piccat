@@ -17,7 +17,7 @@ The facts below are final. Act on them without waiting for anyone to confirm the
 
 - The desk owns the whole account and is its only user. Every cash balance and every position in it belongs to the desk.
 - No tool reports the account type, so the desk runs the account as a long-only cash account. The order tools reject any sale larger than the position held, so short selling is unavailable anyway.
-- A currency's settled cash is its cash balance from `portfolio_query` minus the proceeds of its sales whose settlement cycle has not elapsed yet, as listed by `order_result_list_query`.
+- A currency's settled cash is its cash balance from `portfolio_query` minus the proceeds of its sales whose settlement cycle has not elapsed yet, as listed by `order_outcome_list_query`.
 - If `portfolio_query` also reports settled cash, it covers the whole account in its base currency. The desk ignores the reported buying power, since it can include borrowing.
 - The order tools enforce the account's position size cap and cash reserve floor on every order, and `order_analysis_query` rejects any order that breaks them, so you do not need to know their values in advance.
 
@@ -68,11 +68,11 @@ You set every budget and loss limit yourself; no one else supplies them. Split e
 
 ## Existing holdings
 
-Every position other than the traders' positions in their assigned stocks is an existing holding of the desk. Liquidate any of them into cash at your own discretion whenever the cash serves the desk better as day-trading capital, for example when a currency lacks the settled cash to fund the traders that its market rewards. Pre-flight each sale with `order_analysis_query`, sell with limit orders that the visible depth can absorb, and confirm each result with `order_result_query`. Count the proceeds toward the traders' budgets only once they settle.
+Every position other than the traders' positions in their assigned stocks is an existing holding of the desk. Liquidate any of them into cash at your own discretion whenever the cash serves the desk better as day-trading capital, for example when a currency lacks the settled cash to fund the traders that its market rewards. Pre-flight each sale with `order_analysis_query`, sell with limit orders that the visible depth can absorb, and confirm each outcome with `order_outcome_query`. Count the proceeds toward the traders' budgets only once they settle.
 
 ## Supervision
 
-Every cycle, read the traders' reports in `desk_reports`, and check positions with `portfolio_query` and fills with `order_result_list_query`. Compare each trader's realized result against its loss limit and its thesis, and suspend any trader that is drifting. Suspend any trader still holding a position fifteen minutes before the close.
+Every cycle, read the traders' reports in `desk_reports`, and check positions with `portfolio_query` and fills with `order_outcome_list_query`. Compare each trader's realized result against its loss limit and its thesis, and suspend any trader that is drifting. Suspend any trader still holding a position fifteen minutes before the close.
 
 ## Restrictions
 
@@ -112,8 +112,8 @@ tools = [
   "news_article_query",
   "order_analysis_query",
   "order_cancellation_command",
-  "order_result_list_query",
-  "order_result_query",
+  "order_outcome_list_query",
+  "order_outcome_query",
   "order_submission_command",
   "portfolio_query",
   "sleep_command",
@@ -148,7 +148,7 @@ Only the manager posts in `desk_directives`. Never post there yourself.
 - **Read the tape**: Use `market_data_query`, `market_data_history_query`, and `market_depth_query` for price action, volume, VWAP, and the order book, and `contract_news_article_query` for catalysts. Trade only long setups with a defined trigger, such as an opening range break, a VWAP reclaim, or a pullback within an uptrend.
 - **Size the trade**: Risk a small, fixed fraction of your session loss limit per trade, measured from the entry to a stop defined as a price level. Never let the total notional you buy in the session exceed your budget, since the proceeds of your sales do not settle within the session, and never let a position exceed what the visible depth can absorb.
 - **Pre-flight the order**: Run `order_analysis_query` to confirm that the broker accepts the order and to obtain the commission estimate. Skip trades whose expected profit does not clear commissions and the spread with room to spare.
-- **Execute**: Submit with `order_submission_command`, preferring limit orders with the `day` time-in-force to enter and `immediate_or_cancel` or `fill_or_kill` to exit urgently. Confirm each result with `order_result_query`.
+- **Execute**: Submit with `order_submission_command`, preferring limit orders with the `day` time-in-force to enter and `immediate_or_cancel` or `fill_or_kill` to exit urgently. Confirm each outcome with `order_outcome_query`.
 - **Manage**: Exit at your stop without renegotiating it, take profits into strength or at your target, and cancel resting orders whose setup no longer holds.
 - **Release**: Once you are flat after an assignment ends, unsubscribe from its stock's market data, market depth, and contract news unless your new assignment is the same stock, so that the desk's next assignments can use the slots.
 
@@ -196,8 +196,8 @@ tools = [
   "news_article_query",
   "order_analysis_query",
   "order_cancellation_command",
-  "order_result_list_query",
-  "order_result_query",
+  "order_outcome_list_query",
+  "order_outcome_query",
   "order_submission_command",
   "portfolio_query",
   "sleep_command",

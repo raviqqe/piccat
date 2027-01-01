@@ -1,12 +1,12 @@
-//! An order result processor.
+//! An order outcome processor.
 
 mod error;
 
-pub use self::error::OrderResultProcessorError;
+pub use self::error::OrderOutcomeProcessorError;
 use crate::{
     AccountId, ClientList, contract_store::ContractStore,
     external_broker_client::ExternalBrokerClient, external_order_store::ExternalOrderStore,
-    order_result_notifier::OrderResultNotifier, telemetry::order_attributes,
+    order_outcome_notifier::OrderOutcomeNotifier, telemetry::order_attributes,
     trade_store::TradeStore,
 };
 use alloc::sync::Arc;
@@ -39,26 +39,26 @@ impl Metrics {
     }
 }
 
-/// An order result processor.
-pub struct OrderResultProcessor {
+/// An order outcome processor.
+pub struct OrderOutcomeProcessor {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     client_list: Arc<ClientList>,
-    order_result_notifier: Arc<OrderResultNotifier>,
+    order_outcome_notifier: Arc<OrderOutcomeNotifier>,
     metrics: Metrics,
 }
 
-impl OrderResultProcessor {
-    /// Creates an order result processor.
+impl OrderOutcomeProcessor {
+    /// Creates an order outcome processor.
     pub fn new(
         client: Arc<dyn ExternalBrokerClient + Send + Sync>,
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
         client_list: Arc<ClientList>,
-        order_result_notifier: Arc<OrderResultNotifier>,
+        order_outcome_notifier: Arc<OrderOutcomeNotifier>,
         meter: &Meter,
     ) -> Self {
         Self {
@@ -67,14 +67,14 @@ impl OrderResultProcessor {
             external_order_store,
             trade_store,
             client_list,
-            order_result_notifier,
+            order_outcome_notifier,
             metrics: Metrics::new(meter),
         }
     }
 
     /// Runs a loop.
-    pub async fn run(self) -> Result<(), OrderResultProcessorError> {
-        let mut stream = self.client.order_results().await?;
+    pub async fn run(self) -> Result<(), OrderOutcomeProcessorError> {
+        let mut stream = self.client.order_outcomes().await?;
 
         // TODO Handle cancellation after partial fill.
         while let Some(entry) = stream.next().await.transpose()? {
@@ -87,10 +87,10 @@ impl OrderResultProcessor {
 
             let created = self
                 .trade_store
-                .update_order_result(order_id, &entry.result)
+                .update_order_outcome(order_id, &entry.outcome)
                 .await?;
 
-            self.order_result_notifier.notify(entry.account, order_id);
+            self.order_outcome_notifier.notify(entry.account, order_id);
 
             if !created {
                 continue;
@@ -100,7 +100,7 @@ impl OrderResultProcessor {
                 .trade_store
                 .order_submission(order_id)
                 .await?
-                .ok_or(OrderResultProcessorError::OrderNotFound(order_id))?;
+                .ok_or(OrderOutcomeProcessorError::OrderNotFound(order_id))?;
             let order = submission.order();
             let attributes = order_attributes(
                 &self.contract_store.get(order.contract_id()).await?,
@@ -111,7 +111,7 @@ impl OrderResultProcessor {
                     .map_or(UNKNOWN_CLIENT_LABEL, |client| client.label()),
             );
 
-            match &entry.result {
+            match &entry.outcome {
                 Ok(fulfillment) => {
                     self.metrics.orders_fulfilled.add(1, &attributes);
                     self.metrics
@@ -144,7 +144,7 @@ impl OrderResultProcessor {
             }
         }
 
-        Err(OrderResultProcessorError::StreamEnded)
+        Err(OrderOutcomeProcessorError::StreamEnded)
     }
 }
 
@@ -152,7 +152,7 @@ async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
     account: AccountId,
-) -> Result<Uuid, OrderResultProcessorError> {
+) -> Result<Uuid, OrderOutcomeProcessorError> {
     for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
         if let Some(id) = external_order_store
             .resolve_id(external_id, account)
@@ -164,7 +164,7 @@ async fn resolve_order_id(
         sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
     }
 
-    Err(OrderResultProcessorError::ExternalOrderNotFound(
+    Err(OrderOutcomeProcessorError::ExternalOrderNotFound(
         external_id.to_owned(),
     ))
 }
@@ -175,7 +175,7 @@ mod tests {
     use crate::{
         ClientId, TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
         external_broker_client::{
-            ExternalBrokerClientError, ExternalOrder, OrderResultEntry, StubExternalBrokerClient,
+            ExternalBrokerClientError, ExternalOrder, OrderOutcomeEntry, StubExternalBrokerClient,
         },
         store::turso::create_test_database,
         test::{
@@ -275,13 +275,13 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-    ) -> OrderResultProcessor {
+    ) -> OrderOutcomeProcessor {
         create_processor_with_notifier(
             client,
             database,
             external_order_store,
             trade_store,
-            OrderResultNotifier::new().into(),
+            OrderOutcomeNotifier::new().into(),
         )
     }
 
@@ -290,14 +290,14 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-        order_result_notifier: Arc<OrderResultNotifier>,
-    ) -> OrderResultProcessor {
+        order_outcome_notifier: Arc<OrderOutcomeNotifier>,
+    ) -> OrderOutcomeProcessor {
         create_processor_with_meter(
             client,
             database,
             external_order_store,
             trade_store,
-            order_result_notifier,
+            order_outcome_notifier,
             &opentelemetry::global::meter("piccat"),
         )
     }
@@ -307,22 +307,22 @@ mod tests {
         database: &Database,
         external_order_store: Arc<TursoExternalOrderStore>,
         trade_store: Arc<TursoTradeStore>,
-        order_result_notifier: Arc<OrderResultNotifier>,
+        order_outcome_notifier: Arc<OrderOutcomeNotifier>,
         meter: &Meter,
-    ) -> OrderResultProcessor {
-        OrderResultProcessor::new(
+    ) -> OrderOutcomeProcessor {
+        OrderOutcomeProcessor::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
             create_client_list(&[("foo", &ED25519_KEY)]).into(),
-            order_result_notifier,
+            order_outcome_notifier,
             meter,
         )
     }
 
     #[tokio::test]
-    async fn persist_fulfillment_result() {
+    async fn persist_fulfillment_outcome() {
         let database = create_database_with_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -334,10 +334,10 @@ mod tests {
         let processor = create_processor(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(OrderResultEntry {
+                .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                     account: LIVE_ACCOUNT,
                     external_id: "ext-1".into(),
-                    result: Ok(sample_fulfillment()),
+                    outcome: Ok(sample_fulfillment()),
                 }))
                 .into(),
             &database,
@@ -347,11 +347,11 @@ mod tests {
 
         assert_eq!(
             processor.run().await,
-            Err(OrderResultProcessorError::StreamEnded),
+            Err(OrderOutcomeProcessorError::StreamEnded),
         );
         assert_eq!(
             trade_store
-                .order_result(order_id, LIVE_ACCOUNT)
+                .order_outcome(order_id, LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap()
@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persist_failure_result() {
+    async fn persist_failure_outcome() {
         let database = create_database_with_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -373,10 +373,10 @@ mod tests {
         let processor = create_processor(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(OrderResultEntry {
+                .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                     account: LIVE_ACCOUNT,
                     external_id: "ext-2".into(),
-                    result: Err("rejected".into()),
+                    outcome: Err("rejected".into()),
                 }))
                 .into(),
             &database,
@@ -388,7 +388,7 @@ mod tests {
 
         assert_eq!(
             trade_store
-                .order_result(order_id, LIVE_ACCOUNT)
+                .order_outcome(order_id, LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap()
@@ -424,16 +424,16 @@ mod tests {
             create_processor_with_meter(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .close_streams_after_items()
-                    .enqueue_order_result(Ok(OrderResultEntry {
+                    .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                         account: LIVE_ACCOUNT,
                         external_id: "ext-1".into(),
-                        result: Ok(sample_fulfillment()),
+                        outcome: Ok(sample_fulfillment()),
                     }))
                     .into(),
                 &database,
                 external_order_store,
                 trade_store,
-                OrderResultNotifier::new().into(),
+                OrderOutcomeNotifier::new().into(),
                 &provider.meter("test"),
             )
             .run()
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn notify_new_result() {
+    async fn notify_new_outcome() {
         let database = create_database_with_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -463,15 +463,15 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-3").await;
-        let notifier = Arc::new(OrderResultNotifier::new());
+        let notifier = Arc::new(OrderOutcomeNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(OrderResultEntry {
+                .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                     account: LIVE_ACCOUNT,
                     external_id: "ext-3".into(),
-                    result: Ok(sample_fulfillment()),
+                    outcome: Ok(sample_fulfillment()),
                 }))
                 .into(),
             &database,
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn notify_replaced_result() {
+    async fn notify_replaced_outcome() {
         let database = create_database_with_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -498,7 +498,7 @@ mod tests {
             timer.clone(),
         ));
         let order_id = register_external_order(&trade_store, &external_order_store, "ext-4").await;
-        let notifier = Arc::new(OrderResultNotifier::new());
+        let notifier = Arc::new(OrderOutcomeNotifier::new());
         let mut receiver = notifier.subscribe();
         let processor = create_processor_with_notifier(
             ["transient outage", "insufficient funds"]
@@ -507,10 +507,10 @@ mod tests {
                     StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                         .close_streams_after_items(),
                     |client, message| {
-                        client.enqueue_order_result(Ok(OrderResultEntry {
+                        client.enqueue_order_outcome(Ok(OrderOutcomeEntry {
                             account: LIVE_ACCOUNT,
                             external_id: "ext-4".into(),
-                            result: Err(message.into()),
+                            outcome: Err(message.into()),
                         }))
                     },
                 )
@@ -525,7 +525,7 @@ mod tests {
 
         assert_eq!(
             trade_store
-                .order_result(order_id, LIVE_ACCOUNT)
+                .order_outcome(order_id, LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap()
@@ -550,10 +550,10 @@ mod tests {
         let processor = create_processor(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items()
-                .enqueue_order_result(Ok(OrderResultEntry {
+                .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                     account: LIVE_ACCOUNT,
                     external_id: "delayed".into(),
-                    result: Ok(sample_fulfillment()),
+                    outcome: Ok(sample_fulfillment()),
                 }))
                 .into(),
             &database,
@@ -566,10 +566,10 @@ mod tests {
             register_external_order(&trade_store, &external_order_store, "delayed").await
         });
 
-        assert_eq!(result, Err(OrderResultProcessorError::StreamEnded));
+        assert_eq!(result, Err(OrderOutcomeProcessorError::StreamEnded));
         assert_eq!(
             trade_store
-                .order_result(order_id, LIVE_ACCOUNT)
+                .order_outcome(order_id, LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap()
@@ -589,10 +589,10 @@ mod tests {
         ));
         let processor = create_processor(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                .enqueue_order_result(Ok(OrderResultEntry {
+                .enqueue_order_outcome(Ok(OrderOutcomeEntry {
                     account: LIVE_ACCOUNT,
                     external_id: "missing".into(),
-                    result: Ok(sample_fulfillment()),
+                    outcome: Ok(sample_fulfillment()),
                 }))
                 .into(),
             &database,
@@ -602,7 +602,7 @@ mod tests {
 
         assert_eq!(
             processor.run().await,
-            Err(OrderResultProcessorError::ExternalOrderNotFound(
+            Err(OrderOutcomeProcessorError::ExternalOrderNotFound(
                 "missing".into(),
             )),
         );
@@ -619,7 +619,7 @@ mod tests {
         ));
         let processor = create_processor(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
-                .enqueue_order_result(Err(ExternalBrokerClientError::new("connection lost")))
+                .enqueue_order_outcome(Err(ExternalBrokerClientError::new("connection lost")))
                 .into(),
             &database,
             external_order_store,
@@ -628,7 +628,7 @@ mod tests {
 
         assert!(matches!(
             processor.run().await,
-            Err(OrderResultProcessorError::Client(_)),
+            Err(OrderOutcomeProcessorError::Client(_)),
         ));
     }
 }

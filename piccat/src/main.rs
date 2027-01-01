@@ -11,7 +11,7 @@ use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
-    MarketDepthProvider, NewsStore, NewsSubscriber, OrderResultNotifier, OrderResultProcessor,
+    MarketDepthProvider, NewsStore, NewsSubscriber, OrderOutcomeNotifier, OrderOutcomeProcessor,
     PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
@@ -271,7 +271,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    let order_result_notifier = Arc::new(OrderResultNotifier::new());
+    let order_outcome_notifier = Arc::new(OrderOutcomeNotifier::new());
 
     let broker = Arc::new(Broker::new(
         client.clone(),
@@ -279,7 +279,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store.clone(),
         trade_store.clone(),
         news_store.clone(),
-        order_result_notifier.clone(),
+        order_outcome_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     ));
 
@@ -297,13 +297,13 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     market_data_provider.restore_subscriptions().await?;
     market_depth_provider.restore_subscriptions().await?;
 
-    let order_result_processor = OrderResultProcessor::new(
+    let order_outcome_processor = OrderOutcomeProcessor::new(
         client.clone(),
         contract_store,
         external_order_store,
         trade_store,
         client_list.clone(),
-        order_result_notifier,
+        order_outcome_notifier,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
@@ -337,7 +337,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
                 .serve_with_shutdown(address, shutdown.cancelled())
                 .await?)
         },
-        async { Ok(order_result_processor.run().await?) },
+        async { Ok(order_outcome_processor.run().await?) },
         async {
             select! {
                 result = transient_job_processor.run() => result?,

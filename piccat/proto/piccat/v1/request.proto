@@ -112,16 +112,16 @@ message SubmitOrderRequest {
   Uuid order_id = 3;
 }
 
-message GetOrderResultRequest {
+message GetOrderOutcomeRequest {
   Uuid order_id = 1;
 }
 
-message ListOrderResultsRequest {
+message ListOrderOutcomesRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
 }
 
-message StreamOrderResultsRequest {
+message StreamOrderOutcomesRequest {
   google.protobuf.Timestamp since = 1;
 }
 

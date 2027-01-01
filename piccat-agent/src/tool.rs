@@ -15,9 +15,9 @@ pub use self::{
         MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
         MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
         MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, ToolInput,
+        OrderOutcomeInput, OrderOutcomeListInput, OrderSubmissionInput, SleepInput, ToolInput,
     },
-    output::{OrderResultOutput, ToolOutput},
+    output::{OrderOutcomeOutput, ToolOutput},
 };
 use schemars::JsonSchema;
 
@@ -266,29 +266,29 @@ pub(crate) fn tools() -> [Tool; 31] {
             parameters: Some(json_schema::<OrderCancellationInput>()),
         },
         Tool {
-            name: "order_result_list_query",
-            description: "Query order results within the most recent look-back window. Returns \
+            name: "order_outcome_list_query",
+            description: "Query order outcomes within the most recent look-back window. Returns \
                           each order's details along with its fill price or failure message, \
                           ordered from oldest to newest.",
-            parameters: Some(json_schema::<OrderResultListInput>()),
+            parameters: Some(json_schema::<OrderOutcomeListInput>()),
         },
         Tool {
-            name: "order_result_query",
-            description: "Query the result of a previously submitted order by its UUID. Returns \
-                          the order details and its result: pending, fulfilled with fill price, \
-                          or failed with error message. A pending result does not prove that the \
+            name: "order_outcome_query",
+            description: "Query the outcome of a previously submitted order by its UUID. Returns \
+                          the order details and its outcome: pending, fulfilled with fill price, \
+                          or failed with error message. A pending outcome does not prove that the \
                           order was sent to the broker.",
-            parameters: Some(json_schema::<OrderResultInput>()),
+            parameters: Some(json_schema::<OrderOutcomeInput>()),
         },
         Tool {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the order ID on success or an error. \
                           An error with an order ID can mean a live order, so check the order \
-                          result and the portfolio before submitting the order again. If the \
-                          result is pending or not found, do not submit again. Wait and check \
+                          outcome and the portfolio before submitting the order again. If the \
+                          outcome is pending or not found, do not submit again. Wait and check \
                           again. The only exception is the error `broker shutting down`, which \
-                          means that the order was not submitted. A pending result does not prove \
+                          means that the order was not submitted. A pending outcome does not prove \
                           that the order was sent to the broker. Any error without an order ID \
                           means that no order was submitted.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),

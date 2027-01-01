@@ -14,7 +14,7 @@ impl From<BrokerError> for Status {
             BrokerError::Client(_)
             | BrokerError::ContractRule { .. }
             | BrokerError::ShuttingDown => Self::unavailable(error.to_string()),
-            BrokerError::OrderOutcomeUnknown(_) | BrokerError::OrderResultStreamLagged => {
+            BrokerError::OrderOutcomeUnknown(_) | BrokerError::OrderOutcomeStreamLagged => {
                 Self::aborted(error.to_string())
             }
             BrokerError::BarBuilder(_)
@@ -160,8 +160,8 @@ mod tests {
     }
 
     #[test]
-    fn map_order_result_stream_lagged_to_aborted() {
-        let status = Status::from(BrokerError::OrderResultStreamLagged);
+    fn map_order_outcome_stream_lagged_to_aborted() {
+        let status = Status::from(BrokerError::OrderOutcomeStreamLagged);
 
         assert_eq!(status.code(), tonic::Code::Aborted);
     }

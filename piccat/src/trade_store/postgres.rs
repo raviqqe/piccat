@@ -32,15 +32,15 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn update_order_result(
+    async fn update_order_outcome(
         &self,
         order_id: Uuid,
-        result: &Result<OrderFulfillment, String>,
+        outcome: &Result<OrderFulfillment, String>,
     ) -> Result<bool, StoreError> {
         let now = self.timer.now().await;
         let client = self.pool.get().await?;
 
-        match result {
+        match outcome {
             Ok(fulfillment) => {
                 debug!(%order_id, "inserting order fulfillment");
 
@@ -180,13 +180,13 @@ impl TradeStore for PostgresTradeStore {
             .collect()
     }
 
-    async fn order_results(
+    async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        debug!(%from, %to, %account, "fetching concluded order results");
+        debug!(%from, %to, %account, "fetching order outcomes");
 
         let client = self.pool.get().await?;
 
@@ -222,19 +222,19 @@ impl TradeStore for PostgresTradeStore {
             )
             .await?
             .iter()
-            .map(|row| Ok((decode_order(row)?, order_result_from_row(row)?)))
+            .map(|row| Ok((decode_order(row)?, order_outcome_from_row(row)?)))
             .collect::<Result<Vec<_>, StoreError>>()?
             .into_iter()
-            .filter_map(|(order, result)| result.map(|result| (order, result)))
+            .filter_map(|(order, outcome)| outcome.map(|outcome| (order, outcome)))
             .collect())
     }
 
-    async fn order_result(
+    async fn order_outcome(
         &self,
         order_id: Uuid,
         account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
-        debug!(%order_id, %account, "fetching order result by ID");
+        debug!(%order_id, %account, "fetching order outcome by ID");
 
         let client = self.pool.get().await?;
         let row = client
@@ -267,7 +267,7 @@ impl TradeStore for PostgresTradeStore {
             .await?;
 
         match row {
-            Some(row) => Ok(Some((decode_order(&row)?, order_result_from_row(&row)?))),
+            Some(row) => Ok(Some((decode_order(&row)?, order_outcome_from_row(&row)?))),
             None => Ok(None),
         }
     }
@@ -404,7 +404,7 @@ impl TradeStore for PostgresTradeStore {
     }
 }
 
-fn order_result_from_row(
+fn order_outcome_from_row(
     row: &Row,
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
     match (
@@ -506,7 +506,7 @@ mod tests {
     async fn reject_out_of_range_account() {
         assert!(
             PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
-                .order_result(Uuid::now_v7(), AccountId::new(32768))
+                .order_outcome(Uuid::now_v7(), AccountId::new(32768))
                 .await
                 .is_err()
         );

@@ -159,7 +159,7 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_paper_order_result() {
+        async fn query_paper_order_outcome() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -189,7 +189,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             store
-                .update_order_result(
+                .update_order_outcome(
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
@@ -202,7 +202,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let (queried, _) = store
-                .order_result(order.id(), PAPER_ACCOUNT)
+                .order_outcome(order.id(), PAPER_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
@@ -283,7 +283,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             store
-                .update_order_result(
+                .update_order_outcome(
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
@@ -327,13 +327,13 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             store
-                .update_order_result(order.id(), &Err("broker error".into()))
+                .update_order_outcome(order.id(), &Err("broker error".into()))
                 .await
                 .unwrap();
         }
 
         #[tokio::test]
-        async fn query_order_results_with_fulfillment() {
+        async fn query_order_outcomes_with_fulfillment() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -367,7 +367,7 @@ macro_rules! trade_store_tests {
             let before = Timestamp::now();
 
             store
-                .update_order_result(
+                .update_order_outcome(
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
@@ -379,15 +379,15 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let results = store
-                .order_results(before, Timestamp::now(), LIVE_ACCOUNT)
+            let outcomes = store
+                .order_outcomes(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
-            assert!(results.iter().any(|(other, result)| {
+            assert!(outcomes.iter().any(|(other, outcome)| {
                 other.id() == order.id()
                     && other.time_in_force() == TimeInForce::ImmediateOrCancel
-                    && result
+                    && outcome
                         == &Ok(OrderFulfillment::new(
                             Decimal::new(15050, 2),
                             Decimal::new(10, 0),
@@ -398,7 +398,7 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_order_results_with_failure() {
+        async fn query_order_outcomes_with_failure() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -430,22 +430,22 @@ macro_rules! trade_store_tests {
             let before = Timestamp::now();
 
             store
-                .update_order_result(order.id(), &Err("insufficient funds".into()))
+                .update_order_outcome(order.id(), &Err("insufficient funds".into()))
                 .await
                 .unwrap();
 
-            let results = store
-                .order_results(before, Timestamp::now(), LIVE_ACCOUNT)
+            let outcomes = store
+                .order_outcomes(before, Timestamp::now(), LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
-            assert!(results.iter().any(|(other, result)| {
-                other.id() == order.id() && result == &Err("insufficient funds".into())
+            assert!(outcomes.iter().any(|(other, outcome)| {
+                other.id() == order.id() && outcome == &Err("insufficient funds".into())
             }));
         }
 
         #[tokio::test]
-        async fn query_order_results_until_maximum_time() {
+        async fn query_order_outcomes_until_maximum_time() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -477,17 +477,17 @@ macro_rules! trade_store_tests {
             let before = Timestamp::now();
 
             store
-                .update_order_result(order.id(), &Err("insufficient funds".into()))
+                .update_order_outcome(order.id(), &Err("insufficient funds".into()))
                 .await
                 .unwrap();
 
-            let results = store
-                .order_results(before, Timestamp::MAX, LIVE_ACCOUNT)
+            let outcomes = store
+                .order_outcomes(before, Timestamp::MAX, LIVE_ACCOUNT)
                 .await
                 .unwrap();
 
-            assert!(results.iter().any(|(other, result)| {
-                other.id() == order.id() && result == &Err("insufficient funds".into())
+            assert!(outcomes.iter().any(|(other, outcome)| {
+                other.id() == order.id() && outcome == &Err("insufficient funds".into())
             }));
         }
 
@@ -523,7 +523,7 @@ macro_rules! trade_store_tests {
 
             assert!(
                 store
-                    .update_order_result(
+                    .update_order_outcome(
                         order.id(),
                         &Ok(OrderFulfillment::new(
                             Decimal::new(15050, 2),
@@ -537,7 +537,7 @@ macro_rules! trade_store_tests {
             );
             assert!(
                 !store
-                    .update_order_result(
+                    .update_order_outcome(
                         order.id(),
                         &Ok(OrderFulfillment::new(
                             Decimal::new(15100, 2),
@@ -550,14 +550,14 @@ macro_rules! trade_store_tests {
                     .unwrap(),
             );
 
-            let (_, result) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+            let (_, outcome) = store
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
 
             assert_eq!(
-                result,
+                outcome,
                 Some(Ok(OrderFulfillment::new(
                     Decimal::new(15100, 2),
                     Decimal::new(10, 0),
@@ -599,24 +599,24 @@ macro_rules! trade_store_tests {
 
             assert!(
                 store
-                    .update_order_result(order.id(), &Err("transient outage".into()))
+                    .update_order_outcome(order.id(), &Err("transient outage".into()))
                     .await
                     .unwrap(),
             );
             assert!(
                 !store
-                    .update_order_result(order.id(), &Err("insufficient funds".into()))
+                    .update_order_outcome(order.id(), &Err("insufficient funds".into()))
                     .await
                     .unwrap(),
             );
 
-            let (_, result) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+            let (_, outcome) = store
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
 
-            assert_eq!(result, Some(Err("insufficient funds".into())));
+            assert_eq!(outcome, Some(Err("insufficient funds".into())));
         }
 
         #[tokio::test]
@@ -653,7 +653,7 @@ macro_rules! trade_store_tests {
 
             assert!(
                 store
-                    .update_order_result(
+                    .update_order_outcome(
                         order.id(),
                         &Ok(OrderFulfillment::new(
                             Decimal::new(15000, 2),
@@ -667,19 +667,19 @@ macro_rules! trade_store_tests {
             );
             assert!(
                 store
-                    .update_order_result(order.id(), &Err("cancelled remainder".into()))
+                    .update_order_outcome(order.id(), &Err("cancelled remainder".into()))
                     .await
                     .unwrap(),
             );
 
-            let (_, result) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+            let (_, outcome) = store
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
 
             assert_eq!(
-                result,
+                outcome,
                 Some(Ok(OrderFulfillment::new(
                     Decimal::new(15000, 2),
                     Decimal::new(5, 0),
@@ -690,7 +690,7 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_order_result_pending() {
+        async fn query_order_outcome_pending() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -719,18 +719,18 @@ macro_rules! trade_store_tests {
                 .unwrap()
                 .unwrap();
 
-            let (queried, result) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+            let (queried, outcome) = store
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
 
             assert_eq!(queried.id(), order.id());
-            assert_eq!(result, None);
+            assert_eq!(outcome, None);
         }
 
         #[tokio::test]
-        async fn query_order_result_fulfilled() {
+        async fn query_order_outcome_fulfilled() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -759,7 +759,7 @@ macro_rules! trade_store_tests {
                 .unwrap()
                 .unwrap();
             store
-                .update_order_result(
+                .update_order_outcome(
                     order.id(),
                     &Ok(OrderFulfillment::new(
                         Decimal::new(15050, 2),
@@ -771,14 +771,14 @@ macro_rules! trade_store_tests {
                 .await
                 .unwrap();
 
-            let (_, result) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+            let (_, outcome) = store
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();
 
             assert_eq!(
-                result,
+                outcome,
                 Some(Ok(OrderFulfillment::new(
                     Decimal::new(15050, 2),
                     Decimal::new(10, 0),
@@ -789,12 +789,12 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_order_result_not_found() {
+        async fn query_order_outcome_not_found() {
             let (_contract_store, store) = $create_stores;
 
             assert!(
                 store
-                    .order_result(Uuid::now_v7(), LIVE_ACCOUNT)
+                    .order_outcome(Uuid::now_v7(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
                     .is_none()
@@ -802,7 +802,7 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_order_result_by_account() {
+        async fn query_order_outcome_by_account() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store
                 .create(&ContractValue::new(
@@ -833,7 +833,7 @@ macro_rules! trade_store_tests {
 
             assert_eq!(
                 store
-                    .order_result(order.id(), LIVE_ACCOUNT)
+                    .order_outcome(order.id(), LIVE_ACCOUNT)
                     .await
                     .unwrap()
                     .unwrap()
@@ -843,7 +843,7 @@ macro_rules! trade_store_tests {
             );
             assert!(
                 store
-                    .order_result(order.id(), PAPER_ACCOUNT)
+                    .order_outcome(order.id(), PAPER_ACCOUNT)
                     .await
                     .unwrap()
                     .is_none(),
@@ -927,7 +927,7 @@ macro_rules! trade_store_tests {
                 .unwrap();
 
             let (queried, _) = store
-                .order_result(order.id(), LIVE_ACCOUNT)
+                .order_outcome(order.id(), LIVE_ACCOUNT)
                 .await
                 .unwrap()
                 .unwrap();

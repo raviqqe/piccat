@@ -66,9 +66,9 @@ pub enum BrokerError {
          but a new ID can place a second order"
     )]
     OrderOutcomeUnknown(Uuid),
-    /// An order result stream lagged.
-    #[error("order result stream lagged")]
-    OrderResultStreamLagged,
+    /// An order outcome stream lagged.
+    #[error("order outcome stream lagged")]
+    OrderOutcomeStreamLagged,
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
@@ -201,10 +201,10 @@ mod tests {
     }
 
     #[test]
-    fn display_order_result_stream_lagged() {
+    fn display_order_outcome_stream_lagged() {
         assert_eq!(
-            BrokerError::OrderResultStreamLagged.to_string(),
-            "order result stream lagged",
+            BrokerError::OrderOutcomeStreamLagged.to_string(),
+            "order outcome stream lagged",
         );
     }
 

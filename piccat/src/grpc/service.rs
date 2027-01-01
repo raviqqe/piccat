@@ -6,7 +6,7 @@ use super::{
     authentication::authenticated_client,
     conversion::{
         DecodeError, decode_currency, decode_order_id, decode_tick_type, decode_timestamp,
-        encode_order_result,
+        encode_order_outcome,
     },
     proto,
 };
@@ -52,8 +52,8 @@ impl BrokerService {
 #[async_trait]
 impl proto::broker_service_server::BrokerService for BrokerService {
     type StreamBarsStream = BoxStream<'static, Result<proto::StreamBarsResponse, Status>>;
-    type StreamOrderResultsStream =
-        BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>>;
+    type StreamOrderOutcomesStream =
+        BoxStream<'static, Result<proto::StreamOrderOutcomesResponse, Status>>;
 
     async fn is_paper(
         &self,
@@ -584,16 +584,16 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         }))
     }
 
-    async fn get_order_result(
+    async fn get_order_outcome(
         &self,
-        request: Request<proto::GetOrderResultRequest>,
-    ) -> Result<Response<proto::GetOrderResultResponse>, Status> {
+        request: Request<proto::GetOrderOutcomeRequest>,
+    ) -> Result<Response<proto::GetOrderOutcomeResponse>, Status> {
         let account = authenticated_client(&request)?.account();
 
-        Ok(Response::new(proto::GetOrderResultResponse {
-            result: self
+        Ok(Response::new(proto::GetOrderOutcomeResponse {
+            outcome: self
                 .broker
-                .order_result(
+                .order_outcome(
                     request
                         .into_inner()
                         .order_id
@@ -602,22 +602,22 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                     account,
                 )
                 .await?
-                .map(|(order, result)| encode_order_result(order, result))
+                .map(|(order, outcome)| encode_order_outcome(order, outcome))
                 .transpose()?,
         }))
     }
 
-    async fn list_order_results(
+    async fn list_order_outcomes(
         &self,
-        request: Request<proto::ListOrderResultsRequest>,
-    ) -> Result<Response<proto::ListOrderResultsResponse>, Status> {
+        request: Request<proto::ListOrderOutcomesRequest>,
+    ) -> Result<Response<proto::ListOrderOutcomesResponse>, Status> {
         let account = authenticated_client(&request)?.account();
         let request = request.into_inner();
 
-        Ok(Response::new(proto::ListOrderResultsResponse {
-            results: self
+        Ok(Response::new(proto::ListOrderOutcomesResponse {
+            outcomes: self
                 .broker
-                .order_results(
+                .order_outcomes(
                     decode_timestamp(
                         request
                             .from
@@ -632,20 +632,20 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .into_iter()
-                .map(|(order, result)| encode_order_result(order, Some(result)))
+                .map(|(order, outcome)| encode_order_outcome(order, Some(outcome)))
                 .collect::<Result<_, _>>()?,
         }))
     }
 
-    async fn stream_order_results(
+    async fn stream_order_outcomes(
         &self,
-        request: Request<proto::StreamOrderResultsRequest>,
-    ) -> Result<Response<Self::StreamOrderResultsStream>, Status> {
+        request: Request<proto::StreamOrderOutcomesRequest>,
+    ) -> Result<Response<Self::StreamOrderOutcomesStream>, Status> {
         let account = authenticated_client(&request)?.account();
 
         Ok(Response::new(
             self.broker
-                .stream_order_results(
+                .stream_order_outcomes(
                     decode_timestamp(
                         request
                             .into_inner()
@@ -656,10 +656,10 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                 )
                 .await?
                 .map(|result| {
-                    let (order, result) = result?;
+                    let (order, outcome) = result?;
 
-                    Ok(proto::StreamOrderResultsResponse {
-                        result: Some(encode_order_result(order, Some(result))?),
+                    Ok(proto::StreamOrderOutcomesResponse {
+                        outcome: Some(encode_order_outcome(order, Some(outcome))?),
                     })
                 })
                 .take_until(self.shutdown.clone())
@@ -2204,11 +2204,11 @@ mod tests {
         }
     }
 
-    mod order_results {
+    mod order_outcomes {
         use super::*;
 
         #[tokio::test]
-        async fn return_pending_result_for_submitted_order() {
+        async fn return_pending_outcome_for_submitted_order() {
             let service = create_default_service().await;
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
@@ -2222,39 +2222,39 @@ mod tests {
                 .order
                 .unwrap();
 
-            let result = service
-                .get_order_result(account_request(proto::GetOrderResultRequest {
+            let outcome = service
+                .get_order_outcome(account_request(proto::GetOrderOutcomeRequest {
                     order_id: order.id.clone(),
                 }))
                 .await
                 .unwrap()
                 .into_inner()
-                .result
+                .outcome
                 .unwrap();
 
-            assert_eq!(result.order.unwrap().id, order.id);
-            assert!(result.result.is_none());
+            assert_eq!(outcome.order.unwrap().id, order.id);
+            assert!(outcome.outcome.is_none());
         }
 
         #[tokio::test]
-        async fn return_absent_result_for_unknown_order() {
+        async fn return_absent_outcome_for_unknown_order() {
             let service = create_default_service().await;
 
             assert!(
                 service
-                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                    .get_order_outcome(account_request(proto::GetOrderOutcomeRequest {
                         order_id: Some(Uuid::now_v7().into()),
                     }))
                     .await
                     .unwrap()
                     .into_inner()
-                    .result
+                    .outcome
                     .is_none(),
             );
         }
 
         #[tokio::test]
-        async fn return_absent_result_for_other_account() {
+        async fn return_absent_outcome_for_other_account() {
             let service = create_default_service().await;
             let order = service
                 .submit_order(account_request(proto::SubmitOrderRequest {
@@ -2270,14 +2270,14 @@ mod tests {
 
             assert!(
                 service
-                    .get_order_result(request_for_account(
+                    .get_order_outcome(request_for_account(
                         PAPER_ACCOUNT,
-                        proto::GetOrderResultRequest { order_id: order.id },
+                        proto::GetOrderOutcomeRequest { order_id: order.id },
                     ))
                     .await
                     .unwrap()
                     .into_inner()
-                    .result
+                    .outcome
                     .is_none(),
             );
         }
@@ -2288,7 +2288,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                    .get_order_outcome(account_request(proto::GetOrderOutcomeRequest {
                         order_id: None,
                     }))
                     .await
@@ -2299,7 +2299,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn return_fulfilled_result() {
+        async fn return_fulfilled_outcome() {
             let (
                 broker,
                 contract_news_provider,
@@ -2331,7 +2331,7 @@ mod tests {
                 .unwrap();
 
             trade_store
-                .update_order_result(
+                .update_order_outcome(
                     order.id.clone().unwrap().try_into().unwrap(),
                     &Ok(sample_fulfillment()),
                 )
@@ -2340,16 +2340,16 @@ mod tests {
 
             assert!(matches!(
                 service
-                    .get_order_result(account_request(proto::GetOrderResultRequest {
+                    .get_order_outcome(account_request(proto::GetOrderOutcomeRequest {
                         order_id: order.id,
                     }))
                     .await
                     .unwrap()
                     .into_inner()
-                    .result
+                    .outcome
                     .unwrap()
-                    .result,
-                Some(proto::order_result::Result::Fulfillment(_)),
+                    .outcome,
+                Some(proto::order_outcome::Outcome::Fulfillment(_)),
             ));
         }
 
@@ -2359,14 +2359,14 @@ mod tests {
 
             assert!(
                 service
-                    .list_order_results(account_request(proto::ListOrderResultsRequest {
+                    .list_order_outcomes(account_request(proto::ListOrderOutcomesRequest {
                         from: Some(encode_timestamp(sample_time())),
                         to: Some(encode_timestamp(Timestamp::now())),
                     }))
                     .await
                     .unwrap()
                     .into_inner()
-                    .results
+                    .outcomes
                     .is_empty(),
             );
         }
@@ -2377,7 +2377,7 @@ mod tests {
 
             assert_eq!(
                 service
-                    .list_order_results(account_request(proto::ListOrderResultsRequest {
+                    .list_order_outcomes(account_request(proto::ListOrderOutcomesRequest {
                         from: None,
                         to: Some(encode_timestamp(Timestamp::now())),
                     }))
@@ -2389,7 +2389,7 @@ mod tests {
         }
     }
 
-    mod order_result_stream {
+    mod order_outcome_stream {
         use super::*;
         use core::{pin::pin, time::Duration};
         use futures::{channel::oneshot, poll};
@@ -2397,10 +2397,10 @@ mod tests {
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-        async fn reject(request: proto::StreamOrderResultsRequest) -> tonic::Code {
+        async fn reject(request: proto::StreamOrderOutcomesRequest) -> tonic::Code {
             create_default_service()
                 .await
-                .stream_order_results(account_request(request))
+                .stream_order_outcomes(account_request(request))
                 .await
                 .err()
                 .unwrap()
@@ -2429,14 +2429,14 @@ mod tests {
                 .await
         }
 
-        async fn stream_order_results(
+        async fn stream_order_outcomes(
             service: &BrokerService,
             account: AccountId,
-        ) -> BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>> {
+        ) -> BoxStream<'static, Result<proto::StreamOrderOutcomesResponse, Status>> {
             service
-                .stream_order_results(request_for_account(
+                .stream_order_outcomes(request_for_account(
                     account,
-                    proto::StreamOrderResultsRequest {
+                    proto::StreamOrderOutcomesRequest {
                         since: Some(encode_timestamp(sample_time())),
                     },
                 ))
@@ -2446,14 +2446,14 @@ mod tests {
         }
 
         async fn next(
-            stream: &mut BoxStream<'static, Result<proto::StreamOrderResultsResponse, Status>>,
-        ) -> proto::OrderResult {
+            stream: &mut BoxStream<'static, Result<proto::StreamOrderOutcomesResponse, Status>>,
+        ) -> proto::OrderOutcome {
             timeout(TEST_TIMEOUT, stream.next())
                 .await
                 .unwrap()
                 .unwrap()
                 .unwrap()
-                .result
+                .outcome
                 .unwrap()
         }
 
@@ -2463,13 +2463,13 @@ mod tests {
 
             submit_order(&service).await.unwrap_err();
 
-            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
-            let result = next(&mut stream).await;
+            let mut stream = stream_order_outcomes(&service, TEST_ACCOUNT).await;
+            let outcome = next(&mut stream).await;
 
-            assert!(result.order.is_some());
+            assert!(outcome.order.is_some());
             assert_eq!(
-                result.result,
-                Some(proto::order_result::Result::Error("rejected".into())),
+                outcome.outcome,
+                Some(proto::order_outcome::Outcome::Error("rejected".into())),
             );
             assert!(poll!(stream.next()).is_pending());
         }
@@ -2502,19 +2502,19 @@ mod tests {
                 .unwrap();
 
             trade_store
-                .update_order_result(
+                .update_order_outcome(
                     order.id.clone().unwrap().try_into().unwrap(),
                     &Ok(sample_fulfillment()),
                 )
                 .await
                 .unwrap();
 
-            let result = next(&mut stream_order_results(&service, TEST_ACCOUNT).await).await;
+            let outcome = next(&mut stream_order_outcomes(&service, TEST_ACCOUNT).await).await;
 
-            assert_eq!(result.order.unwrap().id, order.id);
+            assert_eq!(outcome.order.unwrap().id, order.id);
             assert_eq!(
-                result.result,
-                Some(proto::order_result::Result::Fulfillment(
+                outcome.outcome,
+                Some(proto::order_outcome::Outcome::Fulfillment(
                     sample_fulfillment().try_into().unwrap(),
                 )),
             );
@@ -2523,34 +2523,36 @@ mod tests {
         #[tokio::test]
         async fn yield_failure_of_rejected_order() {
             let service = create_service_with_rejection().await;
-            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+            let mut stream = stream_order_outcomes(&service, TEST_ACCOUNT).await;
 
             assert!(poll!(stream.next()).is_pending());
 
             submit_order(&service).await.unwrap_err();
 
             assert_eq!(
-                next(&mut stream).await.result,
-                Some(proto::order_result::Result::Error("rejected".into())),
+                next(&mut stream).await.outcome,
+                Some(proto::order_outcome::Outcome::Error("rejected".into())),
             );
         }
 
         #[tokio::test]
-        async fn skip_results_of_other_account() {
+        async fn skip_outcomes_of_other_account() {
             let service = create_service_with_rejection().await;
-            let mut stream = stream_order_results(&service, PAPER_ACCOUNT).await;
+            let mut stream = stream_order_outcomes(&service, PAPER_ACCOUNT).await;
 
             submit_order(&service).await.unwrap_err();
 
             assert!(poll!(stream.next()).is_pending());
-            assert!(poll!(stream_order_results(&service, PAPER_ACCOUNT).await.next()).is_pending());
+            assert!(
+                poll!(stream_order_outcomes(&service, PAPER_ACCOUNT).await.next()).is_pending(),
+            );
         }
 
         #[tokio::test]
         async fn end_with_error_on_shutdown() {
             let (sender, receiver) = oneshot::channel::<()>();
             let service = create_service_with_shutdown(receiver.map(|_| ())).await;
-            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+            let mut stream = stream_order_outcomes(&service, TEST_ACCOUNT).await;
 
             assert!(poll!(stream.next()).is_pending());
             sender.send(()).unwrap();
@@ -2579,7 +2581,7 @@ mod tests {
                 market_depth_provider,
                 receiver.map(|_| ()),
             );
-            let mut stream = stream_order_results(&service, TEST_ACCOUNT).await;
+            let mut stream = stream_order_outcomes(&service, TEST_ACCOUNT).await;
             let mut submission = pin!(submit_order(&service));
 
             while stub.submitted_orders().await.is_empty() {
@@ -2602,7 +2604,7 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .stream_order_results(order.created_at(), TEST_ACCOUNT)
+                    .stream_order_outcomes(order.created_at(), TEST_ACCOUNT)
                     .await
                     .unwrap()
                     .next()
@@ -2616,7 +2618,7 @@ mod tests {
         #[tokio::test]
         async fn end_with_error_after_shutdown() {
             assert_eq!(
-                stream_order_results(&create_service_with_shutdown(ready(())).await, TEST_ACCOUNT)
+                stream_order_outcomes(&create_service_with_shutdown(ready(())).await, TEST_ACCOUNT)
                     .await
                     .next()
                     .await
@@ -2630,7 +2632,7 @@ mod tests {
         #[tokio::test]
         async fn reject_missing_since() {
             assert_eq!(
-                reject(proto::StreamOrderResultsRequest { since: None }).await,
+                reject(proto::StreamOrderOutcomesRequest { since: None }).await,
                 tonic::Code::InvalidArgument,
             );
         }
@@ -2638,7 +2640,7 @@ mod tests {
         #[tokio::test]
         async fn reject_invalid_since() {
             assert_eq!(
-                reject(proto::StreamOrderResultsRequest {
+                reject(proto::StreamOrderOutcomesRequest {
                     since: Some(prost_types::Timestamp {
                         seconds: 1,
                         nanos: -1,

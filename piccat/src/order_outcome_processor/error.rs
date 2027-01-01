@@ -1,13 +1,13 @@
-//! An order result processor error.
+//! An order outcome processor error.
 
 use crate::external_broker_client::ExternalBrokerClientError;
 use piccat_core::StoreError;
 use thiserror::Error;
 use uuid::Uuid;
 
-/// An order result processor error.
+/// An order outcome processor error.
 #[derive(Debug, Eq, Error, PartialEq)]
-pub enum OrderResultProcessorError {
+pub enum OrderOutcomeProcessorError {
     /// A broker client error.
     #[error(transparent)]
     Client(#[from] ExternalBrokerClientError),
@@ -23,12 +23,12 @@ pub enum OrderResultProcessorError {
     /// A store error.
     #[error("store: {0}")]
     Store(#[from] StoreError),
-    /// The order result stream from the broker client ended unexpectedly.
-    #[error("order result stream ended")]
+    /// The order outcome stream from the broker client ended unexpectedly.
+    #[error("order outcome stream ended")]
     StreamEnded,
 }
 
-impl From<rust_decimal::Error> for OrderResultProcessorError {
+impl From<rust_decimal::Error> for OrderOutcomeProcessorError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::Decimal(error.to_string())
     }
@@ -41,7 +41,7 @@ mod tests {
     #[test]
     fn display_client() {
         assert_eq!(
-            OrderResultProcessorError::Client(ExternalBrokerClientError::new("refused"))
+            OrderOutcomeProcessorError::Client(ExternalBrokerClientError::new("refused"))
                 .to_string(),
             "refused",
         );
@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn display_decimal() {
         assert_eq!(
-            OrderResultProcessorError::Decimal("number too large".into()).to_string(),
+            OrderOutcomeProcessorError::Decimal("number too large".into()).to_string(),
             "number too large",
         );
     }
@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn display_external_order_not_found() {
         assert_eq!(
-            OrderResultProcessorError::ExternalOrderNotFound("ext-1".into()).to_string(),
+            OrderOutcomeProcessorError::ExternalOrderNotFound("ext-1".into()).to_string(),
             "external order ext-1 not found",
         );
     }
@@ -68,7 +68,7 @@ mod tests {
         let id = Uuid::now_v7();
 
         assert_eq!(
-            OrderResultProcessorError::OrderNotFound(id).to_string(),
+            OrderOutcomeProcessorError::OrderNotFound(id).to_string(),
             format!("order {id} not found"),
         );
     }
@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn display_store() {
         assert_eq!(
-            OrderResultProcessorError::Store(StoreError::new("connection lost")).to_string(),
+            OrderOutcomeProcessorError::Store(StoreError::new("connection lost")).to_string(),
             "store: connection lost",
         );
     }
@@ -84,8 +84,8 @@ mod tests {
     #[test]
     fn display_stream_ended() {
         assert_eq!(
-            OrderResultProcessorError::StreamEnded.to_string(),
-            "order result stream ended",
+            OrderOutcomeProcessorError::StreamEnded.to_string(),
+            "order outcome stream ended",
         );
     }
 }

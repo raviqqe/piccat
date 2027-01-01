@@ -1,6 +1,6 @@
 use crate::{
     AccountId, BarCalculator, Broker, Client, ClientList, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, OrderResultNotifier, TursoBarStore, TursoContractStore,
+    MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore, TursoContractStore,
     TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
     TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
@@ -286,7 +286,7 @@ pub async fn create_broker(
             )),
             trade_store.clone(),
             news_store.clone(),
-            OrderResultNotifier::new().into(),
+            OrderOutcomeNotifier::new().into(),
             &opentelemetry::global::meter("piccat"),
         )
         .into(),
