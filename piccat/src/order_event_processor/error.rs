@@ -13,9 +13,6 @@ pub enum OrderEventProcessorError {
     /// A decimal conversion error.
     #[error("{0}")]
     Decimal(String),
-    /// An external order not found.
-    #[error("external order {0} not found")]
-    ExternalOrderNotFound(String),
     /// An order ledger error.
     #[error(transparent)]
     OrderLedger(#[from] OrderLedgerError),
@@ -51,14 +48,6 @@ mod tests {
         assert_eq!(
             OrderEventProcessorError::Decimal("number too large".into()).to_string(),
             "number too large",
-        );
-    }
-
-    #[test]
-    fn display_external_order_not_found() {
-        assert_eq!(
-            OrderEventProcessorError::ExternalOrderNotFound("ext-1".into()).to_string(),
-            "external order ext-1 not found",
         );
     }
 

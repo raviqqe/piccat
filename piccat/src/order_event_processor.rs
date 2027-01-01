@@ -74,18 +74,25 @@ impl OrderEventProcessor {
         let mut stream = self.client.order_events().await?;
 
         while let Some(entry) = stream.next().await.transpose()? {
+            let Some(order_id) = resolve_order_id(
+                self.external_order_store.as_ref(),
+                &entry.external_id,
+                entry.account,
+            )
+            .await?
+            else {
+                warn!(
+                    account = %entry.account,
+                    external_id = entry.external_id,
+                    "order event for unknown order",
+                );
+
+                continue;
+            };
+
             if let Some(transition) = self
                 .order_ledger
-                .append(
-                    resolve_order_id(
-                        self.external_order_store.as_ref(),
-                        &entry.external_id,
-                        entry.account,
-                    )
-                    .await?,
-                    entry.account,
-                    entry.event,
-                )
+                .append(order_id, entry.account, entry.event)
                 .await?
             {
                 self.record_transition(&transition, entry.account).await?;
@@ -153,21 +160,19 @@ async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
     account: AccountId,
-) -> Result<Uuid, OrderEventProcessorError> {
+) -> Result<Option<Uuid>, OrderEventProcessorError> {
     for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
         if let Some(id) = external_order_store
             .resolve_id(external_id, account)
             .await?
         {
-            return Ok(id);
+            return Ok(Some(id));
         }
 
         sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
     }
 
-    Err(OrderEventProcessorError::ExternalOrderNotFound(
-        external_id.to_owned(),
-    ))
+    Ok(None)
 }
 
 fn executed_quantity(outcome: &OrderOutcome) -> Decimal {
@@ -417,27 +422,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_for_unresolvable_external_id() {
+    async fn skip_event_for_unknown_order() {
         let database = create_database_with_contract().await;
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
+        let order_id =
+            register_external_order(&database, &trade_store, "ext-1", Decimal::new(10, 0)).await;
 
         assert_eq!(
             create_processor(
-                create_client(vec![OrderEventValue::Acceptance]),
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .close_streams_after_items()
+                    .enqueue_order_event(entry("ext-2", OrderEventValue::Acceptance))
+                    .enqueue_order_event(entry("ext-1", OrderEventValue::Acceptance)),
                 &database,
-                OrderLedger::new(Arc::new(TursoTradeStore::new(
-                    database.clone(),
-                    Arc::new(ClockTimer::new()),
-                )))
-                .await
-                .unwrap()
-                .into(),
+                OrderLedger::new(trade_store.clone()).await.unwrap().into(),
                 &opentelemetry::global::meter("piccat"),
             )
             .run()
             .await,
-            Err(OrderEventProcessorError::ExternalOrderNotFound(
-                "ext-1".into(),
-            )),
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_values(&trade_store, order_id).await,
+            [OrderEventValue::Acceptance],
         );
     }
 
