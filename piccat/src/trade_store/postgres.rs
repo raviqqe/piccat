@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use deadpool_postgres::Pool;
 use jiff::Timestamp;
 use piccat_core::{
-    ContractId, Order, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
+    ContractId, Execution, ExecutionCommission, Money, Order, OrderEvent, OrderEventKind,
+    OrderEventValue, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
@@ -340,6 +341,240 @@ impl TradeStore for PostgresTradeStore {
 
         Ok(order)
     }
+
+    async fn create_order_event(
+        &self,
+        order_id: Uuid,
+        event: &OrderEventValue,
+    ) -> Result<OrderEvent, StoreError> {
+        debug!(%order_id, kind = %event.kind(), "creating order event");
+
+        let (execution, commission, reason) = match event {
+            OrderEventValue::Acceptance => (None, None, None),
+            OrderEventValue::Execution(execution) => (Some(execution), None, None),
+            OrderEventValue::Commission(commission) => (None, Some(commission), None),
+            OrderEventValue::Cancellation { reason } | OrderEventValue::Rejection { reason } => {
+                (None, None, Some(reason.as_str()))
+            }
+        };
+        let client = self.pool.get().await?;
+
+        order_event_from_row(
+            &client
+                .query_one(
+                    &client
+                        .prepare_cached(
+                            "insert into order_events \
+                                 (order_id, kind, execution_id, execution_revision, price, \
+                                  quantity, executed_at, commission_amount, commission_currency, \
+                                  reason, created_at) \
+                             values ($1, $2::text::order_event_kind, $3, $4, $5, $6, $7, $8, \
+                                     $9::text::currency, $10, $11) \
+                             returning \
+                                 sequence as event_sequence, \
+                                 order_id as event_order_id, \
+                                 kind::text as event_kind, \
+                                 execution_id as event_execution_id, \
+                                 execution_revision as event_execution_revision, \
+                                 price as event_price, \
+                                 quantity as event_quantity, \
+                                 executed_at as event_executed_at, \
+                                 commission_amount as event_commission_amount, \
+                                 commission_currency::text as event_commission_currency, \
+                                 reason as event_reason, \
+                                 created_at as event_created_at",
+                        )
+                        .await?,
+                    &[
+                        &order_id,
+                        &event.kind().to_string(),
+                        &execution
+                            .map(Execution::id)
+                            .or(commission.map(ExecutionCommission::execution_id)),
+                        &execution
+                            .map(Execution::revision)
+                            .or(commission.map(ExecutionCommission::revision))
+                            .map(i64::from),
+                        &execution.map(Execution::price),
+                        &execution.map(Execution::quantity),
+                        &execution.map(Execution::executed_at),
+                        &commission.map(|commission| commission.commission().amount()),
+                        &commission
+                            .map(|commission| commission.commission().currency().to_string()),
+                        &reason,
+                        &self.timer.now().await,
+                    ],
+                )
+                .await?,
+        )
+    }
+
+    async fn order_ledger(
+        &self,
+        order_id: Uuid,
+        account: AccountId,
+    ) -> Result<Option<(Order, Vec<OrderEvent>)>, StoreError> {
+        debug!(%order_id, %account, "fetching order ledger");
+
+        let client = self.pool.get().await?;
+
+        Ok(order_ledgers_from_rows(
+            &client
+                .query(
+                    &client
+                        .prepare_cached(
+                            "select \
+                                 orders.id, \
+                                 orders.contract_id, \
+                                 orders.buy, \
+                                 limit_orders.price as limit_price, \
+                                 orders.quantity, \
+                                 orders.time_in_force::text, \
+                                 orders.created_at, \
+                                 order_events.sequence as event_sequence, \
+                                 order_events.order_id as event_order_id, \
+                                 order_events.kind::text as event_kind, \
+                                 order_events.execution_id as event_execution_id, \
+                                 order_events.execution_revision as event_execution_revision, \
+                                 order_events.price as event_price, \
+                                 order_events.quantity as event_quantity, \
+                                 order_events.executed_at as event_executed_at, \
+                                 order_events.commission_amount as event_commission_amount, \
+                                 order_events.commission_currency::text \
+                                     as event_commission_currency, \
+                                 order_events.reason as event_reason, \
+                                 order_events.created_at as event_created_at \
+                             from orders \
+                             left join limit_orders on limit_orders.order_id = orders.id \
+                             left join order_events on order_events.order_id = orders.id \
+                             where orders.id = $1 and orders.account = $2 \
+                             order by order_events.sequence",
+                        )
+                        .await?,
+                    &[&order_id, &i16::try_from(account.value())?],
+                )
+                .await?,
+        )?
+        .into_iter()
+        .next())
+    }
+
+    async fn order_ledgers(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
+        debug!(%from, %to, %account, "fetching order ledgers");
+
+        let client = self.pool.get().await?;
+
+        order_ledgers_from_rows(
+            &client
+                .query(
+                    &client
+                        .prepare_cached(
+                            "select \
+                                 orders.id, \
+                                 orders.contract_id, \
+                                 orders.buy, \
+                                 limit_orders.price as limit_price, \
+                                 orders.quantity, \
+                                 orders.time_in_force::text, \
+                                 orders.created_at, \
+                                 order_events.sequence as event_sequence, \
+                                 order_events.order_id as event_order_id, \
+                                 order_events.kind::text as event_kind, \
+                                 order_events.execution_id as event_execution_id, \
+                                 order_events.execution_revision as event_execution_revision, \
+                                 order_events.price as event_price, \
+                                 order_events.quantity as event_quantity, \
+                                 order_events.executed_at as event_executed_at, \
+                                 order_events.commission_amount as event_commission_amount, \
+                                 order_events.commission_currency::text \
+                                     as event_commission_currency, \
+                                 order_events.reason as event_reason, \
+                                 order_events.created_at as event_created_at \
+                             from orders \
+                             left join limit_orders on limit_orders.order_id = orders.id \
+                             join order_events on order_events.order_id = orders.id \
+                             where orders.id in ( \
+                                 select order_id from order_events \
+                                 where created_at between $1 and $2 \
+                             ) and orders.account = $3 \
+                             order by orders.created_at, orders.id, order_events.sequence",
+                        )
+                        .await?,
+                    &[&from, &to, &i16::try_from(account.value())?],
+                )
+                .await?,
+        )
+    }
+
+    async fn order_events_after(
+        &self,
+        sequence: u64,
+        account: AccountId,
+        limit: usize,
+    ) -> Result<Vec<OrderEvent>, StoreError> {
+        debug!(sequence, %account, limit, "fetching order events");
+
+        let client = self.pool.get().await?;
+
+        client
+            .query(
+                &client
+                    .prepare_cached(
+                        "select \
+                             order_events.sequence as event_sequence, \
+                             order_events.order_id as event_order_id, \
+                             order_events.kind::text as event_kind, \
+                             order_events.execution_id as event_execution_id, \
+                             order_events.execution_revision as event_execution_revision, \
+                             order_events.price as event_price, \
+                             order_events.quantity as event_quantity, \
+                             order_events.executed_at as event_executed_at, \
+                             order_events.commission_amount as event_commission_amount, \
+                             order_events.commission_currency::text as event_commission_currency, \
+                             order_events.reason as event_reason, \
+                             order_events.created_at as event_created_at \
+                         from order_events \
+                         join orders on orders.id = order_events.order_id \
+                         where order_events.sequence > $1 and orders.account = $2 \
+                         order by order_events.sequence \
+                         limit $3",
+                    )
+                    .await?,
+                &[
+                    &i64::try_from(sequence).unwrap_or(i64::MAX),
+                    &i16::try_from(account.value())?,
+                    &i64::try_from(limit).unwrap_or(i64::MAX),
+                ],
+            )
+            .await?
+            .iter()
+            .map(order_event_from_row)
+            .collect()
+    }
+
+    async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
+        debug!("fetching latest order event sequence");
+
+        let client = self.pool.get().await?;
+
+        client
+            .query_opt(
+                &client
+                    .prepare_cached(
+                        "select sequence from order_events order by sequence desc limit 1",
+                    )
+                    .await?,
+                &[],
+            )
+            .await?
+            .map(|row| Ok(row.try_get::<_, i64>("sequence")?.try_into()?))
+            .transpose()
+    }
 }
 
 fn order_outcome_from_row(
@@ -392,6 +627,59 @@ fn decode_order(row: &Row) -> Result<Order, StoreError> {
     ))
 }
 
+fn order_ledgers_from_rows(rows: &[Row]) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
+    rows.iter()
+        .try_fold(Vec::<(Order, Vec<_>)>::new(), |mut ledgers, row| {
+            let order = decode_order(row)?;
+            let event = row
+                .try_get::<_, Option<i64>>("event_sequence")?
+                .map(|_| order_event_from_row(row))
+                .transpose()?;
+
+            match ledgers.last_mut() {
+                Some((last, events)) if last.id() == order.id() => events.extend(event),
+                _ => ledgers.push((order, event.into_iter().collect())),
+            }
+
+            Ok(ledgers)
+        })
+}
+
+fn order_event_from_row(row: &Row) -> Result<OrderEvent, StoreError> {
+    Ok(OrderEvent::new(
+        row.try_get::<_, i64>("event_sequence")?.try_into()?,
+        row.try_get("event_order_id")?,
+        match row.try_get::<_, String>("event_kind")?.parse()? {
+            OrderEventKind::Acceptance => OrderEventValue::Acceptance,
+            OrderEventKind::Execution => OrderEventValue::Execution(Execution::new(
+                row.try_get("event_execution_id")?,
+                row.try_get::<_, i64>("event_execution_revision")?
+                    .try_into()?,
+                row.try_get("event_price")?,
+                row.try_get("event_quantity")?,
+                row.try_get("event_executed_at")?,
+            )),
+            OrderEventKind::Commission => OrderEventValue::Commission(ExecutionCommission::new(
+                row.try_get("event_execution_id")?,
+                row.try_get::<_, i64>("event_execution_revision")?
+                    .try_into()?,
+                Money::new(
+                    row.try_get("event_commission_amount")?,
+                    row.try_get::<_, String>("event_commission_currency")?
+                        .parse()?,
+                ),
+            )),
+            OrderEventKind::Cancellation => OrderEventValue::Cancellation {
+                reason: row.try_get("event_reason")?,
+            },
+            OrderEventKind::Rejection => OrderEventValue::Rejection {
+                reason: row.try_get("event_reason")?,
+            },
+        },
+        row.try_get("event_created_at")?,
+    ))
+}
+
 #[cfg(all(test, feature = "postgres-test"))]
 mod tests {
     use super::{super::test::trade_store_tests, *};
@@ -401,13 +689,22 @@ mod tests {
     };
     use piccat_core::ClockTimer;
 
-    trade_store_tests!({
-        let pool = create_pool_with_accounts().await;
-        (
-            PostgresContractStore::new(pool.clone()),
-            PostgresTradeStore::new(pool, Arc::new(ClockTimer::new())),
-        )
-    });
+    trade_store_tests!(
+        {
+            let pool = create_pool_with_accounts().await;
+            (
+                PostgresContractStore::new(pool.clone()),
+                PostgresTradeStore::new(pool, Arc::new(ClockTimer::new())),
+            )
+        },
+        |timer| async move {
+            let pool = create_pool_with_accounts().await;
+            (
+                PostgresContractStore::new(pool.clone()),
+                PostgresTradeStore::new(pool, timer),
+            )
+        }
+    );
 
     #[tokio::test]
     async fn reject_order_for_unknown_account() {

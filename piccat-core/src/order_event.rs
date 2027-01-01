@@ -1,8 +1,12 @@
 //! An order event.
 
+mod kind;
 mod value;
 
-pub use self::value::OrderEventValue;
+pub use self::{
+    kind::{OrderEventKind, OrderEventKindError},
+    value::OrderEventValue,
+};
 use jiff::Timestamp;
 use uuid::Uuid;
 
