@@ -60,15 +60,15 @@ pub enum BrokerError {
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
+    /// An order outcome stream lagged.
+    #[error("order outcome stream lagged")]
+    OrderOutcomeStreamLagged,
     /// An unknown order outcome.
     #[error(
         "outcome of order {0} unknown; submitting it again with the same ID is safe, \
          but a new ID can place a second order"
     )]
     OrderOutcomeUnknown(Uuid),
-    /// An order outcome stream lagged.
-    #[error("order outcome stream lagged")]
-    OrderOutcomeStreamLagged,
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
@@ -188,6 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn display_order_outcome_stream_lagged() {
+        assert_eq!(
+            BrokerError::OrderOutcomeStreamLagged.to_string(),
+            "order outcome stream lagged",
+        );
+    }
+
+    #[test]
     fn display_order_outcome_unknown() {
         let id = Uuid::now_v7();
 
@@ -197,14 +205,6 @@ mod tests {
                 "outcome of order {id} unknown; submitting it again with the same ID is safe, \
                  but a new ID can place a second order"
             ),
-        );
-    }
-
-    #[test]
-    fn display_order_outcome_stream_lagged() {
-        assert_eq!(
-            BrokerError::OrderOutcomeStreamLagged.to_string(),
-            "order outcome stream lagged",
         );
     }
 
