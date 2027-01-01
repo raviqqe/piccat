@@ -147,11 +147,15 @@ mod tests {
     use super::*;
     use crate::Currency;
 
-    fn fulfillment(price: i64, quantity: i64, commission: i64) -> OrderFulfillment {
+    fn fulfillment(
+        price: impl Into<Decimal>,
+        quantity: impl Into<Decimal>,
+        commission: impl Into<Decimal>,
+    ) -> OrderFulfillment {
         OrderFulfillment::new(
-            Decimal::new(price, 0),
-            Decimal::new(quantity, 0),
-            Decimal::new(commission, 0),
+            price.into(),
+            quantity.into(),
+            commission.into(),
             Currency::Usd,
         )
     }
@@ -237,21 +241,30 @@ mod tests {
             )
         }
 
-        fn execution(id: &str, revision: u32, price: i64, quantity: i64) -> OrderEventValue {
+        fn execution(
+            id: &str,
+            revision: u32,
+            price: impl Into<Decimal>,
+            quantity: impl Into<Decimal>,
+        ) -> OrderEventValue {
             OrderEventValue::Execution(Execution::new(
                 id.into(),
                 revision,
-                Decimal::new(price, 0),
-                Decimal::new(quantity, 0),
+                price.into(),
+                quantity.into(),
                 sample_time(),
             ))
         }
 
-        fn commission(execution_id: &str, revision: u32, amount: i64) -> OrderEventValue {
+        fn commission(
+            execution_id: &str,
+            revision: u32,
+            amount: impl Into<Decimal>,
+        ) -> OrderEventValue {
             OrderEventValue::Commission(ExecutionCommission::new(
                 execution_id.into(),
                 revision,
-                Money::new(Decimal::new(amount, 0), Currency::Usd),
+                Money::new(amount.into(), Currency::Usd),
             ))
         }
 
@@ -585,12 +598,7 @@ mod tests {
                 outcome,
                 OrderOutcome::new(
                     OrderStatus::Cancelled,
-                    Some(OrderFulfillment::new(
-                        Decimal::new(15_233_333_333, 8),
-                        Decimal::new(60, 0),
-                        Decimal::new(5, 0),
-                        Currency::Usd,
-                    )),
+                    Some(fulfillment(Decimal::new(15_233_333_333, 8), 60, 5)),
                     Some("cancelled".into()),
                 ),
             );
