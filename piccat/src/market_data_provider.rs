@@ -319,7 +319,10 @@ impl MarketDataProvider {
                     while receiver.borrow().is_none() && {
                         let bars = bar_store.history(contract_id, interval, since).await?;
 
+                        // Bars might belong to a newer subscription. Check closure first because
+                        // errors precede it.
                         if !receiver.is_closed()
+                            && receiver.borrow().is_none()
                             && let Some(bar) = bars.last()
                         {
                             let since = bar.opened_at() + interval;
