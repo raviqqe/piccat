@@ -40,12 +40,12 @@ impl Authenticator {
         }
 
         let id = decode_client_id(token)?;
-        let (client, key) = self
+        let client = self
             .client_list
             .client(&id)
             .ok_or(AuthenticationError::UnknownClient(id))?;
 
-        verify_token(token, key, self.timer.now().await)?;
+        verify_token(token, client.public_key(), self.timer.now().await)?;
 
         Ok(client.clone())
     }

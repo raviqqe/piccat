@@ -16,7 +16,7 @@ use toml::from_str;
 
 /// A client list.
 pub struct ClientList {
-    clients: BTreeMap<ClientId, (Arc<Client>, PublicKey)>,
+    clients: BTreeMap<ClientId, Arc<Client>>,
 }
 
 impl ClientList {
@@ -25,12 +25,11 @@ impl ClientList {
         source: &str,
         broker_client: &(dyn ExternalBrokerClient + Send + Sync),
     ) -> Result<Self, ClientListError> {
-        let mut clients = BTreeMap::<_, (Arc<Client>, _)>::new();
+        let mut clients = BTreeMap::<_, Arc<Client>>::new();
 
         for (label, client) in from_str::<SerializedClientList>(source)?.clients {
             let key = PublicKey::from_pem(client.public_key.as_bytes())
                 .map_err(|error| ClientListError::InvalidPublicKey(label.clone(), error))?;
-            let id = ClientId::from(&key);
             let account = client
                 .account
                 .broker
@@ -38,17 +37,16 @@ impl ClientList {
                 .ok()
                 .and_then(|broker| broker_client.account(broker, &client.account.id))
                 .ok_or_else(|| ClientListError::UnknownAccount(label.clone()))?;
+            let client = Client::new(key, label, account);
 
-            match clients.entry(id) {
+            match clients.entry(client.id()) {
                 Entry::Vacant(entry) => {
-                    entry.insert((Client::new(id, label, account).into(), key));
+                    entry.insert(client.into());
                 }
                 Entry::Occupied(entry) => {
-                    let (client, _) = entry.get();
-
                     return Err(ClientListError::DuplicatePublicKey(
+                        entry.get().label().into(),
                         client.label().into(),
-                        label,
                     ));
                 }
             }
@@ -61,14 +59,14 @@ impl ClientList {
         Ok(Self { clients })
     }
 
-    /// Returns a client and its public key.
-    pub fn client(&self, id: &ClientId) -> Option<&(Arc<Client>, PublicKey)> {
+    /// Returns a client.
+    pub fn client(&self, id: &ClientId) -> Option<&Arc<Client>> {
         self.clients.get(id)
     }
 
     /// Returns clients.
     pub fn clients(&self) -> impl Iterator<Item = &Client> {
-        self.clients.values().map(|(client, _)| client.as_ref())
+        self.clients.values().map(AsRef::as_ref)
     }
 }
 
@@ -80,7 +78,7 @@ mod tests {
         test::{LIVE_ACCOUNT, OTHER_CLIENT_ID, PAPER_ACCOUNT, SAMPLE_CLIENT_ID},
     };
     use piccat_core::{
-        LocalSigner, PublicKeyError, Signer,
+        PublicKeyError,
         test::{ECDSA_P256_KEY, ED25519_KEY, encode_public_key},
     };
 
@@ -130,12 +128,12 @@ mod tests {
             ("foo", &ECDSA_P256_KEY, LIVE_ACCOUNT),
             ("bar", &ED25519_KEY, PAPER_ACCOUNT),
         ] {
-            let signer = LocalSigner::from_pem(key).unwrap();
-            let id = signer.public_key().into();
-            let (client, key) = list.client(&id).unwrap();
+            let key = PublicKey::from_pem(encode_public_key(key).as_bytes()).unwrap();
 
-            assert_eq!(**client, Client::new(id, label.into(), account));
-            assert_eq!(key, signer.public_key());
+            assert_eq!(
+                **list.client(&ClientId::from(&key)).unwrap(),
+                Client::new(key, label.into(), account),
+            );
         }
     }
 
