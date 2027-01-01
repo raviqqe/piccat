@@ -10,8 +10,7 @@ use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
     MarketDepthProvider, NewsStore, NewsSubscriber, OrderEventProcessor, OrderLedger,
-    OrderOutcomeNotifier, PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore,
-    TradeStore,
+    PriceTickStore, SizeTickStore, SubscriptionMonitor, SubscriptionStore, TradeStore,
     grpc::{Authenticator, BrokerService, MetricsLayer, create_server},
 };
 #[cfg(feature = "postgres")]
@@ -269,7 +268,6 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 
-    let order_outcome_notifier = Arc::new(OrderOutcomeNotifier::new());
     let order_ledger = Arc::new(OrderLedger::new(trade_store.clone()).await?);
 
     let broker = Broker::new(
@@ -278,7 +276,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         external_order_store.clone(),
         trade_store,
         news_store.clone(),
-        order_outcome_notifier,
+        order_ledger.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
     );
 

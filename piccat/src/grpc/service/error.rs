@@ -13,11 +13,11 @@ impl From<BrokerError> for Status {
             BrokerError::Client(_) | BrokerError::ContractRule { .. } => {
                 Self::unavailable(error.to_string())
             }
-            BrokerError::OrderOutcomeStreamLagged => Self::aborted(error.to_string()),
             BrokerError::BarBuilder(_)
             | BrokerError::Decimal(_)
             | BrokerError::Job(_)
             | BrokerError::Join(_)
+            | BrokerError::OrderLedger(_)
             | BrokerError::Store(_) => Self::internal(error.to_string()),
         }
     }
@@ -74,8 +74,8 @@ impl From<MarketDepthError> for Status {
 mod tests {
     use super::*;
     use crate::{
-        AccountId, bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
-        external_broker_client::ExternalBrokerClientError,
+        AccountId, OrderLedgerError, bar_builder::BarBuilderError,
+        bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
     };
     use core::time::Duration;
     use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
@@ -143,13 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn map_order_outcome_stream_lagged_to_aborted() {
-        let status = Status::from(BrokerError::OrderOutcomeStreamLagged);
-
-        assert_eq!(status.code(), tonic::Code::Aborted);
-    }
-
-    #[test]
     fn map_bar_builder_error_to_internal() {
         let status = Status::from(BrokerError::BarBuilder(BarBuilderError::OutOfOrder(
             "2026-05-21T14:37:30Z".parse().unwrap(),
@@ -175,6 +168,15 @@ mod tests {
     #[test]
     fn map_join_error_to_internal() {
         let status = Status::from(BrokerError::Join("cancelled".into()));
+
+        assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_order_ledger_error_to_internal() {
+        let status = Status::from(BrokerError::OrderLedger(OrderLedgerError::Store(
+            StoreError::new("connection lost"),
+        )));
 
         assert_eq!(status.code(), tonic::Code::Internal);
     }

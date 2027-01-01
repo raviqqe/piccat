@@ -716,7 +716,6 @@ mod tests {
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         grpc::{conversion::encode_timestamp, proto::broker_service_server::BrokerService as _},
         test::*,
-        trade_store::TradeStore,
     };
     use alloc::sync::Arc;
     use core::future::pending;
@@ -2202,7 +2201,7 @@ mod tests {
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
-                trade_store,
+                order_ledger,
             ) = create_broker(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .into(),
@@ -2226,13 +2225,12 @@ mod tests {
                 .order
                 .unwrap();
 
-            trade_store
-                .update_order_outcome(
-                    order.id.clone().unwrap().try_into().unwrap(),
-                    &Ok(sample_fulfillment()),
-                )
-                .await
-                .unwrap();
+            fill_order(
+                &order_ledger,
+                order.id.clone().unwrap().try_into().unwrap(),
+                TEST_ACCOUNT,
+            )
+            .await;
 
             assert!(matches!(
                 service
@@ -2376,7 +2374,7 @@ mod tests {
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
-                trade_store,
+                order_ledger,
             ) = create_broker(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .into(),
@@ -2396,13 +2394,12 @@ mod tests {
                 .order
                 .unwrap();
 
-            trade_store
-                .update_order_outcome(
-                    order.id.clone().unwrap().try_into().unwrap(),
-                    &Ok(sample_fulfillment()),
-                )
-                .await
-                .unwrap();
+            fill_order(
+                &order_ledger,
+                order.id.clone().unwrap().try_into().unwrap(),
+                TEST_ACCOUNT,
+            )
+            .await;
 
             let outcome = next(&mut stream_order_outcomes(&service, TEST_ACCOUNT).await).await;
 
