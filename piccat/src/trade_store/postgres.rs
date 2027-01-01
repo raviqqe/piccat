@@ -8,11 +8,11 @@ use deadpool_postgres::Pool;
 use jiff::Timestamp;
 use piccat_core::{
     ContractId, Execution, ExecutionCommission, Money, Order, OrderEvent, OrderEventKind,
-    OrderEventValue, OrderFulfillment, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
+    OrderEventValue, OrderSide, OrderType, OrderValue, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
 use tokio_postgres::Row;
-use tracing::{debug, warn};
+use tracing::debug;
 use uuid::Uuid;
 
 /// A trade store by PostgreSQL.
@@ -30,123 +30,6 @@ impl PostgresTradeStore {
 
 #[async_trait]
 impl TradeStore for PostgresTradeStore {
-    async fn update_order_outcome(
-        &self,
-        order_id: Uuid,
-        outcome: &Result<OrderFulfillment, String>,
-    ) -> Result<bool, StoreError> {
-        let now = self.timer.now().await;
-        let client = self.pool.get().await?;
-
-        match outcome {
-            Ok(fulfillment) => {
-                debug!(%order_id, "inserting order fulfillment");
-
-                let existing = client
-                    .query_opt(
-                        &client
-                            .prepare_cached(
-                                "select price, quantity, commission_amount, \
-                                        commission_currency::text as commission_currency, created_at \
-                                 from order_fulfillments \
-                                 where order_id = $1",
-                            )
-                            .await?,
-                        &[&order_id],
-                    )
-                    .await?;
-
-                client
-                    .execute(
-                        &client
-                            .prepare_cached(
-                                "insert into order_fulfillments \
-                                     (order_id, price, quantity, commission_amount, commission_currency, \
-                                      created_at) \
-                                 values ($1, $2, $3, $4, $5::text::currency, $6) \
-                                 on conflict (order_id) do update set \
-                                     price = excluded.price, \
-                                     quantity = excluded.quantity, \
-                                     commission_amount = excluded.commission_amount, \
-                                     commission_currency = excluded.commission_currency, \
-                                     created_at = excluded.created_at",
-                            )
-                            .await?,
-                        &[
-                            &order_id,
-                            &fulfillment.price(),
-                            &fulfillment.quantity(),
-                            &fulfillment.commission(),
-                            &fulfillment.commission_currency().to_string(),
-                            &now,
-                        ],
-                    )
-                    .await?;
-
-                Ok(if let Some(row) = existing {
-                    warn!(
-                        %order_id,
-                        price = %row.try_get::<_, Decimal>("price")?,
-                        quantity = %row.try_get::<_, Decimal>("quantity")?,
-                        commission_amount = %row.try_get::<_, Decimal>("commission_amount")?,
-                        commission_currency =
-                            row.try_get::<_, String>("commission_currency")?,
-                        created_at = %row.try_get::<_, Timestamp>("created_at")?,
-                        "order fulfillment overwritten",
-                    );
-
-                    false
-                } else {
-                    true
-                })
-            }
-            Err(message) => {
-                debug!(%order_id, "inserting order failure");
-
-                let existing = client
-                    .query_opt(
-                        &client
-                            .prepare_cached(
-                                "select message, created_at \
-                                 from order_failures \
-                                 where order_id = $1",
-                            )
-                            .await?,
-                        &[&order_id],
-                    )
-                    .await?;
-
-                client
-                    .execute(
-                        &client
-                            .prepare_cached(
-                                "insert into order_failures (order_id, message, created_at) \
-                                 values ($1, $2, $3) \
-                                 on conflict (order_id) do update set \
-                                     message = excluded.message, \
-                                     created_at = excluded.created_at",
-                            )
-                            .await?,
-                        &[&order_id, message, &now],
-                    )
-                    .await?;
-
-                Ok(if let Some(row) = existing {
-                    warn!(
-                        %order_id,
-                        message = row.try_get::<_, String>("message")?,
-                        created_at = %row.try_get::<_, Timestamp>("created_at")?,
-                        "order failure overwritten",
-                    );
-
-                    false
-                } else {
-                    true
-                })
-            }
-        }
-    }
-
     async fn orders(
         &self,
         from: Timestamp,
@@ -176,98 +59,6 @@ impl TradeStore for PostgresTradeStore {
             .iter()
             .map(decode_order)
             .collect()
-    }
-
-    async fn order_outcomes(
-        &self,
-        from: Timestamp,
-        to: Timestamp,
-        account: AccountId,
-    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        debug!(%from, %to, %account, "fetching order outcomes");
-
-        let client = self.pool.get().await?;
-
-        Ok(client
-            .query(
-                &client
-                    .prepare_cached(
-                        "select \
-                             orders.id, \
-                             orders.contract_id, \
-                             orders.buy, \
-                             limit_orders.price as limit_price, \
-                             orders.quantity, \
-                             orders.time_in_force::text, \
-                             orders.created_at, \
-                             order_fulfillments.price as fulfillment_price, \
-                             order_fulfillments.quantity as fulfillment_quantity, \
-                             order_fulfillments.commission_amount as fulfillment_commission_amount, \
-                             order_fulfillments.commission_currency::text \
-                                 as fulfillment_commission_currency, \
-                             order_failures.message as failure_message \
-                         from orders \
-                         left join limit_orders on limit_orders.order_id = orders.id \
-                         left join order_fulfillments on order_fulfillments.order_id = orders.id \
-                         left join order_failures on order_failures.order_id = orders.id \
-                         where (order_fulfillments.created_at between $1 and $2 \
-                            or order_failures.created_at between $1 and $2) \
-                            and orders.account = $3 \
-                         order by coalesce(order_fulfillments.created_at, order_failures.created_at)",
-                    )
-                    .await?,
-                &[&from, &to, &i16::try_from(account.value())?],
-            )
-            .await?
-            .iter()
-            .map(|row| Ok((decode_order(row)?, order_outcome_from_row(row)?)))
-            .collect::<Result<Vec<_>, StoreError>>()?
-            .into_iter()
-            .filter_map(|(order, outcome)| outcome.map(|outcome| (order, outcome)))
-            .collect())
-    }
-
-    async fn order_outcome(
-        &self,
-        order_id: Uuid,
-        account: AccountId,
-    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
-        debug!(%order_id, %account, "fetching order outcome by ID");
-
-        let client = self.pool.get().await?;
-        let row = client
-            .query_opt(
-                &client
-                    .prepare_cached(
-                        "select \
-                             orders.id, \
-                             orders.contract_id, \
-                             orders.buy, \
-                             limit_orders.price as limit_price, \
-                             orders.quantity, \
-                             orders.time_in_force::text, \
-                             orders.created_at, \
-                             order_fulfillments.price as fulfillment_price, \
-                             order_fulfillments.quantity as fulfillment_quantity, \
-                             order_fulfillments.commission_amount as fulfillment_commission_amount, \
-                             order_fulfillments.commission_currency::text \
-                                 as fulfillment_commission_currency, \
-                             order_failures.message as failure_message \
-                         from orders \
-                         left join limit_orders on limit_orders.order_id = orders.id \
-                         left join order_fulfillments on order_fulfillments.order_id = orders.id \
-                         left join order_failures on order_failures.order_id = orders.id \
-                         where orders.id = $1 and orders.account = $2",
-                    )
-                    .await?,
-                &[&order_id, &i16::try_from(account.value())?],
-            )
-            .await?;
-
-        match row {
-            Some(row) => Ok(Some((decode_order(&row)?, order_outcome_from_row(&row)?))),
-            None => Ok(None),
-        }
     }
 
     async fn create_order(
@@ -577,36 +368,6 @@ impl TradeStore for PostgresTradeStore {
     }
 }
 
-fn order_outcome_from_row(
-    row: &Row,
-) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
-    match (
-        row.try_get("fulfillment_price")?,
-        row.try_get("failure_message")?,
-    ) {
-        (Some(price), failure) => {
-            if let Some(error) = failure {
-                warn!(
-                    order_id = %row.try_get::<_, Uuid>("id")?,
-                    %error,
-                    %price,
-                    "both order fulfillment and failure found",
-                );
-            }
-
-            Ok(Some(Ok(OrderFulfillment::new(
-                price,
-                row.try_get("fulfillment_quantity")?,
-                row.try_get("fulfillment_commission_amount")?,
-                row.try_get::<_, String>("fulfillment_commission_currency")?
-                    .parse()?,
-            ))))
-        }
-        (None, Some(message)) => Ok(Some(Err(message))),
-        (None, None) => Ok(None),
-    }
-}
-
 fn decode_order(row: &Row) -> Result<Order, StoreError> {
     Ok(Order::new(
         row.try_get("id")?,
@@ -739,7 +500,7 @@ mod tests {
     async fn reject_out_of_range_account() {
         assert!(
             PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
-                .order_outcome(Uuid::now_v7(), AccountId::new(32768))
+                .order_ledger(Uuid::now_v7(), AccountId::new(32768))
                 .await
                 .is_err()
         );
