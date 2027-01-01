@@ -488,8 +488,14 @@ mod tests {
             assert_eq!(transition.order(), &order);
             assert_eq!(transition.event().order_id(), order.id());
             assert_eq!(transition.event().value(), &OrderEventValue::Acceptance);
-            assert_eq!(transition.before().status(), OrderStatus::Pending);
-            assert_eq!(transition.after().status(), OrderStatus::Accepted);
+            assert_eq!(
+                transition.before(),
+                &OrderOutcome::new(OrderStatus::Pending, None, None),
+            );
+            assert_eq!(
+                transition.after(),
+                &OrderOutcome::new(OrderStatus::Accepted, None, None),
+            );
             assert_eq!(events, [transition.event().clone()]);
         }
 
@@ -512,17 +518,22 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            assert_eq!(transition.before().status(), OrderStatus::Accepted);
-            assert_eq!(transition.before().fulfillment(), None);
-            assert_eq!(transition.after().status(), OrderStatus::PartiallyFilled);
             assert_eq!(
-                transition.after().fulfillment(),
-                Some(&OrderFulfillment::new(
-                    Decimal::new(150, 0),
-                    Decimal::new(4, 0),
-                    Decimal::ZERO,
-                    Currency::default(),
-                )),
+                transition.before(),
+                &OrderOutcome::new(OrderStatus::Accepted, None, None),
+            );
+            assert_eq!(
+                transition.after(),
+                &OrderOutcome::new(
+                    OrderStatus::PartiallyFilled,
+                    Some(OrderFulfillment::new(
+                        Decimal::new(150, 0),
+                        Decimal::new(4, 0),
+                        Decimal::ZERO,
+                        Currency::default(),
+                    )),
+                    None,
+                ),
             );
         }
 
@@ -550,8 +561,14 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            assert_eq!(transition.before().reason(), Some("foo"));
-            assert_eq!(transition.after().reason(), Some("foo"));
+            assert_eq!(
+                transition.before(),
+                &OrderOutcome::new(OrderStatus::Cancelled, None, Some("foo".into())),
+            );
+            assert_eq!(
+                transition.after(),
+                &OrderOutcome::new(OrderStatus::Cancelled, None, Some("foo".into())),
+            );
         }
 
         #[tokio::test]
@@ -653,8 +670,8 @@ mod tests {
             );
 
             assert_eq!(
-                transition.unwrap().unwrap().before().status(),
-                OrderStatus::Accepted,
+                transition.unwrap().unwrap().before(),
+                &OrderOutcome::new(OrderStatus::Accepted, None, None),
             );
             assert_eq!(
                 next(&mut stream).await.unwrap().unwrap().value(),
