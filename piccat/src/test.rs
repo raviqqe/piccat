@@ -9,6 +9,7 @@ use crate::{
     run_turso_migrations,
 };
 use alloc::sync::Arc;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
 use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
@@ -19,14 +20,14 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, PriceIncrement, Tick, TickSet, TickType, TimeInForce,
-    TradingDay, TradingSession, TransientJobProcessor,
+    OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey, Tick, TickSet, TickType,
+    TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
     test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
 
-// The sample client ID is equal to a digest by OpenSSL, but in the URL-safe alphabet without
-// padding:
+// The sample client ID is equal to a digest of the sample public key by OpenSSL, but in the
+// URL-safe alphabet without padding:
 //
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
@@ -37,6 +38,15 @@ pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+
+pub fn sample_public_key() -> PublicKey {
+    PublicKey::from_der(
+        STANDARD
+            .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
+            .unwrap(),
+    )
+    .unwrap()
+}
 
 pub fn create_client_list(clients: &[(&str, &[u8])]) -> ClientList {
     ClientList::parse(
