@@ -274,14 +274,6 @@ impl HookedTradeStore {
 
 #[async_trait]
 impl TradeStore for HookedTradeStore {
-    async fn update_order_outcome(
-        &self,
-        order_id: Uuid,
-        outcome: &Result<OrderFulfillment, String>,
-    ) -> Result<bool, StoreError> {
-        self.store.update_order_outcome(order_id, outcome).await
-    }
-
     async fn orders(
         &self,
         from: Timestamp,
@@ -289,23 +281,6 @@ impl TradeStore for HookedTradeStore {
         account: AccountId,
     ) -> Result<Vec<Order>, StoreError> {
         self.store.orders(from, to, account).await
-    }
-
-    async fn order_outcomes(
-        &self,
-        from: Timestamp,
-        to: Timestamp,
-        account: AccountId,
-    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        self.store.order_outcomes(from, to, account).await
-    }
-
-    async fn order_outcome(
-        &self,
-        order_id: Uuid,
-        account: AccountId,
-    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
-        self.store.order_outcome(order_id, account).await
     }
 
     async fn create_order(
