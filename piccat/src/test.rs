@@ -1,8 +1,8 @@
 use crate::{
     AccountId, BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore, TursoContractStore,
-    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoSubscriptionStore, TursoTradeStore,
+    MarketDepthProvider, OrderLedger, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
@@ -22,10 +22,10 @@ use opentelemetry_sdk::metrics::{
     data::{AggregatedMetrics, MetricData, Sum},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, Order, OrderEvent,
-    OrderEventValue, OrderFulfillment, OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey,
-    StoreError, Tick, TickSet, TickType, TimeInForce, TradingDay, TradingSession,
-    TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, Execution, ExecutionCommission,
+    LocalSigner, Money, Order, OrderEvent, OrderEventValue, OrderFulfillment, OrderSide, OrderType,
+    OrderValue, PriceIncrement, PublicKey, StoreError, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor,
     test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
@@ -251,6 +251,7 @@ pub struct HookedTradeStore {
     pub before_insertion: Hook,
     pub after_insertion: Hook,
     pub after_ledger_read: Hook,
+    pub after_ledgers_read: Hook,
     pub after_event_read: Hook,
     pub after_sequence_read: Hook,
     pub event_reads: Mutex<Vec<(u64, usize)>>,
@@ -263,6 +264,7 @@ impl HookedTradeStore {
             before_insertion: Default::default(),
             after_insertion: Default::default(),
             after_ledger_read: Default::default(),
+            after_ledgers_read: Default::default(),
             after_event_read: Default::default(),
             after_sequence_read: Default::default(),
             event_reads: Default::default(),
@@ -347,7 +349,11 @@ impl TradeStore for HookedTradeStore {
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
-        self.store.order_ledgers(from, to, account).await
+        let ledgers = self.store.order_ledgers(from, to, account).await?;
+
+        run_hook(&self.after_ledgers_read).await?;
+
+        Ok(ledgers)
     }
 
     async fn order_events_after(
@@ -412,7 +418,7 @@ pub async fn create_broker(
     ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
-    Arc<TursoTradeStore>,
+    Arc<OrderLedger>,
 ) {
     let database = create_database().await;
 
@@ -427,6 +433,7 @@ pub async fn create_broker(
 
     let timer = Arc::new(ClockTimer::new());
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+    let order_ledger = Arc::new(OrderLedger::new(trade_store.clone()).await.unwrap());
     let contract_store = Arc::new(TursoContractStore::new(database.clone()));
     let news_store = Arc::new(TursoNewsStore::new(database.clone(), timer.clone()));
     let subscription_store = Arc::new(TursoSubscriptionStore::new(database.clone()));
@@ -440,9 +447,9 @@ pub async fn create_broker(
                 database.clone(),
                 timer.clone(),
             )),
-            trade_store.clone(),
+            trade_store,
             news_store.clone(),
-            OrderOutcomeNotifier::new().into(),
+            order_ledger.clone(),
             &opentelemetry::global::meter("piccat"),
         ),
         ContractNewsProvider::new(
@@ -479,8 +486,28 @@ pub async fn create_broker(
             transient_job_processor,
             timer,
         ),
-        trade_store,
+        order_ledger,
     )
+}
+
+/// Fills an order with the sample fulfillment.
+pub async fn fill_order(order_ledger: &OrderLedger, order_id: Uuid, account: AccountId) {
+    for event in [
+        OrderEventValue::Execution(Execution::new(
+            "execution-1".into(),
+            0,
+            Decimal::new(15000, 2),
+            Decimal::new(10, 0),
+            sample_time(),
+        )),
+        OrderEventValue::Commission(ExecutionCommission::new(
+            "execution-1".into(),
+            0,
+            Money::new(Decimal::new(125, 2), Currency::Usd),
+        )),
+    ] {
+        order_ledger.append(order_id, account, event).await.unwrap();
+    }
 }
 
 pub async fn create_service(
