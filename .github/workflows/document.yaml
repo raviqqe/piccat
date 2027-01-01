@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: https://raviqqe.com/piccat/
+      url: https://raviqqe.com/piccat/piccat/
     steps:
       - uses: actions/deploy-pages@v5.0.1
   document:
