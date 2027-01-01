@@ -226,7 +226,7 @@ mod tests {
         }
 
         fn create_outcome_with_quantity(
-            quantity: i64,
+            quantity: impl Into<Decimal>,
             values: impl IntoIterator<Item = OrderEventValue>,
         ) -> OrderOutcome {
             OrderOutcome::from_events(
@@ -235,7 +235,7 @@ mod tests {
                     ContractId::new(1),
                     OrderSide::Buy,
                     OrderType::Market,
-                    Decimal::new(quantity, 0),
+                    quantity.into(),
                     TimeInForce::Day,
                     sample_time(),
                 ),
