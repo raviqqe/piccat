@@ -375,7 +375,7 @@ impl Broker {
         BrokerError,
     > {
         // Open the event stream first so that no event stored during the read is missed.
-        let events = self.order_ledger.stream(None, account);
+        let stream = self.order_ledger.stream(None, account);
         let trade_store = self.trade_store.clone();
 
         Ok(stream::iter(
@@ -384,16 +384,16 @@ impl Broker {
                 .into_iter()
                 .map(Ok),
         )
-        .chain(stream::try_unfold(events, move |mut events| {
+        .chain(stream::try_unfold(stream, move |mut stream| {
             let trade_store = trade_store.clone();
 
             async move {
-                while let Some(event) = events.try_next().await? {
-                    if let Some((order, order_events)) =
+                while let Some(event) = stream.try_next().await? {
+                    if let Some((order, events)) =
                         trade_store.order_ledger(event.order_id(), account).await?
-                        && let Some(outcome) = convert_outcome(&order, &order_events)
+                        && let Some(outcome) = convert_outcome(&order, &events)
                     {
-                        return Ok(Some(((order, outcome), events)));
+                        return Ok(Some(((order, outcome), stream)));
                     }
                 }
 
