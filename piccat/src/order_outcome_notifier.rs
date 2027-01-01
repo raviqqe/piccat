@@ -1,4 +1,4 @@
-//! An order result notifier.
+//! An order outcome notifier.
 
 use crate::AccountId;
 use tokio::sync::broadcast::{Receiver, Sender};
@@ -6,32 +6,32 @@ use uuid::Uuid;
 
 pub(crate) const CAPACITY: usize = 1024;
 
-/// An order result notifier.
-pub struct OrderResultNotifier {
+/// An order outcome notifier.
+pub struct OrderOutcomeNotifier {
     sender: Sender<(AccountId, Uuid)>,
 }
 
-impl OrderResultNotifier {
-    /// Creates an order result notifier.
+impl OrderOutcomeNotifier {
+    /// Creates an order outcome notifier.
     pub fn new() -> Self {
         Self {
             sender: Sender::new(CAPACITY),
         }
     }
 
-    /// Notifies an order result.
+    /// Notifies an order outcome.
     pub fn notify(&self, account: AccountId, order_id: Uuid) {
         // No one might be subscribing.
         let _ = self.sender.send((account, order_id));
     }
 
-    /// Subscribes to order results.
+    /// Subscribes to order outcomes.
     pub fn subscribe(&self) -> Receiver<(AccountId, Uuid)> {
         self.sender.subscribe()
     }
 }
 
-impl Default for OrderResultNotifier {
+impl Default for OrderOutcomeNotifier {
     fn default() -> Self {
         Self::new()
     }
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn notify_subscriber() {
-        let notifier = OrderResultNotifier::new();
+        let notifier = OrderOutcomeNotifier::new();
         let mut receiver = notifier.subscribe();
         let order_id = Uuid::now_v7();
 
@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn notify_subscribers_in_order() {
-        let notifier = OrderResultNotifier::new();
+        let notifier = OrderOutcomeNotifier::new();
         let mut receivers = [notifier.subscribe(), notifier.subscribe()];
         let order_id = Uuid::now_v7();
         let other_order_id = Uuid::now_v7();
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn skip_notification_before_subscription() {
-        let notifier = OrderResultNotifier::new();
+        let notifier = OrderOutcomeNotifier::new();
 
         notifier.notify(LIVE_ACCOUNT, Uuid::now_v7());
 
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn drop_oldest_notification_beyond_capacity() {
-        let notifier = OrderResultNotifier::new();
+        let notifier = OrderOutcomeNotifier::new();
         let mut receiver = notifier.subscribe();
         let order_ids = [(); CAPACITY + 1].map(|()| Uuid::now_v7());
 
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn close_subscription_on_drop() {
-        let notifier = OrderResultNotifier::new();
+        let notifier = OrderOutcomeNotifier::new();
         let mut receiver = notifier.subscribe();
 
         drop(notifier);

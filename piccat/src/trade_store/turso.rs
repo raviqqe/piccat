@@ -37,15 +37,15 @@ impl TursoTradeStore {
 
 #[async_trait]
 impl TradeStore for TursoTradeStore {
-    async fn update_order_result(
+    async fn update_order_outcome(
         &self,
         order_id: Uuid,
-        result: &Result<OrderFulfillment, String>,
+        outcome: &Result<OrderFulfillment, String>,
     ) -> Result<bool, StoreError> {
         let connection = connect(&self.database)?;
         let now = format_timestamp(self.timer.now().await);
 
-        match result {
+        match outcome {
             Ok(fulfillment) => {
                 debug!(%order_id, "inserting order fulfillment");
 
@@ -175,13 +175,13 @@ impl TradeStore for TursoTradeStore {
         Ok(orders)
     }
 
-    async fn order_results(
+    async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError> {
-        debug!(%from, %to, %account, "fetching concluded order results");
+        debug!(%from, %to, %account, "fetching order outcomes");
 
         let connection = connect(&self.database)?;
         let mut rows = connection
@@ -216,23 +216,23 @@ impl TradeStore for TursoTradeStore {
             )
             .await?;
 
-        let mut results = vec![];
+        let mut outcomes = vec![];
 
         while let Some(row) = rows.next().await? {
-            if let Some(result) = order_result_from_row(&row)? {
-                results.push((order_from_row(&row)?, result));
+            if let Some(outcome) = order_outcome_from_row(&row)? {
+                outcomes.push((order_from_row(&row)?, outcome));
             }
         }
 
-        Ok(results)
+        Ok(outcomes)
     }
 
-    async fn order_result(
+    async fn order_outcome(
         &self,
         order_id: Uuid,
         account: AccountId,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError> {
-        debug!(%order_id, %account, "fetching order result by ID");
+        debug!(%order_id, %account, "fetching order outcome by ID");
 
         let connection = connect(&self.database)?;
         let mut rows = connection
@@ -261,7 +261,7 @@ impl TradeStore for TursoTradeStore {
             .await?;
 
         match rows.next().await? {
-            Some(row) => Ok(Some((order_from_row(&row)?, order_result_from_row(&row)?))),
+            Some(row) => Ok(Some((order_from_row(&row)?, order_outcome_from_row(&row)?))),
             None => Ok(None),
         }
     }
@@ -349,7 +349,7 @@ fn order_from_row(row: &Row) -> Result<Order, StoreError> {
     ))
 }
 
-fn order_result_from_row(
+fn order_outcome_from_row(
     row: &Row,
 ) -> Result<Option<Result<OrderFulfillment, String>>, StoreError> {
     match (

@@ -20,18 +20,18 @@ use uuid::Uuid;
 /// A trade store.
 #[async_trait]
 pub trait TradeStore {
-    /// Updates an order result.
+    /// Updates an order outcome.
     ///
-    /// The latest result wins so that follow-up events from the broker
+    /// The latest outcome wins so that follow-up events from the broker
     /// (e.g. a final fill that supersedes a partial one) overwrite the
-    /// previously stored value. Returns `true` when no result existed
+    /// previously stored value. Returns `true` when no outcome existed
     /// for the order ID before this call and `false` when an existing
-    /// result was overwritten, so that callers can avoid double-counting
+    /// outcome was overwritten, so that callers can avoid double-counting
     /// metrics on broker stream replays.
-    async fn update_order_result(
+    async fn update_order_outcome(
         &self,
         order_id: Uuid,
-        result: &Result<OrderFulfillment, String>,
+        outcome: &Result<OrderFulfillment, String>,
     ) -> Result<bool, StoreError>;
 
     /// Returns orders within a time range.
@@ -42,16 +42,16 @@ pub trait TradeStore {
         account: AccountId,
     ) -> Result<Vec<Order>, StoreError>;
 
-    /// Returns order results within a time range.
-    async fn order_results(
+    /// Returns order outcomes within a time range.
+    async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
 
-    /// Returns an order and its result.
-    async fn order_result(
+    /// Returns an order and its outcome.
+    async fn order_outcome(
         &self,
         order_id: Uuid,
         account: AccountId,

@@ -64,12 +64,12 @@ pub enum ToolOutput {
     OrderAnalysisQuery(Result<Box<OrderAnalysis>, ToolError>),
     /// An order cancellation.
     OrderCancellationCommand(Result<(), ToolError>),
-    /// An order result list.
-    OrderResultListQuery(Result<Vec<OrderResultOutput>, ToolError>),
-    /// An order result.
-    OrderResultQuery(Result<Box<OrderResultOutput>, ToolError>),
+    /// An order outcome list.
+    OrderOutcomeListQuery(Result<Vec<OrderOutcomeOutput>, ToolError>),
+    /// An order outcome.
+    OrderOutcomeQuery(Result<Box<OrderOutcomeOutput>, ToolError>),
     /// An order submission.
-    OrderSubmissionCommand(Result<Box<OrderResultOutput>, ToolError>),
+    OrderSubmissionCommand(Result<Box<OrderOutcomeOutput>, ToolError>),
     /// A portfolio.
     PortfolioQuery(Result<Box<Portfolio>, ToolError>),
     /// A sleep.
@@ -107,8 +107,8 @@ impl ToolOutput {
             Self::NewsArticleQuery(_) => "news_article_query",
             Self::OrderAnalysisQuery(_) => "order_analysis_query",
             Self::OrderCancellationCommand(_) => "order_cancellation_command",
-            Self::OrderResultListQuery(_) => "order_result_list_query",
-            Self::OrderResultQuery(_) => "order_result_query",
+            Self::OrderOutcomeListQuery(_) => "order_outcome_list_query",
+            Self::OrderOutcomeQuery(_) => "order_outcome_query",
             Self::OrderSubmissionCommand(_) => "order_submission_command",
             Self::PortfolioQuery(_) => "portfolio_query",
             Self::SleepCommand(_) => "sleep_command",
@@ -160,8 +160,8 @@ impl ToolOutput {
             ToolInput::NewsArticleQuery(_) => Self::NewsArticleQuery(Err(error)),
             ToolInput::OrderAnalysisQuery(_) => Self::OrderAnalysisQuery(Err(error)),
             ToolInput::OrderCancellationCommand(_) => Self::OrderCancellationCommand(Err(error)),
-            ToolInput::OrderResultListQuery(_) => Self::OrderResultListQuery(Err(error)),
-            ToolInput::OrderResultQuery(_) => Self::OrderResultQuery(Err(error)),
+            ToolInput::OrderOutcomeListQuery(_) => Self::OrderOutcomeListQuery(Err(error)),
+            ToolInput::OrderOutcomeQuery(_) => Self::OrderOutcomeQuery(Err(error)),
             ToolInput::OrderSubmissionCommand(_) => Self::OrderSubmissionCommand(Err(error)),
             ToolInput::PortfolioQuery => Self::PortfolioQuery(Err(error)),
             ToolInput::SleepCommand(_) => Self::SleepCommand(Err(error)),
@@ -197,8 +197,8 @@ impl ToolOutput {
             | Self::NewsArticleQuery(Err(error))
             | Self::OrderAnalysisQuery(Err(error))
             | Self::OrderCancellationCommand(Err(error))
-            | Self::OrderResultListQuery(Err(error))
-            | Self::OrderResultQuery(Err(error))
+            | Self::OrderOutcomeListQuery(Err(error))
+            | Self::OrderOutcomeQuery(Err(error))
             | Self::OrderSubmissionCommand(Err(error))
             | Self::PortfolioQuery(Err(error))
             | Self::SleepCommand(Err(error))
@@ -228,8 +228,8 @@ impl ToolOutput {
             | Self::NewsArticleQuery(Ok(_))
             | Self::OrderAnalysisQuery(Ok(_))
             | Self::OrderCancellationCommand(Ok(_))
-            | Self::OrderResultListQuery(Ok(_))
-            | Self::OrderResultQuery(Ok(_))
+            | Self::OrderOutcomeListQuery(Ok(_))
+            | Self::OrderOutcomeQuery(Ok(_))
             | Self::OrderSubmissionCommand(Ok(_))
             | Self::PortfolioQuery(Ok(_))
             | Self::SleepCommand(Ok(_))
@@ -238,15 +238,15 @@ impl ToolOutput {
     }
 }
 
-/// An order result output.
+/// An order outcome output.
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct OrderResultOutput {
+pub struct OrderOutcomeOutput {
     /// The order.
     pub order: Order,
     /// The fulfillment on success, an error message on failure, or `None`
     /// while still pending.
-    pub result: Option<Result<OrderFulfillment, String>>,
+    pub outcome: Option<Result<OrderFulfillment, String>>,
 }
 
 #[cfg(test)]
@@ -259,7 +259,7 @@ mod tests {
         MarketDataSubscriptionInput, MarketDataUnsubscriptionInput, MarketDepthInput,
         MarketDepthSubscriptionInput, MarketDepthUnsubscriptionInput, MemoryCreationInput,
         MemoryDeletionInput, MemoryRecallInput, NewsArticleInput, OrderCancellationInput,
-        OrderResultInput, OrderResultListInput, OrderSubmissionInput, SleepInput, tool_names,
+        OrderOutcomeInput, OrderOutcomeListInput, OrderSubmissionInput, SleepInput, tool_names,
     };
     use alloc::collections::BTreeSet;
     use core::time::Duration;
@@ -355,10 +355,10 @@ mod tests {
             ToolInput::OrderCancellationCommand(OrderCancellationInput {
                 order_id: Uuid::nil(),
             }),
-            ToolInput::OrderResultListQuery(OrderResultListInput {
+            ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                 duration: Duration::ZERO,
             }),
-            ToolInput::OrderResultQuery(OrderResultInput {
+            ToolInput::OrderOutcomeQuery(OrderOutcomeInput {
                 order_id: Uuid::nil(),
             }),
             ToolInput::OrderSubmissionCommand(OrderSubmissionInput {

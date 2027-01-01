@@ -111,8 +111,8 @@ fn serialize_output(value: &ToolOutput) -> Result<String, serde_json::Error> {
         ToolOutput::NewsArticleQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderAnalysisQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderCancellationCommand(value) => serde_json::to_string(value),
-        ToolOutput::OrderResultListQuery(value) => serde_json::to_string(value),
-        ToolOutput::OrderResultQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderOutcomeListQuery(value) => serde_json::to_string(value),
+        ToolOutput::OrderOutcomeQuery(value) => serde_json::to_string(value),
         ToolOutput::OrderSubmissionCommand(value) => serde_json::to_string(value),
         ToolOutput::PortfolioQuery(value) => serde_json::to_string(value),
         ToolOutput::SleepCommand(value) => serde_json::to_string(value),
@@ -185,10 +185,10 @@ fn deserialize_input(name: &str, arguments: &str) -> Result<ToolInput, ToolError
         "order_cancellation_command" => Ok(ToolInput::OrderCancellationCommand(
             serde_json::from_str(arguments)?,
         )),
-        "order_result_list_query" => Ok(ToolInput::OrderResultListQuery(serde_json::from_str(
+        "order_outcome_list_query" => Ok(ToolInput::OrderOutcomeListQuery(serde_json::from_str(
             arguments,
         )?)),
-        "order_result_query" => Ok(ToolInput::OrderResultQuery(serde_json::from_str(
+        "order_outcome_query" => Ok(ToolInput::OrderOutcomeQuery(serde_json::from_str(
             arguments,
         )?)),
         "order_submission_command" => Ok(ToolInput::OrderSubmissionCommand(serde_json::from_str(
@@ -210,7 +210,7 @@ mod tests {
             BarListInput, ContractResolutionInput, ContractSearchInput, LatestBarInput,
             MarketDataHistoryInput, MarketDataInput, MarketDataSubscriptionInput,
             MarketDataUnsubscriptionInput, MarketDepthSubscriptionInput,
-            MarketDepthUnsubscriptionInput, OrderResultListInput, SleepInput, ToolCall, ToolError,
+            MarketDepthUnsubscriptionInput, OrderOutcomeListInput, SleepInput, ToolCall, ToolError,
             ToolInput, ToolOutput,
         },
     };
@@ -836,14 +836,14 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_order_result_list_query_input() {
+    fn deserialize_order_outcome_list_query_input() {
         assert_eq!(
             deserialize_input(
-                "order_result_list_query",
+                "order_outcome_list_query",
                 r#"{"duration": {"secs": 3600, "nanos": 0}}"#,
             )
             .unwrap(),
-            ToolInput::OrderResultListQuery(OrderResultListInput {
+            ToolInput::OrderOutcomeListQuery(OrderOutcomeListInput {
                 duration: Duration::from_secs(3_600),
             }),
         );

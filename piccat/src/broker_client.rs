@@ -133,21 +133,21 @@ pub trait BrokerClient {
     async fn submit_order(&self, order: &OrderValue, rationale: &str)
     -> Result<Order, ClientError>;
 
-    /// Returns an order and its result.
-    async fn order_result(
+    /// Returns an order and its outcome.
+    async fn order_outcome(
         &self,
         order_id: Uuid,
     ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError>;
 
-    /// Returns order results.
-    async fn order_results(
+    /// Returns order outcomes.
+    async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
     ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError>;
 
-    /// Streams order results.
-    async fn stream_order_results(
+    /// Streams order outcomes.
+    async fn stream_order_outcomes(
         &self,
         since: Timestamp,
     ) -> Result<

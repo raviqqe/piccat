@@ -102,13 +102,13 @@ impl Reporter {
             .checked_sub(self.interval)
             .map_err(|_| ReportError::IntervalOutOfRange)?;
         let portfolio = self.broker.portfolio().await?;
-        let order_results = self.broker.order_results(since, now).await?;
+        let order_outcomes = self.broker.order_outcomes(since, now).await?;
 
         let mut contract_ids = portfolio
             .positions()
             .keys()
             .copied()
-            .chain(order_results.iter().map(|(order, _)| order.contract_id()))
+            .chain(order_outcomes.iter().map(|(order, _)| order.contract_id()))
             .collect::<Vec<_>>();
 
         contract_ids.sort();
@@ -152,7 +152,7 @@ impl Reporter {
                 &portfolio,
                 &contracts,
                 &self.total_value_calculator.total_values(&portfolio).await?,
-                &order_results,
+                &order_outcomes,
                 &memories,
                 &conversations,
             )?)
@@ -170,7 +170,7 @@ fn build_report(
     portfolio: &Portfolio,
     contracts: &HashMap<ContractId, Contract>,
     total_values: &BTreeMap<Currency, Decimal>,
-    order_results: &[(Order, Result<OrderFulfillment, String>)],
+    order_outcomes: &[(Order, Result<OrderFulfillment, String>)],
     memories: &BTreeMap<String, Vec<Memory>>,
     conversations: &BTreeMap<String, Vec<ChatMessage>>,
 ) -> Result<String, ReportError> {
@@ -187,7 +187,7 @@ fn build_report(
         heading(&arena, 2, [text(&arena, "Total values")]),
         currency_list(&arena, total_values),
         heading(&arena, 2, [text(&arena, "Trading activity")]),
-        activity_block(&arena, order_results, contracts)?,
+        activity_block(&arena, order_outcomes, contracts)?,
         heading(&arena, 2, [text(&arena, "Memories")]),
     ]);
     document.extend(memory_section(&arena, memories));
@@ -278,10 +278,10 @@ fn position_list<'a>(
 
 fn activity_block<'a>(
     arena: &'a Arena<'a>,
-    order_results: &[(Order, Result<OrderFulfillment, String>)],
+    order_outcomes: &[(Order, Result<OrderFulfillment, String>)],
     contracts: &HashMap<ContractId, Contract>,
 ) -> Result<&'a AstNode<'a>, ReportError> {
-    if order_results.is_empty() {
+    if order_outcomes.is_empty() {
         return Ok(paragraph(
             arena,
             [emphasis(arena, [text(arena, EMPTY_ACTIVITY)])],
@@ -291,9 +291,9 @@ fn activity_block<'a>(
     Ok(table(
         arena,
         ACTIVITY_TABLE_HEADERS.map(|header| text(arena, header)),
-        order_results
+        order_outcomes
             .iter()
-            .map(|(order, result)| {
+            .map(|(order, outcome)| {
                 let contract = lookup_contract(contracts, order.contract_id())?;
 
                 Ok([
@@ -311,7 +311,7 @@ fn activity_block<'a>(
                     text(arena, order.r#type().to_string()),
                     text(
                         arena,
-                        match result {
+                        match outcome {
                             Ok(fulfillment) => format!(
                                 "filled {} @ {} (commission {} {})",
                                 fulfillment.quantity(),
@@ -661,7 +661,7 @@ mod tests {
                 .with_portfolio(portfolio(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
-                .with_order_results(vec![(
+                .with_order_outcomes(vec![(
                     msft_order(OrderSide::Buy),
                     Ok(OrderFulfillment::new(
                         Decimal::new(30000, 2),
@@ -691,7 +691,7 @@ mod tests {
                 .with_portfolio(portfolio(sample_cash(), sample_positions()))
                 .with_contracts(vec![aapl_contract(), msft_contract()])
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
-                .with_order_results(vec![(
+                .with_order_outcomes(vec![(
                     msft_order(OrderSide::Sell),
                     Err("insufficient liquidity".into()),
                 )]),
