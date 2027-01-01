@@ -630,7 +630,7 @@ fn decode_order(row: &Row) -> Result<Order, StoreError> {
 
 fn order_ledgers_from_rows(rows: &[Row]) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
     rows.iter()
-        .try_fold(vec![], |mut ledgers: Vec<(Order, Vec<_>)>, row| {
+        .try_fold(Vec::<(Order, Vec<_>)>::new(), |mut ledgers, row| {
             let order = decode_order(row)?;
             let event = row
                 .try_get::<_, Option<i64>>("event_sequence")?
