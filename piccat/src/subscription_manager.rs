@@ -548,6 +548,28 @@ mod tests {
             );
             assert_eq!(stored(store.as_ref()).await, [].into());
         }
+
+        #[tokio::test]
+        async fn keep_error_on_dropped_slot() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+            let receiver = manager.receiver(id).await.unwrap();
+
+            fail(&manager, id, sender).await;
+            drop(manager.join(id).await.unwrap().unwrap());
+
+            assert_eq!(
+                read(&manager, id).await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert_eq!(*receiver.borrow(), Some(stream_error()));
+            assert!(receiver.has_changed().is_ok());
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+
+            manager.leave(id).await.unwrap();
+
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
     }
 
     mod concurrency {
