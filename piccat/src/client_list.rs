@@ -29,7 +29,7 @@ impl ClientList {
 
         for (label, client) in from_str::<SerializedClientList>(source)?.clients {
             let key = PublicKey::from_pem(client.public_key.as_bytes())
-                .map_err(|_| ClientListError::InvalidPublicKey(label.clone()))?;
+                .map_err(|error| ClientListError::InvalidPublicKey(label.clone(), error))?;
             let id = ClientId::from(&key);
             let account = client
                 .account
@@ -80,7 +80,7 @@ mod tests {
         test::{LIVE_ACCOUNT, OTHER_CLIENT_ID, PAPER_ACCOUNT, SAMPLE_CLIENT_ID},
     };
     use piccat_core::{
-        LocalSigner, Signer,
+        LocalSigner, PublicKeyError, Signer,
         test::{ECDSA_P256_KEY, ED25519_KEY, encode_public_key},
     };
 
@@ -101,6 +101,16 @@ mod tests {
             "#,
             encode_public_key(key),
         )
+    }
+
+    fn parse_client(public_key: &str) -> Result<ClientList, ClientListError> {
+        parse(&format!(
+            r#"
+            [clients.foo]
+            public_key = """{public_key}"""
+            account = {{ broker = "stub", id = "1" }}
+            "#
+        ))
     }
 
     #[test]
@@ -202,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_public_key() {
+    fn reject_unsupported_public_key() {
         for key in [
             "",
             "foo",
@@ -211,16 +221,26 @@ mod tests {
             &encode_public_key(&ED25519_KEY).repeat(2),
         ] {
             assert_eq!(
-                parse(&format!(
-                    r#"
-                    [clients.foo]
-                    public_key = """{key}"""
-                    account = {{ broker = "stub", id = "1" }}
-                    "#
-                ))
-                .err(),
-                Some(ClientListError::InvalidPublicKey("foo".into())),
+                parse_client(key).err(),
+                Some(ClientListError::InvalidPublicKey(
+                    "foo".into(),
+                    PublicKeyError::UnsupportedKey,
+                )),
             );
+        }
+    }
+
+    #[test]
+    fn reject_malformed_public_key() {
+        for key in [
+            "-----BEGIN PUBLIC KEY-----\n",
+            "-----BEGIN PUBLIC KEY-----\n<public key>\n-----END PUBLIC KEY-----\n",
+        ] {
+            assert!(matches!(
+                parse_client(key),
+                Err(ClientListError::InvalidPublicKey(label, PublicKeyError::Pem(_)))
+                    if label == "foo",
+            ));
         }
     }
 

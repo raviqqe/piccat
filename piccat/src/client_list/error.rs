@@ -1,5 +1,6 @@
 //! A client list error.
 
+use piccat_core::PublicKeyError;
 use thiserror::Error;
 use toml::de;
 
@@ -13,8 +14,8 @@ pub enum ClientListError {
     #[error("no clients in client list")]
     Empty,
     /// An invalid public key.
-    #[error("invalid public key of client {0}")]
-    InvalidPublicKey(String),
+    #[error("invalid public key of client {0}: {1}")]
+    InvalidPublicKey(String, PublicKeyError),
     /// A parse error.
     #[error(transparent)]
     Parse(de::Error),
@@ -55,8 +56,9 @@ mod tests {
     #[test]
     fn display_invalid_public_key() {
         assert_eq!(
-            ClientListError::InvalidPublicKey("foo".into()).to_string(),
-            "invalid public key of client foo",
+            ClientListError::InvalidPublicKey("foo".into(), PublicKeyError::UnsupportedKey)
+                .to_string(),
+            "invalid public key of client foo: unsupported public key",
         );
     }
 
