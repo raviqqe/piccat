@@ -625,6 +625,7 @@ mod tests {
                 assert_eq!(
                     create_outcome([
                         execution("foo", 0, price, 1),
+                        // Executed quantities below one overflow the quotient.
                         execution("bar", 0, 0, Decimal::new(-5, 1)),
                     ])
                     .fulfillment(),
