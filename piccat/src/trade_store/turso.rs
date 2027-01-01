@@ -376,7 +376,8 @@ impl TradeStore for TursoTradeStore {
                         .or(commission.map(ExecutionCommission::execution_id)),
                     execution
                         .map(Execution::revision)
-                        .or(commission.map(ExecutionCommission::revision)),
+                        .or(commission.map(ExecutionCommission::revision))
+                        .map(i64::from),
                     execution.map(|execution| execution.price().to_string()),
                     execution.map(|execution| execution.quantity().to_string()),
                     execution.map(|execution| format_timestamp(execution.executed_at())),
