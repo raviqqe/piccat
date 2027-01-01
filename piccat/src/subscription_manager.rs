@@ -1,11 +1,11 @@
 //! A subscription manager.
 
+mod contract_subscription;
 mod error;
-mod shared_subscription;
 mod slot;
 mod stream;
 
-use self::shared_subscription::SharedSubscription;
+use self::contract_subscription::ContractSubscription;
 pub use self::{
     error::SubscriptionManagerError, slot::SubscriptionSlot, stream::SubscriptionStream,
 };
@@ -33,7 +33,7 @@ pub struct SubscriptionManager<T> {
     permits: Arc<Semaphore>,
     // Map entries block other contracts too. Hold these locks across slow operations instead.
     locks: ContractLockSet,
-    subscriptions: HashMap<ContractId, SharedSubscription<T>>,
+    subscriptions: HashMap<ContractId, ContractSubscription<T>>,
     store: Arc<dyn SubscriptionStore + Send + Sync>,
     transient_job_processor: Arc<TransientJobProcessor>,
     timer: Arc<dyn Timer + Send + Sync>,

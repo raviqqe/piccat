@@ -1,17 +1,17 @@
-//! A shared subscription.
+//! A contract subscription.
 
 use super::SubscriptionStream;
 use crate::{ClientId, external_broker_client::ExternalBrokerClientError};
 use alloc::collections::BTreeMap;
 use tokio::sync::watch;
 
-/// A shared subscription.
-pub struct SharedSubscription<T> {
+/// A contract subscription.
+pub struct ContractSubscription<T> {
     clients: BTreeMap<ClientId, watch::Sender<Option<ExternalBrokerClientError>>>,
     stream: Option<SubscriptionStream<T>>,
 }
 
-impl<T> SharedSubscription<T> {
+impl<T> ContractSubscription<T> {
     /// Returns a stream.
     pub const fn stream(&self) -> Option<&SubscriptionStream<T>> {
         self.stream.as_ref()
@@ -102,7 +102,7 @@ impl<T> SharedSubscription<T> {
     }
 }
 
-impl<T> Default for SharedSubscription<T> {
+impl<T> Default for ContractSubscription<T> {
     fn default() -> Self {
         Self {
             clients: Default::default(),
@@ -139,9 +139,9 @@ mod tests {
     fn create_subscription(
         semaphore: &Arc<Semaphore>,
         clients: &[ClientId],
-    ) -> (SharedSubscription<()>, JoinHandle<()>) {
+    ) -> (ContractSubscription<()>, JoinHandle<()>) {
         let (stream, handle) = create_stream(semaphore);
-        let mut subscription = SharedSubscription::default();
+        let mut subscription = ContractSubscription::default();
 
         subscription.set_stream(stream);
 
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn create() {
-        let subscription = SharedSubscription::<()>::default();
+        let subscription = ContractSubscription::<()>::default();
 
         assert!(subscription.is_empty());
         assert!(subscription.stream().is_none());
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn add_no_client_without_stream() {
-        let mut subscription = SharedSubscription::<()>::default();
+        let mut subscription = ContractSubscription::<()>::default();
 
         assert!(!subscription.add_client(*CLIENT));
         assert!(subscription.is_empty());
