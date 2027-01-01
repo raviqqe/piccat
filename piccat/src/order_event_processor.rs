@@ -207,16 +207,7 @@ mod tests {
     use tokio::join;
     use turso::Database;
 
-    fn entry(
-        external_id: &str,
-        event: OrderEventValue,
-    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
-        Ok(OrderEventEntry {
-            account: LIVE_ACCOUNT,
-            external_id: external_id.into(),
-            event,
-        })
-    }
+    const TEST_EXTERNAL_ID: &str = "ext-1";
 
     async fn create_database_with_contract() -> Database {
         let database = create_test_database().await;
@@ -236,7 +227,6 @@ mod tests {
     async fn register_external_order(
         database: &Database,
         trade_store: &TursoTradeStore,
-        external_id: &str,
         quantity: Decimal,
     ) -> Uuid {
         let order = trade_store
@@ -258,7 +248,7 @@ mod tests {
             .create(
                 order.id(),
                 &ExternalOrder::new(
-                    external_id.into(),
+                    TEST_EXTERNAL_ID.into(),
                     BrokerKind::Stub,
                     serde_json::Value::Null,
                 ),
@@ -291,11 +281,23 @@ mod tests {
         events.into_iter().fold(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items(),
-            |client, event| client.enqueue_order_event(entry("ext-1", event)),
+            |client, event| {
+                client.enqueue_order_event(Ok(OrderEventEntry {
+                    account: LIVE_ACCOUNT,
+                    external_id: TEST_EXTERNAL_ID.into(),
+                    event,
+                }))
+            },
         )
     }
 
     async fn process_events(
+        events: Vec<OrderEventValue>,
+    ) -> (Vec<OrderEventValue>, InMemoryMetricExporter) {
+        process_events_with_quantity(Decimal::new(10, 0), events).await
+    }
+
+    async fn process_events_with_quantity(
         quantity: Decimal,
         events: Vec<OrderEventValue>,
     ) -> (Vec<OrderEventValue>, InMemoryMetricExporter) {
@@ -304,7 +306,7 @@ mod tests {
             database.clone(),
             Arc::new(ClockTimer::new()),
         ));
-        let order_id = register_external_order(&database, &trade_store, "ext-1", quantity).await;
+        let order_id = register_external_order(&database, &trade_store, quantity).await;
         let (provider, exporter) = meter_provider();
 
         assert_eq!(
@@ -328,10 +330,10 @@ mod tests {
 
     #[tokio::test]
     async fn append_events() {
-        let (values, _) = process_events(
-            Decimal::new(10, 0),
-            vec![OrderEventValue::Acceptance, execution("execution-1", 0, 10)],
-        )
+        let (values, _) = process_events(vec![
+            OrderEventValue::Acceptance,
+            execution("execution-1", 0, 10),
+        ])
         .await;
 
         assert_eq!(
@@ -342,10 +344,10 @@ mod tests {
 
     #[tokio::test]
     async fn skip_duplicate_event() {
-        let (values, _) = process_events(
-            Decimal::new(10, 0),
-            vec![OrderEventValue::Acceptance, OrderEventValue::Acceptance],
-        )
+        let (values, _) = process_events(vec![
+            OrderEventValue::Acceptance,
+            OrderEventValue::Acceptance,
+        ])
         .await;
 
         assert_eq!(values, [OrderEventValue::Acceptance]);
@@ -367,7 +369,7 @@ mod tests {
 
         let (result, order_id) = join!(processor.run(), async {
             sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL / 2).await;
-            register_external_order(&database, &trade_store, "ext-1", Decimal::new(10, 0)).await
+            register_external_order(&database, &trade_store, Decimal::new(10, 0)).await
         });
 
         assert_eq!(result, Err(OrderEventProcessorError::StreamEnded));
@@ -391,7 +393,7 @@ mod tests {
             .run()
             .await,
             Err(OrderEventProcessorError::ExternalOrderNotFound(
-                "ext-1".into(),
+                TEST_EXTERNAL_ID.into(),
             )),
         );
     }
@@ -423,8 +425,7 @@ mod tests {
             database.clone(),
             Arc::new(ClockTimer::new()),
         ));
-        let order_id =
-            register_external_order(&database, &trade_store, "ext-1", Decimal::new(10, 0)).await;
+        let order_id = register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
 
         assert_eq!(
             create_processor(
@@ -452,14 +453,11 @@ mod tests {
 
         #[tokio::test]
         async fn count_fulfilled_order() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    OrderEventValue::Acceptance,
-                    execution("execution-1", 0, 10),
-                    commission("execution-1", 0, Currency::Usd),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                OrderEventValue::Acceptance,
+                execution("execution-1", 0, 10),
+                commission("execution-1", 0, Currency::Usd),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(1));
@@ -476,8 +474,7 @@ mod tests {
 
         #[tokio::test]
         async fn tag_metrics_with_order() {
-            let (_, exporter) =
-                process_events(Decimal::new(10, 0), vec![execution("execution-1", 0, 10)]).await;
+            let (_, exporter) = process_events(vec![execution("execution-1", 0, 10)]).await;
 
             assert_eq!(
                 counter_value(
@@ -496,8 +493,7 @@ mod tests {
 
         #[tokio::test]
         async fn count_partial_fill() {
-            let (_, exporter) =
-                process_events(Decimal::new(10, 0), vec![execution("execution-1", 0, 4)]).await;
+            let (_, exporter) = process_events(vec![execution("execution-1", 0, 4)]).await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), None);
             assert_eq!(
@@ -508,13 +504,10 @@ mod tests {
 
         #[tokio::test]
         async fn count_partial_fills_of_fulfilled_order() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 4),
-                    execution("execution-2", 0, 6),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 4),
+                execution("execution-2", 0, 6),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(1));
@@ -526,13 +519,10 @@ mod tests {
 
         #[tokio::test]
         async fn skip_decrease_of_executed_quantity() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 10),
-                    execution("execution-1", 1, 4),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 10),
+                execution("execution-1", 1, 4),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(1));
@@ -544,14 +534,11 @@ mod tests {
 
         #[tokio::test]
         async fn count_fulfillment_again_after_correction() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 10),
-                    execution("execution-1", 1, 4),
-                    execution("execution-2", 0, 6),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 10),
+                execution("execution-1", 1, 4),
+                execution("execution-2", 0, 6),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(2));
@@ -563,14 +550,11 @@ mod tests {
 
         #[tokio::test]
         async fn count_cancelled_order() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    OrderEventValue::Acceptance,
-                    execution("execution-1", 0, 4),
-                    sample_cancellation(),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                OrderEventValue::Acceptance,
+                execution("execution-1", 0, 4),
+                sample_cancellation(),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.cancelled", &[]), Some(1));
@@ -583,7 +567,7 @@ mod tests {
 
         #[tokio::test]
         async fn count_rejected_order_as_cancelled() {
-            let (_, exporter) = process_events(Decimal::new(10, 0), vec![sample_rejection()]).await;
+            let (_, exporter) = process_events(vec![sample_rejection()]).await;
 
             assert_eq!(counter_value(&exporter, "orders.cancelled", &[]), Some(1));
             assert_eq!(
@@ -594,11 +578,8 @@ mod tests {
 
         #[tokio::test]
         async fn count_cancellation_after_rejection_once() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![sample_rejection(), sample_cancellation()],
-            )
-            .await;
+            let (_, exporter) =
+                process_events(vec![sample_rejection(), sample_cancellation()]).await;
 
             assert_eq!(counter_value(&exporter, "orders.cancelled", &[]), Some(1));
             assert_eq!(
@@ -609,14 +590,11 @@ mod tests {
 
         #[tokio::test]
         async fn count_fulfillment_after_cancellation() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 4),
-                    sample_cancellation(),
-                    execution("execution-2", 0, 6),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 4),
+                sample_cancellation(),
+                execution("execution-2", 0, 6),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.cancelled", &[]), Some(1));
@@ -633,14 +611,11 @@ mod tests {
 
         #[tokio::test]
         async fn count_cancellation_after_correction_of_fulfillment() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 10),
-                    sample_cancellation(),
-                    execution("execution-1", 1, 4),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 10),
+                sample_cancellation(),
+                execution("execution-1", 1, 4),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(1));
@@ -653,13 +628,10 @@ mod tests {
 
         #[tokio::test]
         async fn skip_duplicate_execution() {
-            let (_, exporter) = process_events(
-                Decimal::new(10, 0),
-                vec![
-                    execution("execution-1", 0, 10),
-                    execution("execution-1", 0, 10),
-                ],
-            )
+            let (_, exporter) = process_events(vec![
+                execution("execution-1", 0, 10),
+                execution("execution-1", 0, 10),
+            ])
             .await;
 
             assert_eq!(counter_value(&exporter, "orders.fulfilled", &[]), Some(1));
@@ -677,8 +649,7 @@ mod tests {
                 Arc::new(ClockTimer::new()),
             ));
             let order_id =
-                register_external_order(&database, &trade_store, "ext-1", Decimal::new(10, 0))
-                    .await;
+                register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
             let order_ledger = Arc::new(OrderLedger::new(trade_store).await.unwrap());
             let (provider, exporter) = meter_provider();
 
@@ -707,7 +678,7 @@ mod tests {
 
         #[tokio::test]
         async fn count_unfilled_quantity_of_maximum_order() {
-            let (_, exporter) = process_events(
+            let (_, exporter) = process_events_with_quantity(
                 Decimal::MAX,
                 vec![execution("execution-1", 0, 1), sample_cancellation()],
             )
