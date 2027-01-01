@@ -16,6 +16,9 @@ pub enum OrderLedgerError {
         /// A currency.
         currency: Currency,
     },
+    /// An invalid sequence.
+    #[error("invalid sequence: {0}")]
+    InvalidSequence(u64),
     /// A task join error.
     #[error("join: {0}")]
     Join(String),
@@ -48,6 +51,14 @@ mod tests {
             }
             .to_string(),
             format!("commission currency mismatch for order {order_id}: JPY"),
+        );
+    }
+
+    #[test]
+    fn display_invalid_sequence() {
+        assert_eq!(
+            OrderLedgerError::InvalidSequence(42).to_string(),
+            "invalid sequence: 42",
         );
     }
 

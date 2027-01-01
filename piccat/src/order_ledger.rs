@@ -104,13 +104,19 @@ impl OrderLedger {
         after: Option<u64>,
         account: AccountId,
     ) -> BoxStream<'static, Result<OrderEvent, OrderLedgerError>> {
+        let latest = *self.receiver.borrow();
+
+        // No reader can have seen a sequence beyond the latest published one.
+        if let Some(after) = after
+            && after > latest
+        {
+            return stream::iter([Err(OrderLedgerError::InvalidSequence(after))]).boxed();
+        }
+
         let trade_store = self.trade_store.clone();
 
         stream::try_unfold(
-            (
-                self.receiver.clone(),
-                after.unwrap_or_else(|| *self.receiver.borrow()),
-            ),
+            (self.receiver.clone(), after.unwrap_or(latest)),
             move |(mut receiver, mut sequence)| {
                 let trade_store = trade_store.clone();
 
@@ -859,6 +865,26 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn resume_after_latest_sequence() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let acceptance = append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+            let mut stream = ledger.stream(Some(acceptance.sequence()), LIVE_ACCOUNT);
+
+            assert!(poll!(stream.next()).is_pending());
+
+            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+
+            assert_eq!(next(&mut stream).await, Some(Ok(event)));
+        }
+
+        #[tokio::test]
         async fn skip_events_of_other_account() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
@@ -1090,6 +1116,30 @@ mod tests {
                 Some(Err(OrderLedgerError::Store(StoreError::new(
                     "connection lost"
                 )))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn fail_for_sequence_after_latest_event_on_call() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let acceptance = append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+            let mut stream = ledger.stream(Some(acceptance.sequence() + 1), LIVE_ACCOUNT);
+
+            append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(OrderLedgerError::InvalidSequence(
+                    acceptance.sequence() + 1
+                ))),
             );
             assert_eq!(next(&mut stream).await, None);
         }
