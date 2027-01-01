@@ -8,7 +8,8 @@ use alloc::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-// Repeating quotients overflow 64-bit mantissas of encoded decimals.
+// Repeating quotients at full precision overflow 64-bit mantissas of encoded
+// decimals.
 const PRICE_SCALE: u32 = 8;
 
 /// An order outcome.
