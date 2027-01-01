@@ -179,15 +179,16 @@ mod tests {
         },
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, OTHER_CLIENT_ID, SAMPLE_CLIENT_ID, counter_value, meter_provider,
-            sample_client_list, sample_contract,
+            LIVE_ACCOUNT, SAMPLE_CLIENT_ID, counter_value, create_client_list, meter_provider,
+            sample_contract,
         },
     };
     use core::iter::from_fn;
     use opentelemetry::{KeyValue, metrics::MeterProvider};
     use piccat_core::{
         BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-        OrderValue, TimeInForce,
+        OrderValue, PublicKey, TimeInForce,
+        test::{ED25519_KEY, encode_public_key},
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -315,7 +316,7 @@ mod tests {
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
-            sample_client_list().into(),
+            create_client_list(&[("foo", &ED25519_KEY)]).into(),
             order_result_notifier,
             meter,
         )
@@ -399,7 +400,15 @@ mod tests {
 
     #[tokio::test]
     async fn tag_metrics_with_client_label() {
-        for (client_id, label) in [(SAMPLE_CLIENT_ID, "foo"), (OTHER_CLIENT_ID, "unknown")] {
+        for (client, label) in [
+            (
+                ClientId::from(
+                    &PublicKey::from_pem(encode_public_key(&ED25519_KEY).as_bytes()).unwrap(),
+                ),
+                "foo",
+            ),
+            (SAMPLE_CLIENT_ID.parse().unwrap(), "unknown"),
+        ] {
             let database = create_database_with_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -411,7 +420,7 @@ mod tests {
                 &trade_store,
                 &external_order_store,
                 "ext-1",
-                client_id.parse().unwrap(),
+                client,
             )
             .await;
 

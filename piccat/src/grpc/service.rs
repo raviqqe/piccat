@@ -576,7 +576,7 @@ impl proto::broker_service_server::BrokerService for BrokerService {
                                 .ok_or_else(|| Status::invalid_argument("missing field: order"))?,
                         )?,
                         &request.rationale,
-                        &client,
+                        client,
                     )
                     .await?
                     .try_into()?,
@@ -2026,7 +2026,7 @@ mod tests {
                     let mut request = Request::new(request("submitting a sample order"));
 
                     request.extensions_mut().insert(Arc::new(Client::new(
-                        OTHER_CLIENT_ID.parse().unwrap(),
+                        other_public_key(),
                         "bar".into(),
                         TEST_ACCOUNT,
                     )));

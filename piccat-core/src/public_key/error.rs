@@ -1,16 +1,23 @@
 //! A public key error.
 
+use rustls_pki_types::pem;
 use thiserror::Error;
 
 /// A public key error.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum PublicKeyError {
-    /// An invalid signature.
-    #[error("invalid signature")]
-    InvalidSignature,
+    /// A PEM error.
+    #[error("PEM: {0}")]
+    Pem(String),
     /// An unsupported public key.
     #[error("unsupported public key")]
     UnsupportedKey,
+}
+
+impl From<pem::Error> for PublicKeyError {
+    fn from(error: pem::Error) -> Self {
+        Self::Pem(error.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -18,11 +25,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_invalid_signature() {
-        assert_eq!(
-            PublicKeyError::InvalidSignature.to_string(),
-            "invalid signature",
-        );
+    fn display_pem_error() {
+        assert_eq!(PublicKeyError::Pem("foo".into()).to_string(), "PEM: foo");
     }
 
     #[test]

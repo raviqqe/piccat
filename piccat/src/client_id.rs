@@ -48,8 +48,7 @@ impl FromStr for ClientId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::SAMPLE_CLIENT_ID;
-    use base64::engine::general_purpose::STANDARD;
+    use crate::test::{OTHER_CLIENT_ID, SAMPLE_CLIENT_ID, other_public_key, sample_public_key};
 
     #[test]
     fn display() {
@@ -61,18 +60,12 @@ mod tests {
 
     #[test]
     fn convert_public_key_equally_to_openssl() {
-        assert_eq!(
-            ClientId::from(
-                &PublicKey::from_der(
-                    STANDARD
-                        .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
-                        .unwrap()
-                )
-                .unwrap()
-            )
-            .to_string(),
-            SAMPLE_CLIENT_ID,
-        );
+        for (key, id) in [
+            (sample_public_key(), SAMPLE_CLIENT_ID),
+            (other_public_key(), OTHER_CLIENT_ID),
+        ] {
+            assert_eq!(ClientId::from(&key).to_string(), id);
+        }
     }
 
     #[test]

@@ -560,7 +560,7 @@ mod tests {
     use futures::FutureExt;
     use piccat_core::{
         ClockTimer, LocalSigner, Money,
-        test::{ED25519_KEY, ML_DSA_65_KEY},
+        test::{ECDSA_P256_KEY, ED25519_KEY},
     };
     use rust_decimal::Decimal;
     use tokio::{spawn, task::JoinHandle};
@@ -680,10 +680,9 @@ mod tests {
     mod authentication {
         use super::*;
 
-        // Tokens of ML-DSA-65 are several kilobytes long, and servers limit sizes of metadata.
         #[tokio::test(flavor = "multi_thread")]
         async fn authenticate_with_every_key_algorithm() {
-            for key in [&ED25519_KEY, &ML_DSA_65_KEY] {
+            for key in [&ECDSA_P256_KEY, &ED25519_KEY] {
                 assert!(
                     !connect_service_with_key(
                         create_default_service().await,

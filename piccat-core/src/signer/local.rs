@@ -5,7 +5,8 @@ use crate::PublicKey;
 use async_trait::async_trait;
 use aws_lc_rs::{
     encoding::AsDer,
-    signature::{Ed25519KeyPair, KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair},
+    rand::SystemRandom,
+    signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair},
 };
 use rustls_pki_types::{PrivatePkcs8KeyDer, pem::PemObject};
 use std::path::Path;
@@ -13,8 +14,8 @@ use tokio::fs::read;
 
 // This type omits debug formatting to keep private keys out of logs.
 enum PrivateKey {
+    EcdsaP256(EcdsaKeyPair),
     Ed25519(Ed25519KeyPair),
-    MlDsa65(PqdsaKeyPair),
 }
 
 /// A local signer.
@@ -40,11 +41,11 @@ impl LocalSigner {
 
             (PrivateKey::Ed25519(key), public_key)
         } else {
-            let key = PqdsaKeyPair::from_pkcs8(&ML_DSA_65_SIGNING, der)
+            let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der)
                 .map_err(|_| SignerError::InvalidPrivateKey)?;
             let public_key = key.public_key().as_der();
 
-            (PrivateKey::MlDsa65(key), public_key)
+            (PrivateKey::EcdsaP256(key), public_key)
         };
 
         Ok(Self {
@@ -67,15 +68,12 @@ impl Signer for LocalSigner {
 
     async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
         match &self.private_key {
+            PrivateKey::EcdsaP256(key) => Ok(key
+                .sign(&SystemRandom::new(), message)
+                .map_err(|_| SignerError::Sign)?
+                .as_ref()
+                .into()),
             PrivateKey::Ed25519(key) => Ok(key.sign(message).as_ref().into()),
-            PrivateKey::MlDsa65(key) => {
-                let mut signature = vec![0; ML_DSA_65_SIGNING.signature_len()];
-
-                key.sign(message, &mut signature)
-                    .map_err(|_| SignerError::Sign)?;
-
-                Ok(signature)
-            }
         }
     }
 }
@@ -83,75 +81,29 @@ impl Signer for LocalSigner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::{ED25519_KEY, ML_DSA_65_KEY, encode_pem, encode_private_key};
-    use aws_lc_rs::{
-        encoding::AsRawBytes,
-        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, ML_DSA_44_SIGNING},
+    use crate::test::{ECDSA_P256_KEY, ED25519_KEY, encode_pem, encode_private_key};
+    use aws_lc_rs::signature::{
+        ECDSA_P256_SHA256_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING, ED25519, ML_DSA_65_SIGNING,
+        PqdsaKeyPair, UnparsedPublicKey, VerificationAlgorithm,
     };
     use tempfile::tempdir;
     use tokio::fs::write;
 
-    // This supports only contents shorter than 64 KiB.
-    fn encode_der(tag: u8, content: &[u8]) -> Vec<u8> {
-        let length = u16::try_from(content.len()).unwrap().to_be_bytes();
-
-        if content.len() < 0x80 {
-            [&[tag, length[1]], content].concat()
-        } else {
-            [&[tag, 0x82, length[0], length[1]], content].concat()
-        }
-    }
-
-    fn encode_ml_dsa_65_key(key: &[u8]) -> Vec<u8> {
-        encode_private_key(&encode_der(
-            0x30,
-            &[
-                // The version 0 and the object identifier of ML-DSA-65
-                b"\x02\x01\x00\x30\x0b\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x12".as_slice(),
-                &encode_der(0x04, key),
-            ]
-            .concat(),
-        ))
-    }
-
     #[tokio::test]
     async fn sign_message() {
-        for pem in [&ED25519_KEY, &ML_DSA_65_KEY] {
+        for (pem, algorithm) in [
+            (
+                &ECDSA_P256_KEY,
+                &ECDSA_P256_SHA256_FIXED as &dyn VerificationAlgorithm,
+            ),
+            (&ED25519_KEY, &ED25519),
+        ] {
             let signer = LocalSigner::from_pem(pem).unwrap();
 
-            assert_eq!(
-                signer
-                    .public_key()
-                    .verify(b"foo", &signer.sign(b"foo").await.unwrap()),
-                Ok(()),
-            );
-        }
-    }
-
-    #[test]
-    fn parse_all_ml_dsa_65_formats() {
-        let key = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
-        let seed = key.seed().unwrap();
-        let expanded_key = key.private_key().as_raw_bytes().unwrap();
-
-        for encoded_key in [
-            encode_der(0x80, seed.as_ref()),
-            encode_der(0x04, expanded_key.as_ref()),
-            encode_der(
-                0x30,
-                &[
-                    encode_der(0x04, seed.as_ref()),
-                    encode_der(0x04, expanded_key.as_ref()),
-                ]
-                .concat(),
-            ),
-        ] {
-            assert_eq!(
-                LocalSigner::from_pem(&encode_ml_dsa_65_key(&encoded_key))
-                    .unwrap()
-                    .public_key()
-                    .der(),
-                key.public_key().as_der().unwrap().as_ref(),
+            assert!(
+                UnparsedPublicKey::new(algorithm, signer.public_key().der())
+                    .verify(b"foo", &signer.sign(b"foo").await.unwrap())
+                    .is_ok()
             );
         }
     }
@@ -172,10 +124,10 @@ mod tests {
     #[test]
     fn reject_unsupported_key_type() {
         for key in [
-            PqdsaKeyPair::generate(&ML_DSA_44_SIGNING)
+            PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
                 .unwrap()
                 .to_pkcs8v1(),
-            EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING)
+            EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING)
                 .unwrap()
                 .to_pkcs8v1(),
         ] {
@@ -191,9 +143,9 @@ mod tests {
         for pem in [
             vec![],
             b"foo".into(),
-            encode_pem("PRIVATE KEY", "foo"),
-            encode_pem("PRIVATE KEY", "Zm9v"),
-            encode_pem("PUBLIC KEY", "Zm9v"),
+            encode_pem("PRIVATE KEY", "foo").into(),
+            encode_pem("PRIVATE KEY", "Zm9v").into(),
+            encode_pem("PUBLIC KEY", "Zm9v").into(),
         ] {
             assert_eq!(
                 LocalSigner::from_pem(&pem).err(),

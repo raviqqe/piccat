@@ -1,14 +1,15 @@
 use crate::{
-    AccountId, BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider,
-    MarketDataProvider, MarketDepthProvider, OrderResultNotifier, TursoBarStore,
-    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
-    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
+    AccountId, BarCalculator, Broker, Client, ClientList, ContractNewsProvider, MarketDataProvider,
+    MarketDepthProvider, OrderResultNotifier, TursoBarStore, TursoContractStore,
+    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
+    TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
     run_turso_migrations,
 };
 use alloc::sync::Arc;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
 use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
@@ -19,48 +20,65 @@ use opentelemetry_sdk::metrics::{
 };
 use piccat_core::{
     ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, PriceIncrement, Signer, Tick, TickSet, TickType, TimeInForce,
-    TradingDay, TradingSession, TransientJobProcessor, test::ED25519_KEY,
+    OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey, Tick, TickSet, TickType,
+    TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
 
-// The sample client ID is equal to a digest by OpenSSL, but in the URL-safe alphabet without
-// padding:
+// The client IDs are equal to digests of the sample and other public keys by OpenSSL, but in the
+// URL-safe alphabet without padding:
 //
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
 // ```
 pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
-pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
+pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;7QDjhCLg36TDMRxXTmFBoCDRk1EmlcsuHV7oT-AskeE";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
 pub fn client_for_account(account: AccountId) -> Client {
-    Client::new(SAMPLE_CLIENT_ID.parse().unwrap(), "foo".into(), account)
+    Client::new(sample_public_key(), "foo".into(), account)
 }
 
-pub fn sample_client_list() -> ClientList {
-    client_list(SAMPLE_CLIENT_ID)
-}
-
-fn client_list(id: &str) -> ClientList {
-    ClientList::parse(
-        &format!(
-            r#"
-            [clients.foo]
-            id = "{id}"
-            account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
-            "#
-        ),
-        &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+pub fn sample_public_key() -> PublicKey {
+    PublicKey::from_der(
+        STANDARD
+            .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
+            .unwrap(),
     )
     .unwrap()
 }
 
-pub fn client_list_with_key(key: &[u8]) -> ClientList {
-    client_list(&ClientId::from(LocalSigner::from_pem(key).unwrap().public_key()).to_string())
+pub fn other_public_key() -> PublicKey {
+    PublicKey::from_der(
+        STANDARD
+            .decode("MCowBQYDK2VwAyEAvccGWNmWZSMGNhdpm/VdF8GBnMnvtjuBAvzwMjZuslU=")
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+pub fn create_client_list(clients: &[(&str, &[u8])]) -> ClientList {
+    ClientList::parse(
+        &clients
+            .iter()
+            .map(|(label, key)| {
+                format!(
+                    r#"
+                    [clients.{label}]
+                    public_key = """{}"""
+                    account = {{ broker = "stub", id = "{LIVE_ACCOUNT}" }}
+                    "#,
+                    encode_public_key(key),
+                )
+            })
+            .collect::<String>(),
+        &StubExternalBrokerClient::new(Default::default(), Default::default(), vec![]),
+    )
+    .unwrap()
 }
 
 pub fn create_authenticator() -> Authenticator {
@@ -69,7 +87,7 @@ pub fn create_authenticator() -> Authenticator {
 
 pub fn create_authenticator_with_key(key: &[u8]) -> Authenticator {
     Authenticator::new(
-        client_list_with_key(key).into(),
+        create_client_list(&[("foo", key)]).into(),
         Arc::new(ClockTimer::new()),
     )
 }
