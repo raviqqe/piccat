@@ -52,9 +52,8 @@ service BrokerService {
   // ambiguous failures, such as timeouts and connection resets.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
   rpc GetOrderOutcome(GetOrderOutcomeRequest) returns (GetOrderOutcomeResponse);
-  // TODO List pending orders so that clients can find their working orders after restarts.
   rpc ListOrderOutcomes(ListOrderOutcomesRequest) returns (ListOrderOutcomesResponse);
-  rpc StreamOrderOutcomes(StreamOrderOutcomesRequest) returns (stream StreamOrderOutcomesResponse);
+  rpc StreamOrderEvents(StreamOrderEventsRequest) returns (stream StreamOrderEventsResponse);
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
 
   // Profile

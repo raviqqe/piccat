@@ -14,7 +14,7 @@ use futures::stream::BoxStream;
 use jiff::Timestamp;
 use piccat_core::{
     Bar, Contract, ContractId, Currency, MarketData, MarketDataHistory, MarketDepth, NewsArticle,
-    Order, OrderAnalysis, OrderFulfillment, OrderValue, Portfolio, TickType, TradingDay,
+    Order, OrderAnalysis, OrderEvent, OrderOutcome, OrderValue, Portfolio, TickType, TradingDay,
 };
 use uuid::Uuid;
 
@@ -133,27 +133,24 @@ pub trait BrokerClient {
     async fn submit_order(&self, order: &OrderValue, rationale: &str)
     -> Result<Order, ClientError>;
 
-    /// Returns an order and its outcome.
+    /// Returns an order, its outcome, and its events.
     async fn order_outcome(
         &self,
         order_id: Uuid,
-    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, ClientError>;
+    ) -> Result<Option<(Order, OrderOutcome, Vec<OrderEvent>)>, ClientError>;
 
     /// Returns order outcomes.
     async fn order_outcomes(
         &self,
         from: Timestamp,
         to: Timestamp,
-    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, ClientError>;
+    ) -> Result<Vec<(Order, OrderOutcome)>, ClientError>;
 
-    /// Streams order outcomes.
-    async fn stream_order_outcomes(
+    /// Streams order events.
+    async fn stream_order_events(
         &self,
-        since: Timestamp,
-    ) -> Result<
-        BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>,
-        ClientError,
-    >;
+        after: Option<u64>,
+    ) -> Result<BoxStream<'static, Result<OrderEvent, ClientError>>, ClientError>;
 
     /// Cancels an order.
     async fn cancel_order(&self, order_id: Uuid) -> Result<(), ClientError>;

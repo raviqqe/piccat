@@ -1,4 +1,4 @@
-use crate::{BrokerError, ContractNewsError, MarketDataError, MarketDepthError};
+use crate::{BrokerError, ContractNewsError, MarketDataError, MarketDepthError, OrderLedgerError};
 use tonic::Status;
 
 impl From<BrokerError> for Status {
@@ -12,6 +12,9 @@ impl From<BrokerError> for Status {
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
             BrokerError::Client(_) | BrokerError::ContractRule { .. } => {
                 Self::unavailable(error.to_string())
+            }
+            BrokerError::OrderLedger(OrderLedgerError::InvalidSequence(_)) => {
+                Self::invalid_argument(error.to_string())
             }
             BrokerError::BarBuilder(_)
             | BrokerError::Decimal(_)
@@ -74,8 +77,8 @@ impl From<MarketDepthError> for Status {
 mod tests {
     use super::*;
     use crate::{
-        AccountId, OrderLedgerError, bar_builder::BarBuilderError,
-        bar_calculator::BarCalculatorError, external_broker_client::ExternalBrokerClientError,
+        AccountId, bar_builder::BarBuilderError, bar_calculator::BarCalculatorError,
+        external_broker_client::ExternalBrokerClientError,
     };
     use core::time::Duration;
     use piccat_core::{ContractId, ContractValue, Currency, JobError, PortfolioError, StoreError};
@@ -170,6 +173,15 @@ mod tests {
         let status = Status::from(BrokerError::Join("cancelled".into()));
 
         assert_eq!(status.code(), tonic::Code::Internal);
+    }
+
+    #[test]
+    fn map_invalid_sequence_to_invalid_argument() {
+        let status = Status::from(BrokerError::OrderLedger(OrderLedgerError::InvalidSequence(
+            42,
+        )));
+
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
     }
 
     #[test]
