@@ -7,7 +7,7 @@ pub use self::{error::OrderLedgerError, transition::OrderTransition};
 use crate::{AccountId, trade_store::TradeStore};
 use alloc::sync::Arc;
 use futures::{
-    StreamExt, TryStreamExt,
+    Stream, StreamExt, TryStreamExt,
     stream::{self, BoxStream},
 };
 use piccat_core::{OrderEvent, OrderEventKind, OrderEventValue, OrderOutcome};
@@ -117,52 +117,67 @@ impl OrderLedger {
         after: Option<u64>,
         account: AccountId,
     ) -> BoxStream<'static, Result<OrderEvent, OrderLedgerError>> {
-        let latest = *self.receiver.borrow();
-
-        // No reader can have seen a sequence beyond the latest published one.
-        if let Some(after) = after
-            && after > latest
-        {
-            return stream::iter([Err(OrderLedgerError::InvalidSequence(after))]).boxed();
-        }
-
         let trade_store = self.trade_store.clone();
+        let receiver = self.receiver.clone();
+        let latest = *receiver.borrow();
 
-        stream::try_unfold(
-            (self.receiver.clone(), after.unwrap_or(latest)),
-            move |(mut receiver, mut sequence)| {
-                let trade_store = trade_store.clone();
+        stream::once(async move {
+            let sequence = after.unwrap_or(latest);
 
-                async move {
-                    loop {
-                        let latest = *receiver.borrow_and_update();
+            // A client can read an event from the store before its publication.
+            if sequence > latest
+                && sequence
+                    > trade_store
+                        .latest_order_event_sequence()
+                        .await?
+                        .unwrap_or_default()
+            {
+                return Err(OrderLedgerError::InvalidSequence(sequence));
+            }
 
-                        if latest > sequence {
-                            let events = trade_store
-                                .order_events_after(sequence, account, PAGE_SIZE)
-                                .await?;
-
-                            if let Some(sequence) = events.last().map(OrderEvent::sequence) {
-                                return Ok::<_, OrderLedgerError>(Some((
-                                    stream::iter(events.into_iter().map(Ok)),
-                                    (receiver, sequence),
-                                )));
-                            }
-
-                            // The read saw every event up to the latest published one.
-                            sequence = latest;
-                        }
-
-                        if receiver.changed().await.is_err() {
-                            return Ok(None);
-                        }
-                    }
-                }
-            },
-        )
+            Ok(stream_events(trade_store, receiver, sequence, account))
+        })
         .try_flatten()
         .boxed()
     }
+}
+
+fn stream_events(
+    trade_store: Arc<dyn TradeStore + Send + Sync>,
+    receiver: watch::Receiver<u64>,
+    sequence: u64,
+    account: AccountId,
+) -> impl Stream<Item = Result<OrderEvent, OrderLedgerError>> {
+    stream::try_unfold((receiver, sequence), move |(mut receiver, mut sequence)| {
+        let trade_store = trade_store.clone();
+
+        async move {
+            loop {
+                let latest = *receiver.borrow_and_update();
+
+                if latest > sequence {
+                    let events = trade_store
+                        .order_events_after(sequence, account, PAGE_SIZE)
+                        .await?;
+
+                    if let Some(sequence) = events.last().map(OrderEvent::sequence) {
+                        return Ok::<_, OrderLedgerError>(Some((
+                            stream::iter(events.into_iter().map(Ok)),
+                            (receiver, sequence),
+                        )));
+                    }
+
+                    // The read saw every event up to the latest published one.
+                    sequence = latest;
+                }
+
+                if receiver.changed().await.is_err() {
+                    return Ok(None);
+                }
+            }
+        }
+    })
+    .try_flatten()
 }
 
 fn key(event: &OrderEventValue) -> (OrderEventKind, Option<(&str, u32)>) {
@@ -1024,6 +1039,37 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn resume_after_sequence_stored_before_publication() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let (gate, entrance, release) = create_gate();
+
+            *store.after_insertion.lock().await = Some(gate);
+
+            let mut append = ledger
+                .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                .boxed();
+
+            assert!(poll!(&mut append).is_pending());
+
+            entrance.await.unwrap();
+
+            let mut stream = ledger.stream(
+                store.latest_order_event_sequence().await.unwrap(),
+                LIVE_ACCOUNT,
+            );
+
+            assert!(poll!(stream.next()).is_pending());
+
+            release.send(()).unwrap();
+            append.await.unwrap();
+
+            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+
+            assert_eq!(next(&mut stream).await, Some(Ok(event)));
+        }
+
+        #[tokio::test]
         async fn yield_event_appended_during_read() {
             let (ledger, store) = create_ledger().await;
             let ledger = Arc::new(ledger);
@@ -1218,25 +1264,21 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reject_sequence_after_latest_event_on_call() {
+        async fn reject_sequence_after_latest_stored_event() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
-            let acceptance = append_event(
+            let event = append_event(
                 &ledger,
                 order.id(),
                 LIVE_ACCOUNT,
                 OrderEventValue::Acceptance,
             )
             .await;
-            let mut stream = ledger.stream(Some(acceptance.sequence() + 1), LIVE_ACCOUNT);
-
-            append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let mut stream = ledger.stream(Some(event.sequence() + 1), LIVE_ACCOUNT);
 
             assert_eq!(
                 next(&mut stream).await,
-                Some(Err(OrderLedgerError::InvalidSequence(
-                    acceptance.sequence() + 1
-                ))),
+                Some(Err(OrderLedgerError::InvalidSequence(event.sequence() + 1))),
             );
             assert_eq!(next(&mut stream).await, None);
         }
@@ -1317,6 +1359,23 @@ mod tests {
                 OrderEventValue::Acceptance,
             )
             .await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(OrderLedgerError::Store(StoreError::new(
+                    "connection lost"
+                )))),
+            );
+            assert_eq!(next(&mut stream).await, None);
+        }
+
+        #[tokio::test]
+        async fn end_with_error_on_store_failure_in_sequence_check() {
+            let (ledger, store) = create_ledger().await;
+            let mut stream = ledger.stream(Some(1), LIVE_ACCOUNT);
+
+            *store.after_sequence_read.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
 
             assert_eq!(
                 next(&mut stream).await,
