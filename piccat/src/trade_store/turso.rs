@@ -351,7 +351,8 @@ impl TradeStore for TursoTradeStore {
                          (order_id, kind, execution_id, execution_revision, price, \
                           quantity, executed_at, commission_amount, commission_currency, \
                           reason, created_at) \
-                     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                     select ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 \
+                     where exists (select 1 from orders where id = ?1) \
                      returning \
                          sequence as event_sequence, \
                          order_id as event_order_id, \
