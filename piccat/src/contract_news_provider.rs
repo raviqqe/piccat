@@ -24,7 +24,7 @@ pub struct ContractNewsProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
-    subscriptions: Arc<SubscriptionManager<()>>,
+    subscription_manager: Arc<SubscriptionManager<()>>,
 }
 
 impl ContractNewsProvider {
@@ -42,7 +42,7 @@ impl ContractNewsProvider {
             client,
             contract_store,
             news_store,
-            subscriptions: SubscriptionManager::new(
+            subscription_manager: SubscriptionManager::new(
                 SubscriptionKind::ContractNews,
                 subscription_limit,
                 subscription_store,
@@ -55,7 +55,7 @@ impl ContractNewsProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), ContractNewsError> {
-        self.subscriptions
+        self.subscription_manager
             .restore(async |slot| self.start_subscription(slot).await)
             .await
     }
@@ -66,7 +66,7 @@ impl ContractNewsProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), ContractNewsError> {
-        if let Some(slot) = self.subscriptions.join(contract_id, client).await? {
+        if let Some(slot) = self.subscription_manager.join(contract_id, client).await? {
             self.start_subscription(slot).await?;
         }
 
@@ -112,7 +112,7 @@ impl ContractNewsProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), ContractNewsError> {
-        Ok(self.subscriptions.leave(contract_id, client).await?)
+        Ok(self.subscription_manager.leave(contract_id, client).await?)
     }
 
     /// Returns news articles for a contract.
@@ -122,7 +122,9 @@ impl ContractNewsProvider {
         since: Timestamp,
         client: ClientId,
     ) -> Result<Vec<NewsArticle>, ContractNewsError> {
-        self.subscriptions.read(contract_id, client, |_| ()).await?;
+        self.subscription_manager
+            .read(contract_id, client, |_| ())
+            .await?;
 
         Ok(self
             .news_store

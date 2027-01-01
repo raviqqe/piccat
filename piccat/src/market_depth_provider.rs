@@ -23,7 +23,7 @@ pub struct MarketDepthProvider {
     client: Arc<dyn ExternalBrokerClient + Send + Sync>,
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     timer: Arc<dyn Timer + Send + Sync>,
-    subscriptions: Arc<SubscriptionManager<MarketDepth>>,
+    subscription_manager: Arc<SubscriptionManager<MarketDepth>>,
 }
 
 impl MarketDepthProvider {
@@ -39,7 +39,7 @@ impl MarketDepthProvider {
         Self {
             client,
             contract_store,
-            subscriptions: SubscriptionManager::new(
+            subscription_manager: SubscriptionManager::new(
                 SubscriptionKind::MarketDepth,
                 subscription_limit,
                 subscription_store,
@@ -53,19 +53,21 @@ impl MarketDepthProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), MarketDepthError> {
-        self.subscriptions
+        self.subscription_manager
             .restore(async |slot| self.start_subscription(slot).await)
             .await
     }
 
     /// Returns whether a client subscribes to a contract.
     pub async fn is_subscribed(&self, contract_id: ContractId, client: ClientId) -> bool {
-        self.subscriptions.is_subscribed(contract_id, client).await
+        self.subscription_manager
+            .is_subscribed(contract_id, client)
+            .await
     }
 
     /// Returns IDs of contracts that a client subscribes to.
     pub async fn subscriptions(&self, client: ClientId) -> Vec<ContractId> {
-        self.subscriptions.contract_ids(client).await
+        self.subscription_manager.contract_ids(client).await
     }
 
     /// Subscribes to updates for a contract.
@@ -74,7 +76,7 @@ impl MarketDepthProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), MarketDepthError> {
-        if let Some(slot) = self.subscriptions.join(contract_id, client).await? {
+        if let Some(slot) = self.subscription_manager.join(contract_id, client).await? {
             self.start_subscription(slot).await?;
         }
 
@@ -91,7 +93,7 @@ impl MarketDepthProvider {
             .client
             .subscribe_market_depth(&contract, MARKET_DEPTH_LEVELS)
             .await?;
-        let subscriptions = self.subscriptions.clone();
+        let subscription_manager = self.subscription_manager.clone();
 
         slot.start(
             MarketDepth::new(vec![], vec![], self.timer.now().await),
@@ -99,7 +101,7 @@ impl MarketDepthProvider {
                 loop {
                     match stream.next().await {
                         Some(Ok(event)) => {
-                            subscriptions
+                            subscription_manager
                                 .update(contract_id, |depth| match event {
                                     MarketDepthEvent::Update(update) => depth.apply(update),
                                     MarketDepthEvent::Reset(time) => depth.reset(time),
@@ -127,7 +129,7 @@ impl MarketDepthProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), MarketDepthError> {
-        Ok(self.subscriptions.leave(contract_id, client).await?)
+        Ok(self.subscription_manager.leave(contract_id, client).await?)
     }
 
     /// Returns a snapshot for a contract.
@@ -137,7 +139,7 @@ impl MarketDepthProvider {
         client: ClientId,
     ) -> Result<MarketDepth, MarketDepthError> {
         Ok(self
-            .subscriptions
+            .subscription_manager
             .read(contract_id, client, |stream| stream.state().clone())
             .await?)
     }

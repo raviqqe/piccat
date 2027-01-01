@@ -89,7 +89,7 @@ pub struct MarketDataProvider {
     bar_store: Arc<dyn BarStore + Send + Sync>,
     bar_calculator: Arc<BarCalculator>,
     metrics: Metrics,
-    subscriptions: Arc<SubscriptionManager<Arc<watch::Sender<()>>>>,
+    subscription_manager: Arc<SubscriptionManager<Arc<watch::Sender<()>>>>,
 }
 
 impl MarketDataProvider {
@@ -115,7 +115,7 @@ impl MarketDataProvider {
             size_tick_store,
             bar_store,
             bar_calculator,
-            subscriptions: SubscriptionManager::new(
+            subscription_manager: SubscriptionManager::new(
                 SubscriptionKind::MarketData,
                 subscription_limit,
                 subscription_store,
@@ -129,19 +129,21 @@ impl MarketDataProvider {
 
     /// Restores subscriptions.
     pub async fn restore_subscriptions(&self) -> Result<(), MarketDataError> {
-        self.subscriptions
+        self.subscription_manager
             .restore(async |slot| self.start_subscription(slot).await)
             .await
     }
 
     /// Returns whether a client subscribes to a contract.
     pub async fn is_subscribed(&self, contract_id: ContractId, client: ClientId) -> bool {
-        self.subscriptions.is_subscribed(contract_id, client).await
+        self.subscription_manager
+            .is_subscribed(contract_id, client)
+            .await
     }
 
     /// Returns IDs of contracts that a client subscribes to.
     pub async fn subscriptions(&self, client: ClientId) -> Vec<ContractId> {
-        self.subscriptions.contract_ids(client).await
+        self.subscription_manager.contract_ids(client).await
     }
 
     /// Subscribes to updates for given contracts.
@@ -151,7 +153,7 @@ impl MarketDataProvider {
         client: ClientId,
     ) -> Result<(), MarketDataError> {
         for &contract_id in contract_ids {
-            if let Some(slot) = self.subscriptions.join(contract_id, client).await? {
+            if let Some(slot) = self.subscription_manager.join(contract_id, client).await? {
                 self.start_subscription(slot).await?;
             }
         }
@@ -207,7 +209,7 @@ impl MarketDataProvider {
         contract_id: ContractId,
         client: ClientId,
     ) -> Result<(), MarketDataError> {
-        Ok(self.subscriptions.leave(contract_id, client).await?)
+        Ok(self.subscription_manager.leave(contract_id, client).await?)
     }
 
     /// Returns a snapshot for a contract.
@@ -315,9 +317,12 @@ impl MarketDataProvider {
 
         let bar_store = self.bar_store.clone();
         // Resubscription before the next read closes this receiver.
-        let receiver = self.subscriptions.receiver(contract_id, client).await?;
+        let receiver = self
+            .subscription_manager
+            .receiver(contract_id, client)
+            .await?;
         let (bar_receiver, subscribed_at) = self
-            .subscriptions
+            .subscription_manager
             .read(contract_id, client, |stream| {
                 (stream.state().subscribe(), stream.subscribed_at())
             })
@@ -371,7 +376,7 @@ impl MarketDataProvider {
         client: ClientId,
     ) -> Result<Timestamp, MarketDataError> {
         Ok(self
-            .subscriptions
+            .subscription_manager
             .read(contract_id, client, SubscriptionStream::subscribed_at)
             .await?)
     }
