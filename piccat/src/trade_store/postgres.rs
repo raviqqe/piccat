@@ -399,12 +399,9 @@ impl TradeStore for PostgresTradeStore {
                         &execution.map(Execution::price),
                         &execution.map(Execution::quantity),
                         &execution.map(Execution::executed_at),
+                        &commission.map(|commission| commission.commission().amount()),
                         &commission
-                            .map(ExecutionCommission::commission)
-                            .map(|money| money.amount()),
-                        &commission
-                            .map(ExecutionCommission::commission)
-                            .map(|money| money.currency().to_string()),
+                            .map(|commission| commission.commission().currency().to_string()),
                         &reason,
                         &self.timer.now().await,
                     ],
