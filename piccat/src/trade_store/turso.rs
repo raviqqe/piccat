@@ -472,10 +472,10 @@ impl TradeStore for TursoTradeStore {
                      from orders \
                      left join limit_orders on limit_orders.order_id = orders.id \
                      join order_events on order_events.order_id = orders.id \
-                     where orders.account = ?3 and orders.id in ( \
+                     where orders.id in ( \
                          select order_id from order_events \
                          where created_at between ?1 and ?2 \
-                     ) \
+                     ) and orders.account = ?3 \
                      order by orders.created_at, orders.id, order_events.sequence",
                     (
                         format_timestamp(from),
