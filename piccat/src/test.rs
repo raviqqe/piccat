@@ -42,8 +42,8 @@ pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 pub static CLIENT: LazyLock<ClientId> = LazyLock::new(|| SAMPLE_CLIENT_ID.parse().unwrap());
 pub static OTHER_CLIENT: LazyLock<ClientId> = LazyLock::new(|| OTHER_CLIENT_ID.parse().unwrap());
 
-pub fn client_for_account(account: AccountId) -> Client {
-    Client::new(sample_public_key(), "foo".into(), account)
+pub fn client_for_account(account: AccountId) -> Arc<Client> {
+    Client::new(sample_public_key(), "foo".into(), account).into()
 }
 
 pub fn sample_public_key() -> PublicKey {

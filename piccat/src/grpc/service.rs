@@ -781,15 +781,15 @@ mod tests {
 
     fn other_client_request<T>(message: T) -> Request<T> {
         request_for_client(
-            Client::new(other_public_key(), "bar".into(), TEST_ACCOUNT),
+            Client::new(other_public_key(), "bar".into(), TEST_ACCOUNT).into(),
             message,
         )
     }
 
-    fn request_for_client<T>(client: Client, message: T) -> Request<T> {
+    fn request_for_client<T>(client: Arc<Client>, message: T) -> Request<T> {
         let mut request = Request::new(message);
 
-        request.extensions_mut().insert(Arc::new(client));
+        request.extensions_mut().insert(client);
 
         request
     }
