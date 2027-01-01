@@ -676,4 +676,35 @@ mod tests {
             )
         }
     );
+
+    #[tokio::test]
+    async fn skip_sequence_of_deleted_order_event() {
+        let database = create_test_database().await;
+        let store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let order = create_order(
+            &store,
+            create_contract(&TursoContractStore::new(database.clone())).await,
+            LIVE_ACCOUNT,
+        )
+        .await;
+
+        store
+            .create_order_event(order.id(), &OrderEventValue::Acceptance)
+            .await
+            .unwrap();
+        connect(&database)
+            .unwrap()
+            .execute("delete from order_events", ())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store
+                .create_order_event(order.id(), &OrderEventValue::Acceptance)
+                .await
+                .unwrap()
+                .sequence(),
+            2,
+        );
+    }
 }
