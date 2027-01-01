@@ -70,9 +70,9 @@ impl OrderLedger {
             }
 
             if let OrderEventValue::Commission(commission) = &event
-                && events.iter().any(|event| {
+                && events.iter().any(|other| {
                     matches!(
-                        event.value(),
+                        other.value(),
                         OrderEventValue::Commission(other)
                             if other.commission().currency() != commission.commission().currency(),
                     )
@@ -129,9 +129,7 @@ impl OrderLedger {
                                 .order_events_after(sequence, account, PAGE_SIZE)
                                 .await?;
 
-                            if let Some(event) = events.last() {
-                                let sequence = event.sequence();
-
+                            if let Some(sequence) = events.last().map(OrderEvent::sequence) {
                                 return Ok::<_, OrderLedgerError>(Some((
                                     stream::iter(events.into_iter().map(Ok)),
                                     (receiver, sequence),
@@ -186,7 +184,6 @@ mod tests {
         OrderStatus, OrderValue, StoreError,
     };
     use rust_decimal::Decimal;
-    use std::sync::Mutex;
     use tokio::{sync::oneshot, task::yield_now, time::timeout};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -195,8 +192,8 @@ mod tests {
 
     struct HookedTradeStore {
         store: TursoTradeStore,
-        after_ledger_read: Hook,
         before_insertion: Hook,
+        after_ledger_read: Hook,
         after_event_read: Hook,
         event_reads: Mutex<Vec<(u64, usize)>>,
     }
@@ -283,7 +280,7 @@ mod tests {
             account: AccountId,
             limit: usize,
         ) -> Result<Vec<OrderEvent>, StoreError> {
-            self.event_reads.lock().unwrap().push((sequence, limit));
+            self.event_reads.lock().await.push((sequence, limit));
 
             let events = self
                 .store
@@ -301,13 +298,32 @@ mod tests {
     }
 
     async fn run_hook(hook: &Hook) -> Result<(), StoreError> {
-        let hook = hook.lock().unwrap().take();
-
-        if let Some(hook) = hook {
+        if let Some(hook) = hook.lock().await.take() {
             hook.await?;
         }
 
         Ok(())
+    }
+
+    fn create_gate() -> (
+        BoxFuture<'static, Result<(), StoreError>>,
+        oneshot::Receiver<()>,
+        oneshot::Sender<()>,
+    ) {
+        let (entrance_sender, entrance_receiver) = oneshot::channel();
+        let (release_sender, release_receiver) = oneshot::channel();
+
+        (
+            async move {
+                entrance_sender.send(()).unwrap();
+                release_receiver.await.unwrap();
+
+                Ok(())
+            }
+            .boxed(),
+            entrance_receiver,
+            release_sender,
+        )
     }
 
     fn execution(id: &str, revision: u32) -> OrderEventValue {
@@ -331,8 +347,8 @@ mod tests {
     async fn create_store() -> Arc<HookedTradeStore> {
         HookedTradeStore {
             store: TursoTradeStore::new(create_test_database().await, Arc::new(ClockTimer::new())),
-            after_ledger_read: Default::default(),
             before_insertion: Default::default(),
+            after_ledger_read: Default::default(),
             after_event_read: Default::default(),
             event_reads: Default::default(),
         }
@@ -389,7 +405,7 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn append_event() {
+        async fn store_event() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
@@ -417,10 +433,13 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
-            ledger
-                .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
-                .await
-                .unwrap();
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
 
             let transition = ledger
                 .append(order.id(), LIVE_ACCOUNT, execution("foo", 0))
@@ -475,22 +494,6 @@ mod tests {
             for (event, duplicate) in [
                 (OrderEventValue::Acceptance, OrderEventValue::Acceptance),
                 (
-                    OrderEventValue::Cancellation {
-                        reason: "foo".into(),
-                    },
-                    OrderEventValue::Cancellation {
-                        reason: "bar".into(),
-                    },
-                ),
-                (
-                    OrderEventValue::Rejection {
-                        reason: "foo".into(),
-                    },
-                    OrderEventValue::Rejection {
-                        reason: "bar".into(),
-                    },
-                ),
-                (
                     execution("foo", 0),
                     OrderEventValue::Execution(Execution::new(
                         "foo".into(),
@@ -508,14 +511,27 @@ mod tests {
                         Money::new(Decimal::new(2, 0), Currency::Jpy),
                     )),
                 ),
+                (
+                    OrderEventValue::Cancellation {
+                        reason: "foo".into(),
+                    },
+                    OrderEventValue::Cancellation {
+                        reason: "bar".into(),
+                    },
+                ),
+                (
+                    OrderEventValue::Rejection {
+                        reason: "foo".into(),
+                    },
+                    OrderEventValue::Rejection {
+                        reason: "bar".into(),
+                    },
+                ),
             ] {
                 let (ledger, store) = create_ledger().await;
                 let order = create_order(&store, LIVE_ACCOUNT).await;
 
-                ledger
-                    .append(order.id(), LIVE_ACCOUNT, event.clone())
-                    .await
-                    .unwrap();
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event.clone()).await;
 
                 assert_eq!(
                     ledger.append(order.id(), LIVE_ACCOUNT, duplicate).await,
@@ -523,6 +539,66 @@ mod tests {
                 );
                 assert_eq!(stored_values(&store, order.id()).await, [event]);
             }
+        }
+
+        #[tokio::test]
+        async fn store_event_once_on_concurrent_appends() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+
+            *store.after_ledger_read.lock().await = Some(yield_now().map(Ok).boxed());
+
+            let (first, second) = join!(
+                ledger.append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance),
+                ledger.append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance),
+            );
+
+            assert!(first.unwrap().is_some());
+            assert_eq!(second, Ok(None));
+            assert_eq!(
+                stored_values(&store, order.id()).await,
+                [OrderEventValue::Acceptance],
+            );
+        }
+
+        #[tokio::test]
+        async fn finish_append_dropped_during_insertion() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+            let (gate, entrance, release) = create_gate();
+            let cancellation = OrderEventValue::Cancellation {
+                reason: "foo".into(),
+            };
+
+            *store.before_insertion.lock().await = Some(gate);
+
+            let mut append = ledger
+                .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                .boxed();
+
+            assert!(poll!(&mut append).is_pending());
+
+            drop(append);
+            entrance.await.unwrap();
+
+            let (transition, ()) = join!(
+                ledger.append(order.id(), LIVE_ACCOUNT, cancellation.clone()),
+                async { release.send(()).unwrap() },
+            );
+
+            assert_eq!(
+                transition.unwrap().unwrap().before().status(),
+                OrderStatus::Accepted,
+            );
+            assert_eq!(
+                next(&mut stream).await.unwrap().unwrap().value(),
+                &OrderEventValue::Acceptance,
+            );
+            assert_eq!(
+                next(&mut stream).await.unwrap().unwrap().value(),
+                &cancellation,
+            );
         }
 
         #[tokio::test]
@@ -539,13 +615,7 @@ mod tests {
             ];
 
             for event in events.clone() {
-                assert!(
-                    ledger
-                        .append(order.id(), LIVE_ACCOUNT, event)
-                        .await
-                        .unwrap()
-                        .is_some()
-                );
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
             }
 
             assert_eq!(stored_values(&store, order.id()).await, events);
@@ -562,10 +632,7 @@ mod tests {
             ];
 
             for event in events.clone() {
-                ledger
-                    .append(order.id(), LIVE_ACCOUNT, event)
-                    .await
-                    .unwrap();
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
             }
 
             assert_eq!(
@@ -590,10 +657,7 @@ mod tests {
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
             for event in [execution("foo", 0), commission("foo", 0, Currency::Usd)] {
-                ledger
-                    .append(order.id(), LIVE_ACCOUNT, event)
-                    .await
-                    .unwrap();
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
             }
 
             assert_eq!(
@@ -616,14 +680,13 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
-            ledger
-                .append(
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    commission("foo", 0, Currency::Usd),
-                )
-                .await
-                .unwrap();
+            append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                commission("foo", 0, Currency::Usd),
+            )
+            .await;
 
             assert_eq!(
                 ledger
@@ -668,80 +731,11 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn store_event_once_on_concurrent_appends() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-
-            *store.after_ledger_read.lock().unwrap() = Some(yield_now().map(Ok).boxed());
-
-            let (first, second) = join!(
-                ledger.append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance),
-                ledger.append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance),
-            );
-
-            assert!(first.unwrap().is_some());
-            assert_eq!(second, Ok(None));
-            assert_eq!(
-                stored_values(&store, order.id()).await,
-                [OrderEventValue::Acceptance],
-            );
-        }
-
-        #[tokio::test]
-        async fn finish_append_dropped_during_insertion() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
-            let (insertion_sender, insertion_receiver) = oneshot::channel();
-            let (release_sender, release_receiver) = oneshot::channel();
-            let cancellation = OrderEventValue::Cancellation {
-                reason: "foo".into(),
-            };
-
-            *store.before_insertion.lock().unwrap() = Some(
-                async move {
-                    insertion_sender.send(()).unwrap();
-                    release_receiver.await.unwrap();
-
-                    Ok(())
-                }
-                .boxed(),
-            );
-
-            let mut append = ledger
-                .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
-                .boxed();
-
-            assert!(poll!(&mut append).is_pending());
-
-            drop(append);
-            insertion_receiver.await.unwrap();
-
-            let (transition, ()) = join!(
-                ledger.append(order.id(), LIVE_ACCOUNT, cancellation.clone()),
-                async { release_sender.send(()).unwrap() },
-            );
-
-            assert_eq!(
-                transition.unwrap().unwrap().before().status(),
-                OrderStatus::Accepted,
-            );
-            assert_eq!(
-                next(&mut stream).await.unwrap().unwrap().value(),
-                &OrderEventValue::Acceptance,
-            );
-            assert_eq!(
-                next(&mut stream).await.unwrap().unwrap().value(),
-                &cancellation,
-            );
-        }
-
-        #[tokio::test]
         async fn propagate_store_failure_on_insertion() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
-            *store.before_insertion.lock().unwrap() =
+            *store.before_insertion.lock().await =
                 Some(ready(Err(StoreError::new("connection lost"))).boxed());
 
             assert_eq!(
@@ -750,13 +744,19 @@ mod tests {
                     .await,
                 Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
             );
-            assert!(
-                ledger
-                    .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
-                    .await
-                    .unwrap()
-                    .is_some()
-            );
+
+            timeout(
+                TEST_TIMEOUT,
+                append_event(
+                    &ledger,
+                    order.id(),
+                    LIVE_ACCOUNT,
+                    OrderEventValue::Acceptance,
+                ),
+            )
+            .await
+            .unwrap();
+
             assert_eq!(
                 stored_values(&store, order.id()).await,
                 [OrderEventValue::Acceptance],
@@ -773,11 +773,16 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
-            let mut events = vec![];
-
-            for event in [OrderEventValue::Acceptance, execution("foo", 0)] {
-                events.push(append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await);
-            }
+            let events = [
+                append_event(
+                    &ledger,
+                    order.id(),
+                    LIVE_ACCOUNT,
+                    OrderEventValue::Acceptance,
+                )
+                .await,
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await,
+            ];
 
             for event in events {
                 assert_eq!(next(&mut stream).await, Some(Ok(event)));
@@ -829,7 +834,7 @@ mod tests {
         async fn yield_event_to_readers_opened_before_and_after_append() {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
-            let mut streams = vec![ledger.stream(None, LIVE_ACCOUNT)];
+            let stream = ledger.stream(None, LIVE_ACCOUNT);
             let event = append_event(
                 &ledger,
                 order.id(),
@@ -838,10 +843,8 @@ mod tests {
             )
             .await;
 
-            streams.push(ledger.stream(Some(0), LIVE_ACCOUNT));
-
-            for stream in &mut streams {
-                assert_eq!(next(stream).await, Some(Ok(event.clone())));
+            for mut stream in [stream, ledger.stream(Some(0), LIVE_ACCOUNT)] {
+                assert_eq!(next(&mut stream).await, Some(Ok(event.clone())));
                 assert!(poll!(stream.next()).is_pending());
             }
         }
@@ -885,53 +888,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_events_of_other_account() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-            let other = create_order(&store, PAPER_ACCOUNT).await;
-            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
-            let (read_sender, read_receiver) = oneshot::channel();
-
-            *store.after_event_read.lock().unwrap() = Some(
-                async move {
-                    read_sender.send(()).unwrap();
-
-                    Ok(())
-                }
-                .boxed(),
-            );
-
-            let (event, (other_event, expected_event)) = join!(next(&mut stream), async {
-                let other_event = append_event(
-                    &ledger,
-                    other.id(),
-                    PAPER_ACCOUNT,
-                    OrderEventValue::Acceptance,
-                )
-                .await;
-
-                read_receiver.await.unwrap();
-
-                (
-                    other_event,
-                    append_event(
-                        &ledger,
-                        order.id(),
-                        LIVE_ACCOUNT,
-                        OrderEventValue::Acceptance,
-                    )
-                    .await,
-                )
-            });
-
-            assert_eq!(event, Some(Ok(expected_event)));
-            assert_eq!(
-                *store.event_reads.lock().unwrap(),
-                [(0, PAGE_SIZE), (other_event.sequence(), PAGE_SIZE)],
-            );
-        }
-
-        #[tokio::test]
         async fn yield_event_appended_during_read() {
             let (ledger, store) = create_ledger().await;
             let ledger = Arc::new(ledger);
@@ -939,7 +895,7 @@ mod tests {
             let other = create_order(&store, PAPER_ACCOUNT).await;
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
 
-            *store.after_event_read.lock().unwrap() = Some({
+            *store.after_event_read.lock().await = Some({
                 let ledger = ledger.clone();
                 let order_id = order.id();
 
@@ -979,17 +935,20 @@ mod tests {
         async fn read_events_in_pages() {
             let store = create_store().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
-            let mut events = vec![];
+            let events = futures::stream::iter(0..=PAGE_SIZE)
+                .then(|index| {
+                    let store = &store;
+                    let order = &order;
 
-            for index in 0..=PAGE_SIZE {
-                events.push(
-                    store
-                        .create_order_event(order.id(), &execution(&index.to_string(), 0))
-                        .await
-                        .unwrap(),
-                );
-            }
-
+                    async move {
+                        store
+                            .create_order_event(order.id(), &execution(&index.to_string(), 0))
+                            .await
+                            .unwrap()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .await;
             let ledger = OrderLedger::new(store.clone()).await.unwrap();
             let mut stream = ledger.stream(Some(0), LIVE_ACCOUNT);
 
@@ -1005,10 +964,10 @@ mod tests {
             );
             assert!(poll!(stream.next()).is_pending());
             assert_eq!(
-                *store.event_reads.lock().unwrap(),
+                *store.event_reads.lock().await,
                 [
                     (0, PAGE_SIZE),
-                    (events[PAGE_SIZE - 1].sequence(), PAGE_SIZE)
+                    (events[PAGE_SIZE - 1].sequence(), PAGE_SIZE),
                 ],
             );
         }
@@ -1020,14 +979,11 @@ mod tests {
             let accounts = [LIVE_ACCOUNT, PAPER_ACCOUNT];
             let order_count = 2;
             let event_count = 20;
-            let mut orders = vec![];
-
-            for account in accounts {
-                for _ in 0..order_count {
-                    orders.push((create_order(&store, account).await, account));
-                }
-            }
-
+            let orders = futures::stream::iter(accounts)
+                .flat_map(|account| futures::stream::repeat(account).take(order_count))
+                .then(|account| create_order(&store, account).map(move |order| (order, account)))
+                .collect::<Vec<_>>()
+                .await;
             let readers = accounts.map(|account| {
                 spawn(timeout(
                     TEST_TIMEOUT,
@@ -1057,11 +1013,82 @@ mod tests {
                 assert_eq!(
                     reader.await.unwrap().unwrap().unwrap(),
                     store
-                        .order_events_after(0, account, 2 * order_count * event_count)
+                        .order_events_after(0, account, accounts.len() * order_count * event_count)
                         .await
                         .unwrap(),
                 );
             }
+        }
+
+        #[tokio::test]
+        async fn skip_events_of_other_account() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let other = create_order(&store, PAPER_ACCOUNT).await;
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+            let (read_sender, read_receiver) = oneshot::channel();
+
+            *store.after_event_read.lock().await = Some(
+                async move {
+                    read_sender.send(()).unwrap();
+
+                    Ok(())
+                }
+                .boxed(),
+            );
+
+            let (event, (other_event, expected_event)) = join!(next(&mut stream), async {
+                let other_event = append_event(
+                    &ledger,
+                    other.id(),
+                    PAPER_ACCOUNT,
+                    OrderEventValue::Acceptance,
+                )
+                .await;
+
+                read_receiver.await.unwrap();
+
+                (
+                    other_event,
+                    append_event(
+                        &ledger,
+                        order.id(),
+                        LIVE_ACCOUNT,
+                        OrderEventValue::Acceptance,
+                    )
+                    .await,
+                )
+            });
+
+            assert_eq!(event, Some(Ok(expected_event)));
+            assert_eq!(
+                *store.event_reads.lock().await,
+                [(0, PAGE_SIZE), (other_event.sequence(), PAGE_SIZE)],
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_sequence_after_latest_event_on_call() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let acceptance = append_event(
+                &ledger,
+                order.id(),
+                LIVE_ACCOUNT,
+                OrderEventValue::Acceptance,
+            )
+            .await;
+            let mut stream = ledger.stream(Some(acceptance.sequence() + 1), LIVE_ACCOUNT);
+
+            append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Err(OrderLedgerError::InvalidSequence(
+                    acceptance.sequence() + 1
+                ))),
+            );
+            assert_eq!(next(&mut stream).await, None);
         }
 
         #[tokio::test]
@@ -1101,7 +1128,7 @@ mod tests {
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
 
-            *store.after_event_read.lock().unwrap() =
+            *store.after_event_read.lock().await =
                 Some(ready(Err(StoreError::new("connection lost"))).boxed());
             append_event(
                 &ledger,
@@ -1116,30 +1143,6 @@ mod tests {
                 Some(Err(OrderLedgerError::Store(StoreError::new(
                     "connection lost"
                 )))),
-            );
-            assert_eq!(next(&mut stream).await, None);
-        }
-
-        #[tokio::test]
-        async fn fail_for_sequence_after_latest_event_on_call() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-            let acceptance = append_event(
-                &ledger,
-                order.id(),
-                LIVE_ACCOUNT,
-                OrderEventValue::Acceptance,
-            )
-            .await;
-            let mut stream = ledger.stream(Some(acceptance.sequence() + 1), LIVE_ACCOUNT);
-
-            append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
-
-            assert_eq!(
-                next(&mut stream).await,
-                Some(Err(OrderLedgerError::InvalidSequence(
-                    acceptance.sequence() + 1
-                ))),
             );
             assert_eq!(next(&mut stream).await, None);
         }
