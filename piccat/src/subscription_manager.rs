@@ -176,7 +176,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
     /// Returns whether a contract is subscribed.
     pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
         self.subscriptions
-            .read_async(&contract_id, |_, subscription| subscription.is_active())
+            .read_async(&contract_id, |_, subscription| subscription.is_subscribed())
             .await
             .unwrap_or(false)
     }
@@ -187,7 +187,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
 
         self.subscriptions
             .iter_async(|id, subscription| {
-                if subscription.is_active() {
+                if subscription.is_subscribed() {
                     ids.push(*id);
                 }
 

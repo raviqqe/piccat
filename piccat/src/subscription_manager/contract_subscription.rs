@@ -32,8 +32,8 @@ impl<T> ContractSubscription<T> {
         self.sender.subscribe()
     }
 
-    /// Returns whether a stream is active.
-    pub const fn is_active(&self) -> bool {
+    /// Returns whether a contract is subscribed.
+    pub const fn is_subscribed(&self) -> bool {
         self.stream.is_some()
     }
 
@@ -81,7 +81,7 @@ mod tests {
         let semaphore = Arc::new(Semaphore::new(1));
         let (subscription, _) = create_subscription(&semaphore);
 
-        assert!(subscription.is_active());
+        assert!(subscription.is_subscribed());
         assert_eq!(
             subscription.stream().unwrap().unwrap().subscribed_at(),
             sample_time(),
@@ -99,7 +99,7 @@ mod tests {
 
         subscription.fail(&error);
 
-        assert!(!subscription.is_active());
+        assert!(!subscription.is_subscribed());
         assert_eq!(subscription.stream().unwrap().err(), Some(error.clone()));
         assert_eq!(*receiver.borrow(), Some(error));
         assert_eq!(semaphore.available_permits(), 1);
