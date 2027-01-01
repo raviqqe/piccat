@@ -10,6 +10,7 @@ mod cache;
 mod contract;
 mod contract_id;
 mod currency;
+mod execution;
 pub mod health_check;
 mod job;
 mod market_data;
@@ -19,6 +20,7 @@ mod money;
 mod news_article;
 mod order;
 mod order_analysis;
+mod order_event;
 mod order_fulfillment;
 mod portfolio;
 mod position;
@@ -44,6 +46,7 @@ pub use self::{
     contract::{Contract, ContractValue, PriceIncrement},
     contract_id::ContractId,
     currency::{Currency, CurrencyError},
+    execution::{Execution, ExecutionCommission},
     job::{JobError, PermanentJobProcessor, TransientJobProcessor},
     market_data::MarketData,
     market_data_history::MarketDataHistory,
@@ -55,6 +58,7 @@ pub use self::{
     news_article::NewsArticle,
     order::{Order, OrderSide, OrderType, OrderValue, TimeInForce, TimeInForceError},
     order_analysis::OrderAnalysis,
+    order_event::{OrderEvent, OrderEventValue},
     order_fulfillment::OrderFulfillment,
     portfolio::{Portfolio, PortfolioError},
     position::Position,
