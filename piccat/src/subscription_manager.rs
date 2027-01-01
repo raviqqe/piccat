@@ -552,7 +552,7 @@ mod tests {
         #[tokio::test]
         async fn start_one_stream_for_concurrent_subscriptions() {
             let (manager, _, [id]) = create_manager(None).await;
-            let subscriptions = [(); 2].map(|()| spawn_subscription(&manager, id));
+            let subscriptions = [0; 2].map(|_| spawn_subscription(&manager, id));
             let mut senders = vec![];
 
             for subscription in subscriptions {
@@ -565,6 +565,7 @@ mod tests {
 
         #[tokio::test]
         async fn use_other_contracts_with_occupied_slot() {
+            // Some other contracts almost surely share a map bucket with the first one.
             let (manager, _, [id, other_ids @ ..]) = create_manager::<17>(None).await;
             let mut senders = vec![];
 
@@ -706,7 +707,7 @@ mod tests {
                     .unwrap()
                     .unwrap()
                     .unwrap()
-                    .is_some(),
+                    .is_some()
             );
         }
 

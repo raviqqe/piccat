@@ -624,8 +624,7 @@ mod tests {
 
         populate_ticks(&price_tick_store, &size_tick_store, sample_time()).await;
 
-        // Subscription times are persisted at whole-second precision on Turso.
-        let before = current_second();
+        let before = Timestamp::now();
         provider
             .subscribe(&[sample_contract().id()].into())
             .await
