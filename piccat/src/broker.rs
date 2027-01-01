@@ -309,9 +309,14 @@ impl Broker {
         self.external_order_store
             .create(order.id(), &external_order)
             .await?;
-        self.order_ledger
+
+        if let Err(error) = self
+            .order_ledger
             .append(order.id(), account, OrderEventValue::Acceptance)
-            .await?;
+            .await
+        {
+            warn!(order_id = %order.id(), %error, "order acceptance not recorded");
+        }
 
         info!(
             contract_id = %order.contract_id(),
@@ -494,18 +499,19 @@ mod tests {
         },
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, create_order_ledger,
-            fill_order, sample_cancellation, sample_contract, sample_fulfillment, sample_rejection,
-            sample_time, sample_trading_day, stored_values,
+            HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule,
+            create_order_ledger, fill_order, sample_cancellation, sample_contract,
+            sample_fulfillment, sample_rejection, sample_time, sample_trading_day, stored_values,
         },
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
-    use core::time::Duration;
+    use core::{future::ready, time::Duration};
+    use futures::FutureExt;
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, Execution, Money, OrderSide, OrderType, OrderValue,
-        Position, PriceIncrement, TimeInForce,
+        Position, PriceIncrement, StoreError, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -607,10 +613,13 @@ mod tests {
 
         async fn create_broker_with_client(
             client: Arc<StubExternalBrokerClient>,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<TursoExternalOrderStore>) {
+        ) -> (Broker, Arc<HookedTradeStore>, Arc<TursoExternalOrderStore>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
-            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let trade_store = Arc::new(HookedTradeStore::new(TursoTradeStore::new(
+                database.clone(),
+                timer.clone(),
+            )));
             let external_order_store = Arc::new(TursoExternalOrderStore::new(
                 database.clone(),
                 timer.clone(),
@@ -622,7 +631,7 @@ mod tests {
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
-                create_order_ledger(&database).await,
+                OrderLedger::new(trade_store.clone()).await.unwrap().into(),
                 &opentelemetry::global::meter("piccat"),
             );
 
@@ -734,6 +743,35 @@ mod tests {
             assert_eq!(
                 stored_values(trade_store.as_ref(), order.id()).await,
                 [OrderEventValue::Acceptance],
+            );
+        }
+
+        #[tokio::test]
+        async fn return_order_despite_unrecorded_acceptance() {
+            let (broker, trade_store, external_order_store) = create_broker_with_client(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+            )
+            .await;
+
+            *trade_store.before_insertion.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+
+            let order = broker
+                .submit_order(&sample_order_value(), "accepting an order", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            assert!(
+                external_order_store
+                    .get(order.id())
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(
+                stored_values(trade_store.as_ref(), order.id())
+                    .await
+                    .is_empty()
             );
         }
 
@@ -1490,11 +1528,10 @@ mod tests {
         use crate::{
             OrderEventProcessor, OrderEventProcessorError, OrderLedgerError,
             external_broker_client::OrderEventEntry,
-            test::{HookedTradeStore, create_order, sample_fill_events, sample_order_value},
+            test::{create_order, sample_fill_events, sample_order_value},
         };
-        use core::future::ready;
-        use futures::{FutureExt, poll};
-        use piccat_core::{StoreError, StubTimer};
+        use futures::poll;
+        use piccat_core::StubTimer;
         use tokio::time::timeout;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
