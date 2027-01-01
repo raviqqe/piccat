@@ -22,5 +22,8 @@ create table if not exists order_events (
 create index if not exists order_events_order_id_index
 on order_events (order_id, sequence);
 
+create index if not exists order_events_created_at_index
+on order_events (created_at);
+
 create unique index if not exists order_events_execution_index
 on order_events (order_id, kind, execution_id, execution_revision);
