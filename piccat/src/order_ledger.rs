@@ -204,7 +204,10 @@ mod tests {
     use crate::{
         TursoTradeStore,
         store::turso::create_test_database,
-        test::{HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, create_order, sample_time},
+        test::{
+            HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, commission, create_order, execution,
+            sample_time, stored_values,
+        },
     };
     use core::{future::ready, time::Duration};
     use futures::{FutureExt, future::BoxFuture, join, poll};
@@ -238,24 +241,6 @@ mod tests {
         )
     }
 
-    fn execution(id: &str, revision: u32) -> OrderEventValue {
-        OrderEventValue::Execution(Execution::new(
-            id.into(),
-            revision,
-            Decimal::new(150, 0),
-            Decimal::new(4, 0),
-            sample_time(),
-        ))
-    }
-
-    fn commission(execution_id: &str, revision: u32, currency: Currency) -> OrderEventValue {
-        OrderEventValue::Commission(ExecutionCommission::new(
-            execution_id.into(),
-            revision,
-            Money::new(Decimal::new(125, 2), currency),
-        ))
-    }
-
     async fn create_store() -> Arc<HookedTradeStore> {
         HookedTradeStore::new(TursoTradeStore::new(
             create_test_database().await,
@@ -283,18 +268,6 @@ mod tests {
             .unwrap()
             .event()
             .clone()
-    }
-
-    async fn stored_values(store: &HookedTradeStore, order_id: Uuid) -> Vec<OrderEventValue> {
-        store
-            .order_ledger(order_id, LIVE_ACCOUNT)
-            .await
-            .unwrap()
-            .unwrap()
-            .1
-            .iter()
-            .map(|event| event.value().clone())
-            .collect()
     }
 
     async fn next(
@@ -367,7 +340,7 @@ mod tests {
             .await;
 
             let transition = ledger
-                .append(order.id(), LIVE_ACCOUNT, execution("foo", 0))
+                .append(order.id(), LIVE_ACCOUNT, execution("foo", 0, 4))
                 .await
                 .unwrap()
                 .unwrap();
@@ -430,9 +403,9 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let events = [
-                execution("foo", 0),
-                execution("foo", 1),
-                execution("bar", 0),
+                execution("foo", 0, 4),
+                execution("foo", 1, 4),
+                execution("bar", 0, 4),
                 commission("foo", 0, Currency::Usd),
                 commission("foo", 1, Currency::Usd),
                 commission("bar", 0, Currency::Usd),
@@ -442,7 +415,7 @@ mod tests {
                 append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
             }
 
-            assert_eq!(stored_values(&store, order.id()).await, events);
+            assert_eq!(stored_values(store.as_ref(), order.id()).await, events);
         }
 
         #[tokio::test]
@@ -450,7 +423,7 @@ mod tests {
             for (event, duplicate) in [
                 (OrderEventValue::Acceptance, OrderEventValue::Acceptance),
                 (
-                    execution("foo", 0),
+                    execution("foo", 0, 4),
                     OrderEventValue::Execution(Execution::new(
                         "foo".into(),
                         0,
@@ -493,7 +466,7 @@ mod tests {
                     ledger.append(order.id(), LIVE_ACCOUNT, duplicate).await,
                     Ok(None),
                 );
-                assert_eq!(stored_values(&store, order.id()).await, [event]);
+                assert_eq!(stored_values(store.as_ref(), order.id()).await, [event]);
             }
         }
 
@@ -512,7 +485,7 @@ mod tests {
             assert!(first.unwrap().is_some());
             assert_eq!(second, Ok(None));
             assert_eq!(
-                stored_values(&store, order.id()).await,
+                stored_values(store.as_ref(), order.id()).await,
                 [OrderEventValue::Acceptance],
             );
         }
@@ -562,8 +535,8 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let events = [
-                execution("foo", 0),
-                execution("bar", 0),
+                execution("foo", 0, 4),
+                execution("bar", 0, 4),
                 commission("foo", 0, Currency::Usd),
             ];
 
@@ -584,7 +557,7 @@ mod tests {
                     currency: Currency::Jpy,
                 }),
             );
-            assert_eq!(stored_values(&store, order.id()).await, events);
+            assert_eq!(stored_values(store.as_ref(), order.id()).await, events);
         }
 
         #[tokio::test]
@@ -592,7 +565,7 @@ mod tests {
             let (ledger, store) = create_ledger().await;
             let order = create_order(&store, LIVE_ACCOUNT).await;
 
-            for event in [execution("foo", 0), commission("foo", 0, Currency::Usd)] {
+            for event in [execution("foo", 0, 4), commission("foo", 0, Currency::Usd)] {
                 append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
             }
 
@@ -663,7 +636,7 @@ mod tests {
                     .await,
                 Err(OrderLedgerError::OrderNotFound(order.id())),
             );
-            assert!(stored_values(&store, order.id()).await.is_empty());
+            assert!(stored_values(store.as_ref(), order.id()).await.is_empty());
         }
 
         #[tokio::test]
@@ -714,7 +687,7 @@ mod tests {
             .await;
 
             assert_eq!(
-                stored_values(&store, order.id()).await,
+                stored_values(store.as_ref(), order.id()).await,
                 [OrderEventValue::Acceptance],
             );
         }
@@ -799,7 +772,7 @@ mod tests {
                     OrderEventValue::Acceptance,
                 )
                 .await,
-                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await,
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await,
             ];
 
             for event in events {
@@ -823,7 +796,8 @@ mod tests {
             .await;
 
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
-            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let event =
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await;
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
             assert!(poll!(stream.next()).is_pending());
@@ -839,7 +813,8 @@ mod tests {
                 .unwrap();
             let ledger = OrderLedger::new(store.clone()).await.unwrap();
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
-            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let event =
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await;
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
             assert_eq!(
@@ -878,7 +853,8 @@ mod tests {
                 OrderEventValue::Acceptance,
             )
             .await;
-            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let event =
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await;
             let mut stream = ledger.stream(Some(acceptance.sequence()), LIVE_ACCOUNT);
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
@@ -900,7 +876,8 @@ mod tests {
 
             assert!(poll!(stream.next()).is_pending());
 
-            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let event =
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await;
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
         }
@@ -931,7 +908,8 @@ mod tests {
             release.send(()).unwrap();
             append.await.unwrap();
 
-            let event = append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0)).await;
+            let event =
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, execution("foo", 0, 4)).await;
 
             assert_eq!(next(&mut stream).await, Some(Ok(event)));
         }
@@ -987,7 +965,7 @@ mod tests {
             let events = futures::stream::iter(0..=PAGE_SIZE)
                 .then(async |index| {
                     store
-                        .create_order_event(order.id(), &execution(&index.to_string(), 0))
+                        .create_order_event(order.id(), &execution(&index.to_string(), 0, 4))
                         .await
                         .unwrap()
                 })
@@ -1044,7 +1022,7 @@ mod tests {
                 spawn(async move {
                     for index in 0..event_count {
                         ledger
-                            .append(order.id(), account, execution(&index.to_string(), 0))
+                            .append(order.id(), account, execution(&index.to_string(), 0, 4))
                             .await
                             .unwrap();
                     }

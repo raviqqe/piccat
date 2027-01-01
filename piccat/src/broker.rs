@@ -494,8 +494,9 @@ mod tests {
         },
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, fill_order, sample_contract,
-            sample_fulfillment, sample_trading_day,
+            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, create_order_ledger,
+            fill_order, sample_cancellation, sample_contract, sample_fulfillment, sample_rejection,
+            sample_trading_day, stored_values,
         },
         trade_store::TradeStore,
     };
@@ -544,16 +545,6 @@ mod tests {
         database
     }
 
-    async fn create_order_ledger(database: &Database) -> Arc<OrderLedger> {
-        OrderLedger::new(Arc::new(TursoTradeStore::new(
-            database.clone(),
-            Arc::new(ClockTimer::new()),
-        )))
-        .await
-        .unwrap()
-        .into()
-    }
-
     async fn create_broker() -> (
         Broker,
         Arc<StubExternalBrokerClient>,
@@ -587,18 +578,6 @@ mod tests {
             trade_store,
             order_ledger,
         )
-    }
-
-    async fn stored_values(trade_store: &TursoTradeStore, order_id: Uuid) -> Vec<OrderEventValue> {
-        trade_store
-            .order_ledger(order_id, LIVE_ACCOUNT)
-            .await
-            .unwrap()
-            .unwrap()
-            .1
-            .iter()
-            .map(|event| event.value().clone())
-            .collect()
     }
 
     mod submit_order {
@@ -744,7 +723,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                stored_values(&trade_store, order.id()).await,
+                stored_values(trade_store.as_ref(), order.id()).await,
                 [OrderEventValue::Acceptance],
             );
         }
@@ -769,10 +748,8 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                stored_values(&trade_store, orders[0].id()).await,
-                [OrderEventValue::Rejection {
-                    reason: "rejected".into(),
-                }],
+                stored_values(trade_store.as_ref(), orders[0].id()).await,
+                [sample_rejection()],
             );
         }
     }
@@ -1024,13 +1001,7 @@ mod tests {
                 .unwrap();
 
             order_ledger
-                .append(
-                    order.id(),
-                    LIVE_ACCOUNT,
-                    OrderEventValue::Cancellation {
-                        reason: "cancelled".into(),
-                    },
-                )
+                .append(order.id(), LIVE_ACCOUNT, sample_cancellation())
                 .await
                 .unwrap();
 
@@ -1381,14 +1352,7 @@ mod tests {
                 .unwrap();
 
             fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
-            append_event(
-                &order_ledger,
-                order.id(),
-                OrderEventValue::Cancellation {
-                    reason: "cancelled".into(),
-                },
-            )
-            .await;
+            append_event(&order_ledger, order.id(), sample_cancellation()).await;
 
             assert_eq!(
                 broker
@@ -1409,14 +1373,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            append_event(
-                &order_ledger,
-                order.id(),
-                OrderEventValue::Rejection {
-                    reason: "rejected".into(),
-                },
-            )
-            .await;
+            append_event(&order_ledger, order.id(), sample_rejection()).await;
 
             assert_eq!(
                 broker
@@ -1500,14 +1457,7 @@ mod tests {
                 .unwrap();
 
             append_event(&order_ledger, order.id(), OrderEventValue::Acceptance).await;
-            append_event(
-                &order_ledger,
-                other.id(),
-                OrderEventValue::Rejection {
-                    reason: "rejected".into(),
-                },
-            )
-            .await;
+            append_event(&order_ledger, other.id(), sample_rejection()).await;
 
             assert_eq!(
                 broker
@@ -1527,11 +1477,13 @@ mod tests {
         use crate::{
             OrderEventProcessor, OrderEventProcessorError, OrderLedgerError,
             external_broker_client::OrderEventEntry,
-            test::{HookedTradeStore, create_order, sample_order_value, sample_time},
+            test::{
+                HookedTradeStore, create_order, sample_fill_events, sample_order_value, sample_time,
+            },
         };
         use core::future::ready;
         use futures::{FutureExt, poll};
-        use piccat_core::{ExecutionCommission, StoreError, StubTimer};
+        use piccat_core::{StoreError, StubTimer};
         use tokio::time::timeout;
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1591,18 +1543,6 @@ mod tests {
             order_ledger.append(order_id, account, event).await.unwrap();
         }
 
-        fn cancellation(reason: &str) -> OrderEventValue {
-            OrderEventValue::Cancellation {
-                reason: reason.into(),
-            }
-        }
-
-        fn rejection() -> OrderEventValue {
-            OrderEventValue::Rejection {
-                reason: "rejected".into(),
-            }
-        }
-
         async fn stream_order_outcomes(broker: &Broker, since: Timestamp) -> OrderOutcomeStream {
             broker
                 .stream_order_outcomes(since, LIVE_ACCOUNT)
@@ -1634,7 +1574,7 @@ mod tests {
             let other = create_order(&trade_store, LIVE_ACCOUNT).await;
 
             fill_order(&order_ledger, other.id(), LIVE_ACCOUNT).await;
-            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, rejection()).await;
+            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection()).await;
 
             let mut stream = stream_order_outcomes(&broker, time).await;
 
@@ -1680,22 +1620,7 @@ mod tests {
         async fn yield_outcome_from_processor() {
             let database = create_database_with_sample_contract().await;
             let client = Arc::new(
-                [
-                    OrderEventValue::Execution(Execution::new(
-                        "execution-1".into(),
-                        0,
-                        Decimal::new(15000, 2),
-                        Decimal::new(10, 0),
-                        sample_time(),
-                    )),
-                    OrderEventValue::Commission(ExecutionCommission::new(
-                        "execution-1".into(),
-                        0,
-                        Money::new(Decimal::new(125, 2), Currency::Usd),
-                    )),
-                ]
-                .into_iter()
-                .fold(
+                sample_fill_events().into_iter().fold(
                     StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
                         .close_streams_after_items(),
                     |client, event| {
@@ -1748,7 +1673,7 @@ mod tests {
                 &order_ledger,
                 order.id(),
                 LIVE_ACCOUNT,
-                cancellation("cancelled"),
+                sample_cancellation(),
             )
             .await;
 
@@ -1786,7 +1711,7 @@ mod tests {
 
             *trade_store.after_ledgers_read.lock().await = Some(
                 async move {
-                    append_event(&order_ledger, order_id, LIVE_ACCOUNT, rejection()).await;
+                    append_event(&order_ledger, order_id, LIVE_ACCOUNT, sample_rejection()).await;
 
                     Ok(())
                 }
@@ -1809,7 +1734,7 @@ mod tests {
             let other = create_order(&trade_store, LIVE_ACCOUNT).await;
 
             for order in [&order, &other] {
-                append_event(&order_ledger, order.id(), LIVE_ACCOUNT, rejection()).await;
+                append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection()).await;
             }
 
             let mut stream = stream_order_outcomes(&broker, time + Duration::from_secs(1)).await;
@@ -1827,7 +1752,7 @@ mod tests {
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let other = create_order(&trade_store, PAPER_ACCOUNT).await;
 
-            append_event(&order_ledger, other.id(), PAPER_ACCOUNT, rejection()).await;
+            append_event(&order_ledger, other.id(), PAPER_ACCOUNT, sample_rejection()).await;
 
             let mut stream = stream_order_outcomes(&broker, Timestamp::UNIX_EPOCH).await;
 
@@ -1835,7 +1760,7 @@ mod tests {
                 &order_ledger,
                 other.id(),
                 PAPER_ACCOUNT,
-                cancellation("cancelled"),
+                sample_cancellation(),
             )
             .await;
             fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
@@ -1860,7 +1785,7 @@ mod tests {
                 OrderEventValue::Acceptance,
             )
             .await;
-            append_event(&order_ledger, other.id(), LIVE_ACCOUNT, rejection()).await;
+            append_event(&order_ledger, other.id(), LIVE_ACCOUNT, sample_rejection()).await;
 
             assert_eq!(
                 next(&mut stream).await,
@@ -1915,7 +1840,7 @@ mod tests {
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let mut stream = stream_order_outcomes(&broker, Timestamp::UNIX_EPOCH).await;
 
-            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, rejection()).await;
+            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection()).await;
             *trade_store.after_ledger_read.lock().await =
                 Some(ready(Err(StoreError::new("connection lost"))).boxed());
 
@@ -1932,7 +1857,7 @@ mod tests {
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let mut stream = stream_order_outcomes(&broker, Timestamp::UNIX_EPOCH).await;
 
-            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, rejection()).await;
+            append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection()).await;
             *trade_store.after_event_read.lock().await =
                 Some(ready(Err(StoreError::new("connection lost"))).boxed());
 
