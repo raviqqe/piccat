@@ -567,6 +567,26 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn append_revisions_of_executions_and_commissions() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let events = [
+                execution("foo", 0),
+                execution("foo", 1),
+                execution("bar", 0),
+                commission("foo", 0, Currency::Usd),
+                commission("foo", 1, Currency::Usd),
+                commission("bar", 0, Currency::Usd),
+            ];
+
+            for event in events.clone() {
+                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
+            }
+
+            assert_eq!(stored_values(&store, order.id()).await, events);
+        }
+
+        #[tokio::test]
         async fn skip_duplicate_events() {
             for (event, duplicate) in [
                 (OrderEventValue::Acceptance, OrderEventValue::Acceptance),
@@ -676,26 +696,6 @@ mod tests {
                 next(&mut stream).await.unwrap().unwrap().value(),
                 &cancellation,
             );
-        }
-
-        #[tokio::test]
-        async fn append_revisions_of_executions_and_commissions() {
-            let (ledger, store) = create_ledger().await;
-            let order = create_order(&store, LIVE_ACCOUNT).await;
-            let events = [
-                execution("foo", 0),
-                execution("foo", 1),
-                execution("bar", 0),
-                commission("foo", 0, Currency::Usd),
-                commission("foo", 1, Currency::Usd),
-                commission("bar", 0, Currency::Usd),
-            ];
-
-            for event in events.clone() {
-                append_event(&ledger, order.id(), LIVE_ACCOUNT, event).await;
-            }
-
-            assert_eq!(stored_values(&store, order.id()).await, events);
         }
 
         #[tokio::test]
