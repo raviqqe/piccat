@@ -1495,6 +1495,46 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn group_interleaved_events_into_order_ledgers() {
+            let (contract_store, store) =
+                ($build_stores)(Arc::new(StubTimer::new((1..=9).map(time).collect()))).await;
+            let contract_id = create_contract(&contract_store).await;
+            let first_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
+            let second_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
+            let paper_order = create_order(&store, contract_id, PAPER_ACCOUNT).await;
+            let mut events = vec![];
+
+            for (order, value) in [
+                (&second_order, OrderEventValue::Acceptance),
+                (&paper_order, OrderEventValue::Acceptance),
+                (&first_order, OrderEventValue::Acceptance),
+                (&second_order, execution("foo", 0)),
+                (&paper_order, execution("foo", 0)),
+                (&first_order, execution("foo", 0)),
+            ] {
+                events.push(store.create_order_event(order.id(), &value).await.unwrap());
+            }
+
+            assert_eq!(
+                store
+                    .order_ledgers(time(4), time(9), LIVE_ACCOUNT)
+                    .await
+                    .unwrap(),
+                [
+                    (first_order, vec![events[2].clone(), events[5].clone()]),
+                    (second_order, vec![events[0].clone(), events[3].clone()]),
+                ],
+            );
+            assert_eq!(
+                store
+                    .order_ledgers(time(4), time(9), PAPER_ACCOUNT)
+                    .await
+                    .unwrap(),
+                [(paper_order, vec![events[1].clone(), events[4].clone()])],
+            );
+        }
+
+        #[tokio::test]
         async fn query_order_events_after_sequence() {
             let (contract_store, store) = $create_stores;
             let order =
