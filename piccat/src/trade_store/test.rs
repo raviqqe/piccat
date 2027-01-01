@@ -1202,6 +1202,19 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
+        async fn reject_order_event_for_unknown_order() {
+            let (_contract_store, store) = $create_stores;
+
+            assert!(
+                store
+                    .create_order_event(Uuid::now_v7(), &OrderEventValue::Acceptance)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(store.latest_order_event_sequence().await.unwrap(), None);
+        }
+
+        #[tokio::test]
         async fn query_order_ledger_of_limit_order() {
             let (contract_store, store) = $create_stores;
             let order = store

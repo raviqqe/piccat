@@ -740,16 +740,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reject_order_event_for_unknown_order() {
-        assert!(
-            PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
-                .create_order_event(Uuid::now_v7(), &OrderEventValue::Acceptance)
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test]
     async fn reject_out_of_range_account() {
         assert!(
             PostgresTradeStore::new(create_pool().await, Arc::new(ClockTimer::new()))
