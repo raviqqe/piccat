@@ -8,7 +8,7 @@ macro_rules! trade_store_tests {
         };
         use alloc::{collections::BTreeSet, sync::Arc};
         use core::time::Duration;
-        use futures::future::try_join_all;
+        use futures::{StreamExt, future::try_join_all, stream};
         use jiff::Timestamp;
         use piccat_core::{
             ContractId, ContractValue, Currency, Execution, ExecutionCommission, Money, Order,
@@ -70,6 +70,18 @@ macro_rules! trade_store_tests {
                 )
                 .await
                 .unwrap()
+        }
+
+        async fn create_order_events(
+            store: &impl TradeStore,
+            events: impl IntoIterator<Item = (Uuid, OrderEventValue)>,
+        ) -> Vec<OrderEvent> {
+            stream::iter(events)
+                .then(async |(order_id, event)| {
+                    store.create_order_event(order_id, &event).await.unwrap()
+                })
+                .collect()
+                .await
         }
 
         #[tokio::test]
@@ -983,22 +995,23 @@ macro_rules! trade_store_tests {
         async fn assign_increasing_sequences() {
             let (contract_store, store) = $create_stores;
             let contract_id = create_contract(&contract_store).await;
-            let mut sequences = vec![];
+            let orders = [
+                create_order(&store, contract_id, LIVE_ACCOUNT).await,
+                create_order(&store, contract_id, PAPER_ACCOUNT).await,
+                create_order(&store, contract_id, LIVE_ACCOUNT).await,
+            ];
 
-            for account in [LIVE_ACCOUNT, PAPER_ACCOUNT, LIVE_ACCOUNT] {
-                sequences.push(
-                    store
-                        .create_order_event(
-                            create_order(&store, contract_id, account).await.id(),
-                            &OrderEventValue::Acceptance,
-                        )
-                        .await
-                        .unwrap()
-                        .sequence(),
-                );
-            }
-
-            assert_eq!(sequences, [1, 2, 3]);
+            assert_eq!(
+                create_order_events(
+                    &store,
+                    orders.map(|order| (order.id(), OrderEventValue::Acceptance)),
+                )
+                .await
+                .iter()
+                .map(OrderEvent::sequence)
+                .collect::<Vec<_>>(),
+                [1, 2, 3],
+            );
         }
 
         #[tokio::test]
@@ -1006,13 +1019,13 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for revision in 0..2 {
-                for value in [execution("foo", revision), commission("foo", revision)] {
-                    events.push(store.create_order_event(order.id(), &value).await.unwrap());
-                }
-            }
+            let events = create_order_events(
+                &store,
+                (0..2)
+                    .flat_map(|revision| [execution("foo", revision), commission("foo", revision)])
+                    .map(|value| (order.id(), value)),
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1030,11 +1043,14 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for value in [execution("foo", u32::MAX), commission("foo", u32::MAX)] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), execution("foo", u32::MAX)),
+                    (order.id(), commission("foo", u32::MAX)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1054,11 +1070,14 @@ macro_rules! trade_store_tests {
 
             for _ in 0..2 {
                 let order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
-                let mut events = vec![];
-
-                for value in [execution("foo", 0), commission("foo", 0)] {
-                    events.push(store.create_order_event(order.id(), &value).await.unwrap());
-                }
+                let events = create_order_events(
+                    &store,
+                    [
+                        (order.id(), execution("foo", 0)),
+                        (order.id(), commission("foo", 0)),
+                    ],
+                )
+                .await;
 
                 assert_eq!(
                     store
@@ -1077,21 +1096,21 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for value in [
-                OrderEventValue::Acceptance,
-                OrderEventValue::Cancellation {
-                    reason: "order cancelled".into(),
-                },
-                OrderEventValue::Rejection {
-                    reason: "order rejected".into(),
-                },
-            ] {
-                for _ in 0..2 {
-                    events.push(store.create_order_event(order.id(), &value).await.unwrap());
-                }
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    OrderEventValue::Acceptance,
+                    OrderEventValue::Cancellation {
+                        reason: "order cancelled".into(),
+                    },
+                    OrderEventValue::Rejection {
+                        reason: "order rejected".into(),
+                    },
+                ]
+                .into_iter()
+                .flat_map(|value| [(order.id(), value.clone()), (order.id(), value)]),
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1201,11 +1220,14 @@ macro_rules! trade_store_tests {
                 )
                 .await
                 .unwrap();
-            let mut events = vec![];
-
-            for value in [OrderEventValue::Acceptance, execution("foo", 0)] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             let (queried, queried_events) = store
                 .order_ledger(order.id(), LIVE_ACCOUNT)
@@ -1281,15 +1303,15 @@ macro_rules! trade_store_tests {
             let contract_id = create_contract(&contract_store).await;
             let first_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let second_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for (order, value) in [
-                (&first_order, OrderEventValue::Acceptance),
-                (&second_order, OrderEventValue::Acceptance),
-                (&first_order, execution("foo", 0)),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (first_order.id(), OrderEventValue::Acceptance),
+                    (second_order.id(), OrderEventValue::Acceptance),
+                    (first_order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1322,15 +1344,15 @@ macro_rules! trade_store_tests {
             .await;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for value in [
-                OrderEventValue::Acceptance,
-                execution("foo", 0),
-                commission("foo", 0),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                    (order.id(), commission("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1375,9 +1397,14 @@ macro_rules! trade_store_tests {
             let contract_id = create_contract(&contract_store).await;
             let order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
 
-            for value in [OrderEventValue::Acceptance, execution("foo", 0)] {
-                store.create_order_event(order.id(), &value).await.unwrap();
-            }
+            create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             create_order(&store, contract_id, LIVE_ACCOUNT).await;
 
@@ -1436,15 +1463,15 @@ macro_rules! trade_store_tests {
             let contract_id = create_contract(&contract_store).await;
             let first_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let second_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for (order, value) in [
-                (&second_order, OrderEventValue::Acceptance),
-                (&first_order, OrderEventValue::Acceptance),
-                (&second_order, execution("foo", 0)),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (second_order.id(), OrderEventValue::Acceptance),
+                    (first_order.id(), OrderEventValue::Acceptance),
+                    (second_order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             let mut ledgers = [
                 (first_order, vec![events[1].clone()]),
@@ -1502,18 +1529,18 @@ macro_rules! trade_store_tests {
             let first_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let second_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let paper_order = create_order(&store, contract_id, PAPER_ACCOUNT).await;
-            let mut events = vec![];
-
-            for (order, value) in [
-                (&second_order, OrderEventValue::Acceptance),
-                (&paper_order, OrderEventValue::Acceptance),
-                (&first_order, OrderEventValue::Acceptance),
-                (&second_order, execution("foo", 0)),
-                (&paper_order, execution("foo", 0)),
-                (&first_order, execution("foo", 0)),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (second_order.id(), OrderEventValue::Acceptance),
+                    (paper_order.id(), OrderEventValue::Acceptance),
+                    (first_order.id(), OrderEventValue::Acceptance),
+                    (second_order.id(), execution("foo", 0)),
+                    (paper_order.id(), execution("foo", 0)),
+                    (first_order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store
@@ -1539,15 +1566,15 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for value in [
-                OrderEventValue::Acceptance,
-                execution("foo", 0),
-                commission("foo", 0),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                    (order.id(), commission("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store.order_events_after(0, LIVE_ACCOUNT, 10).await.unwrap(),
@@ -1574,15 +1601,15 @@ macro_rules! trade_store_tests {
             let (contract_store, store) = $create_stores;
             let order =
                 create_order(&store, create_contract(&contract_store).await, LIVE_ACCOUNT).await;
-            let mut events = vec![];
-
-            for value in [
-                OrderEventValue::Acceptance,
-                execution("foo", 0),
-                commission("foo", 0),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (order.id(), OrderEventValue::Acceptance),
+                    (order.id(), execution("foo", 0)),
+                    (order.id(), commission("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store.order_events_after(0, LIVE_ACCOUNT, 2).await.unwrap(),
@@ -1596,15 +1623,15 @@ macro_rules! trade_store_tests {
             let contract_id = create_contract(&contract_store).await;
             let live_order = create_order(&store, contract_id, LIVE_ACCOUNT).await;
             let paper_order = create_order(&store, contract_id, PAPER_ACCOUNT).await;
-            let mut events = vec![];
-
-            for (order, value) in [
-                (&live_order, OrderEventValue::Acceptance),
-                (&paper_order, OrderEventValue::Acceptance),
-                (&live_order, execution("foo", 0)),
-            ] {
-                events.push(store.create_order_event(order.id(), &value).await.unwrap());
-            }
+            let events = create_order_events(
+                &store,
+                [
+                    (live_order.id(), OrderEventValue::Acceptance),
+                    (paper_order.id(), OrderEventValue::Acceptance),
+                    (live_order.id(), execution("foo", 0)),
+                ],
+            )
+            .await;
 
             assert_eq!(
                 store.order_events_after(0, LIVE_ACCOUNT, 10).await.unwrap(),
