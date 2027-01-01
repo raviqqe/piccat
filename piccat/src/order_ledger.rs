@@ -84,7 +84,7 @@ impl OrderLedger {
                 });
             }
 
-            let before = OrderOutcome::new(&order, &events);
+            let before = OrderOutcome::from_events(&order, &events);
             let event = match trade_store.create_order_event(order_id, &event).await {
                 Ok(event) => event,
                 Err(error) => {
@@ -102,7 +102,7 @@ impl OrderLedger {
 
             sender.send_replace(event.sequence());
             events.push(event);
-            let after = OrderOutcome::new(&order, &events);
+            let after = OrderOutcome::from_events(&order, &events);
 
             Ok(events
                 .pop()

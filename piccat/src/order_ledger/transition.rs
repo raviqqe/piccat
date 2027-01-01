@@ -69,8 +69,8 @@ mod tests {
             sample_time(),
         );
         let event = OrderEvent::new(1, order.id(), OrderEventValue::Acceptance, sample_time());
-        let before = OrderOutcome::new(&order, &[]);
-        let after = OrderOutcome::new(&order, slice::from_ref(&event));
+        let before = OrderOutcome::from_events(&order, &[]);
+        let after = OrderOutcome::from_events(&order, slice::from_ref(&event));
         let transition =
             OrderTransition::new(order.clone(), event.clone(), before.clone(), after.clone());
 
