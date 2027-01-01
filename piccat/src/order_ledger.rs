@@ -85,7 +85,20 @@ impl OrderLedger {
             }
 
             let before = OrderOutcome::new(&order, &events);
-            let event = trade_store.create_order_event(order_id, &event).await?;
+            let event = match trade_store.create_order_event(order_id, &event).await {
+                Ok(event) => event,
+                Err(error) => {
+                    // An insertion can fail on the client but commit on the server. Readers
+                    // skip one that commits after a later insertion.
+                    if let Ok(Some(sequence)) = trade_store.latest_order_event_sequence().await
+                        && sequence > *sender.borrow()
+                    {
+                        sender.send_replace(sequence);
+                    }
+
+                    return Err(error.into());
+                }
+            };
 
             sender.send_replace(event.sequence());
             events.push(event);
@@ -193,6 +206,7 @@ mod tests {
     struct HookedTradeStore {
         store: TursoTradeStore,
         before_insertion: Hook,
+        after_insertion: Hook,
         after_ledger_read: Hook,
         after_event_read: Hook,
         after_sequence_read: Hook,
@@ -251,7 +265,11 @@ mod tests {
         ) -> Result<OrderEvent, StoreError> {
             run_hook(&self.before_insertion).await?;
 
-            self.store.create_order_event(order_id, event).await
+            let event = self.store.create_order_event(order_id, event).await?;
+
+            run_hook(&self.after_insertion).await?;
+
+            Ok(event)
         }
 
         async fn order_ledger(
@@ -353,6 +371,7 @@ mod tests {
         HookedTradeStore {
             store: TursoTradeStore::new(create_test_database().await, Arc::new(ClockTimer::new())),
             before_insertion: Default::default(),
+            after_insertion: Default::default(),
             after_ledger_read: Default::default(),
             after_event_read: Default::default(),
             after_sequence_read: Default::default(),
@@ -811,6 +830,45 @@ mod tests {
             assert_eq!(
                 stored_values(&store, order.id()).await,
                 [OrderEventValue::Acceptance],
+            );
+        }
+
+        #[tokio::test]
+        async fn publish_event_stored_on_insertion_failure() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+            let mut stream = ledger.stream(None, LIVE_ACCOUNT);
+
+            *store.after_insertion.lock().await =
+                Some(ready(Err(StoreError::new("connection lost"))).boxed());
+
+            assert_eq!(
+                ledger
+                    .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                    .await,
+                Err(OrderLedgerError::Store(StoreError::new("connection lost"))),
+            );
+            assert_eq!(
+                next(&mut stream).await.unwrap().unwrap().value(),
+                &OrderEventValue::Acceptance,
+            );
+        }
+
+        #[tokio::test]
+        async fn propagate_insertion_failure_on_sequence_read_failure() {
+            let (ledger, store) = create_ledger().await;
+            let order = create_order(&store, LIVE_ACCOUNT).await;
+
+            *store.after_insertion.lock().await =
+                Some(ready(Err(StoreError::new("insertion failed"))).boxed());
+            *store.after_sequence_read.lock().await =
+                Some(ready(Err(StoreError::new("read failed"))).boxed());
+
+            assert_eq!(
+                ledger
+                    .append(order.id(), LIVE_ACCOUNT, OrderEventValue::Acceptance)
+                    .await,
+                Err(OrderLedgerError::Store(StoreError::new("insertion failed"))),
             );
         }
 
