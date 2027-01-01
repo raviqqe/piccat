@@ -15,5 +15,7 @@ create table order_events (
 
 create index order_events_order_id_index on order_events (order_id, sequence);
 
+create index order_events_created_at_index on order_events (created_at);
+
 create unique index order_events_execution_index
 on order_events (order_id, kind, execution_id, execution_revision);
