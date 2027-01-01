@@ -8,6 +8,7 @@ mod gap;
 mod market_depth;
 mod news;
 mod notice;
+mod order_event;
 mod order_outcome;
 mod trading_day;
 
@@ -18,6 +19,7 @@ use self::{
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
     notice::process_notice,
+    order_event::order_event_stream,
     order_outcome::convert_order_updates,
     trading_day::convert_trading_days,
 };
@@ -25,7 +27,9 @@ use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, Exter
 use crate::{
     AccountId,
     account_store::AccountStore,
-    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderOutcomeStream},
+    external_broker_client::{
+        MarketDepthStream, NewsArticleStream, OrderEventStream, OrderOutcomeStream,
+    },
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -616,6 +620,33 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             &build_contract(contract),
         )
         .await
+    }
+
+    async fn order_events(&self) -> Result<OrderEventStream, ExternalBrokerClientError> {
+        debug!("subscribing to order updates");
+
+        let accounts = Arc::new(
+            self.connections
+                .iter()
+                .map(|(account, connection)| (connection.ib_account.clone(), *account))
+                .collect::<BTreeMap<_, _>>(),
+        );
+
+        let mut streams = vec![];
+
+        for (client, namespace) in once((&self.live_client, "live"))
+            .chain(self.paper_client.as_ref().map(|client| (client, "paper")))
+        {
+            streams.push(order_event_stream(
+                client.order_update_stream().await?,
+                self.cache.clone(),
+                namespace.into(),
+                ORDER_UPDATE_STATE_TTL,
+                accounts.clone(),
+            ));
+        }
+
+        Ok(Box::pin(stream::select_all(streams)))
     }
 
     async fn order_outcomes(&self) -> Result<OrderOutcomeStream, ExternalBrokerClientError> {

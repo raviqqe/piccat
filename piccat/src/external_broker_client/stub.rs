@@ -4,7 +4,8 @@ use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, Exter
 use crate::{
     AccountId,
     external_broker_client::{
-        MarketDepthStream, NewsArticleStream, OrderOutcomeEntry, OrderOutcomeStream,
+        MarketDepthStream, NewsArticleStream, OrderEventStream, OrderOutcomeEntry,
+        OrderOutcomeStream,
     },
     test::{LIVE_ACCOUNT, sample_contract_rule},
 };
@@ -549,6 +550,14 @@ impl ExternalBrokerClient for StubExternalBrokerClient {
             Box::pin(items)
         } else {
             Box::pin(items.chain(stream::pending()))
+        })
+    }
+
+    async fn order_events(&self) -> Result<OrderEventStream, ExternalBrokerClientError> {
+        Ok(if self.close_streams_after_items {
+            Box::pin(stream::empty())
+        } else {
+            Box::pin(stream::pending())
         })
     }
 
