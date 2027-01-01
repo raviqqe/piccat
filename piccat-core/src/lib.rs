@@ -60,7 +60,7 @@ pub use self::{
     news_article::NewsArticle,
     order::{Order, OrderSide, OrderType, OrderValue, TimeInForce, TimeInForceError},
     order_analysis::OrderAnalysis,
-    order_event::{OrderEvent, OrderEventValue},
+    order_event::{OrderEvent, OrderEventKind, OrderEventKindError, OrderEventValue},
     order_fulfillment::OrderFulfillment,
     order_outcome::OrderOutcome,
     order_status::OrderStatus,

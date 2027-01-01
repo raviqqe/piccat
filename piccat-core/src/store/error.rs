@@ -2,7 +2,7 @@
 
 use crate::{
     broker_kind::BrokerKindError, currency::CurrencyError, order::TimeInForceError,
-    tick_type::TickTypeError,
+    order_event::OrderEventKindError, tick_type::TickTypeError,
 };
 use core::{fmt::Display, num::TryFromIntError};
 use thiserror::Error;
@@ -114,6 +114,12 @@ impl From<TimeInForceError> for StoreError {
 impl From<BrokerKindError> for StoreError {
     fn from(error: BrokerKindError) -> Self {
         Self::new(format!("invalid broker in database: {error}"))
+    }
+}
+
+impl From<OrderEventKindError> for StoreError {
+    fn from(error: OrderEventKindError) -> Self {
+        Self::new(format!("invalid order event kind in database: {error}"))
     }
 }
 
