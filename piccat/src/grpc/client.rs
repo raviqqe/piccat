@@ -550,8 +550,8 @@ mod tests {
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
             create_authenticator_with_key, create_broker, create_default_service, fill_order,
-            next_minute, sample_contract, sample_fulfillment, sample_order_value, sample_time,
-            sample_trading_day, trade,
+            next_minute, sample_contract, sample_fulfillment, sample_order_value, sample_rejection,
+            sample_time, sample_trading_day, trade,
         },
     };
     use core::future::{Future, pending};
@@ -1514,12 +1514,7 @@ mod tests {
             let rejection = next(&mut stream).await.unwrap();
 
             assert_ne!(rejection.order_id(), order.id());
-            assert_eq!(
-                rejection.value(),
-                &OrderEventValue::Rejection {
-                    reason: "rejected".into(),
-                },
-            );
+            assert_eq!(rejection.value(), &sample_rejection());
         }
 
         #[tokio::test(flavor = "multi_thread")]
