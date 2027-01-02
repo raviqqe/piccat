@@ -636,9 +636,12 @@ fn order_ledgers_from_rows(rows: &[Row]) -> Result<Vec<(Order, Vec<OrderEvent>)>
                 .map(|_| order_event_from_row(row))
                 .transpose()?;
 
-            match ledgers.last_mut() {
-                Some((last, events)) if last.id() == order.id() => events.extend(event),
-                _ => ledgers.push((order, event.into_iter().collect())),
+            if let Some((last, events)) = ledgers.last_mut()
+                && last.id() == order.id()
+            {
+                events.extend(event);
+            } else {
+                ledgers.push((order, event.into_iter().collect()));
             }
 
             Ok(ledgers)
