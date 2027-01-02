@@ -1388,6 +1388,8 @@ mod tests {
             client: &InteractiveBrokersExternalBrokerClient,
             account: AccountId,
         ) -> (Order, ExternalOrder) {
+            assert!(client.is_paper(account).unwrap());
+
             let order = Order::new(
                 Uuid::now_v7(),
                 ContractId::new(0),
