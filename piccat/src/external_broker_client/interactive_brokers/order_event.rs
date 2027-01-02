@@ -835,7 +835,7 @@ mod tests {
     const OTHER_IB_ACCOUNT: &str = "DU0000001";
     const OTHER_ACCOUNT: AccountId = AccountId::new(2);
     const TEST_CLIENT_ID: i32 = 1;
-    const TEST_ORDER_REFERENCE: Uuid = Uuid::from_u128(0x0190a000_0000_7000_8000_000000000001);
+    const TEST_ORDER_REFERENCE: Uuid = Uuid::from_u128(1);
 
     fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
         BTreeMap::from([
