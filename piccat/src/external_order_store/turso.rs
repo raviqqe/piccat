@@ -126,7 +126,7 @@ mod tests {
         )
     });
 
-    // The broker type of PostgreSQL has no other broker yet.
+    // PostgreSQL's broker type has no other broker yet.
     #[tokio::test]
     async fn reject_external_order_of_other_broker() {
         let database = create_test_database().await;

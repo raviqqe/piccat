@@ -96,7 +96,8 @@ impl OrderEventProcessor {
             self.external_order_store.as_ref(),
             &entry.external_id,
             entry.account,
-            // Orders in flight also send their events live, so replayed ones are never retried.
+            // Orders being submitted also send their events live, so replayed events are never
+            // retried.
             if entry.replayed {
                 0
             } else {
