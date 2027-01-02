@@ -474,15 +474,12 @@ impl OrderUpdateHandler {
         &self,
         order_id: i32,
     ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
-        Ok(self
-            .cache
+        self.cache
             .get(&order_reference_key(&self.namespace, order_id))
             .await?
-            .and_then(|reference| {
-                Uuid::parse_str(&reference)
-                    .inspect_err(|error| warn!(reference, %error, "invalid order reference"))
-                    .ok()
-            }))
+            .as_deref()
+            .map(parse_order_reference)
+            .transpose()
     }
 
     async fn set_order_reference(
@@ -495,7 +492,7 @@ impl OrderUpdateHandler {
             self.cache
                 .set(
                     &order_reference_key(&self.namespace, order_id),
-                    reference,
+                    &parse_order_reference(reference)?.to_string(),
                     Some(self.ttl),
                 )
                 .await?;
@@ -531,6 +528,12 @@ impl OrderUpdateHandler {
             .await?
             .unwrap_or_default())
     }
+}
+
+fn parse_order_reference(reference: &str) -> Result<Uuid, ExternalBrokerClientError> {
+    Uuid::parse_str(reference).map_err(|error| {
+        ExternalBrokerClientError::new(format!("invalid order reference {reference}: {error}"))
+    })
 }
 
 fn cancellation_reason(status: &OrderStatusKind, reject_reason: &str) -> String {
@@ -1638,22 +1641,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_invalid_order_reference() {
-        let handler = create_handler();
+    async fn fail_on_invalid_order_reference() {
+        for update in [
+            open_order_with_reference(65, "foo"),
+            execution_with_reference(65, "foo.01", "foo"),
+        ] {
+            assert!(
+                create_handler()
+                    .handle(update)
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("invalid order reference foo: "),
+            );
+        }
+    }
 
-        handler
-            .handle(open_order_with_reference(65, "foo"))
-            .await
-            .unwrap();
+    #[tokio::test]
+    async fn fail_on_invalid_order_reference_in_completed_order() {
+        let mut order = completed_order(
+            3,
+            TEST_CLIENT_ID,
+            OrderStatusKind::Cancelled,
+            "Cancelled by Trader",
+        );
+        order.order.order_ref = "foo".into();
 
-        assert_eq!(
-            handler
-                .handle(status_update(65, OrderStatusKind::Cancelled))
+        assert!(
+            create_handler()
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![order],
+                    ..Default::default()
+                })
                 .await
-                .unwrap()
-                .unwrap()
-                .order_id,
-            None,
+                .unwrap_err()
+                .to_string()
+                .starts_with("invalid order reference foo: "),
         );
     }
 
