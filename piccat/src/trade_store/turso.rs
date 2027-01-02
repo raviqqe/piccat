@@ -581,9 +581,12 @@ async fn order_ledgers_from_rows(
             .then(|| order_event_from_row(&row, ORDER_EVENT_COLUMN_INDEX))
             .transpose()?;
 
-        match ledgers.last_mut() {
-            Some((last, events)) if last.id() == order.id() => events.extend(event),
-            _ => ledgers.push((order, event.into_iter().collect())),
+        if let Some((last, events)) = ledgers.last_mut()
+            && last.id() == order.id()
+        {
+            events.extend(event);
+        } else {
+            ledgers.push((order, event.into_iter().collect()));
         }
     }
 
