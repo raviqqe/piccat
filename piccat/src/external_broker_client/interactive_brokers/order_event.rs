@@ -554,7 +554,30 @@ fn is_snapshot_interruption(error: &ibapi::Error) -> bool {
 async fn fetch_order_snapshot(
     client: &Client,
 ) -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
-    match request_order_snapshot(client).await {
+    match async {
+        Ok::<_, ibapi::Error>(OrderSnapshot {
+            open_orders: client
+                .open_orders()
+                .await?
+                .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                .await?,
+            completed_orders: client
+                .completed_orders(ApiOnly::No)
+                .await?
+                .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                .await?,
+            executions: client
+                .executions(ExecutionFilter {
+                    last_n_days: EXECUTION_DAYS,
+                    ..Default::default()
+                })
+                .await?
+                .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                .await?,
+        })
+    }
+    .await
+    {
         Ok(snapshot) => Ok(Some(snapshot)),
         Err(error) if is_snapshot_interruption(&error) => {
             warn!(%error, "order snapshot interrupted");
@@ -563,29 +586,6 @@ async fn fetch_order_snapshot(
         }
         Err(error) => Err(error.into()),
     }
-}
-
-async fn request_order_snapshot(client: &Client) -> Result<OrderSnapshot, ibapi::Error> {
-    Ok(OrderSnapshot {
-        open_orders: client
-            .open_orders()
-            .await?
-            .collect_to_end_within(SNAPSHOT_TIMEOUT)
-            .await?,
-        completed_orders: client
-            .completed_orders(ApiOnly::No)
-            .await?
-            .collect_to_end_within(SNAPSHOT_TIMEOUT)
-            .await?,
-        executions: client
-            .executions(ExecutionFilter {
-                last_n_days: EXECUTION_DAYS,
-                ..Default::default()
-            })
-            .await?
-            .collect_to_end_within(SNAPSHOT_TIMEOUT)
-            .await?,
-    })
 }
 
 fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
