@@ -531,8 +531,8 @@ impl OrderUpdateHandler {
 }
 
 fn parse_order_reference(reference: &str) -> Result<Uuid, ExternalBrokerClientError> {
-    Uuid::parse_str(reference).map_err(|error| {
-        ExternalBrokerClientError::new(format!("invalid order reference {reference}: {error}"))
+    Uuid::parse_str(reference).map_err(|_| {
+        ExternalBrokerClientError::new(format!("invalid order reference: {reference}"))
     })
 }
 
@@ -1615,13 +1615,13 @@ mod tests {
             open_order_with_reference(65, "foo"),
             execution_with_reference(65, "foo.01", "foo"),
         ] {
-            assert!(
+            assert_eq!(
                 create_handler()
                     .handle(update)
                     .await
                     .unwrap_err()
-                    .to_string()
-                    .starts_with("invalid order reference foo: "),
+                    .to_string(),
+                "invalid order reference: foo",
             );
         }
     }
@@ -1636,7 +1636,7 @@ mod tests {
         );
         order.order.order_ref = "foo".into();
 
-        assert!(
+        assert_eq!(
             create_handler()
                 .handle_snapshot(OrderSnapshot {
                     completed_orders: vec![order],
@@ -1644,8 +1644,8 @@ mod tests {
                 })
                 .await
                 .unwrap_err()
-                .to_string()
-                .starts_with("invalid order reference foo: "),
+                .to_string(),
+            "invalid order reference: foo",
         );
     }
 
