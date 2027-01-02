@@ -653,14 +653,13 @@ mod tests {
         use super::*;
 
         async fn cancel(client: StubBrokerClient, order_id: Uuid) -> Option<Code> {
-            client
-                .cancel_order(order_id)
-                .await
-                .err()
-                .map(|error| match error {
-                    ClientError::Status(status) => status.code(),
-                    error => panic!("unexpected error: {error}"),
-                })
+            client.cancel_order(order_id).await.err().map(|error| {
+                if let ClientError::Status(status) = error {
+                    status.code()
+                } else {
+                    panic!("unexpected error: {error}")
+                }
+            })
         }
 
         #[tokio::test]
