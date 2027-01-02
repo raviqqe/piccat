@@ -128,7 +128,7 @@ struct StoreSet {
 
 fn parse_ib_client_id(value: &str) -> Result<i32, String> {
     match value.parse() {
-        Ok(0) => Err("client ID 0 belongs to manual TWS orders".into()),
+        Ok(0) => Err(format!("reserved client ID: {value}")),
         Ok(id) => Ok(id),
         Err(error) => Err(error.to_string()),
     }
@@ -582,16 +582,13 @@ mod tests {
         use super::*;
 
         #[test]
-        fn parse_client_id() {
+        fn parse_non_zero() {
             assert_eq!(parse_ib_client_id("1"), Ok(1));
         }
 
         #[test]
         fn reject_zero() {
-            assert_eq!(
-                parse_ib_client_id("0"),
-                Err("client ID 0 belongs to manual TWS orders".into()),
-            );
+            assert_eq!(parse_ib_client_id("0"), Err("reserved client ID: 0".into()));
         }
 
         #[test]
