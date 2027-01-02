@@ -822,8 +822,10 @@ fn process_order_inputs<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibapi::notices::DroppedFrame;
-    use ibapi::orders::{ExecutionData, Order, OrderBound, OrderData, OrderStatus};
+    use ibapi::{
+        notices::DroppedFrame,
+        orders::{ExecutionData, Order, OrderBound, OrderData, OrderStatus},
+    };
     use piccat_core::{Currency, MemoryCache};
 
     const TEST_TTL: Duration = Duration::from_secs(60);
