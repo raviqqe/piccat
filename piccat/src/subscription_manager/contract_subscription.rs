@@ -63,7 +63,7 @@ impl<T> ContractSubscription<T> {
         self.stream = Some(stream);
     }
 
-    /// Adds a client if there is a stream, and returns whether it does.
+    /// Adds a client if there is a stream, and returns whether it is added.
     pub fn add_client(&mut self, client: ClientId) -> bool {
         if self.stream.is_some() {
             self.clients.insert(client, watch::Sender::new(None));
