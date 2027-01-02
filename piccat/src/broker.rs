@@ -292,7 +292,7 @@ impl Broker {
                     "order failed",
                 );
 
-                if let Err(error) = self
+                if let Err(append_error) = self
                     .order_ledger
                     .append(
                         order.id(),
@@ -303,7 +303,11 @@ impl Broker {
                     )
                     .await
                 {
-                    warn!(order_id = %order.id(), %error, "order rejection not recorded");
+                    warn!(
+                        order_id = %order.id(),
+                        error = %append_error,
+                        "order rejection not recorded",
+                    );
                 }
 
                 return Err(error.into());
