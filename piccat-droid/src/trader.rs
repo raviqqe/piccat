@@ -2314,6 +2314,26 @@ mod tests {
             assert_eq!(*requests.lock().await, [None]);
         }
 
+        #[tokio::test]
+        async fn reopen_stream_for_pending_order() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let stub = default_stub().with_pending_orders(vec![order.clone()]);
+            let requests = stub.stream_order_events_requests();
+            let mut trader = create_trader_with_timer(
+                default_stub().with_submitted_order(order),
+                StubAlgorithm::new(target(Decimal::new(10, 0))),
+                default_config(),
+                StubTimer::new(vec![time(0), time(0), time(10)]),
+            );
+
+            trader.trade().await.unwrap();
+            replace_broker(&mut trader, stub);
+            trader.trade().await.unwrap();
+
+            assert!(trader.pending_order.is_some());
+            assert_eq!(*requests.lock().await, [None]);
+        }
+
         #[tokio::test(start_paused = true)]
         async fn wake_on_event_of_pending_order() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
