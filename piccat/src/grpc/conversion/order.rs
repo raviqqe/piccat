@@ -828,7 +828,7 @@ mod tests {
         }
 
         #[test]
-        fn round_trip() {
+        fn round_trip_each_status() {
             for outcome in [
                 OrderOutcome::new(OrderStatus::Pending, None, None),
                 OrderOutcome::new(OrderStatus::Filled, Some(sample_fulfillment()), None),
@@ -980,18 +980,6 @@ mod tests {
         }
 
         #[test]
-        fn reject_missing_commission() {
-            assert_eq!(
-                ExecutionCommission::try_from(proto::ExecutionCommission {
-                    commission: None,
-                    ..proto::ExecutionCommission::try_from(&sample_execution_commission()).unwrap()
-                })
-                .unwrap_err(),
-                DecodeError::MissingField("commission"),
-            );
-        }
-
-        #[test]
         fn reject_overflowing_commission() {
             assert!(matches!(
                 proto::ExecutionCommission::try_from(&ExecutionCommission::new(
@@ -1002,6 +990,18 @@ mod tests {
                 .unwrap_err(),
                 EncodeError::Overflow(_),
             ));
+        }
+
+        #[test]
+        fn reject_missing_commission() {
+            assert_eq!(
+                ExecutionCommission::try_from(proto::ExecutionCommission {
+                    commission: None,
+                    ..proto::ExecutionCommission::try_from(&sample_execution_commission()).unwrap()
+                })
+                .unwrap_err(),
+                DecodeError::MissingField("commission"),
+            );
         }
     }
 
