@@ -29,14 +29,9 @@ impl From<BrokerError> for Status {
 impl From<ContractNewsError> for Status {
     fn from(error: ContractNewsError) -> Self {
         match error {
-            ContractNewsError::ContractNotSubscribed(_) => Self::not_found(error.to_string()),
-            ContractNewsError::SubscriptionLimitReached(_) => {
-                Self::resource_exhausted(error.to_string())
-            }
+            ContractNewsError::SubscriptionManager(error) => error.into(),
             ContractNewsError::Client(_) => Self::unavailable(error.to_string()),
-            ContractNewsError::Job(_)
-            | ContractNewsError::Join(_)
-            | ContractNewsError::Store(_) => Self::internal(error.to_string()),
+            ContractNewsError::Store(_) => Self::internal(error.to_string()),
         }
     }
 }
@@ -277,10 +272,13 @@ mod tests {
     }
 
     #[test]
-    fn map_contract_news_subscription_limit_reached_to_resource_exhausted() {
-        let status = Status::from(ContractNewsError::SubscriptionLimitReached(20));
+    fn map_contract_news_subscription_manager_error_to_resource_exhausted() {
+        let status = Status::from(ContractNewsError::SubscriptionManager(
+            SubscriptionManagerError::LimitReached(20),
+        ));
 
         assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(status.message(), "subscription limit of 20 reached");
     }
 
     #[test]

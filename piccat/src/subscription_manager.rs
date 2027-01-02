@@ -289,10 +289,11 @@ mod tests {
 
     fn create_manager_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
+        kind: SubscriptionKind,
         limit: Option<usize>,
     ) -> Arc<SubscriptionManager<T>> {
         SubscriptionManager::new(
-            KIND,
+            kind,
             limit,
             store,
             TransientJobProcessor::new().into(),
@@ -311,7 +312,11 @@ mod tests {
         let (store, ids) = create_store().await;
         let store = Arc::new(store);
 
-        (create_manager_with_limit(store.clone(), limit), store, ids)
+        (
+            create_manager_with_limit(store.clone(), KIND, limit),
+            store,
+            ids,
+        )
     }
 
     async fn create_paused_manager<const N: usize>(
@@ -325,7 +330,36 @@ mod tests {
         let (store, ids) = create_store().await;
         let store = Arc::new(PausedSubscriptionStore::new(store, operation));
 
-        (create_manager_with_limit(store.clone(), limit), store, ids)
+        (
+            create_manager_with_limit(store.clone(), KIND, limit),
+            store,
+            ids,
+        )
+    }
+
+    async fn create_manager_with_every_kind(
+        kind: SubscriptionKind,
+        limit: Option<usize>,
+    ) -> (
+        Arc<SubscriptionManager<()>>,
+        Arc<TursoSubscriptionStore>,
+        ContractId,
+    ) {
+        let (store, [id]) = create_store().await;
+        let store = Arc::new(store);
+
+        for other_kind in SubscriptionKind::ALL {
+            store
+                .create(&Subscription::new(id, other_kind, sample_time()))
+                .await
+                .unwrap();
+        }
+
+        (
+            create_manager_with_limit(store.clone(), kind, limit),
+            store,
+            id,
+        )
     }
 
     async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SubscriptionManagerError> {
@@ -419,6 +453,15 @@ mod tests {
         assert!(timeout(BLOCK_TIMEOUT, handle).await.is_err());
     }
 
+    async fn assert_only_kind_deleted(store: &impl SubscriptionStore, kind: SubscriptionKind) {
+        for other_kind in SubscriptionKind::ALL {
+            assert_eq!(
+                store.list(other_kind).await.unwrap().is_empty(),
+                other_kind == kind,
+            );
+        }
+    }
+
     mod stream {
         use super::*;
 
@@ -477,6 +520,18 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn delete_only_own_kind_on_leave() {
+            for kind in SubscriptionKind::ALL {
+                let (manager, store, id) = create_manager_with_every_kind(kind, None).await;
+                let _sender = subscribe(&manager, id).await.unwrap();
+
+                manager.leave(id).await.unwrap();
+
+                assert_only_kind_deleted(store.as_ref(), kind).await;
+            }
+        }
+
+        #[tokio::test]
         async fn keep_error_until_new_stream() {
             let (manager, store, [id]) = create_manager(None).await;
             let sender = subscribe(&manager, id).await.unwrap().unwrap();
@@ -511,6 +566,28 @@ mod tests {
                 read(&manager, id).await,
                 Err(SubscriptionManagerError::ContractNotSubscribed(id)),
             );
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn keep_error_on_dropped_slot() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+            let receiver = manager.receiver(id).await.unwrap();
+
+            fail(&manager, id, sender).await;
+            drop(manager.join(id).await.unwrap().unwrap());
+
+            assert_eq!(
+                read(&manager, id).await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert_eq!(*receiver.borrow(), Some(stream_error()));
+            assert!(receiver.has_changed().is_ok());
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+
+            manager.leave(id).await.unwrap();
+
             assert_eq!(stored(store.as_ref()).await, [].into());
         }
     }
@@ -643,7 +720,7 @@ mod tests {
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
         async fn keep_consumer_from_changing_new_stream() {
             let (store, [id]) = create_store().await;
-            let manager = create_manager_with_limit::<usize>(Arc::new(store), None);
+            let manager = create_manager_with_limit::<usize>(Arc::new(store), KIND, None);
             let (start_sender, start_receiver) = oneshot::channel();
             let (resume_sender, resume_receiver) = channel();
             let (end_sender, end_receiver) = oneshot::channel();
@@ -987,6 +1064,16 @@ mod tests {
                     .len(),
                 1,
             );
+        }
+
+        #[tokio::test]
+        async fn delete_only_own_kind_beyond_limit() {
+            for kind in SubscriptionKind::ALL {
+                let (manager, store, _) = create_manager_with_every_kind(kind, Some(0)).await;
+
+                assert_eq!(restore(&manager).await, 0);
+                assert_only_kind_deleted(store.as_ref(), kind).await;
+            }
         }
 
         #[tokio::test]

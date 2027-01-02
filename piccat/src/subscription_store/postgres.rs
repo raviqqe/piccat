@@ -66,34 +66,6 @@ impl SubscriptionStore for PostgresSubscriptionStore {
         Ok(())
     }
 
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError> {
-        let client = self.pool.get().await?;
-
-        client
-            .query_opt(
-                &client
-                    .prepare_cached(
-                        "select contract_id, kind::text, subscribed_at from subscriptions \
-                         where contract_id = $1 and kind = $2::text::subscription_kind",
-                    )
-                    .await?,
-                &[&(contract_id.value() as i32), &kind.to_string()],
-            )
-            .await?
-            .map(|row| {
-                Ok(Subscription::new(
-                    ContractId::new(row.try_get::<_, i32>("contract_id")? as u32),
-                    row.try_get::<_, String>("kind")?.parse()?,
-                    row.try_get("subscribed_at")?,
-                ))
-            })
-            .transpose()
-    }
-
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {
         let client = self.pool.get().await?;
 

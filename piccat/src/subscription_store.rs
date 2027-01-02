@@ -38,13 +38,6 @@ pub trait SubscriptionStore {
         kind: SubscriptionKind,
     ) -> Result<(), StoreError>;
 
-    /// Returns a subscription.
-    async fn get(
-        &self,
-        contract_id: ContractId,
-        kind: SubscriptionKind,
-    ) -> Result<Option<Subscription>, StoreError>;
-
     /// Lists subscriptions.
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError>;
 
