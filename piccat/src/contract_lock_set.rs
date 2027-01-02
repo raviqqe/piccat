@@ -72,6 +72,22 @@ mod tests {
         assert!(locks.lock(CONTRACT).now_or_never().is_none());
     }
 
+    #[tokio::test]
+    async fn lock_other_contracts_during_wait() {
+        let locks = ContractLockSet::default();
+        let _lock = locks.lock(CONTRACT).await;
+        let other_lock = locks.lock(CONTRACT);
+
+        pin!(other_lock);
+
+        assert!(poll!(&mut other_lock).is_pending());
+
+        // Some other contracts almost surely share a map bucket with the first one.
+        for id in 2..=17 {
+            assert!(locks.lock(ContractId::new(id)).now_or_never().is_some());
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn exclude_concurrent_locks_of_contract() {
         let locks = Arc::new(ContractLockSet::default());
