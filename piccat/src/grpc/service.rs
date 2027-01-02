@@ -582,28 +582,30 @@ impl proto::broker_service_server::BrokerService for BrokerService {
         request: Request<proto::GetOrderOutcomeRequest>,
     ) -> Result<Response<proto::GetOrderOutcomeResponse>, Status> {
         let account = authenticated_client(&request)?.account();
-        let Some((order, outcome, events)) = self
-            .broker
-            .order_outcome(
-                request
-                    .into_inner()
-                    .order_id
-                    .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
-                    .try_into()?,
-                account,
-            )
-            .await?
-        else {
-            return Ok(Response::new(proto::GetOrderOutcomeResponse::default()));
-        };
 
-        Ok(Response::new(proto::GetOrderOutcomeResponse {
-            outcome: Some(encode_order_outcome(order, outcome)?),
-            events: events
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
-        }))
+        Ok(Response::new(
+            match self
+                .broker
+                .order_outcome(
+                    request
+                        .into_inner()
+                        .order_id
+                        .ok_or_else(|| Status::invalid_argument("missing field: order_id"))?
+                        .try_into()?,
+                    account,
+                )
+                .await?
+            {
+                Some((order, outcome, events)) => proto::GetOrderOutcomeResponse {
+                    outcome: Some(encode_order_outcome(order, outcome)?),
+                    events: events
+                        .into_iter()
+                        .map(TryInto::try_into)
+                        .collect::<Result<_, _>>()?,
+                },
+                None => Default::default(),
+            },
+        ))
     }
 
     async fn list_order_outcomes(
