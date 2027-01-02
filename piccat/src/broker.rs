@@ -291,7 +291,7 @@ impl Broker {
                     "order failed",
                 );
 
-                if let Err(error) = self
+                if let Err(append_error) = self
                     .order_ledger
                     .append(
                         order.id(),
@@ -302,7 +302,11 @@ impl Broker {
                     )
                     .await
                 {
-                    warn!(order_id = %order.id(), %error, "order rejection not recorded");
+                    warn!(
+                        order_id = %order.id(),
+                        error = %append_error,
+                        "order rejection not recorded",
+                    );
                 }
 
                 return Err(error.into());
@@ -456,8 +460,8 @@ mod tests {
         store::turso::create_test_database,
         test::{
             HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule,
-            create_order_ledger, fill_order, sample_cancellation, sample_contract,
-            sample_fulfillment, sample_rejection, sample_time, sample_trading_day, stored_values,
+            create_order_ledger, execution, fill_order, sample_cancellation, sample_contract,
+            sample_fulfillment, sample_rejection, sample_trading_day, stored_values,
         },
         trade_store::TradeStore,
     };
@@ -466,8 +470,8 @@ mod tests {
     use futures::FutureExt;
     use opentelemetry::KeyValue;
     use piccat_core::{
-        ClockTimer, ContractValue, Currency, Execution, Money, OrderSide, OrderStatus, OrderType,
-        OrderValue, Position, PriceIncrement, StoreError, TimeInForce,
+        ClockTimer, ContractValue, Currency, Money, OrderSide, OrderStatus, OrderType, OrderValue,
+        Position, PriceIncrement, StoreError, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -780,7 +784,7 @@ mod tests {
                     .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
                     .await,
                 Err(BrokerError::Client(ExternalBrokerClientError::new(
-                    "rejected"
+                    "rejected",
                 ))),
             );
         }
@@ -972,13 +976,7 @@ mod tests {
                 &order_ledger,
                 order.id(),
                 LIVE_ACCOUNT,
-                OrderEventValue::Execution(Execution::new(
-                    "execution-1".into(),
-                    0,
-                    Decimal::new(15000, 2),
-                    Decimal::new(1, 0),
-                    sample_time(),
-                )),
+                execution("execution-1", 0, 1),
             )
             .await;
 
