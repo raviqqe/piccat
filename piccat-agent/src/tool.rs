@@ -264,8 +264,8 @@ pub(crate) fn tools() -> [Tool; 31] {
                           request is sent to the broker; the order's status becomes cancelled \
                           once the broker confirms, and any quantity filled before then stays \
                           filled. Executions can still arrive shortly after the cancellation, so \
-                          check positions before replacing the remaining quantity. Fails if the \
-                          order is unknown or already filled, cancelled, or rejected.",
+                          check portfolio_query before replacing the remaining quantity. Fails if \
+                          the order is unknown or already filled, cancelled, or rejected.",
             parameters: Some(json_schema::<OrderCancellationInput>()),
         },
         Tool {
@@ -281,9 +281,9 @@ pub(crate) fn tools() -> [Tool; 31] {
             description: "Query the outcome of a previously submitted order by its UUID. Returns \
                           the order details, its status, its fulfillment if any quantity has \
                           filled, and its cancellation or rejection reason if any. A cancelled \
-                          or rejected order can carry a fulfillment, which can still grow \
-                          shortly after its status changes because executions can arrive late, \
-                          so check positions before replacing the remaining quantity.",
+                          or rejected order can carry a fulfillment. Executions can still arrive \
+                          shortly after its status changes, so check portfolio_query before \
+                          replacing the remaining quantity.",
             parameters: Some(json_schema::<OrderOutcomeInput>()),
         },
         Tool {
