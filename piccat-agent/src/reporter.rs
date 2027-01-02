@@ -942,13 +942,13 @@ mod tests {
     mod describe_outcome {
         use super::*;
 
-        fn fulfillment() -> Option<OrderFulfillment> {
-            Some(OrderFulfillment::new(
+        fn fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
                 Decimal::new(30000, 2),
                 Decimal::new(2, 0),
                 Decimal::new(100, 2),
                 Currency::Usd,
-            ))
+            )
         }
 
         #[test]
@@ -972,7 +972,7 @@ mod tests {
             assert_eq!(
                 describe_outcome(&OrderOutcome::new(
                     OrderStatus::PartiallyFilled,
-                    fulfillment(),
+                    Some(fulfillment()),
                     None,
                 )),
                 "partially filled 2 @ 300.00 (commission 1.00 USD)",
@@ -980,9 +980,21 @@ mod tests {
         }
 
         #[test]
+        fn describe_partially_filled_order_without_fulfillment() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(OrderStatus::PartiallyFilled, None, None)),
+                "partially filled",
+            );
+        }
+
+        #[test]
         fn describe_filled_order() {
             assert_eq!(
-                describe_outcome(&OrderOutcome::new(OrderStatus::Filled, fulfillment(), None)),
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Filled,
+                    Some(fulfillment()),
+                    None,
+                )),
                 "filled 2 @ 300.00 (commission 1.00 USD)",
             );
         }
@@ -1000,7 +1012,7 @@ mod tests {
             assert_eq!(
                 describe_outcome(&OrderOutcome::new(
                     OrderStatus::Cancelled,
-                    fulfillment(),
+                    Some(fulfillment()),
                     Some("foo".into()),
                 )),
                 "cancelled after filling 2 @ 300.00 (commission 1.00 USD): foo",
@@ -1012,7 +1024,7 @@ mod tests {
             assert_eq!(
                 describe_outcome(&OrderOutcome::new(
                     OrderStatus::Rejected,
-                    fulfillment(),
+                    Some(fulfillment()),
                     Some("foo".into()),
                 )),
                 "rejected after filling 2 @ 300.00 (commission 1.00 USD): foo",
@@ -1032,7 +1044,7 @@ mod tests {
         }
 
         #[test]
-        fn describe_rejected_order_as_failure() {
+        fn describe_rejected_order_without_fulfillment_as_failure() {
             assert_eq!(
                 describe_outcome(&OrderOutcome::new(
                     OrderStatus::Rejected,
@@ -1048,8 +1060,8 @@ mod tests {
             assert_eq!(
                 describe_outcome(&OrderOutcome::new(
                     OrderStatus::Cancelled,
-                    fulfillment(),
-                    None
+                    Some(fulfillment()),
+                    None,
                 )),
                 "cancelled after filling 2 @ 300.00 (commission 1.00 USD)",
             );
