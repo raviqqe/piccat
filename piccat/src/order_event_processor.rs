@@ -284,18 +284,14 @@ mod tests {
 
     const TEST_EXTERNAL_ID: &str = "ext-1";
 
-    fn entry(
-        external_id: &str,
-        order_id: Option<Uuid>,
-        event: OrderEventValue,
-    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
-        Ok(OrderEventEntry {
+    fn entry(external_id: &str, order_id: Option<Uuid>, event: OrderEventValue) -> OrderEventEntry {
+        OrderEventEntry {
             account: LIVE_ACCOUNT,
             external_id: external_id.into(),
             order_id,
             event,
             replayed: false,
-        })
+        }
     }
 
     async fn create_database_with_contract() -> Database {
@@ -379,19 +375,17 @@ mod tests {
         )
     }
 
-    fn create_client_with_entries(
-        entries: Vec<Result<OrderEventEntry, ExternalBrokerClientError>>,
-    ) -> StubExternalBrokerClient {
+    fn create_client_with_entries(entries: Vec<OrderEventEntry>) -> StubExternalBrokerClient {
         entries.into_iter().fold(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items(),
-            StubExternalBrokerClient::enqueue_order_event,
+            |client, entry| client.enqueue_order_event(Ok(entry)),
         )
     }
 
     async fn run_processor(
         database: &Database,
-        entries: Vec<Result<OrderEventEntry, ExternalBrokerClientError>>,
+        entries: Vec<OrderEventEntry>,
     ) -> Result<(), OrderEventProcessorError> {
         create_processor(
             create_client_with_entries(entries),
@@ -519,10 +513,10 @@ mod tests {
         assert_eq!(
             run_processor(
                 &database,
-                vec![Ok(OrderEventEntry {
+                vec![OrderEventEntry {
                     replayed: true,
-                    ..entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance).unwrap()
-                })],
+                    ..entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance)
+                }],
             )
             .await,
             Err(OrderEventProcessorError::StreamEnded),
