@@ -120,8 +120,7 @@ impl StubBrokerClient {
         self
     }
 
-    /// Sets results of opening order event streams, used in order before falling back to silent
-    /// streams.
+    /// Sets results of opening order event streams, used in order before silent streams.
     pub fn with_order_event_streams(
         mut self,
         streams: Vec<Result<OrderEventStream, Status>>,
@@ -584,7 +583,7 @@ mod tests {
     use rust_decimal::Decimal;
     use tonic::Code;
 
-    fn order() -> Order {
+    fn sample_order() -> Order {
         Order::new(
             Uuid::now_v7(),
             ContractId::new(1),
@@ -601,7 +600,7 @@ mod tests {
 
         #[tokio::test]
         async fn return_pending_outcome_of_pending_order() {
-            let order = order();
+            let order = sample_order();
 
             assert_eq!(
                 StubBrokerClient::new()
@@ -619,7 +618,7 @@ mod tests {
 
         #[tokio::test]
         async fn return_configured_outcome() {
-            let order = order();
+            let order = sample_order();
             let outcome = || {
                 OrderOutcome::new(
                     OrderStatus::Cancelled,
@@ -666,7 +665,7 @@ mod tests {
 
         #[tokio::test]
         async fn cancel_pending_order() {
-            let order = order();
+            let order = sample_order();
 
             assert_eq!(
                 cancel(
@@ -680,7 +679,7 @@ mod tests {
 
         #[tokio::test]
         async fn cancel_partially_filled_order() {
-            let order = order();
+            let order = sample_order();
 
             assert_eq!(
                 cancel(
@@ -701,7 +700,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_completed_order() {
-            let order = order();
+            let order = sample_order();
 
             assert_eq!(
                 cancel(
