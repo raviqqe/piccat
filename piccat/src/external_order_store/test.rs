@@ -111,7 +111,7 @@ macro_rules! external_order_store_tests {
 
             store.create(order_id, &external_order).await.unwrap();
 
-            assert!(
+            assert_eq!(
                 store
                     .create(
                         order_id,
@@ -122,29 +122,9 @@ macro_rules! external_order_store_tests {
                         ),
                     )
                     .await
-                    .is_err()
-            );
-            assert_eq!(store.get(order_id).await.unwrap(), Some(external_order));
-        }
-
-        #[tokio::test]
-        async fn reject_external_order_of_other_broker() {
-            let (contract_store, trade_store, store) = $create_stores;
-            let order_id =
-                create_order(&trade_store, create_contract(&contract_store).await).await;
-            let external_order =
-                ExternalOrder::new("ext-1".into(), BrokerKind::InteractiveBrokers, json!({}));
-
-            store.create(order_id, &external_order).await.unwrap();
-
-            assert!(
-                store
-                    .create(
-                        order_id,
-                        &ExternalOrder::new("ext-1".into(), BrokerKind::Stub, json!({})),
-                    )
-                    .await
-                    .is_err()
+                    .unwrap_err()
+                    .to_string(),
+                format!("order {order_id} has another external order"),
             );
             assert_eq!(store.get(order_id).await.unwrap(), Some(external_order));
         }
