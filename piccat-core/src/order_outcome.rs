@@ -92,6 +92,7 @@ impl OrderOutcome {
                     .values()
                     .map(|commission| commission.commission().amount())
                     .sum(),
+                // The order ledger keeps the commissions of an order in one currency.
                 commissions
                     .values()
                     .next()
