@@ -116,7 +116,7 @@ impl OrderUpdateHandler {
         &self,
         fetch_snapshot: impl Fn() -> F,
     ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
-        info!(namespace = self.namespace, "replaying order events");
+        info!("replaying order events");
 
         let entries = if let Some(snapshot) = fetch_snapshot().await? {
             self.handle_snapshot(snapshot).await?
@@ -124,11 +124,7 @@ impl OrderUpdateHandler {
             vec![]
         };
 
-        info!(
-            count = entries.len(),
-            namespace = self.namespace,
-            "order events replayed",
-        );
+        info!(count = entries.len(), "order events replayed");
 
         Ok(entries)
     }
