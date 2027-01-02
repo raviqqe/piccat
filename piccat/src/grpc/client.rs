@@ -548,11 +548,10 @@ mod tests {
         grpc::{Authenticator, BrokerService, create_server},
         test::{
             LIVE_ACCOUNT, SAMPLE_EXCHANGE, SAMPLE_SYMBOL, create_authenticator,
-            create_authenticator_with_key, create_broker, create_default_service, next_minute,
-            sample_contract, sample_fulfillment, sample_order_value, sample_time,
+            create_authenticator_with_key, create_broker, create_default_service, fill_order,
+            next_minute, sample_contract, sample_fulfillment, sample_order_value, sample_time,
             sample_trading_day, trade,
         },
-        trade_store::TradeStore,
     };
     use core::future::{Future, pending};
     use futures::FutureExt;
@@ -1352,7 +1351,7 @@ mod tests {
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
-                trade_store,
+                order_ledger,
             ) = create_broker(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .into(),
@@ -1371,10 +1370,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            trade_store
-                .update_order_outcome(order.id(), &Ok(sample_fulfillment()))
-                .await
-                .unwrap();
+            fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
 
             let (returned, outcome) = client.order_outcome(order.id()).await.unwrap().unwrap();
 
@@ -1452,7 +1448,7 @@ mod tests {
                 contract_news_provider,
                 market_data_provider,
                 market_depth_provider,
-                trade_store,
+                order_ledger,
             ) = create_broker(
                 StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                     .enqueue_submission(Ok(()))
@@ -1472,10 +1468,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            trade_store
-                .update_order_outcome(order.id(), &Ok(sample_fulfillment()))
-                .await
-                .unwrap();
+            fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
 
             let mut stream = stream_order_outcomes(&client).await;
             let (stored, outcome) = next(&mut stream).await.unwrap();

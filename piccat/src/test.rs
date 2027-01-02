@@ -1,30 +1,36 @@
 use crate::{
     AccountId, BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore, TursoContractStore,
-    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoSubscriptionStore, TursoTradeStore,
+    MarketDepthProvider, OrderLedger, TursoBarStore, TursoContractStore, TursoExternalOrderStore,
+    TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore, TursoSubscriptionStore,
+    TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
     run_turso_migrations,
+    trade_store::TradeStore,
 };
 use alloc::sync::Arc;
+use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use core::future::pending;
+use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, PeriodicReader, SdkMeterProvider,
-    data::{AggregatedMetrics, MetricData},
+    data::{AggregatedMetrics, MetricData, Sum},
 };
 use piccat_core::{
-    ClockTimer, Contract, ContractId, ContractValue, Currency, LocalSigner, OrderFulfillment,
-    OrderSide, OrderType, OrderValue, PriceIncrement, PublicKey, Tick, TickSet, TickType,
-    TimeInForce, TradingDay, TradingSession, TransientJobProcessor,
+    ClockTimer, Contract, ContractId, ContractValue, Currency, Execution, ExecutionCommission,
+    LocalSigner, Money, Order, OrderEvent, OrderEventValue, OrderFulfillment, OrderSide, OrderType,
+    OrderValue, PriceIncrement, PublicKey, StoreError, Tick, TickSet, TickType, TimeInForce,
+    TradingDay, TradingSession, TransientJobProcessor,
     test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
+use tokio::sync::Mutex;
+use uuid::Uuid;
 
 // The sample client ID is equal to a digest of the sample public key by OpenSSL, but in the
 // URL-safe alphabet without padding:
@@ -158,6 +164,55 @@ pub fn sample_fulfillment() -> OrderFulfillment {
     )
 }
 
+pub fn sample_fill_events() -> [OrderEventValue; 2] {
+    let fulfillment = sample_fulfillment();
+
+    [
+        OrderEventValue::Execution(Execution::new(
+            "execution-1".into(),
+            0,
+            fulfillment.price(),
+            fulfillment.quantity(),
+            sample_time(),
+        )),
+        OrderEventValue::Commission(ExecutionCommission::new(
+            "execution-1".into(),
+            0,
+            Money::new(fulfillment.commission(), fulfillment.commission_currency()),
+        )),
+    ]
+}
+
+pub fn sample_cancellation() -> OrderEventValue {
+    OrderEventValue::Cancellation {
+        reason: "cancelled".into(),
+    }
+}
+
+pub fn sample_rejection() -> OrderEventValue {
+    OrderEventValue::Rejection {
+        reason: "rejected".into(),
+    }
+}
+
+pub fn execution(id: &str, revision: u32, quantity: i64) -> OrderEventValue {
+    OrderEventValue::Execution(Execution::new(
+        id.into(),
+        revision,
+        Decimal::new(150, 0),
+        Decimal::new(quantity, 0),
+        sample_time(),
+    ))
+}
+
+pub fn commission(execution_id: &str, revision: u32, currency: Currency) -> OrderEventValue {
+    OrderEventValue::Commission(ExecutionCommission::new(
+        execution_id.into(),
+        revision,
+        Money::new(Decimal::new(125, 2), currency),
+    ))
+}
+
 pub fn sample_trading_day() -> TradingDay {
     TradingDay::new(
         date(2025, 1, 15),
@@ -196,20 +251,34 @@ fn find_metric<T>(
         .and_then(|metric| extract(metric.data()))
 }
 
+fn find_sum<T: Copy>(sum: &Sum<T>, attributes: &[KeyValue]) -> Option<T> {
+    sum.data_points()
+        .find(|point| {
+            attributes
+                .iter()
+                .all(|attribute| point.attributes().any(|other| other == attribute))
+        })
+        .map(|point| point.value())
+}
+
 pub fn counter_value(
     exporter: &InMemoryMetricExporter,
     name: &str,
     attributes: &[KeyValue],
 ) -> Option<u64> {
     find_metric(exporter, name, |data| match data {
-        AggregatedMetrics::U64(MetricData::Sum(sum)) => sum
-            .data_points()
-            .find(|point| {
-                attributes
-                    .iter()
-                    .all(|attribute| point.attributes().any(|other| other == attribute))
-            })
-            .map(|point| point.value()),
+        AggregatedMetrics::U64(MetricData::Sum(sum)) => find_sum(sum, attributes),
+        _ => None,
+    })
+}
+
+pub fn f64_counter_value(
+    exporter: &InMemoryMetricExporter,
+    name: &str,
+    attributes: &[KeyValue],
+) -> Option<f64> {
+    find_metric(exporter, name, |data| match data {
+        AggregatedMetrics::F64(MetricData::Sum(sum)) => find_sum(sum, attributes),
         _ => None,
     })
 }
@@ -221,6 +290,157 @@ pub fn histogram_count(exporter: &InMemoryMetricExporter, name: &str) -> Option<
         }
         _ => None,
     })
+}
+
+type Hook = Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>;
+
+pub struct HookedTradeStore {
+    store: TursoTradeStore,
+    pub before_insertion: Hook,
+    pub after_insertion: Hook,
+    pub after_ledger_read: Hook,
+    pub after_ledgers_read: Hook,
+    pub after_event_read: Hook,
+    pub after_sequence_read: Hook,
+    pub event_reads: Mutex<Vec<(u64, usize)>>,
+}
+
+impl HookedTradeStore {
+    pub fn new(store: TursoTradeStore) -> Self {
+        Self {
+            store,
+            before_insertion: Default::default(),
+            after_insertion: Default::default(),
+            after_ledger_read: Default::default(),
+            after_ledgers_read: Default::default(),
+            after_event_read: Default::default(),
+            after_sequence_read: Default::default(),
+            event_reads: Default::default(),
+        }
+    }
+}
+
+#[async_trait]
+impl TradeStore for HookedTradeStore {
+    async fn orders(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<Order>, StoreError> {
+        self.store.orders(from, to, account).await
+    }
+
+    async fn create_order(
+        &self,
+        order: &OrderValue,
+        rationale: &str,
+        account: AccountId,
+    ) -> Result<Order, StoreError> {
+        self.store.create_order(order, rationale, account).await
+    }
+
+    async fn create_order_event(
+        &self,
+        order_id: Uuid,
+        event: &OrderEventValue,
+    ) -> Result<OrderEvent, StoreError> {
+        run_hook(&self.before_insertion).await?;
+
+        let event = self.store.create_order_event(order_id, event).await?;
+
+        run_hook(&self.after_insertion).await?;
+
+        Ok(event)
+    }
+
+    async fn order_ledger(
+        &self,
+        order_id: Uuid,
+        account: AccountId,
+    ) -> Result<Option<(Order, Vec<OrderEvent>)>, StoreError> {
+        let ledger = self.store.order_ledger(order_id, account).await?;
+
+        run_hook(&self.after_ledger_read).await?;
+
+        Ok(ledger)
+    }
+
+    async fn order_ledgers(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        account: AccountId,
+    ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
+        let ledgers = self.store.order_ledgers(from, to, account).await?;
+
+        run_hook(&self.after_ledgers_read).await?;
+
+        Ok(ledgers)
+    }
+
+    async fn order_events_after(
+        &self,
+        sequence: u64,
+        account: AccountId,
+        limit: usize,
+    ) -> Result<Vec<OrderEvent>, StoreError> {
+        self.event_reads.lock().await.push((sequence, limit));
+
+        let events = self
+            .store
+            .order_events_after(sequence, account, limit)
+            .await?;
+
+        run_hook(&self.after_event_read).await?;
+
+        Ok(events)
+    }
+
+    async fn latest_order_event_sequence(&self) -> Result<Option<u64>, StoreError> {
+        let sequence = self.store.latest_order_event_sequence().await?;
+
+        run_hook(&self.after_sequence_read).await?;
+
+        Ok(sequence)
+    }
+}
+
+async fn run_hook(hook: &Hook) -> Result<(), StoreError> {
+    if let Some(hook) = hook.lock().await.take() {
+        hook.await?;
+    }
+
+    Ok(())
+}
+
+pub async fn create_order(store: &HookedTradeStore, account: AccountId) -> Order {
+    store
+        .create_order(&sample_order_value(), "creating an order", account)
+        .await
+        .unwrap()
+}
+
+pub async fn create_order_ledger(database: &turso::Database) -> Arc<OrderLedger> {
+    OrderLedger::new(Arc::new(TursoTradeStore::new(
+        database.clone(),
+        Arc::new(ClockTimer::new()),
+    )))
+    .await
+    .unwrap()
+    .into()
+}
+
+pub async fn stored_values(store: &impl TradeStore, order_id: Uuid) -> Vec<OrderEventValue> {
+    store
+        .order_ledger(order_id, LIVE_ACCOUNT)
+        .await
+        .unwrap()
+        .unwrap()
+        .1
+        .iter()
+        .map(|event| event.value().clone())
+        .collect()
 }
 
 async fn create_database() -> turso::Database {
@@ -243,7 +463,7 @@ pub async fn create_broker(
     ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
-    Arc<TursoTradeStore>,
+    Arc<OrderLedger>,
 ) {
     let database = create_database().await;
 
@@ -258,6 +478,7 @@ pub async fn create_broker(
 
     let timer = Arc::new(ClockTimer::new());
     let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+    let order_ledger = Arc::new(OrderLedger::new(trade_store.clone()).await.unwrap());
     let contract_store = Arc::new(TursoContractStore::new(database.clone()));
     let news_store = Arc::new(TursoNewsStore::new(database.clone(), timer.clone()));
     let subscription_store = Arc::new(TursoSubscriptionStore::new(database.clone()));
@@ -271,9 +492,9 @@ pub async fn create_broker(
                 database.clone(),
                 timer.clone(),
             )),
-            trade_store.clone(),
+            trade_store,
             news_store.clone(),
-            OrderOutcomeNotifier::new().into(),
+            order_ledger.clone(),
             &opentelemetry::global::meter("piccat"),
         ),
         ContractNewsProvider::new(
@@ -310,8 +531,14 @@ pub async fn create_broker(
             transient_job_processor,
             timer,
         ),
-        trade_store,
+        order_ledger,
     )
+}
+
+pub async fn fill_order(order_ledger: &OrderLedger, order_id: Uuid, account: AccountId) {
+    for event in sample_fill_events() {
+        order_ledger.append(order_id, account, event).await.unwrap();
+    }
 }
 
 pub async fn create_service(

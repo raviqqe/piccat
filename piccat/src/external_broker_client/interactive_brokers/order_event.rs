@@ -1,0 +1,1159 @@
+use crate::{
+    AccountId,
+    external_broker_client::{
+        ExternalBrokerClientError, OrderEventEntry, OrderEventStream,
+        interactive_brokers::{
+            cache_key::cache_key, date_time::convert_time, gap::convert_gap, notice::process_notice,
+        },
+    },
+};
+use alloc::{collections::BTreeMap, sync::Arc};
+use core::time::Duration;
+use futures::{StreamExt, stream};
+use ibapi::{
+    WireTime,
+    notices::Notice,
+    orders::{Execution as IbExecution, OrderStatusKind, OrderUpdate},
+    subscriptions::{Subscription, SubscriptionItem},
+};
+use jiff::{Timestamp, tz::TimeZone};
+use piccat_core::{Cache, Execution, ExecutionCommission, Money, OrderEventValue};
+use rust_decimal::Decimal;
+use tracing::{error, info, warn};
+
+const KEY_NAMESPACE: &[&str] = &["order_update"];
+const ACCOUNT_KEY_KIND: &str = "account";
+const EXECUTION_KEY_KIND: &str = "execution";
+const REJECT_REASON_KEY_KIND: &str = "reject_reason";
+
+struct OrderUpdateHandler {
+    cache: Arc<dyn Cache + Send + Sync>,
+    namespace: String,
+    ttl: Duration,
+    accounts: Arc<BTreeMap<String, AccountId>>,
+}
+
+impl OrderUpdateHandler {
+    const fn new(
+        cache: Arc<dyn Cache + Send + Sync>,
+        namespace: String,
+        ttl: Duration,
+        accounts: Arc<BTreeMap<String, AccountId>>,
+    ) -> Self {
+        Self {
+            cache,
+            namespace,
+            ttl,
+            accounts,
+        }
+    }
+
+    async fn handle(
+        &self,
+        update: OrderUpdate,
+    ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
+        Ok(match update {
+            OrderUpdate::OrderStatus(status) => {
+                info!(
+                    filled = status.filled,
+                    order_id = status.order_id,
+                    perm_id = status.perm_id,
+                    status = status.status.as_str(),
+                    "order update status",
+                );
+
+                if matches!(
+                    status.status,
+                    OrderStatusKind::ApiCancelled | OrderStatusKind::Cancelled,
+                ) {
+                    Some(
+                        self.entry(
+                            status.order_id,
+                            OrderEventValue::Cancellation {
+                                reason: format!(
+                                    "order cancelled as {}: {}",
+                                    status.status,
+                                    self.reject_reason(status.order_id).await?,
+                                ),
+                            },
+                        )
+                        .await?,
+                    )
+                } else {
+                    None
+                }
+            }
+            OrderUpdate::ExecutionData(data) => {
+                info!(
+                    account = data.execution.account,
+                    execution_id = data.execution.execution_id,
+                    order_id = data.execution.order_id,
+                    "execution data received"
+                );
+
+                let execution = convert_execution(&data.execution)?;
+
+                self.set_order_account(data.execution.order_id, &data.execution.account)
+                    .await?;
+                self.cache
+                    .set(
+                        &execution_key(&self.namespace, &data.execution.execution_id),
+                        &data.execution.order_id.to_string(),
+                        Some(self.ttl),
+                    )
+                    .await?;
+
+                Some(
+                    self.entry(
+                        data.execution.order_id,
+                        OrderEventValue::Execution(execution),
+                    )
+                    .await?,
+                )
+            }
+            OrderUpdate::CommissionAndFeesReport(report) => {
+                info!(
+                    amount = report.commission_and_fees,
+                    currency = report.currency,
+                    execution_id = report.execution_id,
+                    "commission report received"
+                );
+
+                if let Some(order_id) = self
+                    .cache
+                    .get(&execution_key(&self.namespace, &report.execution_id))
+                    .await?
+                    .map(|value| value.parse::<i32>())
+                    .transpose()?
+                {
+                    let (id, revision) = split_execution_id(&report.execution_id)?;
+
+                    Some(
+                        self.entry(
+                            order_id,
+                            OrderEventValue::Commission(ExecutionCommission::new(
+                                id.into(),
+                                revision,
+                                Money::new(
+                                    report.commission_and_fees.try_into()?,
+                                    report.currency.parse()?,
+                                ),
+                            )),
+                        )
+                        .await?,
+                    )
+                } else {
+                    // TODO Make this an error of `Result`.
+                    error!(
+                        execution_id = report.execution_id,
+                        "commission report without execution data",
+                    );
+
+                    None
+                }
+            }
+            OrderUpdate::OpenOrder(data) if data.order.what_if => {
+                info!(order_id = data.order.order_id, "skipping what-if order");
+
+                None
+            }
+            OrderUpdate::OpenOrder(data) => {
+                info!(
+                    account = data.order.account,
+                    order_id = data.order.order_id,
+                    perm_id = data.order.perm_id,
+                    reject_reason = data.order_state.reject_reason,
+                    status = data.order_state.status.as_str(),
+                    warning_text = data.order_state.warning_text,
+                    "open order"
+                );
+
+                self.set_order_account(data.order.order_id, &data.order.account)
+                    .await?;
+                self.cache
+                    .set(
+                        &reject_reason_key(&self.namespace, data.order.order_id),
+                        &data.order_state.reject_reason,
+                        Some(self.ttl),
+                    )
+                    .await?;
+
+                None
+            }
+            OrderUpdate::OrderBound(bound) => {
+                info!(
+                    client_id = bound.client_id,
+                    order_id = bound.order_id,
+                    perm_id = bound.perm_id,
+                    "order bound",
+                );
+
+                None
+            }
+        })
+    }
+
+    async fn handle_notice(
+        &self,
+        notice: &Notice,
+    ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
+        let Err(error) = process_notice(notice, "order update") else {
+            return Ok(None);
+        };
+        let Some(order_id) = notice.request_id else {
+            return Err(error);
+        };
+
+        // Orders rejected on submission are never acknowledged by the broker, and their
+        // submitters record the rejections instead.
+        Ok(
+            if let Some(account) = self.find_order_account(order_id).await? {
+                Some(OrderEventEntry {
+                    account,
+                    external_id: order_id.to_string(),
+                    event: OrderEventValue::Rejection {
+                        reason: error.to_string(),
+                    },
+                })
+            } else {
+                warn!(order_id, %error, "order update error for unknown order");
+
+                None
+            },
+        )
+    }
+
+    async fn entry(
+        &self,
+        order_id: i32,
+        event: OrderEventValue,
+    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
+        Ok(OrderEventEntry {
+            account: self.order_account(order_id).await?,
+            external_id: order_id.to_string(),
+            event,
+        })
+    }
+
+    async fn order_account(&self, order_id: i32) -> Result<AccountId, ExternalBrokerClientError> {
+        self.find_order_account(order_id).await?.ok_or_else(|| {
+            ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
+        })
+    }
+
+    async fn find_order_account(
+        &self,
+        order_id: i32,
+    ) -> Result<Option<AccountId>, ExternalBrokerClientError> {
+        Ok(self
+            .cache
+            .get(&account_key(&self.namespace, order_id))
+            .await?
+            .and_then(|ib_account| self.accounts.get(&ib_account).copied()))
+    }
+
+    async fn set_order_account(
+        &self,
+        order_id: i32,
+        ib_account: &str,
+    ) -> Result<(), ExternalBrokerClientError> {
+        self.cache
+            .set(
+                &account_key(&self.namespace, order_id),
+                ib_account,
+                Some(self.ttl),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn reject_reason(&self, order_id: i32) -> Result<String, ExternalBrokerClientError> {
+        Ok(self
+            .cache
+            .get(&reject_reason_key(&self.namespace, order_id))
+            .await?
+            .unwrap_or_default())
+    }
+}
+
+fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
+    let (id, revision) = split_execution_id(&execution.execution_id)?;
+    let quantity = Decimal::try_from(execution.shares)?;
+
+    if quantity <= Decimal::ZERO {
+        Err(ExternalBrokerClientError::new(format!(
+            "invalid execution quantity: {quantity}",
+        )))
+    } else {
+        Ok(Execution::new(
+            id.into(),
+            revision,
+            execution.price.try_into()?,
+            quantity,
+            convert_execution_time(&execution.time)?,
+        ))
+    }
+}
+
+fn split_execution_id(id: &str) -> Result<(&str, u32), ExternalBrokerClientError> {
+    id.rsplit_once('.')
+        .filter(|(id, _)| !id.is_empty())
+        .and_then(|(id, revision)| Some((id, revision.parse().ok()?)))
+        .ok_or_else(|| ExternalBrokerClientError::new(format!("invalid execution ID: {id}")))
+}
+
+fn convert_execution_time(time: &str) -> Result<Timestamp, ExternalBrokerClientError> {
+    match WireTime::parse(time) {
+        Some(WireTime::Utc(time)) => Ok(Timestamp::from_nanosecond(time.unix_timestamp_nanos())?),
+        Some(WireTime::Zoned { local, zone }) => convert_time(local, &TimeZone::get(zone.trim())?),
+        Some(WireTime::Other(_)) | None => Err(ExternalBrokerClientError::new(format!(
+            "invalid execution time: {time}",
+        ))),
+    }
+}
+
+fn key(parts: &[&str]) -> String {
+    cache_key(&[KEY_NAMESPACE, parts].concat())
+}
+
+fn account_key(namespace: &str, order_id: i32) -> String {
+    key(&[namespace, ACCOUNT_KEY_KIND, &order_id.to_string()])
+}
+
+fn execution_key(namespace: &str, execution_id: &str) -> String {
+    key(&[namespace, EXECUTION_KEY_KIND, execution_id])
+}
+
+fn reject_reason_key(namespace: &str, order_id: i32) -> String {
+    key(&[namespace, REJECT_REASON_KEY_KIND, &order_id.to_string()])
+}
+
+pub fn order_event_stream(
+    subscription: Subscription<OrderUpdate>,
+    cache: Arc<dyn Cache + Send + Sync>,
+    namespace: String,
+    ttl: Duration,
+    accounts: Arc<BTreeMap<String, AccountId>>,
+) -> OrderEventStream {
+    Box::pin(stream::unfold(
+        (
+            subscription,
+            OrderUpdateHandler::new(cache, namespace, ttl, accounts),
+        ),
+        |(mut subscription, handler)| async move {
+            Some((
+                loop {
+                    match subscription.next().await? {
+                        Ok(SubscriptionItem::Data(update)) => {
+                            if let Some(result) = handler.handle(update).await.transpose() {
+                                break result;
+                            }
+                        }
+                        Ok(SubscriptionItem::Notice(notice)) => {
+                            if let Some(result) = handler.handle_notice(&notice).await.transpose() {
+                                break result;
+                            }
+                        }
+                        Ok(SubscriptionItem::Gap(gap)) => {
+                            break Err(convert_gap(gap, "order update"));
+                        }
+                        Err(error) => break Err(error.into()),
+                    }
+                },
+                (subscription, handler),
+            ))
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibapi::orders::{
+        CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderState,
+        OrderStatus,
+    };
+    use piccat_core::{Currency, MemoryCache};
+
+    const TEST_TTL: Duration = Duration::from_secs(60);
+    const TEST_NAMESPACE: &str = "live";
+    const TEST_IB_ACCOUNT: &str = "DU0000000";
+    const TEST_ACCOUNT: AccountId = AccountId::new(1);
+
+    fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
+        BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
+    }
+
+    fn create_handler() -> OrderUpdateHandler {
+        OrderUpdateHandler::new(
+            Arc::new(MemoryCache::new()),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            test_accounts(),
+        )
+    }
+
+    fn status_update(order_id: i32, status: OrderStatusKind) -> OrderUpdate {
+        OrderUpdate::OrderStatus(OrderStatus {
+            order_id,
+            status,
+            ..Default::default()
+        })
+    }
+
+    fn sample_execution() -> IbExecution {
+        IbExecution {
+            order_id: 7,
+            execution_id: "foo.01".into(),
+            account: TEST_IB_ACCOUNT.into(),
+            price: 150.25,
+            shares: 4.0,
+            time: "20261223-14:30:00Z".into(),
+            ..Default::default()
+        }
+    }
+
+    fn execution_update(order_id: i32, execution_id: &str) -> OrderUpdate {
+        execution_for_account(order_id, execution_id, TEST_IB_ACCOUNT)
+    }
+
+    fn execution_for_account(order_id: i32, execution_id: &str, account: &str) -> OrderUpdate {
+        OrderUpdate::ExecutionData(ExecutionData {
+            execution: IbExecution {
+                order_id,
+                execution_id: execution_id.into(),
+                account: account.into(),
+                ..sample_execution()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn execution(id: &str, revision: u32) -> OrderEventValue {
+        OrderEventValue::Execution(Execution::new(
+            id.into(),
+            revision,
+            Decimal::new(15025, 2),
+            Decimal::new(4, 0),
+            "2026-12-23T14:30:00Z".parse().unwrap(),
+        ))
+    }
+
+    fn commission_update(execution_id: &str, commission: f64, currency: &str) -> OrderUpdate {
+        OrderUpdate::CommissionAndFeesReport(CommissionAndFeesReport {
+            execution_id: execution_id.into(),
+            commission_and_fees: commission,
+            currency: currency.into(),
+            ..Default::default()
+        })
+    }
+
+    fn open_order_update(order_id: i32, reject_reason: &str) -> OrderUpdate {
+        open_order_for_account(order_id, reject_reason, TEST_IB_ACCOUNT)
+    }
+
+    fn open_order_for_account(order_id: i32, reject_reason: &str, account: &str) -> OrderUpdate {
+        OrderUpdate::OpenOrder(OrderData {
+            order: Order {
+                order_id,
+                account: account.into(),
+                ..Default::default()
+            },
+            order_state: OrderState {
+                reject_reason: reject_reason.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn what_if_order_update(order_id: i32) -> OrderUpdate {
+        OrderUpdate::OpenOrder(OrderData {
+            order: Order {
+                order_id,
+                account: TEST_IB_ACCOUNT.to_owned(),
+                what_if: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
+    fn notice(request_id: Option<i32>, code: i32, message: &str) -> Notice {
+        Notice {
+            request_id,
+            code,
+            message: message.into(),
+            error_time: None,
+            advanced_order_reject_json: Default::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn skip_submitted_and_filled_statuses() {
+        for status in [OrderStatusKind::Submitted, OrderStatusKind::Filled] {
+            assert!(
+                create_handler()
+                    .handle(status_update(1, status))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn skip_order_bound() {
+        assert!(
+            create_handler()
+                .handle(OrderUpdate::OrderBound(OrderBound {
+                    perm_id: 42,
+                    client_id: 1,
+                    order_id: 7,
+                }))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_cancellation_for_cancelled_statuses() {
+        for (status, reason) in [
+            (OrderStatusKind::Cancelled, "order cancelled as Cancelled: "),
+            (
+                OrderStatusKind::ApiCancelled,
+                "order cancelled as ApiCancelled: ",
+            ),
+        ] {
+            let handler = create_handler();
+
+            handler.handle(open_order_update(9, "")).await.unwrap();
+
+            assert_eq!(
+                handler.handle(status_update(9, status)).await.unwrap(),
+                Some(OrderEventEntry {
+                    account: TEST_ACCOUNT,
+                    external_id: "9".into(),
+                    event: OrderEventValue::Cancellation {
+                        reason: reason.into(),
+                    },
+                }),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn emit_cancellation_with_open_order_reject_reason() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(16, "Margin requirement not met"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(16, OrderStatusKind::Cancelled))
+                .await
+                .unwrap()
+                .unwrap()
+                .event,
+            OrderEventValue::Cancellation {
+                reason: "order cancelled as Cancelled: Margin requirement not met".into(),
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn isolate_reject_reason_by_order_id() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_update(18, "Reason for order 18"))
+            .await
+            .unwrap();
+        handler.handle(open_order_update(19, "")).await.unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(19, OrderStatusKind::Cancelled))
+                .await
+                .unwrap()
+                .unwrap()
+                .event,
+            OrderEventValue::Cancellation {
+                reason: "order cancelled as Cancelled: ".into(),
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_cancellation_without_known_account() {
+        assert_eq!(
+            create_handler()
+                .handle(status_update(9, OrderStatusKind::Cancelled))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "no known account for order 9",
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_cancellation_for_unmanaged_account() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_for_account(5, "", "DU999999"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(status_update(5, OrderStatusKind::Cancelled))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "no known account for order 5",
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_execution() {
+        assert_eq!(
+            create_handler()
+                .handle(execution_update(7, "0000e1a7.6b0717ad.01.01"))
+                .await
+                .unwrap(),
+            Some(OrderEventEntry {
+                account: TEST_ACCOUNT,
+                external_id: "7".into(),
+                event: execution("0000e1a7.6b0717ad.01", 1),
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_corrected_execution() {
+        assert_eq!(
+            create_handler()
+                .handle(execution_update(7, "0000e1a7.6b0717ad.01.02"))
+                .await
+                .unwrap()
+                .unwrap()
+                .event,
+            execution("0000e1a7.6b0717ad.01", 2),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_execution_without_revision() {
+        assert_eq!(
+            create_handler()
+                .handle(execution_update(7, "foo"))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "invalid execution ID: foo",
+        );
+    }
+
+    #[tokio::test]
+    async fn tag_execution_with_per_order_account() {
+        let account = AccountId::new(20);
+
+        assert_eq!(
+            OrderUpdateHandler::new(
+                Arc::new(MemoryCache::new()),
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                BTreeMap::from([
+                    ("DU111".to_owned(), AccountId::new(10)),
+                    ("DU222".to_owned(), account),
+                ])
+                .into(),
+            )
+            .handle(execution_for_account(5, "foo.01", "DU222"))
+            .await
+            .unwrap()
+            .unwrap()
+            .account,
+            account,
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_execution_for_unmanaged_account() {
+        assert_eq!(
+            create_handler()
+                .handle(execution_for_account(5, "foo.01", "DU999999"))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "no known account for order 5",
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_execution_without_id() {
+        let cache = Arc::new(MemoryCache::new());
+
+        assert_eq!(
+            OrderUpdateHandler::new(
+                cache.clone(),
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                test_accounts(),
+            )
+            .handle(execution_update(7, ".01"))
+            .await
+            .unwrap_err()
+            .to_string(),
+            "invalid execution ID: .01",
+        );
+        assert!(
+            cache
+                .get(&execution_key(TEST_NAMESPACE, ".01"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_commission() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(7, "0000e1a7.6b0717ad.01.01"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("0000e1a7.6b0717ad.01.01", 1.25, "USD"))
+                .await
+                .unwrap(),
+            Some(OrderEventEntry {
+                account: TEST_ACCOUNT,
+                external_id: "7".into(),
+                event: OrderEventValue::Commission(ExecutionCommission::new(
+                    "0000e1a7.6b0717ad.01".into(),
+                    1,
+                    Money::new(Decimal::new(125, 2), Currency::Usd),
+                )),
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_negative_commission() {
+        let handler = create_handler();
+
+        handler.handle(execution_update(7, "foo.01")).await.unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", -0.25, "USD"))
+                .await
+                .unwrap()
+                .unwrap()
+                .event,
+            OrderEventValue::Commission(ExecutionCommission::new(
+                "foo".into(),
+                1,
+                Money::new(Decimal::new(-25, 2), Currency::Usd),
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_commission_without_revision() {
+        let cache = Arc::new(MemoryCache::new());
+
+        cache
+            .set(&execution_key(TEST_NAMESPACE, "foo"), "7", None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            OrderUpdateHandler::new(cache, TEST_NAMESPACE.to_owned(), TEST_TTL, test_accounts())
+                .handle(commission_update("foo", 1.25, "USD"))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "invalid execution ID: foo",
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_commission_for_each_report() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(11, "foo.01"))
+            .await
+            .unwrap();
+
+        for _ in 0..2 {
+            assert_eq!(
+                handler
+                    .handle(commission_update("foo.01", 1.25, "USD"))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .event,
+                OrderEventValue::Commission(ExecutionCommission::new(
+                    "foo".into(),
+                    1,
+                    Money::new(Decimal::new(125, 2), Currency::Usd),
+                )),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn emit_commissions_in_different_currencies() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_update(10, "foo.01"))
+            .await
+            .unwrap();
+        handler
+            .handle(execution_update(10, "bar.01"))
+            .await
+            .unwrap();
+
+        for (execution_id, currency) in [("foo", Currency::Usd), ("bar", Currency::Eur)] {
+            assert_eq!(
+                handler
+                    .handle(commission_update(
+                        &format!("{execution_id}.01"),
+                        1.0,
+                        &currency.to_string(),
+                    ))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .event,
+                OrderEventValue::Commission(ExecutionCommission::new(
+                    execution_id.into(),
+                    1,
+                    Money::new(Decimal::new(1, 0), currency),
+                )),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn skip_commission_without_execution() {
+        assert!(
+            create_handler()
+                .handle(commission_update("foo.01", 1.0, "USD"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_commission_in_unknown_currency() {
+        let handler = create_handler();
+
+        handler.handle(execution_update(7, "foo.01")).await.unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", 1.0, "FOO"))
+                .await
+                .unwrap_err()
+                .to_string(),
+            "unknown currency: FOO",
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_open_order() {
+        assert!(
+            create_handler()
+                .handle(open_order_update(40, ""))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn store_reject_reason_in_cache() {
+        let cache = Arc::new(MemoryCache::new());
+        let handler = OrderUpdateHandler::new(
+            cache.clone(),
+            TEST_NAMESPACE.to_owned(),
+            TEST_TTL,
+            test_accounts(),
+        );
+
+        handler
+            .handle(open_order_update(40, "Margin requirement not met"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            cache
+                .get(&reject_reason_key(TEST_NAMESPACE, 40))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("Margin requirement not met"),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_what_if_order() {
+        let cache = Arc::new(MemoryCache::new());
+
+        assert!(
+            OrderUpdateHandler::new(
+                cache.clone(),
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                test_accounts(),
+            )
+            .handle(what_if_order_update(41))
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            cache
+                .get(&account_key(TEST_NAMESPACE, 41))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            cache
+                .get(&reject_reason_key(TEST_NAMESPACE, 41))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_informational_notice() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(Some(1), 202, "Order Canceled - reason:"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn emit_rejection_for_order_error() {
+        let handler = create_handler();
+
+        handler.handle(open_order_update(50, "")).await.unwrap();
+
+        assert_eq!(
+            handler
+                .handle_notice(&notice(Some(50), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap(),
+            Some(OrderEventEntry {
+                account: TEST_ACCOUNT,
+                external_id: "50".into(),
+                event: OrderEventValue::Rejection {
+                    reason: "order update error 201: Order rejected - reason:foo".into(),
+                },
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_unknown_order() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(Some(51), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_unmanaged_account() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_for_account(52, "", "DU999999"))
+            .await
+            .unwrap();
+
+        assert!(
+            handler
+                .handle_notice(&notice(Some(52), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_order_error_for_what_if_order() {
+        let handler = create_handler();
+
+        handler.handle(what_if_order_update(53)).await.unwrap();
+
+        assert!(
+            handler
+                .handle_notice(&notice(Some(53), 201, "Order rejected - reason:foo"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn fail_on_error_without_order() {
+        assert!(
+            create_handler()
+                .handle_notice(&notice(None, 504, "Not connected"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn reject_execution_with_non_positive_quantity() {
+        for (shares, quantity) in [(0.0, "0"), (-1.0, "-1")] {
+            assert_eq!(
+                convert_execution(&IbExecution {
+                    shares,
+                    ..sample_execution()
+                })
+                .unwrap_err()
+                .to_string(),
+                format!("invalid execution quantity: {quantity}"),
+            );
+        }
+    }
+
+    #[test]
+    fn reject_execution_with_invalid_time() {
+        for time in ["foo", "20261110 20:17:28 Foo/Bar"] {
+            assert!(
+                convert_execution(&IbExecution {
+                    time: time.into(),
+                    ..sample_execution()
+                })
+                .is_err(),
+                "{time}",
+            );
+        }
+    }
+
+    #[test]
+    fn split_execution_id_with_revision() {
+        assert_eq!(
+            split_execution_id("0000e1a7.6b0717ad.01.01").unwrap(),
+            ("0000e1a7.6b0717ad.01", 1),
+        );
+        assert_eq!(
+            split_execution_id("0000e1a7.6b0717ad.01.02").unwrap(),
+            ("0000e1a7.6b0717ad.01", 2),
+        );
+    }
+
+    #[test]
+    fn reject_invalid_execution_id() {
+        for id in ["", "foo", ".01", "foo.", "foo.bar", "foo.-1", "foo.1a"] {
+            assert_eq!(
+                split_execution_id(id).unwrap_err().to_string(),
+                format!("invalid execution ID: {id}"),
+            );
+        }
+    }
+
+    #[test]
+    fn convert_execution_time_in_utc() {
+        assert_eq!(
+            convert_execution_time("20261111-02:17:28Z").unwrap(),
+            "2026-11-11T02:17:28Z".parse::<Timestamp>().unwrap(),
+        );
+    }
+
+    #[test]
+    fn convert_execution_time_in_time_zone() {
+        for time in [
+            "20261110 20:17:28 US/Central",
+            "20261111 02:17:28 Europe/London",
+        ] {
+            assert_eq!(
+                convert_execution_time(time).unwrap(),
+                "2026-11-11T02:17:28Z".parse::<Timestamp>().unwrap(),
+                "{time}",
+            );
+        }
+    }
+
+    #[test]
+    fn trim_time_zone_of_execution_time() {
+        for time in [
+            "20261110 20:17:28 US/Central ",
+            "20261110 20:17:28  US/Central",
+        ] {
+            assert_eq!(
+                convert_execution_time(time).unwrap(),
+                "2026-11-11T02:17:28Z".parse::<Timestamp>().unwrap(),
+                "{time}",
+            );
+        }
+    }
+
+    #[test]
+    fn reject_execution_time_in_unknown_time_zone() {
+        assert!(convert_execution_time("20261110 20:17:28 Foo/Bar").is_err());
+    }
+
+    #[test]
+    fn reject_invalid_execution_time() {
+        for time in ["", "foo", "20261110 20:17:28", "2026-11-11T02:17:28Z"] {
+            assert_eq!(
+                convert_execution_time(time).unwrap_err().to_string(),
+                format!("invalid execution time: {time}"),
+            );
+        }
+    }
+
+    #[test]
+    fn build_cache_keys() {
+        assert_eq!(
+            account_key("live", 30),
+            "interactive_brokers:order_update:live:account:30",
+        );
+        assert_eq!(
+            execution_key("live", "exec-30"),
+            "interactive_brokers:order_update:live:execution:exec-30",
+        );
+        assert_eq!(
+            reject_reason_key("live", 30),
+            "interactive_brokers:order_update:live:reject_reason:30",
+        );
+    }
+
+    #[test]
+    fn isolate_state_by_namespace() {
+        assert_ne!(account_key("live", 30), account_key("paper", 30));
+        assert_ne!(execution_key("live", "foo"), execution_key("paper", "foo"));
+        assert_ne!(
+            reject_reason_key("live", 30),
+            reject_reason_key("paper", 30)
+        );
+    }
+}

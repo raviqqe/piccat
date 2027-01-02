@@ -3,11 +3,12 @@
 mod account_summary;
 mod cache_key;
 mod contract_rule;
+mod date_time;
 mod gap;
 mod market_depth;
 mod news;
 mod notice;
-mod order_outcome;
+mod order_event;
 mod trading_day;
 
 use self::{
@@ -17,14 +18,14 @@ use self::{
     market_depth::market_depth_stream,
     news::{broad_tape_news_stream, contract_news_stream},
     notice::process_notice,
-    order_outcome::convert_order_updates,
+    order_event::order_event_stream,
     trading_day::convert_trading_days,
 };
 use super::{ContractRule, ExternalBrokerClient, ExternalBrokerClientError, ExternalOrder};
 use crate::{
     AccountId,
     account_store::AccountStore,
-    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderOutcomeStream},
+    external_broker_client::{MarketDepthStream, NewsArticleStream, OrderEventStream},
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -617,7 +618,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         .await
     }
 
-    async fn order_outcomes(&self) -> Result<OrderOutcomeStream, ExternalBrokerClientError> {
+    async fn order_events(&self) -> Result<OrderEventStream, ExternalBrokerClientError> {
         debug!("subscribing to order updates");
 
         let accounts = Arc::new(
@@ -632,13 +633,13 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
         for (client, namespace) in once((&self.live_client, "live"))
             .chain(self.paper_client.as_ref().map(|client| (client, "paper")))
         {
-            streams.push(Box::pin(convert_order_updates(
+            streams.push(order_event_stream(
                 client.order_update_stream().await?,
                 self.cache.clone(),
                 namespace.into(),
                 ORDER_UPDATE_STATE_TTL,
                 accounts.clone(),
-            )));
+            ));
         }
 
         Ok(Box::pin(stream::select_all(streams)))
@@ -1369,9 +1370,9 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn skip_order_outcomes_for_what_if_order() {
+        async fn skip_order_events_for_what_if_order() {
             let (client, account) = create_client(108).await;
-            let mut outcomes = client.order_outcomes().await.unwrap();
+            let mut events = client.order_events().await.unwrap();
 
             let error = client
                 .analyze_order(
@@ -1390,7 +1391,7 @@ mod tests {
                 .to_string();
 
             assert!(error.starts_with("[201]"), "unexpected error: {error}");
-            timeout(Duration::from_secs(5), outcomes.next())
+            timeout(Duration::from_secs(5), events.next())
                 .await
                 .unwrap_err();
         }

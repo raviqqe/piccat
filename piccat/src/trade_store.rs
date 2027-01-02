@@ -14,28 +14,12 @@ pub use self::turso::TursoTradeStore;
 use crate::AccountId;
 use async_trait::async_trait;
 use jiff::Timestamp;
-use piccat_core::{
-    Order, OrderEvent, OrderEventValue, OrderFulfillment, OrderValue, store::StoreError,
-};
+use piccat_core::{Order, OrderEvent, OrderEventValue, OrderValue, store::StoreError};
 use uuid::Uuid;
 
 /// A trade store.
 #[async_trait]
 pub trait TradeStore {
-    /// Updates an order outcome.
-    ///
-    /// The latest outcome wins so that follow-up events from the broker
-    /// (e.g. a final fill that supersedes a partial one) overwrite the
-    /// previously stored value. Returns `true` when no outcome existed
-    /// for the order ID before this call and `false` when an existing
-    /// outcome was overwritten, so that callers can avoid double-counting
-    /// metrics on broker stream replays.
-    async fn update_order_outcome(
-        &self,
-        order_id: Uuid,
-        outcome: &Result<OrderFulfillment, String>,
-    ) -> Result<bool, StoreError>;
-
     /// Returns orders within a time range.
     async fn orders(
         &self,
@@ -43,21 +27,6 @@ pub trait TradeStore {
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<Order>, StoreError>;
-
-    /// Returns order outcomes within a time range.
-    async fn order_outcomes(
-        &self,
-        from: Timestamp,
-        to: Timestamp,
-        account: AccountId,
-    ) -> Result<Vec<(Order, Result<OrderFulfillment, String>)>, StoreError>;
-
-    /// Returns an order and its outcome.
-    async fn order_outcome(
-        &self,
-        order_id: Uuid,
-        account: AccountId,
-    ) -> Result<Option<(Order, Option<Result<OrderFulfillment, String>>)>, StoreError>;
 
     /// Creates an order.
     async fn create_order(
