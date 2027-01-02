@@ -1692,6 +1692,7 @@ mod tests {
                             external_id: "stub-1".into(),
                             order_id: None,
                             event,
+                            replayed: false,
                         }))
                     },
                 ),

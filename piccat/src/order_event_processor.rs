@@ -96,6 +96,12 @@ impl OrderEventProcessor {
             self.external_order_store.as_ref(),
             &entry.external_id,
             entry.account,
+            // Orders in flight also send their events live, so replayed ones are never retried.
+            if entry.replayed {
+                0
+            } else {
+                MAX_ORDER_ID_RESOLUTION_RETRY_COUNT
+            },
         )
         .await?
         {
@@ -206,16 +212,19 @@ async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
     account: AccountId,
+    retry_count: usize,
 ) -> Result<Option<Uuid>, OrderEventProcessorError> {
-    for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
+    for index in 0..=retry_count {
+        if index > 0 {
+            sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
+        }
+
         if let Some(id) = external_order_store
             .resolve_id(external_id, account)
             .await?
         {
             return Ok(Some(id));
         }
-
-        sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
     }
 
     Ok(None)
@@ -253,7 +262,7 @@ mod tests {
         OrderValue, TimeInForce,
     };
     use serde_json::json;
-    use tokio::join;
+    use tokio::{join, time::Instant};
     use turso::Database;
 
     const TEST_EXTERNAL_ID: &str = "ext-1";
@@ -268,6 +277,7 @@ mod tests {
             external_id: external_id.into(),
             order_id,
             event,
+            replayed: false,
         })
     }
 
@@ -462,6 +472,45 @@ mod tests {
             stored_values(trade_store.as_ref(), order_id).await,
             [OrderEventValue::Acceptance],
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_live_external_id() {
+        let database = create_database_with_contract().await;
+        let time = Instant::now();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance)],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            time.elapsed(),
+            ORDER_ID_RESOLUTION_RETRY_INTERVAL
+                * u32::try_from(MAX_ORDER_ID_RESOLUTION_RETRY_COUNT).unwrap(),
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn resolve_replayed_external_id_once() {
+        let database = create_database_with_contract().await;
+        let time = Instant::now();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![Ok(OrderEventEntry {
+                    replayed: true,
+                    ..entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance).unwrap()
+                })],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(time.elapsed(), Duration::ZERO);
     }
 
     #[tokio::test]

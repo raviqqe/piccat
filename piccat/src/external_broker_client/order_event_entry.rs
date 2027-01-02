@@ -15,4 +15,6 @@ pub struct OrderEventEntry {
     pub order_id: Option<Uuid>,
     /// An event.
     pub event: OrderEventValue,
+    /// Whether an event is replayed.
+    pub replayed: bool,
 }

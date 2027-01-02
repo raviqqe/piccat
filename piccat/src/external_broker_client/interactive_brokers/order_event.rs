@@ -164,6 +164,12 @@ impl OrderUpdateHandler {
                 }),
         )
         .then(|update| self.handle(update))
+        .map_ok(|entry| {
+            entry.map(|entry| OrderEventEntry {
+                replayed: true,
+                ..entry
+            })
+        })
         // Executions come before cancellations as in live updates, so that cancelled quantities
         // exclude executed ones.
         .chain(stream::iter(
@@ -462,6 +468,7 @@ impl OrderUpdateHandler {
             external_id: order_id.to_string(),
             order_id: parse_optional_order_reference(reference)?,
             event,
+            replayed: true,
         })
     }
 
@@ -487,6 +494,7 @@ impl OrderUpdateHandler {
                     event: OrderEventValue::Rejection {
                         reason: error.to_string(),
                     },
+                    replayed: false,
                 })
             } else {
                 warn!(order_id, %error, "order update error for unknown order");
@@ -506,6 +514,7 @@ impl OrderUpdateHandler {
             external_id: order_id.to_string(),
             order_id: self.order_reference(order_id).await?,
             event,
+            replayed: false,
         })
     }
 
@@ -1039,6 +1048,7 @@ mod tests {
             external_id: order_id.to_string(),
             order_id: Some(TEST_ORDER_REFERENCE),
             event,
+            replayed: true,
         }
     }
 
@@ -1121,6 +1131,7 @@ mod tests {
                     event: OrderEventValue::Cancellation {
                         reason: reason.into(),
                     },
+                    replayed: false,
                 }),
             );
         }
@@ -1214,6 +1225,7 @@ mod tests {
                 external_id: "7".into(),
                 order_id: None,
                 event: execution("0000e1a7.6b0717ad.01", 1),
+                replayed: false,
             }),
         );
     }
@@ -1330,6 +1342,7 @@ mod tests {
                     1,
                     Money::new(Decimal::new(125, 2), Currency::Usd),
                 )),
+                replayed: false,
             }),
         );
     }
@@ -1566,6 +1579,7 @@ mod tests {
                 event: OrderEventValue::Rejection {
                     reason: "order update error 201: Order rejected - reason:foo".into(),
                 },
+                replayed: false,
             }),
         );
     }
@@ -1911,12 +1925,15 @@ mod tests {
                 .handle(status_update(2, OrderStatusKind::Cancelled))
                 .await
                 .unwrap(),
-            Some(snapshot_entry(
-                2,
-                OrderEventValue::Cancellation {
-                    reason: "order cancelled as Cancelled: foo".into(),
-                },
-            )),
+            Some(OrderEventEntry {
+                replayed: false,
+                ..snapshot_entry(
+                    2,
+                    OrderEventValue::Cancellation {
+                        reason: "order cancelled as Cancelled: foo".into(),
+                    },
+                )
+            }),
         );
     }
 
@@ -1934,6 +1951,7 @@ mod tests {
             external_id: "2".into(),
             order_id: Some(reference),
             event,
+            replayed: true,
         };
 
         handler
@@ -1990,12 +2008,15 @@ mod tests {
                 .handle(status_update(2, OrderStatusKind::Cancelled))
                 .await
                 .unwrap(),
-            Some(snapshot_entry(
-                2,
-                OrderEventValue::Cancellation {
-                    reason: "order cancelled as Cancelled: ".into(),
-                },
-            )),
+            Some(OrderEventEntry {
+                replayed: false,
+                ..snapshot_entry(
+                    2,
+                    OrderEventValue::Cancellation {
+                        reason: "order cancelled as Cancelled: ".into(),
+                    },
+                )
+            }),
         );
     }
 
@@ -2375,6 +2396,7 @@ mod tests {
                 external_id: "7".into(),
                 order_id: None,
                 event: execution("foo", 1),
+                replayed: false,
             }],
         );
     }
@@ -2410,6 +2432,7 @@ mod tests {
                     external_id: "7".into(),
                     order_id: None,
                     event: execution("foo", 1),
+                    replayed: false,
                 }),
             ],
         );
