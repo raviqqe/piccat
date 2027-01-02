@@ -256,7 +256,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
         .await?
     }
 
-    /// Returns whether a client is subscribed to a contract.
+    /// Returns whether a client subscribes to a contract.
     pub async fn is_subscribed(&self, contract_id: ContractId, client: ClientId) -> bool {
         self.subscriptions
             .read_async(&contract_id, |_, subscription| {
@@ -266,7 +266,7 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
             .unwrap_or(false)
     }
 
-    /// Returns IDs of contracts that a client is subscribed to.
+    /// Returns IDs of contracts that a client subscribes to.
     pub async fn contract_ids(&self, client: ClientId) -> Vec<ContractId> {
         let mut ids = vec![];
 
