@@ -41,6 +41,9 @@ pub type NewsArticleStream =
 /// An external broker client.
 #[async_trait]
 pub trait ExternalBrokerClient {
+    /// Returns a broker kind.
+    fn broker(&self) -> BrokerKind;
+
     /// Returns a configured account.
     fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId>;
 

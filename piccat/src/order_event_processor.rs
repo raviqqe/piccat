@@ -6,9 +6,9 @@ pub use self::error::OrderEventProcessorError;
 use crate::{
     AccountId,
     contract_store::ContractStore,
-    external_broker_client::ExternalBrokerClient,
+    external_broker_client::{ExternalBrokerClient, ExternalOrder, OrderEventEntry},
     external_order_store::ExternalOrderStore,
-    order_ledger::{OrderLedger, OrderTransition},
+    order_ledger::{OrderLedger, OrderLedgerError, OrderTransition},
     telemetry::order_attributes,
 };
 use alloc::sync::Arc;
@@ -17,6 +17,7 @@ use futures::StreamExt;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{OrderFulfillment, OrderOutcome, OrderStatus};
 use rust_decimal::Decimal;
+use serde_json::Value;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -74,25 +75,101 @@ impl OrderEventProcessor {
         let mut stream = self.client.order_events().await?;
 
         while let Some(entry) = stream.next().await.transpose()? {
-            if let Some(transition) = self
-                .order_ledger
-                .append(
-                    resolve_order_id(
-                        self.external_order_store.as_ref(),
-                        &entry.external_id,
-                        entry.account,
-                    )
-                    .await?,
-                    entry.account,
-                    entry.event,
-                )
-                .await?
-            {
-                self.record_transition(&transition, entry.account).await?;
+            let account = entry.account;
+
+            if let Some(transition) = self.append(entry).await? {
+                self.record_transition(&transition, account).await?;
             }
         }
 
         Err(OrderEventProcessorError::StreamEnded)
+    }
+
+    async fn append(
+        &self,
+        entry: OrderEventEntry,
+    ) -> Result<Option<OrderTransition>, OrderEventProcessorError> {
+        // Order references identify orders even if their brokers reuse external IDs.
+        let order_id = if let Some(order_id) = entry.order_id {
+            order_id
+        } else if let Some(order_id) = resolve_order_id(
+            self.external_order_store.as_ref(),
+            &entry.external_id,
+            entry.account,
+            // Orders being submitted also send their events live, so replayed events are never
+            // retried.
+            if entry.replayed {
+                0
+            } else {
+                MAX_ORDER_ID_RESOLUTION_RETRY_COUNT
+            },
+        )
+        .await?
+        {
+            order_id
+        } else {
+            warn!(
+                account = %entry.account,
+                external_id = entry.external_id,
+                "order event for unknown order",
+            );
+
+            return Ok(None);
+        };
+
+        let transition = match self
+            .order_ledger
+            .append(order_id, entry.account, entry.event)
+            .await
+        {
+            Err(OrderLedgerError::OrderNotFound(_)) => {
+                warn!(
+                    account = %entry.account,
+                    external_id = entry.external_id,
+                    %order_id,
+                    "order event for unknown order",
+                );
+
+                return Ok(None);
+            }
+            result => result?,
+        };
+
+        if entry.order_id.is_some() {
+            match self.external_order_store.get(order_id).await? {
+                // The submission of an order might not have stored its external order yet, or
+                // might have stopped before storing it.
+                None => {
+                    info!(
+                        external_id = entry.external_id,
+                        %order_id,
+                        "storing external order",
+                    );
+
+                    self.external_order_store
+                        .create(
+                            order_id,
+                            &ExternalOrder::new(
+                                entry.external_id,
+                                self.client.broker(),
+                                Value::Null,
+                            ),
+                        )
+                        .await?;
+                }
+                Some(external_order) if external_order.id() != entry.external_id => {
+                    warn!(
+                        external_id = entry.external_id,
+                        %order_id,
+                        stored_external_id = external_order.id(),
+                        "order event with another external ID",
+                    );
+                }
+                Some(_) => {}
+            }
+        }
+
+        Ok(transition)
     }
 
     async fn record_transition(
@@ -150,21 +227,22 @@ async fn resolve_order_id(
     external_order_store: &(dyn ExternalOrderStore + Send + Sync),
     external_id: &str,
     account: AccountId,
-) -> Result<Uuid, OrderEventProcessorError> {
-    for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
+    retry_count: usize,
+) -> Result<Option<Uuid>, OrderEventProcessorError> {
+    for index in 0..=retry_count {
+        if index > 0 {
+            sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
+        }
+
         if let Some(id) = external_order_store
             .resolve_id(external_id, account)
             .await?
         {
-            return Ok(id);
+            return Ok(Some(id));
         }
-
-        sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
     }
 
-    Err(OrderEventProcessorError::ExternalOrderNotFound(
-        external_id.to_owned(),
-    ))
+    Ok(None)
 }
 
 fn executed_quantity(outcome: &OrderOutcome) -> Decimal {
@@ -182,15 +260,13 @@ const fn is_cancelled_or_rejected(status: OrderStatus) -> bool {
 mod tests {
     use super::*;
     use crate::{
-        OrderLedgerError, TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
-        external_broker_client::{
-            ExternalBrokerClientError, ExternalOrder, OrderEventEntry, StubExternalBrokerClient,
-        },
+        TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
+        external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, commission, counter_value, create_order_ledger, execution,
-            f64_counter_value, meter_provider, sample_cancellation, sample_contract,
-            sample_rejection, stored_values,
+            LIVE_ACCOUNT, PAPER_ACCOUNT, commission, counter_value, create_order,
+            create_order_ledger, execution, f64_counter_value, meter_provider, sample_cancellation,
+            sample_contract, sample_rejection, stored_values,
         },
         trade_store::TradeStore,
     };
@@ -200,10 +276,21 @@ mod tests {
         BrokerKind, ClockTimer, ContractValue, Currency, OrderEventValue, OrderSide, OrderType,
         OrderValue, TimeInForce,
     };
-    use tokio::join;
+    use serde_json::json;
+    use tokio::{join, time::Instant};
     use turso::Database;
 
     const TEST_EXTERNAL_ID: &str = "ext-1";
+
+    fn entry(external_id: &str, order_id: Option<Uuid>, event: OrderEventValue) -> OrderEventEntry {
+        OrderEventEntry {
+            account: LIVE_ACCOUNT,
+            external_id: external_id.into(),
+            order_id,
+            event,
+            replayed: false,
+        }
+    }
 
     async fn create_database_with_contract() -> Database {
         let database = create_test_database().await;
@@ -241,18 +328,22 @@ mod tests {
             .unwrap();
 
         TursoExternalOrderStore::new(database.clone(), Arc::new(ClockTimer::new()))
-            .create(
-                order.id(),
-                &ExternalOrder::new(
-                    TEST_EXTERNAL_ID.into(),
-                    BrokerKind::Stub,
-                    serde_json::Value::Null,
-                ),
-            )
+            .create(order.id(), &sample_external_order())
             .await
             .unwrap();
 
         order.id()
+    }
+
+    fn sample_external_order() -> ExternalOrder {
+        ExternalOrder::new(TEST_EXTERNAL_ID.into(), BrokerKind::Stub, Value::Null)
+    }
+
+    async fn stored_external_order(database: &Database, order_id: Uuid) -> Option<ExternalOrder> {
+        TursoExternalOrderStore::new(database.clone(), Arc::new(ClockTimer::new()))
+            .get(order_id)
+            .await
+            .unwrap()
     }
 
     fn create_processor(
@@ -274,17 +365,34 @@ mod tests {
     }
 
     fn create_client(events: Vec<OrderEventValue>) -> StubExternalBrokerClient {
-        events.into_iter().fold(
+        create_client_with_entries(
+            events
+                .into_iter()
+                .map(|event| entry(TEST_EXTERNAL_ID, None, event))
+                .collect(),
+        )
+    }
+
+    fn create_client_with_entries(entries: Vec<OrderEventEntry>) -> StubExternalBrokerClient {
+        entries.into_iter().fold(
             StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
                 .close_streams_after_items(),
-            |client, event| {
-                client.enqueue_order_event(Ok(OrderEventEntry {
-                    account: LIVE_ACCOUNT,
-                    external_id: TEST_EXTERNAL_ID.into(),
-                    event,
-                }))
-            },
+            |client, entry| client.enqueue_order_event(Ok(entry)),
         )
+    }
+
+    async fn run_processor(
+        database: &Database,
+        entries: Vec<OrderEventEntry>,
+    ) -> Result<(), OrderEventProcessorError> {
+        create_processor(
+            create_client_with_entries(entries),
+            database,
+            create_order_ledger(database).await,
+            &opentelemetry::global::meter("piccat"),
+        )
+        .run()
+        .await
     }
 
     async fn process_events(
@@ -375,23 +483,272 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn fail_for_unresolvable_external_id() {
+    #[tokio::test(start_paused = true)]
+    async fn retry_live_external_id() {
         let database = create_database_with_contract().await;
+        let start = Instant::now();
 
         assert_eq!(
-            create_processor(
-                create_client(vec![OrderEventValue::Acceptance]),
+            run_processor(
                 &database,
-                create_order_ledger(&database).await,
-                &opentelemetry::global::meter("piccat"),
+                vec![entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance)],
             )
-            .run()
             .await,
-            Err(OrderEventProcessorError::ExternalOrderNotFound(
-                TEST_EXTERNAL_ID.into(),
-            )),
+            Err(OrderEventProcessorError::StreamEnded),
         );
+        assert_eq!(
+            start.elapsed(),
+            ORDER_ID_RESOLUTION_RETRY_INTERVAL
+                * u32::try_from(MAX_ORDER_ID_RESOLUTION_RETRY_COUNT).unwrap(),
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn resolve_replayed_external_id_once() {
+        let database = create_database_with_contract().await;
+        let start = Instant::now();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![OrderEventEntry {
+                    replayed: true,
+                    ..entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance)
+                }],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test]
+    async fn skip_event_for_unknown_external_id() {
+        let database = create_database_with_contract().await;
+        let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let order_id = register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![
+                    entry("ext-2", None, OrderEventValue::Acceptance),
+                    entry(TEST_EXTERNAL_ID, None, OrderEventValue::Acceptance),
+                ],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_values(&trade_store, order_id).await,
+            [OrderEventValue::Acceptance],
+        );
+    }
+
+    #[tokio::test]
+    async fn append_event_by_order_id() {
+        let database = create_database_with_contract().await;
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
+        let order_id = create_order(&trade_store, LIVE_ACCOUNT).await.id();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(
+                    TEST_EXTERNAL_ID,
+                    Some(order_id),
+                    OrderEventValue::Acceptance,
+                )],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_values(trade_store.as_ref(), order_id).await,
+            [OrderEventValue::Acceptance],
+        );
+    }
+
+    #[tokio::test]
+    async fn store_missing_external_order() {
+        let database = create_database_with_contract().await;
+        let order_id = create_order(
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
+            LIVE_ACCOUNT,
+        )
+        .await
+        .id();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(
+                    TEST_EXTERNAL_ID,
+                    Some(order_id),
+                    OrderEventValue::Acceptance,
+                )],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_external_order(&database, order_id).await,
+            Some(sample_external_order()),
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_stored_external_order() {
+        let database = create_database_with_contract().await;
+        let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let order_id = register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry("ext-2", Some(order_id), OrderEventValue::Acceptance)],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_values(&trade_store, order_id).await,
+            [OrderEventValue::Acceptance],
+        );
+        assert_eq!(
+            stored_external_order(&database, order_id).await,
+            Some(sample_external_order()),
+        );
+    }
+
+    #[tokio::test]
+    async fn prefer_order_id_to_external_id() {
+        let database = create_database_with_contract().await;
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
+        let old_order_id =
+            register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
+        let order_id = create_order(&trade_store, LIVE_ACCOUNT).await.id();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(
+                    TEST_EXTERNAL_ID,
+                    Some(order_id),
+                    OrderEventValue::Acceptance,
+                )],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(
+            stored_values(trade_store.as_ref(), order_id).await,
+            [OrderEventValue::Acceptance],
+        );
+        assert_eq!(stored_values(trade_store.as_ref(), old_order_id).await, []);
+    }
+
+    #[tokio::test]
+    async fn accept_submitted_external_order_after_recovery() {
+        let database = create_database_with_contract().await;
+        let order_id = create_order(
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
+            LIVE_ACCOUNT,
+        )
+        .await
+        .id();
+
+        run_processor(
+            &database,
+            vec![entry(
+                TEST_EXTERNAL_ID,
+                Some(order_id),
+                OrderEventValue::Acceptance,
+            )],
+        )
+        .await
+        .unwrap_err();
+
+        TursoExternalOrderStore::new(database.clone(), Arc::new(ClockTimer::new()))
+            .create(
+                order_id,
+                &ExternalOrder::new(
+                    TEST_EXTERNAL_ID.into(),
+                    BrokerKind::Stub,
+                    json!({ "perm_id": 7 }),
+                ),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            stored_external_order(&database, order_id).await,
+            Some(sample_external_order()),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_event_for_unknown_order_id() {
+        let database = create_database_with_contract().await;
+        let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let registered_order_id =
+            register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
+        let order_id = Uuid::now_v7();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(
+                    TEST_EXTERNAL_ID,
+                    Some(order_id),
+                    OrderEventValue::Acceptance,
+                )],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(stored_values(&trade_store, registered_order_id).await, []);
+        assert_eq!(stored_external_order(&database, order_id).await, None);
+    }
+
+    #[tokio::test]
+    async fn skip_event_for_order_id_of_other_account() {
+        let database = create_database_with_contract().await;
+        let order_id = create_order(
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
+            PAPER_ACCOUNT,
+        )
+        .await
+        .id();
+
+        assert_eq!(
+            run_processor(
+                &database,
+                vec![entry(
+                    TEST_EXTERNAL_ID,
+                    Some(order_id),
+                    OrderEventValue::Acceptance,
+                )],
+            )
+            .await,
+            Err(OrderEventProcessorError::StreamEnded),
+        );
+        assert_eq!(stored_external_order(&database, order_id).await, None);
     }
 
     #[tokio::test]

@@ -67,6 +67,8 @@ const GENERIC_TICKS: [GenericTick; 6] = [
     GenericTick::SHORT_TERM_VOLUME,
 ];
 const REALTIME_VOLUME_VWAP_INDEX: usize = 4;
+const CANCELLED_ORDER_STATUSES: &[OrderStatusKind] =
+    &[OrderStatusKind::ApiCancelled, OrderStatusKind::Cancelled];
 const SUBMITTED_ORDER_STATUSES: &[OrderStatusKind] = &[
     OrderStatusKind::Filled,
     OrderStatusKind::Inactive,
@@ -194,6 +196,22 @@ impl InteractiveBrokersExternalBrokerClient {
                 ),
                 OrderType::Market => market_order(encode_order_side(side), quantity),
             }
+        })
+    }
+
+    fn build_submitted_order(
+        account: &str,
+        order: &piccat_core::Order,
+    ) -> Result<Order, ExternalBrokerClientError> {
+        Ok(Order {
+            order_ref: order.id().to_string(),
+            ..Self::build_order(
+                account,
+                order.side(),
+                order.r#type(),
+                order.quantity(),
+                order.time_in_force(),
+            )?
         })
     }
 
@@ -360,6 +378,10 @@ const fn decode_tick_type(tick_type: TickType) -> Result<piccat_core::TickType, 
 
 #[async_trait]
 impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
+    fn broker(&self) -> BrokerKind {
+        BrokerKind::InteractiveBrokers
+    }
+
     fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId> {
         if broker != BrokerKind::InteractiveBrokers {
             return None;
@@ -634,6 +656,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .chain(self.paper_client.as_ref().map(|client| (client, "paper")))
         {
             streams.push(order_event_stream(
+                client.clone(),
                 client.order_update_stream().await?,
                 self.cache.clone(),
                 namespace.into(),
@@ -660,13 +683,7 @@ impl ExternalBrokerClient for InteractiveBrokersExternalBrokerClient {
             .place_order(
                 order_id,
                 &build_contract(contract),
-                &Self::build_order(
-                    &connection.ib_account,
-                    order.side(),
-                    order.r#type(),
-                    order.quantity(),
-                    order.time_in_force(),
-                )?,
+                &Self::build_submitted_order(&connection.ib_account, order)?,
             )
             .await?;
 
@@ -897,8 +914,14 @@ mod tests {
     }
 
     mod submission {
-        use super::super::{ends_submission, is_submitted_status};
+        use super::super::{
+            InteractiveBrokersExternalBrokerClient, ends_submission, is_submitted_status,
+        };
+        use crate::test::sample_time;
         use ibapi::orders::OrderStatusKind;
+        use piccat_core::{ContractId, Order, OrderSide, OrderType, TimeInForce};
+        use rust_decimal::Decimal;
+        use uuid::Uuid;
 
         #[test]
         fn accept_filled_status() {
@@ -940,6 +963,26 @@ mod tests {
         #[test]
         fn continue_on_unknown_status() {
             assert!(!ends_submission(&OrderStatusKind::Unknown("Foo".into())));
+        }
+
+        #[test]
+        fn set_order_reference() {
+            let order = Order::new(
+                Uuid::now_v7(),
+                ContractId::new(1),
+                OrderSide::Buy,
+                OrderType::Market,
+                Decimal::new(1, 0),
+                TimeInForce::Day,
+                sample_time(),
+            );
+
+            assert_eq!(
+                InteractiveBrokersExternalBrokerClient::build_submitted_order("DU0000000", &order)
+                    .unwrap()
+                    .order_ref,
+                order.id().to_string(),
+            );
         }
     }
 
@@ -1280,10 +1323,17 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
-        use crate::{TursoAccountStore, store::turso::create_test_database};
-        use futures::StreamExt;
-        use piccat_core::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
+        use crate::{
+            TursoAccountStore, external_broker_client::OrderEventEntry,
+            store::turso::create_test_database,
+        };
+        use core::future::ready;
+        use futures::{StreamExt, TryStreamExt};
+        use piccat_core::{
+            ClockTimer, ContractId, MemoryCache, Order, OrderEventValue, PermanentJobProcessor,
+        };
         use tokio::time::{sleep, timeout};
+        use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
@@ -1333,6 +1383,51 @@ mod tests {
             .unwrap()
         }
 
+        // A buy order far below the market stays open until its cancellation.
+        async fn submit_and_cancel_order(
+            client: &InteractiveBrokersExternalBrokerClient,
+            account: AccountId,
+        ) -> (Order, ExternalOrder) {
+            assert!(client.is_paper(account).unwrap());
+
+            let order = Order::new(
+                Uuid::now_v7(),
+                ContractId::new(0),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::ONE,
+                },
+                Decimal::ONE,
+                TimeInForce::Day,
+                Timestamp::now(),
+            );
+            let external_order = client
+                .submit_order(account, &order, &sample_contract())
+                .await
+                .unwrap();
+
+            client
+                .cancel_order(account, external_order.id())
+                .await
+                .unwrap();
+
+            (order, external_order)
+        }
+
+        async fn next_order_event(
+            events: OrderEventStream,
+            filter: impl Fn(&OrderEventEntry) -> bool,
+        ) -> OrderEventEntry {
+            timeout(
+                Duration::from_secs(30),
+                events.try_filter(|entry| ready(filter(entry))).next(),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+        }
+
         #[tokio::test]
         async fn connect() {
             create_client(100).await;
@@ -1372,7 +1467,7 @@ mod tests {
         #[tokio::test]
         async fn skip_order_events_for_what_if_order() {
             let (client, account) = create_client(108).await;
-            let mut events = client.order_events().await.unwrap();
+            let events = client.order_events().await.unwrap();
 
             let error = client
                 .analyze_order(
@@ -1391,9 +1486,35 @@ mod tests {
                 .to_string();
 
             assert!(error.starts_with("[201]"), "unexpected error: {error}");
-            timeout(Duration::from_secs(5), events.next())
+
+            // The events of a later order come after the what-if order's ones.
+            let (_, external_order) = submit_and_cancel_order(&client, account).await;
+
+            assert_eq!(
+                next_order_event(events, |entry| !entry.replayed)
+                    .await
+                    .external_id,
+                external_order.id(),
+            );
+        }
+
+        #[tokio::test]
+        async fn echo_order_reference() {
+            let (client, account) = create_client(116).await;
+            let events = client.order_events().await.unwrap();
+            let (order, external_order) = submit_and_cancel_order(&client, account).await;
+            let entry = next_order_event(events, |entry| !entry.replayed).await;
+
+            assert_eq!(entry.external_id, external_order.id());
+            assert_eq!(entry.order_id, Some(order.id()));
+            assert!(matches!(
+                next_order_event(client.order_events().await.unwrap(), |entry| {
+                    entry.replayed && entry.order_id == Some(order.id())
+                })
                 .await
-                .unwrap_err();
+                .event,
+                OrderEventValue::Cancellation { .. },
+            ));
         }
 
         #[tokio::test]

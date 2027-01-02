@@ -62,8 +62,8 @@ struct Arguments {
     /// The paper IB Gateway address.
     #[arg(long, env)]
     paper_ib_gateway_address: Option<String>,
-    /// The TWS API client ID.
-    #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID)]
+    /// The TWS API client ID, which must be non-zero and used by no other program.
+    #[arg(long, env, default_value_t = DEFAULT_IB_CLIENT_ID, value_parser = parse_ib_client_id)]
     ib_client_id: i32,
     /// Whether Nagle's algorithm is enabled on the TWS API connection.
     #[arg(long, env, default_value_t = false)]
@@ -124,6 +124,14 @@ struct StoreSet {
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
     subscription_store: Arc<dyn SubscriptionStore + Send + Sync>,
+}
+
+fn parse_ib_client_id(value: &str) -> Result<i32, String> {
+    match value.parse() {
+        Ok(0) => Err(format!("reserved client ID: {value}")),
+        Ok(id) => Ok(id),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn parse_news_providers(values: Vec<String>) -> BTreeSet<String> {
@@ -567,6 +575,25 @@ mod tests {
                 .err(),
                 Some(ErrorKind::ArgumentConflict)
             );
+        }
+    }
+
+    mod ib_client_id {
+        use super::*;
+
+        #[test]
+        fn parse_non_zero() {
+            assert_eq!(parse_ib_client_id("1"), Ok(1));
+        }
+
+        #[test]
+        fn reject_zero() {
+            assert_eq!(parse_ib_client_id("0"), Err("reserved client ID: 0".into()));
+        }
+
+        #[test]
+        fn reject_non_integer() {
+            assert!(parse_ib_client_id("foo").is_err());
         }
     }
 

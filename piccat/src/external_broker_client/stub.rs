@@ -369,6 +369,10 @@ impl StubExternalBrokerClient {
 
 #[async_trait]
 impl ExternalBrokerClient for StubExternalBrokerClient {
+    fn broker(&self) -> BrokerKind {
+        BrokerKind::Stub
+    }
+
     // External accounts are the same as account IDs.
     fn account(&self, broker: BrokerKind, external_account: &str) -> Option<AccountId> {
         if broker != BrokerKind::Stub {

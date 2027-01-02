@@ -12,7 +12,7 @@ use crate::{
 use alloc::sync::Arc;
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use core::future::pending;
+use core::{future::pending, ops::Deref};
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jiff::{Timestamp, civil::date};
@@ -414,7 +414,7 @@ async fn run_hook(hook: &Hook) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub async fn create_order(store: &HookedTradeStore, account: AccountId) -> Order {
+pub async fn create_order(store: &impl Deref<Target: TradeStore>, account: AccountId) -> Order {
     store
         .create_order(&sample_order_value(), "creating an order", account)
         .await
