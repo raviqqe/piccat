@@ -252,6 +252,7 @@ mod tests {
         BrokerKind, ClockTimer, ContractValue, Currency, OrderEventValue, OrderSide, OrderType,
         OrderValue, TimeInForce,
     };
+    use serde_json::json;
     use tokio::join;
     use turso::Database;
 
@@ -473,7 +474,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_event_for_unknown_order() {
+    async fn skip_event_for_unknown_external_id() {
         let database = create_database_with_contract().await;
         let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
         let order_id = register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
@@ -625,7 +626,7 @@ mod tests {
                 &ExternalOrder::new(
                     TEST_EXTERNAL_ID.into(),
                     BrokerKind::Stub,
-                    serde_json::json!({ "perm_id": 7 }),
+                    json!({ "perm_id": 7 }),
                 ),
             )
             .await
