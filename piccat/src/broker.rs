@@ -822,7 +822,7 @@ mod tests {
                     .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
                     .await,
                 Err(BrokerError::Client(ExternalBrokerClientError::new(
-                    "rejected"
+                    "rejected",
                 ))),
             );
         }
