@@ -2253,7 +2253,7 @@ mod tests {
             assert_eq!(outcome.status, proto::OrderStatus::Filled as i32);
             assert_eq!(
                 outcome.fulfillment,
-                Some((&sample_fulfillment()).try_into().unwrap()),
+                Some(proto::OrderFulfillment::try_from(&sample_fulfillment()).unwrap()),
             );
             assert_eq!(response.events.len(), 3);
         }
@@ -2361,8 +2361,8 @@ mod tests {
 
         async fn stream_order_events(
             service: &BrokerService,
-            account: AccountId,
             after: Option<u64>,
+            account: AccountId,
         ) -> BoxStream<'static, Result<proto::StreamOrderEventsResponse, Status>> {
             service
                 .stream_order_events(request_for_account(
@@ -2389,7 +2389,7 @@ mod tests {
         #[tokio::test]
         async fn yield_rejection_of_failed_submission() {
             let service = create_service_with_rejection().await;
-            let mut stream = stream_order_events(&service, TEST_ACCOUNT, None).await;
+            let mut stream = stream_order_events(&service, None, TEST_ACCOUNT).await;
 
             assert!(poll!(stream.next()).is_pending());
 
@@ -2408,7 +2408,7 @@ mod tests {
         #[tokio::test]
         async fn yield_events_after_position() {
             let service = create_service_with_rejection().await;
-            let mut stream = stream_order_events(&service, TEST_ACCOUNT, None).await;
+            let mut stream = stream_order_events(&service, None, TEST_ACCOUNT).await;
 
             submit_order(&service).await.unwrap_err();
 
@@ -2420,7 +2420,7 @@ mod tests {
                 .order
                 .unwrap();
             let event =
-                next(&mut stream_order_events(&service, TEST_ACCOUNT, Some(sequence)).await).await;
+                next(&mut stream_order_events(&service, Some(sequence), TEST_ACCOUNT).await).await;
 
             assert_eq!(event.order_id, order.id);
             assert_eq!(
@@ -2434,7 +2434,7 @@ mod tests {
         #[tokio::test]
         async fn skip_events_of_other_account() {
             let service = create_service_with_rejection().await;
-            let mut stream = stream_order_events(&service, PAPER_ACCOUNT, None).await;
+            let mut stream = stream_order_events(&service, None, PAPER_ACCOUNT).await;
 
             submit_order(&service).await.unwrap_err();
 
@@ -2444,7 +2444,7 @@ mod tests {
         #[tokio::test]
         async fn reject_position_after_latest_event() {
             assert_eq!(
-                stream_order_events(&create_default_service().await, TEST_ACCOUNT, Some(1))
+                stream_order_events(&create_default_service().await, Some(1), TEST_ACCOUNT)
                     .await
                     .next()
                     .await
@@ -2459,7 +2459,7 @@ mod tests {
         async fn end_with_error_on_shutdown() {
             let (sender, receiver) = oneshot::channel::<()>();
             let service = create_service_with_shutdown(receiver.map(|_| ())).await;
-            let mut stream = stream_order_events(&service, TEST_ACCOUNT, None).await;
+            let mut stream = stream_order_events(&service, None, TEST_ACCOUNT).await;
 
             assert!(poll!(stream.next()).is_pending());
             sender.send(()).unwrap();
@@ -2475,8 +2475,8 @@ mod tests {
             assert_eq!(
                 stream_order_events(
                     &create_service_with_shutdown(ready(())).await,
-                    TEST_ACCOUNT,
                     None,
+                    TEST_ACCOUNT,
                 )
                 .await
                 .next()

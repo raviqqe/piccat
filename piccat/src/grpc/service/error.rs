@@ -146,6 +146,15 @@ mod tests {
     }
 
     #[test]
+    fn map_invalid_sequence_to_invalid_argument() {
+        let status = Status::from(BrokerError::OrderLedger(OrderLedgerError::InvalidSequence(
+            42,
+        )));
+
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
     fn map_bar_builder_error_to_internal() {
         let status = Status::from(BrokerError::BarBuilder(BarBuilderError::OutOfOrder(
             "2026-05-21T14:37:30Z".parse().unwrap(),
@@ -173,15 +182,6 @@ mod tests {
         let status = Status::from(BrokerError::Join("cancelled".into()));
 
         assert_eq!(status.code(), tonic::Code::Internal);
-    }
-
-    #[test]
-    fn map_invalid_sequence_to_invalid_argument() {
-        let status = Status::from(BrokerError::OrderLedger(OrderLedgerError::InvalidSequence(
-            42,
-        )));
-
-        assert_eq!(status.code(), tonic::Code::InvalidArgument);
     }
 
     #[test]

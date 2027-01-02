@@ -1326,7 +1326,7 @@ mod tests {
             assert_eq!(returned.id(), order.id());
             assert_eq!(
                 outcome,
-                OrderOutcome::new(OrderStatus::Accepted, None, None)
+                OrderOutcome::new(OrderStatus::Accepted, None, None),
             );
             assert_eq!(
                 events
@@ -1523,7 +1523,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        async fn resume_after_position() {
+        async fn yield_events_after_position() {
             let client = connect_default().await;
             let mut stream = stream_order_events(&client, None).await;
 
