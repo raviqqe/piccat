@@ -577,9 +577,11 @@ async fn order_ledgers_from_rows(
 
     while let Some(row) = rows.next().await? {
         let order = order_from_row(&row)?;
-        let event = (row.get_value(ORDER_EVENT_COLUMN_INDEX)? != Value::Null)
-            .then(|| order_event_from_row(&row, ORDER_EVENT_COLUMN_INDEX))
-            .transpose()?;
+        let event = if row.get_value(ORDER_EVENT_COLUMN_INDEX)? == Value::Null {
+            None
+        } else {
+            Some(order_event_from_row(&row, ORDER_EVENT_COLUMN_INDEX)?)
+        };
 
         if let Some((last, events)) = ledgers.last_mut()
             && last.id() == order.id()
