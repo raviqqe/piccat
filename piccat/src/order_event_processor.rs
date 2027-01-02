@@ -135,10 +135,7 @@ impl OrderEventProcessor {
         {
             self.metrics.orders_cancelled.add(1, &attributes);
             self.metrics.order_quantity_cancelled.add(
-                order
-                    .quantity()
-                    .saturating_sub(executed_quantity(after))
-                    .try_into()?,
+                (order.quantity() - executed_quantity(after)).try_into()?,
                 &attributes,
             );
 
