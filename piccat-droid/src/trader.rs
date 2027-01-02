@@ -366,7 +366,7 @@ impl Trader {
                         %order_id,
                         price = %fulfillment.price(),
                         quantity = %fulfillment.quantity(),
-                        "order fulfilled",
+                        "order filled",
                     );
                 }
 
