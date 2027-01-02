@@ -328,9 +328,7 @@ fn describe_outcome(outcome: &OrderOutcome) -> String {
             fulfillment.commission_currency(),
         )
     });
-    let reason = outcome.reason().unwrap_or_default();
-
-    match (outcome.status(), fulfillment) {
+    let description = match (outcome.status(), fulfillment) {
         (OrderStatus::Pending, _) => "pending".into(),
         (OrderStatus::Accepted, _) => "accepted".into(),
         (OrderStatus::PartiallyFilled, Some(fulfillment)) => {
@@ -340,12 +338,17 @@ fn describe_outcome(outcome: &OrderOutcome) -> String {
         (OrderStatus::Filled, Some(fulfillment)) => format!("filled {fulfillment}"),
         (OrderStatus::Filled, None) => "filled".into(),
         (OrderStatus::Cancelled, Some(fulfillment)) => {
-            format!("cancelled after filling {fulfillment}: {reason}")
+            format!("cancelled after filling {fulfillment}")
         }
         (OrderStatus::Rejected, Some(fulfillment)) => {
-            format!("rejected after filling {fulfillment}: {reason}")
+            format!("rejected after filling {fulfillment}")
         }
-        (OrderStatus::Cancelled | OrderStatus::Rejected, None) => format!("failed: {reason}"),
+        (OrderStatus::Cancelled | OrderStatus::Rejected, None) => "failed".into(),
+    };
+
+    match outcome.reason() {
+        Some(reason) => format!("{description}: {reason}"),
+        None => description,
     }
 }
 
@@ -1038,6 +1041,28 @@ mod tests {
                 )),
                 "failed: foo",
             );
+        }
+
+        #[test]
+        fn describe_order_cancelled_after_partial_fill_without_reason() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Cancelled,
+                    fulfillment(),
+                    None
+                )),
+                "cancelled after filling 2 @ 300.00 (commission 1.00 USD)",
+            );
+        }
+
+        #[test]
+        fn describe_failed_order_without_reason() {
+            for status in [OrderStatus::Cancelled, OrderStatus::Rejected] {
+                assert_eq!(
+                    describe_outcome(&OrderOutcome::new(status, None, None)),
+                    "failed",
+                );
+            }
         }
     }
 
