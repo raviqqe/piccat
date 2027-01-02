@@ -134,21 +134,38 @@ impl OrderEventProcessor {
             result => result?,
         };
 
-        // The submission of an order might not have stored its external order yet, or might
-        // have stopped before storing it.
-        if entry.order_id.is_some() && self.external_order_store.get(order_id).await?.is_none() {
-            info!(
-                external_id = entry.external_id,
-                %order_id,
-                "storing external order",
-            );
+        if entry.order_id.is_some() {
+            match self.external_order_store.get(order_id).await? {
+                // The submission of an order might not have stored its external order yet, or
+                // might have stopped before storing it.
+                None => {
+                    info!(
+                        external_id = entry.external_id,
+                        %order_id,
+                        "storing external order",
+                    );
 
-            self.external_order_store
-                .create(
-                    order_id,
-                    &ExternalOrder::new(entry.external_id, self.client.broker(), Value::Null),
-                )
-                .await?;
+                    self.external_order_store
+                        .create(
+                            order_id,
+                            &ExternalOrder::new(
+                                entry.external_id,
+                                self.client.broker(),
+                                Value::Null,
+                            ),
+                        )
+                        .await?;
+                }
+                Some(external_order) if external_order.id() != entry.external_id => {
+                    warn!(
+                        external_id = entry.external_id,
+                        %order_id,
+                        stored_external_id = external_order.id(),
+                        "order event with another external ID",
+                    );
+                }
+                Some(_) => {}
+            }
         }
 
         Ok(transition)
