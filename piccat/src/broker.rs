@@ -504,7 +504,7 @@ mod tests {
         store::turso::create_test_database,
         test::{
             HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule,
-            create_order_ledger, fill_order, sample_cancellation, sample_contract,
+            create_order_ledger, execution, fill_order, sample_cancellation, sample_contract,
             sample_fulfillment, sample_rejection, sample_time, sample_trading_day, stored_values,
         },
         trade_store::TradeStore,
@@ -514,8 +514,8 @@ mod tests {
     use futures::FutureExt;
     use opentelemetry::KeyValue;
     use piccat_core::{
-        ClockTimer, ContractValue, Currency, Execution, Money, OrderSide, OrderType, OrderValue,
-        Position, PriceIncrement, StoreError, TimeInForce,
+        ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
+        PriceIncrement, StoreError, TimeInForce,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -1014,13 +1014,7 @@ mod tests {
                 &order_ledger,
                 order.id(),
                 LIVE_ACCOUNT,
-                OrderEventValue::Execution(Execution::new(
-                    "execution-1".into(),
-                    0,
-                    Decimal::new(15000, 2),
-                    Decimal::new(1, 0),
-                    sample_time(),
-                )),
+                execution("execution-1", 0, 1),
             )
             .await;
 
