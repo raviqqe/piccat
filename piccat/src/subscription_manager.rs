@@ -864,6 +864,48 @@ mod tests {
             }
         }
 
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn start_new_stream_after_old_consumer_of_other_client_ends() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let (start_sender, start_receiver) = oneshot::channel();
+            let (resume_sender, resume_receiver) = channel();
+            let slot = manager.join(id, *CLIENT).await.unwrap().unwrap();
+
+            slot.start((), async move {
+                start_sender.send(()).unwrap();
+                // Block the thread to delay cancellation.
+                resume_receiver.recv().unwrap();
+
+                pending::<Result<_, SubscriptionManagerError>>().await
+            })
+            .await
+            .unwrap();
+            start_receiver.await.unwrap();
+
+            let mut leave = spawn_leave(&manager, id, *CLIENT);
+
+            wait_until(async || !manager.is_subscribed(id, *CLIENT).await).await;
+
+            let mut subscription = spawn_subscription(&manager, id, *OTHER_CLIENT);
+
+            assert_blocked(&mut leave).await;
+            assert_blocked(&mut subscription).await;
+            resume_sender.send(()).unwrap();
+            timeout(TEST_TIMEOUT, leave)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(
+                timeout(TEST_TIMEOUT, subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
         #[tokio::test]
         async fn reject_contract_of_other_client_beyond_limit() {
             let (manager, store, [id, other_id]) = create_manager(Some(1)).await;
