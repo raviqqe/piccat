@@ -206,7 +206,7 @@ mod tests {
         store::turso::create_test_database,
         test::{
             HookedTradeStore, LIVE_ACCOUNT, PAPER_ACCOUNT, commission, create_order, execution,
-            sample_time, stored_values,
+            sample_cancellation, sample_time, stored_values,
         },
     };
     use core::{future::ready, time::Duration};
@@ -496,9 +496,6 @@ mod tests {
             let order = create_order(&store, LIVE_ACCOUNT).await;
             let mut stream = ledger.stream(None, LIVE_ACCOUNT);
             let (gate, entrance, release) = create_gate();
-            let cancellation = OrderEventValue::Cancellation {
-                reason: "foo".into(),
-            };
 
             *store.before_insertion.lock().await = Some(gate);
 
@@ -512,7 +509,7 @@ mod tests {
             entrance.await.unwrap();
 
             let (transition, ()) = join!(
-                ledger.append(order.id(), LIVE_ACCOUNT, cancellation.clone()),
+                ledger.append(order.id(), LIVE_ACCOUNT, sample_cancellation()),
                 async { release.send(()).unwrap() },
             );
 
@@ -526,7 +523,7 @@ mod tests {
             );
             assert_eq!(
                 next(&mut stream).await.unwrap().unwrap().value(),
-                &cancellation,
+                &sample_cancellation(),
             );
         }
 
