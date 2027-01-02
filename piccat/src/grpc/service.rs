@@ -1034,7 +1034,7 @@ mod tests {
                     .is_market_data_subscribed(account_request(
                         proto::IsMarketDataSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1059,7 +1059,7 @@ mod tests {
                     .is_market_data_subscribed(account_request(
                         proto::IsMarketDataSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1115,7 +1115,7 @@ mod tests {
                     .is_market_data_subscribed(account_request(
                         proto::IsMarketDataSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1238,7 +1238,7 @@ mod tests {
                     .is_market_data_subscribed(other_client_request(
                         proto::IsMarketDataSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1250,7 +1250,7 @@ mod tests {
                     .is_market_depth_subscribed(other_client_request(
                         proto::IsMarketDepthSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1319,7 +1319,7 @@ mod tests {
                     .is_market_data_subscribed(account_request(
                         proto::IsMarketDataSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1375,7 +1375,7 @@ mod tests {
                     .is_market_depth_subscribed(account_request(
                         proto::IsMarketDepthSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1400,7 +1400,7 @@ mod tests {
                     .is_market_depth_subscribed(account_request(
                         proto::IsMarketDepthSubscribedRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -1443,7 +1443,7 @@ mod tests {
                     .unsubscribe_market_depth(account_request(
                         proto::UnsubscribeMarketDepthRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap_err()
@@ -1984,7 +1984,7 @@ mod tests {
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
-                        }
+                        },
                     ))
                     .await
                     .unwrap_err()
@@ -2010,7 +2010,7 @@ mod tests {
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
-                        }
+                        },
                     ))
                     .await
                     .unwrap()
@@ -2043,7 +2043,7 @@ mod tests {
                         proto::ListContractNewsArticlesRequest {
                             contract_id: Some(sample_contract_id()),
                             since: Some(encode_timestamp(sample_time())),
-                        }
+                        },
                     ))
                     .await
                     .unwrap_err()
@@ -2061,7 +2061,7 @@ mod tests {
                     .unsubscribe_contract_news(account_request(
                         proto::UnsubscribeContractNewsRequest {
                             contract_id: Some(sample_contract_id()),
-                        }
+                        },
                     ))
                     .await
                     .unwrap_err()
