@@ -40,17 +40,23 @@ impl OrderOutcome {
     /// Creates an order outcome from an order and its events.
     pub fn from_events(order: &Order, events: &[OrderEvent]) -> Self {
         let executions = latest_revisions(
-            events.iter().filter_map(|event| match event.value() {
-                OrderEventValue::Execution(execution) => Some(execution),
-                _ => None,
+            events.iter().filter_map(|event| {
+                if let OrderEventValue::Execution(execution) = event.value() {
+                    Some(execution)
+                } else {
+                    None
+                }
             }),
             Execution::id,
             Execution::revision,
         );
         let commissions = latest_revisions(
-            events.iter().filter_map(|event| match event.value() {
-                OrderEventValue::Commission(commission) => Some(commission),
-                _ => None,
+            events.iter().filter_map(|event| {
+                if let OrderEventValue::Commission(commission) = event.value() {
+                    Some(commission)
+                } else {
+                    None
+                }
             }),
             ExecutionCommission::execution_id,
             ExecutionCommission::revision,
@@ -59,13 +65,19 @@ impl OrderOutcome {
             .values()
             .map(|execution| execution.quantity())
             .fold(Decimal::ZERO, Decimal::saturating_add);
-        let cancellation = events.iter().find_map(|event| match event.value() {
-            OrderEventValue::Cancellation { reason } => Some(reason),
-            _ => None,
+        let cancellation = events.iter().find_map(|event| {
+            if let OrderEventValue::Cancellation { reason } = event.value() {
+                Some(reason)
+            } else {
+                None
+            }
         });
-        let rejection = events.iter().find_map(|event| match event.value() {
-            OrderEventValue::Rejection { reason } => Some(reason),
-            _ => None,
+        let rejection = events.iter().find_map(|event| {
+            if let OrderEventValue::Rejection { reason } = event.value() {
+                Some(reason)
+            } else {
+                None
+            }
         });
         let fulfillment = (quantity > Decimal::ZERO).then(|| {
             let turnover = executions
