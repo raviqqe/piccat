@@ -1323,10 +1323,15 @@ mod tests {
     #[cfg(feature = "interactive-brokers-test")]
     mod integration {
         use super::*;
-        use crate::{TursoAccountStore, store::turso::create_test_database};
-        use futures::StreamExt;
-        use piccat_core::{ClockTimer, ContractId, MemoryCache, PermanentJobProcessor};
+        use crate::{
+            TursoAccountStore, external_broker_client::OrderEventEntry,
+            store::turso::create_test_database,
+        };
+        use core::future::ready;
+        use futures::{StreamExt, TryStreamExt};
+        use piccat_core::{ClockTimer, ContractId, MemoryCache, Order, PermanentJobProcessor};
         use tokio::time::{sleep, timeout};
+        use uuid::Uuid;
 
         const GATEWAY_ADDRESS: &str = "127.0.0.1:4002";
 
@@ -1376,6 +1381,49 @@ mod tests {
             .unwrap()
         }
 
+        // A buy order far below the market stays open until its cancellation.
+        async fn submit_and_cancel_order(
+            client: &InteractiveBrokersExternalBrokerClient,
+            account: AccountId,
+        ) -> (Order, ExternalOrder) {
+            let order = Order::new(
+                Uuid::now_v7(),
+                ContractId::new(0),
+                OrderSide::Buy,
+                OrderType::Limit {
+                    price: Decimal::ONE,
+                },
+                Decimal::ONE,
+                TimeInForce::Day,
+                Timestamp::now(),
+            );
+            let external_order = client
+                .submit_order(account, &order, &sample_contract())
+                .await
+                .unwrap();
+
+            client
+                .cancel_order(account, external_order.id())
+                .await
+                .unwrap();
+
+            (order, external_order)
+        }
+
+        async fn next_order_event(
+            events: OrderEventStream,
+            filter: impl Fn(&OrderEventEntry) -> bool,
+        ) -> OrderEventEntry {
+            timeout(
+                Duration::from_secs(30),
+                events.try_filter(|entry| ready(filter(entry))).next(),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+        }
+
         #[tokio::test]
         async fn connect() {
             create_client(100).await;
@@ -1415,7 +1463,7 @@ mod tests {
         #[tokio::test]
         async fn skip_order_events_for_what_if_order() {
             let (client, account) = create_client(108).await;
-            let mut events = client.order_events().await.unwrap();
+            let events = client.order_events().await.unwrap();
 
             let error = client
                 .analyze_order(
@@ -1434,9 +1482,16 @@ mod tests {
                 .to_string();
 
             assert!(error.starts_with("[201]"), "unexpected error: {error}");
-            timeout(Duration::from_secs(5), events.next())
-                .await
-                .unwrap_err();
+
+            // The events of a later order come after the what-if order's ones.
+            let (_, external_order) = submit_and_cancel_order(&client, account).await;
+
+            assert_eq!(
+                next_order_event(events, |entry| !entry.replayed)
+                    .await
+                    .external_id,
+                external_order.id(),
+            );
         }
 
         #[tokio::test]
