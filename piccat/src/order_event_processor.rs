@@ -494,7 +494,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn retry_live_external_id() {
         let database = create_database_with_contract().await;
-        let time = Instant::now();
+        let start = Instant::now();
 
         assert_eq!(
             run_processor(
@@ -505,7 +505,7 @@ mod tests {
             Err(OrderEventProcessorError::StreamEnded),
         );
         assert_eq!(
-            time.elapsed(),
+            start.elapsed(),
             ORDER_ID_RESOLUTION_RETRY_INTERVAL
                 * u32::try_from(MAX_ORDER_ID_RESOLUTION_RETRY_COUNT).unwrap(),
         );
@@ -514,7 +514,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn resolve_replayed_external_id_once() {
         let database = create_database_with_contract().await;
-        let time = Instant::now();
+        let start = Instant::now();
 
         assert_eq!(
             run_processor(
@@ -527,7 +527,7 @@ mod tests {
             .await,
             Err(OrderEventProcessorError::StreamEnded),
         );
-        assert_eq!(time.elapsed(), Duration::ZERO);
+        assert_eq!(start.elapsed(), Duration::ZERO);
     }
 
     #[tokio::test]
