@@ -12,18 +12,12 @@ use crate::{
     telemetry::order_attributes,
 };
 use alloc::sync::Arc;
-use core::time::Duration;
 use futures::StreamExt;
 use opentelemetry::metrics::{Counter, Meter};
 use piccat_core::{OrderFulfillment, OrderOutcome, OrderStatus};
 use rust_decimal::Decimal;
 use serde_json::Value;
-use tokio::time::sleep;
 use tracing::{info, warn};
-use uuid::Uuid;
-
-const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
-const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
 
 struct Metrics {
     orders_fulfilled: Counter<u64>,
@@ -92,12 +86,10 @@ impl OrderEventProcessor {
         // Order references identify orders even if their brokers reuse external IDs.
         let order_id = if let Some(order_id) = entry.order_id {
             order_id
-        } else if let Some(order_id) = resolve_order_id(
-            self.external_order_store.as_ref(),
-            &entry.external_id,
-            entry.account,
-        )
-        .await?
+        } else if let Some(order_id) = self
+            .external_order_store
+            .resolve_id(&entry.external_id, entry.account)
+            .await?
         {
             order_id
         } else {
@@ -202,25 +194,6 @@ impl OrderEventProcessor {
     }
 }
 
-async fn resolve_order_id(
-    external_order_store: &(dyn ExternalOrderStore + Send + Sync),
-    external_id: &str,
-    account: AccountId,
-) -> Result<Option<Uuid>, OrderEventProcessorError> {
-    for _ in 0..=MAX_ORDER_ID_RESOLUTION_RETRY_COUNT {
-        if let Some(id) = external_order_store
-            .resolve_id(external_id, account)
-            .await?
-        {
-            return Ok(Some(id));
-        }
-
-        sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL).await;
-    }
-
-    Ok(None)
-}
-
 fn executed_quantity(outcome: &OrderOutcome) -> Decimal {
     outcome
         .fulfillment()
@@ -252,8 +225,8 @@ mod tests {
         BrokerKind, ClockTimer, ContractValue, Currency, OrderEventValue, OrderSide, OrderType,
         OrderValue, TimeInForce,
     };
-    use tokio::join;
     use turso::Database;
+    use uuid::Uuid;
 
     const TEST_EXTERNAL_ID: &str = "ext-1";
 
@@ -444,32 +417,6 @@ mod tests {
         .await;
 
         assert_eq!(values, [OrderEventValue::Acceptance]);
-    }
-
-    #[tokio::test]
-    async fn retry_until_external_id_resolves() {
-        let database = create_database_with_contract().await;
-        let trade_store = Arc::new(TursoTradeStore::new(
-            database.clone(),
-            Arc::new(ClockTimer::new()),
-        ));
-        let processor = create_processor(
-            create_client(vec![OrderEventValue::Acceptance]),
-            &database,
-            OrderLedger::new(trade_store.clone()).await.unwrap().into(),
-            &opentelemetry::global::meter("piccat"),
-        );
-
-        let (result, order_id) = join!(processor.run(), async {
-            sleep(ORDER_ID_RESOLUTION_RETRY_INTERVAL / 2).await;
-            register_external_order(&database, &trade_store, Decimal::new(10, 0)).await
-        });
-
-        assert_eq!(result, Err(OrderEventProcessorError::StreamEnded));
-        assert_eq!(
-            stored_values(trade_store.as_ref(), order_id).await,
-            [OrderEventValue::Acceptance],
-        );
     }
 
     #[tokio::test]
