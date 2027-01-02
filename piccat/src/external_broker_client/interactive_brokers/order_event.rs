@@ -281,12 +281,7 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
     let (id, revision) = split_execution_id(&execution.execution_id)?;
     let quantity = Decimal::try_from(execution.shares)?;
 
-    if id.is_empty() {
-        Err(ExternalBrokerClientError::new(format!(
-            "execution of order {} reported with no ID",
-            execution.order_id,
-        )))
-    } else if quantity <= Decimal::ZERO {
+    if quantity <= Decimal::ZERO {
         Err(ExternalBrokerClientError::new(format!(
             "invalid execution quantity: {quantity}",
         )))
@@ -303,6 +298,7 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
 
 fn split_execution_id(id: &str) -> Result<(&str, u32), ExternalBrokerClientError> {
     id.rsplit_once('.')
+        .filter(|(id, _)| !id.is_empty())
         .and_then(|(id, revision)| Some((id, revision.parse().ok()?)))
         .ok_or_else(|| ExternalBrokerClientError::new(format!("invalid execution ID: {id}")))
 }
@@ -715,7 +711,7 @@ mod tests {
             .await
             .unwrap_err()
             .to_string(),
-            "execution of order 7 reported with no ID",
+            "invalid execution ID: .01",
         );
         assert!(
             cache
@@ -1034,19 +1030,6 @@ mod tests {
     }
 
     #[test]
-    fn reject_execution_without_id() {
-        assert_eq!(
-            convert_execution(&IbExecution {
-                execution_id: ".01".into(),
-                ..sample_execution()
-            })
-            .unwrap_err()
-            .to_string(),
-            "execution of order 7 reported with no ID",
-        );
-    }
-
-    #[test]
     fn reject_execution_with_non_positive_quantity() {
         for (shares, quantity) in [(0.0, "0"), (-1.0, "-1")] {
             assert_eq!(
@@ -1088,18 +1071,8 @@ mod tests {
     }
 
     #[test]
-    fn reject_execution_id_without_period() {
-        for id in ["", "foo"] {
-            assert_eq!(
-                split_execution_id(id).unwrap_err().to_string(),
-                format!("invalid execution ID: {id}"),
-            );
-        }
-    }
-
-    #[test]
-    fn reject_execution_id_with_invalid_revision() {
-        for id in ["foo.", "foo.bar", "foo.-1", "foo.1a"] {
+    fn reject_invalid_execution_id() {
+        for id in ["", "foo", ".01", "foo.", "foo.bar", "foo.-1", "foo.1a"] {
             assert_eq!(
                 split_execution_id(id).unwrap_err().to_string(),
                 format!("invalid execution ID: {id}"),
