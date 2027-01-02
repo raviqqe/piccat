@@ -15,14 +15,14 @@ pub struct SignerArguments {
     /// An AWS KMS key ID for Piccat.
     #[cfg(feature = "aws")]
     #[arg(long, env)]
-    piccat_kms_key_id: Option<String>,
+    piccat_aws_kms_key_id: Option<String>,
 }
 
 impl SignerArguments {
     /// Creates a signer.
     pub async fn signer(&self) -> Result<Arc<dyn Signer + Send + Sync>, ClientError> {
         #[cfg(feature = "aws")]
-        if let Some(id) = &self.piccat_kms_key_id {
+        if let Some(id) = &self.piccat_aws_kms_key_id {
             return Ok(Arc::new(piccat_core::AwsKmsSigner::try_new(id).await?));
         }
 
@@ -64,8 +64,8 @@ mod tests {
 
     #[cfg(feature = "aws")]
     #[test]
-    fn accept_kms_key_id() {
-        assert_eq!(parse(&["--piccat-kms-key-id=foo"]), Ok(()));
+    fn accept_aws_kms_key_id() {
+        assert_eq!(parse(&["--piccat-aws-kms-key-id=foo"]), Ok(()));
     }
 
     #[test]
@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn reject_both_keys() {
         assert_eq!(
-            parse(&["--piccat-key-path=key.pem", "--piccat-kms-key-id=foo"]),
+            parse(&["--piccat-key-path=key.pem", "--piccat-aws-kms-key-id=foo"]),
             Err(ErrorKind::ArgumentConflict),
         );
     }
