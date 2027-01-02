@@ -1621,18 +1621,21 @@ mod tests {
 
     #[tokio::test]
     async fn fail_on_invalid_order_reference_in_completed_order() {
-        let mut order = completed_order(
-            3,
-            TEST_CLIENT_ID,
-            OrderStatusKind::Cancelled,
-            "Cancelled by Trader",
-        );
-        order.order.order_ref = "foo".into();
-
         assert_eq!(
             create_handler()
                 .handle_snapshot(OrderSnapshot {
-                    completed_orders: vec![order],
+                    completed_orders: vec![CompletedOrder {
+                        order: Order {
+                            order_ref: "foo".into(),
+                            ..snapshot_order(3, TEST_CLIENT_ID)
+                        },
+                        ..completed_order(
+                            3,
+                            TEST_CLIENT_ID,
+                            OrderStatusKind::Cancelled,
+                            "Cancelled by Trader",
+                        )
+                    }],
                     ..Default::default()
                 })
                 .await
@@ -1836,18 +1839,21 @@ mod tests {
 
     #[tokio::test]
     async fn skip_what_if_completed_orders() {
-        let mut order = completed_order(
-            3,
-            TEST_CLIENT_ID,
-            OrderStatusKind::Cancelled,
-            "Rejected by System: foo",
-        );
-        order.order.what_if = true;
-
         assert_eq!(
             create_handler()
                 .handle_snapshot(OrderSnapshot {
-                    completed_orders: vec![order],
+                    completed_orders: vec![CompletedOrder {
+                        order: Order {
+                            what_if: true,
+                            ..snapshot_order(3, TEST_CLIENT_ID)
+                        },
+                        ..completed_order(
+                            3,
+                            TEST_CLIENT_ID,
+                            OrderStatusKind::Cancelled,
+                            "Rejected by System: foo",
+                        )
+                    }],
                     ..Default::default()
                 })
                 .await
