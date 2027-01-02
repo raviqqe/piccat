@@ -163,20 +163,12 @@ impl OrderUpdateHandler {
                 }),
         )
         .then(|update| self.handle(update))
+        // Executions come before cancellations as in live updates, so that cancelled quantities
+        // exclude executed ones.
         .chain(stream::iter(
-            snapshot
-                .completed_orders
-                .into_iter()
-                // Completed orders without order IDs are unidentifiable.
-                .filter(|order| {
-                    order.order.client_id == self.client_id && order.order.order_id != 0
-                })
-                .map(|order| self.replay_completed_order(order))
-                .chain(
-                    executions
-                        .iter()
-                        .map(|execution| self.replay_execution(execution).map(Some)),
-                )
+            executions
+                .iter()
+                .map(|execution| self.replay_execution(execution).map(Some))
                 .chain(snapshot.executions.iter().filter_map(|row| {
                     match row {
                         Executions::CommissionAndFeesReport(report) => executions_by_id
@@ -184,7 +176,17 @@ impl OrderUpdateHandler {
                             .map(|execution| self.replay_commission(report, execution).map(Some)),
                         Executions::ExecutionData(_) => None,
                     }
-                })),
+                }))
+                .chain(
+                    snapshot
+                        .completed_orders
+                        .into_iter()
+                        // Completed orders without order IDs are unidentifiable.
+                        .filter(|order| {
+                            order.order.client_id == self.client_id && order.order.order_id != 0
+                        })
+                        .map(|order| self.replay_completed_order(order)),
+                ),
         ))
         .try_filter_map(|entry| ready(Ok(entry)))
         .try_collect()
@@ -1864,15 +1866,15 @@ mod tests {
                 .await
                 .unwrap(),
             [
-                entry(OrderEventValue::Cancellation {
-                    reason: "order cancelled as Cancelled: ".into(),
-                }),
                 entry(execution("foo", 1)),
                 entry(OrderEventValue::Commission(ExecutionCommission::new(
                     "foo".into(),
                     1,
                     Money::new(Decimal::new(15, 1), Currency::Usd),
                 ))),
+                entry(OrderEventValue::Cancellation {
+                    reason: "order cancelled as Cancelled: ".into(),
+                }),
             ],
         );
         assert_eq!(
@@ -2124,7 +2126,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replay_open_orders_completed_orders_and_executions_in_order() {
+    async fn replay_open_orders_executions_and_completed_orders_in_order() {
         assert_eq!(
             create_handler()
                 .handle_snapshot(OrderSnapshot {
@@ -2144,8 +2146,8 @@ mod tests {
                         reason: "order cancelled as Cancelled: ".into(),
                     },
                 ),
-                sample_snapshot_cancellation(),
                 snapshot_entry(7, execution("foo", 1)),
+                sample_snapshot_cancellation(),
             ],
         );
     }
