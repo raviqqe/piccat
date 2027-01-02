@@ -64,7 +64,7 @@ impl OrderOutcome {
         let quantity = executions
             .values()
             .map(|execution| execution.quantity())
-            .fold(Decimal::ZERO, Decimal::saturating_add);
+            .sum::<Decimal>();
         let cancellation = events.iter().find_map(|event| {
             if let OrderEventValue::Cancellation { reason } = event.value() {
                 Some(reason)
@@ -79,33 +79,28 @@ impl OrderOutcome {
                 None
             }
         });
-        let fulfillment = (quantity > Decimal::ZERO).then(|| {
+        let fulfillment = if quantity > Decimal::ZERO {
             let turnover = executions
                 .values()
-                .map(|execution| execution.price().saturating_mul(execution.quantity()))
-                .fold(Decimal::ZERO, Decimal::saturating_add);
+                .map(|execution| execution.price() * execution.quantity())
+                .sum::<Decimal>();
 
-            OrderFulfillment::new(
-                turnover
-                    .checked_div(quantity)
-                    .unwrap_or(if turnover.is_sign_negative() {
-                        Decimal::MIN
-                    } else {
-                        Decimal::MAX
-                    })
-                    .round_dp(PRICE_SCALE),
+            Some(OrderFulfillment::new(
+                (turnover / quantity).round_dp(PRICE_SCALE),
                 quantity,
                 commissions
                     .values()
                     .map(|commission| commission.commission().amount())
-                    .fold(Decimal::ZERO, Decimal::saturating_add),
+                    .sum(),
                 commissions
                     .values()
                     .next()
                     .map(|commission| commission.commission().currency())
                     .unwrap_or_default(),
-            )
-        });
+            ))
+        } else {
+            None
+        };
 
         Self {
             status: if fulfillment.is_some() && quantity >= order.quantity() {
@@ -597,57 +592,6 @@ mod tests {
         }
 
         #[test]
-        fn saturate_executed_quantity() {
-            let quantity = Decimal::MAX / Decimal::TWO + Decimal::ONE;
-
-            assert_eq!(
-                create_outcome([
-                    execution("foo", 0, 1, quantity),
-                    execution("bar", 0, 1, quantity),
-                ]),
-                OrderOutcome::new(
-                    OrderStatus::Filled,
-                    Some(fulfillment(1, Decimal::MAX, 0)),
-                    None,
-                ),
-            );
-        }
-
-        #[test]
-        fn saturate_execution_turnover() {
-            assert_eq!(
-                create_outcome([execution("foo", 0, Decimal::MAX, 2)]).fulfillment(),
-                Some(&fulfillment(Decimal::MAX / Decimal::TWO, 2, 0)),
-            );
-        }
-
-        #[test]
-        fn saturate_total_turnover() {
-            let price = Decimal::MAX / Decimal::TWO + Decimal::ONE;
-
-            assert_eq!(
-                create_outcome([execution("foo", 0, price, 1), execution("bar", 0, price, 1)])
-                    .fulfillment(),
-                Some(&fulfillment(Decimal::MAX / Decimal::TWO, 2, 0)),
-            );
-        }
-
-        #[test]
-        fn saturate_average_price() {
-            for price in [Decimal::MAX, Decimal::MIN] {
-                assert_eq!(
-                    create_outcome([
-                        execution("foo", 0, price, 1),
-                        // Executed quantities below one overflow the quotient.
-                        execution("bar", 0, 0, Decimal::new(-5, 1)),
-                    ])
-                    .fulfillment(),
-                    Some(&fulfillment(price, Decimal::new(5, 1), 0)),
-                );
-            }
-        }
-
-        #[test]
         fn count_commission_without_execution() {
             assert_eq!(
                 create_outcome([
@@ -739,19 +683,6 @@ mod tests {
                 Currency::Jpy,
             );
             assert_eq!(create_outcome(values.into_iter().rev()), outcome);
-        }
-
-        #[test]
-        fn saturate_commission() {
-            assert_eq!(
-                create_outcome([
-                    execution("foo", 0, 150, 40),
-                    commission("foo", 0, Decimal::MAX),
-                    commission("bar", 0, 1),
-                ])
-                .fulfillment(),
-                Some(&fulfillment(150, 40, Decimal::MAX)),
-            );
         }
 
         #[test]
