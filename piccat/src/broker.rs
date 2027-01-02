@@ -1368,37 +1368,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn return_fulfillment_and_events_of_filled_order() {
-            let (broker, _, trade_store, order_ledger) = create_broker().await;
-            let order = trade_store
-                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
-                .await
-                .unwrap();
-
-            fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
-
-            let (_, outcome, events) = broker
-                .order_outcome(order.id(), LIVE_ACCOUNT)
-                .await
-                .unwrap()
-                .unwrap();
-
-            assert_eq!(
-                outcome,
-                OrderOutcome::new(OrderStatus::Filled, Some(sample_fulfillment()), None),
-            );
-            assert_eq!(
-                events,
-                trade_store
-                    .order_ledger(order.id(), LIVE_ACCOUNT)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .1,
-            );
-        }
-
-        #[tokio::test]
         async fn return_partially_filled_order() {
             let (broker, _, trade_store, order_ledger) = create_broker().await;
             let order = trade_store
@@ -1427,6 +1396,37 @@ mod tests {
                     Some(sample_fulfillment()),
                     None,
                 ),
+            );
+        }
+
+        #[tokio::test]
+        async fn return_fulfillment_and_events_of_filled_order() {
+            let (broker, _, trade_store, order_ledger) = create_broker().await;
+            let order = trade_store
+                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
+                .await
+                .unwrap();
+
+            fill_order(&order_ledger, order.id(), LIVE_ACCOUNT).await;
+
+            let (_, outcome, events) = broker
+                .order_outcome(order.id(), LIVE_ACCOUNT)
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(
+                outcome,
+                OrderOutcome::new(OrderStatus::Filled, Some(sample_fulfillment()), None),
+            );
+            assert_eq!(
+                events,
+                trade_store
+                    .order_ledger(order.id(), LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
             );
         }
 
@@ -1598,7 +1598,8 @@ mod tests {
             )
         }
 
-        async fn create_hooked_broker() -> (Broker, Arc<HookedTradeStore>, Arc<OrderLedger>) {
+        async fn create_broker_with_hooked_store()
+        -> (Broker, Arc<HookedTradeStore>, Arc<OrderLedger>) {
             let database = create_database_with_sample_contract().await;
             let trade_store = Arc::new(HookedTradeStore::new(TursoTradeStore::new(
                 database.clone(),
@@ -1620,7 +1621,7 @@ mod tests {
 
         #[tokio::test]
         async fn yield_events_after_position() {
-            let (broker, trade_store, order_ledger) = create_hooked_broker().await;
+            let (broker, trade_store, order_ledger) = create_broker_with_hooked_store().await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let acceptance = append_event(
                 &order_ledger,
@@ -1639,7 +1640,7 @@ mod tests {
 
         #[tokio::test]
         async fn yield_events_after_latest_event_without_position() {
-            let (broker, trade_store, order_ledger) = create_hooked_broker().await;
+            let (broker, trade_store, order_ledger) = create_broker_with_hooked_store().await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
 
             append_event(
@@ -1736,7 +1737,7 @@ mod tests {
 
         #[tokio::test]
         async fn skip_events_of_other_account() {
-            let (broker, trade_store, order_ledger) = create_hooked_broker().await;
+            let (broker, trade_store, order_ledger) = create_broker_with_hooked_store().await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let other = create_order(&trade_store, PAPER_ACCOUNT).await;
             let mut stream = broker.stream_order_events(None, LIVE_ACCOUNT);
@@ -1750,7 +1751,7 @@ mod tests {
 
         #[tokio::test]
         async fn reject_position_after_latest_event() {
-            let (broker, trade_store, order_ledger) = create_hooked_broker().await;
+            let (broker, trade_store, order_ledger) = create_broker_with_hooked_store().await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let sequence =
                 append_event(&order_ledger, order.id(), LIVE_ACCOUNT, sample_rejection())
@@ -1770,7 +1771,7 @@ mod tests {
 
         #[tokio::test]
         async fn end_on_order_ledger_drop() {
-            let (broker, _, order_ledger) = create_hooked_broker().await;
+            let (broker, _, order_ledger) = create_broker_with_hooked_store().await;
             let mut stream = broker.stream_order_events(None, LIVE_ACCOUNT);
 
             assert!(poll!(stream.next()).is_pending());
@@ -1782,7 +1783,7 @@ mod tests {
 
         #[tokio::test]
         async fn end_with_error_on_order_ledger_failure() {
-            let (broker, trade_store, order_ledger) = create_hooked_broker().await;
+            let (broker, trade_store, order_ledger) = create_broker_with_hooked_store().await;
             let order = create_order(&trade_store, LIVE_ACCOUNT).await;
             let mut stream = broker.stream_order_events(None, LIVE_ACCOUNT);
 
