@@ -137,11 +137,14 @@ impl OrderUpdateHandler {
         let executions = snapshot
             .executions
             .iter()
-            .filter_map(|row| match row {
-                Executions::ExecutionData(data) if data.execution.client_id == self.client_id => {
+            .filter_map(|row| {
+                if let Executions::ExecutionData(data) = row
+                    && data.execution.client_id == self.client_id
+                {
                     Some(&data.execution)
+                } else {
+                    None
                 }
-                Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
             })
             .collect::<Vec<_>>();
         // Commission reports carry no client IDs, so only their executions tell their clients.
@@ -185,21 +188,24 @@ impl OrderUpdateHandler {
             snapshot
                 .executions
                 .iter()
-                .filter_map(|row| match row {
-                    Executions::CommissionAndFeesReport(report) => executions_by_id
-                        .get(report.execution_id.as_str())
-                        .map(|execution| {
-                            self.replay_commission(report, execution)
-                                .map(Some)
-                                .map_err(|error| {
-                                    row_error(
-                                        "commission report for execution",
-                                        &report.execution_id,
-                                        error,
-                                    )
-                                })
-                        }),
-                    Executions::ExecutionData(_) => None,
+                .filter_map(|row| {
+                    if let Executions::CommissionAndFeesReport(report) = row {
+                        executions_by_id
+                            .get(report.execution_id.as_str())
+                            .map(|execution| {
+                                self.replay_commission(report, execution).map(Some).map_err(
+                                    |error| {
+                                        row_error(
+                                            "commission report for execution",
+                                            &report.execution_id,
+                                            error,
+                                        )
+                                    },
+                                )
+                            })
+                    } else {
+                        None
+                    }
                 })
                 .chain(
                     snapshot
@@ -711,9 +717,11 @@ fn parse_order_reference(reference: &str) -> Result<Uuid, ExternalBrokerClientEr
 fn parse_optional_order_reference(
     reference: &str,
 ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
-    (!reference.is_empty())
-        .then(|| parse_order_reference(reference))
-        .transpose()
+    if reference.is_empty() {
+        Ok(None)
+    } else {
+        parse_order_reference(reference).map(Some)
+    }
 }
 
 fn row_error(
