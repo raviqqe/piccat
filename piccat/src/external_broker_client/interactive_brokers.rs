@@ -1329,7 +1329,9 @@ mod tests {
         };
         use core::future::ready;
         use futures::{StreamExt, TryStreamExt};
-        use piccat_core::{ClockTimer, ContractId, MemoryCache, Order, PermanentJobProcessor};
+        use piccat_core::{
+            ClockTimer, ContractId, MemoryCache, Order, OrderEventValue, PermanentJobProcessor,
+        };
         use tokio::time::{sleep, timeout};
         use uuid::Uuid;
 
@@ -1492,6 +1494,25 @@ mod tests {
                     .external_id,
                 external_order.id(),
             );
+        }
+
+        #[tokio::test]
+        async fn echo_order_reference() {
+            let (client, account) = create_client(116).await;
+            let events = client.order_events().await.unwrap();
+            let (order, external_order) = submit_and_cancel_order(&client, account).await;
+            let entry = next_order_event(events, |entry| !entry.replayed).await;
+
+            assert_eq!(entry.external_id, external_order.id());
+            assert_eq!(entry.order_id, Some(order.id()));
+            assert!(matches!(
+                next_order_event(client.order_events().await.unwrap(), |entry| {
+                    entry.replayed && entry.order_id == Some(order.id())
+                })
+                .await
+                .event,
+                OrderEventValue::Cancellation { .. },
+            ));
         }
 
         #[tokio::test]
