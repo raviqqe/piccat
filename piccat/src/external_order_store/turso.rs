@@ -34,11 +34,15 @@ impl ExternalOrderStore for TursoExternalOrderStore {
         order_id: Uuid,
         external_order: &ExternalOrder,
     ) -> Result<(), StoreError> {
-        connect(&self.database)?
+        // An existing external order is kept when it has the same broker and external ID.
+        if connect(&self.database)?
             .execute(
                 "insert into external_orders \
                      (order_id, broker, external_id, metadata, created_at) \
-                 values (?1, ?2, ?3, ?4, ?5)",
+                 values (?1, ?2, ?3, ?4, ?5) \
+                 on conflict (order_id) do update set external_id = excluded.external_id \
+                 where external_orders.broker = excluded.broker \
+                     and external_orders.external_id = excluded.external_id",
                 (
                     order_id.to_string(),
                     external_order.broker().to_string(),
@@ -47,7 +51,13 @@ impl ExternalOrderStore for TursoExternalOrderStore {
                     format_timestamp(self.timer.now().await),
                 ),
             )
-            .await?;
+            .await?
+            == 0
+        {
+            return Err(StoreError::new(format!(
+                "order {order_id} has another external order",
+            )));
+        }
 
         Ok(())
     }
