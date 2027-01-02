@@ -542,10 +542,11 @@ fn cancellation_reason(status: &OrderStatusKind, reject_reason: &str) -> String 
 
 fn is_replay_trigger(event: &NoticeEvent) -> bool {
     match event {
-        NoticeEvent::Notice(notice) => CONNECTIVITY_RESTORED_CODES.contains(&notice.code),
+        NoticeEvent::DroppedFrame(_) => false,
         // The order update stream reports the same reconnection.
-        NoticeEvent::Gap(Gap::Reconnected) | NoticeEvent::DroppedFrame(_) => false,
+        NoticeEvent::Gap(Gap::Reconnected) => false,
         NoticeEvent::Gap(_) => true,
+        NoticeEvent::Notice(notice) => CONNECTIVITY_RESTORED_CODES.contains(&notice.code),
     }
 }
 
@@ -703,6 +704,7 @@ fn process_order_inputs<
 mod tests {
     use super::*;
     use core::sync::atomic::{AtomicUsize, Ordering};
+    use ibapi::notices::DroppedFrame;
     use ibapi::orders::{
         CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderStatus,
     };
@@ -1997,6 +1999,7 @@ mod tests {
             NoticeEvent::Notice(notice(None, 1100, "lost")),
             NoticeEvent::Notice(notice(None, 2104, "farm connection is OK")),
             NoticeEvent::Gap(Gap::Reconnected),
+            NoticeEvent::DroppedFrame(DroppedFrame::UnknownType { message_id: None }),
         ] {
             assert_eq!(
                 create_handler()
