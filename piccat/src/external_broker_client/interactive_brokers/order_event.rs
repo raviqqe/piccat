@@ -34,6 +34,8 @@ use uuid::Uuid;
 const KEY_NAMESPACE: &[&str] = &["order_update"];
 const ACCOUNT_KEY_KIND: &str = "account";
 const EXECUTION_KEY_KIND: &str = "execution";
+const EXECUTION_ACCOUNT_KEY_KIND: &str = "execution_account";
+const EXECUTION_ORDER_REFERENCE_KEY_KIND: &str = "execution_order_reference";
 const ORDER_REFERENCE_KEY_KIND: &str = "order_reference";
 const REJECT_REASON_KEY_KIND: &str = "reject_reason";
 const CONNECTIVITY_RESTORED_CODES: &[i32] = &[1101, 1102];
@@ -148,7 +150,7 @@ impl OrderUpdateHandler {
             .map(|execution| (execution.execution_id.as_str(), *execution))
             .collect::<BTreeMap<_, _>>();
 
-        // Old orders might reuse IB order IDs of current ones, so only open orders touch the cache.
+        // Old orders might reuse IB order IDs of current ones, so only open orders cache order state.
         stream::iter(
             snapshot
                 .open_orders
@@ -172,32 +174,32 @@ impl OrderUpdateHandler {
         })
         // Executions come before cancellations as in live updates, so that cancelled quantities
         // exclude executed ones.
+        .chain(stream::iter(&executions).then(|execution| async move {
+            self.replay_execution(execution)
+                .await
+                .map(Some)
+                .map_err(|error| row_error("execution", &execution.execution_id, error))
+        }))
         .chain(stream::iter(
-            executions
+            snapshot
+                .executions
                 .iter()
-                .map(|execution| {
-                    self.replay_execution(execution)
-                        .map(Some)
-                        .map_err(|error| row_error("execution", &execution.execution_id, error))
+                .filter_map(|row| match row {
+                    Executions::CommissionAndFeesReport(report) => executions_by_id
+                        .get(report.execution_id.as_str())
+                        .map(|execution| {
+                            self.replay_commission(report, execution)
+                                .map(Some)
+                                .map_err(|error| {
+                                    row_error(
+                                        "commission report for execution",
+                                        &report.execution_id,
+                                        error,
+                                    )
+                                })
+                        }),
+                    Executions::ExecutionData(_) => None,
                 })
-                .chain(snapshot.executions.iter().filter_map(|row| {
-                    match row {
-                        Executions::CommissionAndFeesReport(report) => executions_by_id
-                            .get(report.execution_id.as_str())
-                            .map(|execution| {
-                                self.replay_commission(report, execution).map(Some).map_err(
-                                    |error| {
-                                        row_error(
-                                            "commission report for execution",
-                                            &report.execution_id,
-                                            error,
-                                        )
-                                    },
-                                )
-                            }),
-                        Executions::ExecutionData(_) => None,
-                    }
-                }))
                 .chain(
                     snapshot
                         .completed_orders
@@ -290,21 +292,18 @@ impl OrderUpdateHandler {
                     .await?;
                 self.set_order_reference(data.execution.order_id, &data.execution.order_ref)
                     .await?;
-                self.cache
-                    .set(
-                        &execution_key(&self.namespace, &data.execution.execution_id),
-                        &data.execution.order_id.to_string(),
-                        Some(self.ttl),
-                    )
-                    .await?;
 
-                Some(
-                    self.entry(
+                let entry = self
+                    .entry(
                         data.execution.order_id,
                         OrderEventValue::Execution(execution),
                     )
-                    .await?,
-                )
+                    .await?;
+
+                self.set_execution_state(&data.execution, entry.order_id)
+                    .await?;
+
+                Some(entry)
             }
             OrderUpdate::CommissionAndFeesReport(report) => {
                 info!(
@@ -322,7 +321,8 @@ impl OrderUpdateHandler {
                     .transpose()?
                 {
                     Some(
-                        self.entry(
+                        self.execution_entry(
+                            &report.execution_id,
                             order_id,
                             OrderEventValue::Commission(convert_commission(report)?),
                         )
@@ -422,7 +422,7 @@ impl OrderUpdateHandler {
         )
     }
 
-    fn replay_execution(
+    async fn replay_execution(
         &self,
         execution: &IbExecution,
     ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
@@ -433,12 +433,17 @@ impl OrderUpdateHandler {
             "execution data replayed",
         );
 
-        self.replayed_entry(
+        let entry = self.replayed_entry(
             execution.order_id,
             &execution.account,
             &execution.order_ref,
             OrderEventValue::Execution(convert_execution(execution)?),
-        )
+        )?;
+
+        // Unlike order IDs, execution IDs are never reused.
+        self.set_execution_state(execution, entry.order_id).await?;
+
+        Ok(entry)
     }
 
     fn replay_commission(
@@ -537,13 +542,44 @@ impl OrderUpdateHandler {
         )
     }
 
+    async fn execution_entry(
+        &self,
+        execution_id: &str,
+        order_id: i32,
+        event: OrderEventValue,
+    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
+        Ok(OrderEventEntry {
+            account: self
+                .cached_account(&execution_account_key(&self.namespace, execution_id))
+                .await?
+                .ok_or_else(|| ExternalBrokerClientError::new("no known account"))?,
+            external_id: order_id.to_string(),
+            order_id: self
+                .cached_order_reference(&execution_order_reference_key(
+                    &self.namespace,
+                    execution_id,
+                ))
+                .await?,
+            event,
+            replayed: false,
+        })
+    }
+
     async fn find_order_account(
         &self,
         order_id: i32,
     ) -> Result<Option<AccountId>, ExternalBrokerClientError> {
+        self.cached_account(&account_key(&self.namespace, order_id))
+            .await
+    }
+
+    async fn cached_account(
+        &self,
+        key: &str,
+    ) -> Result<Option<AccountId>, ExternalBrokerClientError> {
         Ok(self
             .cache
-            .get(&account_key(&self.namespace, order_id))
+            .get(key)
             .await?
             .and_then(|ib_account| self.accounts.get(&ib_account).copied()))
     }
@@ -568,8 +604,16 @@ impl OrderUpdateHandler {
         &self,
         order_id: i32,
     ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+        self.cached_order_reference(&order_reference_key(&self.namespace, order_id))
+            .await
+    }
+
+    async fn cached_order_reference(
+        &self,
+        key: &str,
+    ) -> Result<Option<Uuid>, ExternalBrokerClientError> {
         self.cache
-            .get(&order_reference_key(&self.namespace, order_id))
+            .get(key)
             .await?
             .as_deref()
             .map(parse_order_reference)
@@ -611,6 +655,39 @@ impl OrderUpdateHandler {
                 Some(self.ttl),
             )
             .await?;
+
+        Ok(())
+    }
+
+    async fn set_execution_state(
+        &self,
+        execution: &IbExecution,
+        reference: Option<Uuid>,
+    ) -> Result<(), ExternalBrokerClientError> {
+        self.cache
+            .set(
+                &execution_key(&self.namespace, &execution.execution_id),
+                &execution.order_id.to_string(),
+                Some(self.ttl),
+            )
+            .await?;
+        self.cache
+            .set(
+                &execution_account_key(&self.namespace, &execution.execution_id),
+                &execution.account,
+                Some(self.ttl),
+            )
+            .await?;
+
+        if let Some(reference) = reference {
+            self.cache
+                .set(
+                    &execution_order_reference_key(&self.namespace, &execution.execution_id),
+                    &reference.to_string(),
+                    Some(self.ttl),
+                )
+                .await?;
+        }
 
         Ok(())
     }
@@ -769,6 +846,14 @@ fn account_key(namespace: &str, order_id: i32) -> String {
 
 fn execution_key(namespace: &str, execution_id: &str) -> String {
     key(&[namespace, EXECUTION_KEY_KIND, execution_id])
+}
+
+fn execution_account_key(namespace: &str, execution_id: &str) -> String {
+    key(&[namespace, EXECUTION_ACCOUNT_KEY_KIND, execution_id])
+}
+
+fn execution_order_reference_key(namespace: &str, execution_id: &str) -> String {
+    key(&[namespace, EXECUTION_ORDER_REFERENCE_KEY_KIND, execution_id])
 }
 
 fn order_reference_key(namespace: &str, order_id: i32) -> String {
@@ -2268,6 +2353,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolve_live_commission_of_replayed_execution() {
+        let handler = create_handler();
+        let reference = Uuid::from_u128(2);
+
+        handler
+            .handle(open_order_with_reference(
+                7,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
+            .await
+            .unwrap();
+        handler
+            .handle_snapshot(OrderSnapshot {
+                executions: vec![Executions::ExecutionData(ExecutionData {
+                    execution: IbExecution {
+                        client_id: TEST_CLIENT_ID,
+                        account: OTHER_IB_ACCOUNT.into(),
+                        order_ref: reference.to_string(),
+                        ..sample_execution()
+                    },
+                    ..Default::default()
+                })],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", 1.5, "USD"))
+                .await
+                .unwrap(),
+            Some(OrderEventEntry {
+                account: OTHER_ACCOUNT,
+                external_id: "7".into(),
+                order_id: Some(reference),
+                event: OrderEventValue::Commission(ExecutionCommission::new(
+                    "foo".into(),
+                    1,
+                    Money::new(Decimal::new(15, 1), Currency::Usd),
+                )),
+                replayed: false,
+            }),
+        );
+    }
+
+    #[tokio::test]
     async fn skip_executions_of_other_clients() {
         assert_eq!(
             create_handler()
@@ -2643,6 +2775,14 @@ mod tests {
             "interactive_brokers:order_update:live:execution:exec-30",
         );
         assert_eq!(
+            execution_account_key("live", "exec-30"),
+            "interactive_brokers:order_update:live:execution_account:exec-30",
+        );
+        assert_eq!(
+            execution_order_reference_key("live", "exec-30"),
+            "interactive_brokers:order_update:live:execution_order_reference:exec-30",
+        );
+        assert_eq!(
             order_reference_key("live", 30),
             "interactive_brokers:order_update:live:order_reference:30",
         );
@@ -2656,6 +2796,14 @@ mod tests {
     fn isolate_state_by_namespace() {
         assert_ne!(account_key("live", 30), account_key("paper", 30));
         assert_ne!(execution_key("live", "foo"), execution_key("paper", "foo"));
+        assert_ne!(
+            execution_account_key("live", "foo"),
+            execution_account_key("paper", "foo"),
+        );
+        assert_ne!(
+            execution_order_reference_key("live", "foo"),
+            execution_order_reference_key("paper", "foo"),
+        );
         assert_ne!(
             order_reference_key("live", 30),
             order_reference_key("paper", 30),
