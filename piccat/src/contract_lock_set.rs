@@ -5,7 +5,7 @@ use piccat_core::ContractId;
 use scc::HashMap;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
-type LockMap = HashMap<ContractId, CountedLock>;
+type LockMap = HashMap<ContractId, Arc<Mutex<()>>>;
 
 /// A contract lock set.
 #[derive(Default)]
@@ -17,12 +17,7 @@ pub struct ContractLockSet {
 impl ContractLockSet {
     /// Locks a contract.
     pub async fn lock(&self, contract_id: ContractId) -> ContractLock {
-        let lock = {
-            let mut entry = self.locks.entry_sync(contract_id).or_default();
-
-            entry.count += 1;
-            entry.lock.clone()
-        };
+        let lock = self.locks.entry_sync(contract_id).or_default().clone();
         let reference = LockReference {
             contract_id,
             locks: self.locks.clone(),
@@ -33,12 +28,6 @@ impl ContractLockSet {
             _reference: reference,
         }
     }
-}
-
-#[derive(Default)]
-struct CountedLock {
-    lock: Arc<Mutex<()>>,
-    count: usize,
 }
 
 /// A contract lock.
@@ -55,10 +44,9 @@ struct LockReference {
 
 impl Drop for LockReference {
     fn drop(&mut self) {
-        self.locks.remove_if_sync(&self.contract_id, |lock| {
-            lock.count -= 1;
-            lock.count == 0
-        });
+        // Only the set holds an unused lock.
+        self.locks
+            .remove_if_sync(&self.contract_id, |lock| Arc::strong_count(lock) == 1);
     }
 }
 
