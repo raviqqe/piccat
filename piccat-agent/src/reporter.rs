@@ -1032,27 +1032,13 @@ mod tests {
         }
 
         #[test]
-        fn describe_cancelled_order_without_fulfillment_as_failure() {
-            assert_eq!(
-                describe_outcome(&OrderOutcome::new(
-                    OrderStatus::Cancelled,
-                    None,
-                    Some("foo".into()),
-                )),
-                "failed: foo",
-            );
-        }
-
-        #[test]
-        fn describe_rejected_order_without_fulfillment_as_failure() {
-            assert_eq!(
-                describe_outcome(&OrderOutcome::new(
-                    OrderStatus::Rejected,
-                    None,
-                    Some("foo".into()),
-                )),
-                "failed: foo",
-            );
+        fn describe_failed_order() {
+            for status in [OrderStatus::Cancelled, OrderStatus::Rejected] {
+                assert_eq!(
+                    describe_outcome(&OrderOutcome::new(status, None, Some("foo".into()))),
+                    "failed: foo",
+                );
+            }
         }
 
         #[test]
