@@ -253,18 +253,25 @@ impl OrderUpdateHandler {
                 );
 
                 if CANCELLED_ORDER_STATUSES.contains(&status.status) {
-                    Some(
-                        self.entry(
-                            status.order_id,
-                            OrderEventValue::Cancellation {
-                                reason: cancellation_reason(
-                                    &status.status,
-                                    &self.reject_reason(status.order_id).await?,
-                                ),
-                            },
-                        )
-                        .await?,
+                    // Replays recover cancellations of orders whose open-order frames were lost.
+                    self.find_entry(
+                        status.order_id,
+                        OrderEventValue::Cancellation {
+                            reason: cancellation_reason(
+                                &status.status,
+                                &self.reject_reason(status.order_id).await?,
+                            ),
+                        },
                     )
+                    .await?
+                    .or_else(|| {
+                        warn!(
+                            order_id = status.order_id,
+                            "order cancellation for unknown order",
+                        );
+
+                        None
+                    })
                 } else {
                     None
                 }
@@ -485,23 +492,19 @@ impl OrderUpdateHandler {
 
         // Orders rejected on submission are never acknowledged by the broker, and their
         // submitters record the rejections instead.
-        Ok(
-            if let Some(account) = self.find_order_account(order_id).await? {
-                Some(OrderEventEntry {
-                    account,
-                    external_id: order_id.to_string(),
-                    order_id: self.order_reference(order_id).await?,
-                    event: OrderEventValue::Rejection {
-                        reason: error.to_string(),
-                    },
-                    replayed: false,
-                })
-            } else {
+        Ok(self
+            .find_entry(
+                order_id,
+                OrderEventValue::Rejection {
+                    reason: error.to_string(),
+                },
+            )
+            .await?
+            .or_else(|| {
                 warn!(order_id, %error, "order update error for unknown order");
 
                 None
-            },
-        )
+            }))
     }
 
     async fn entry(
@@ -509,19 +512,29 @@ impl OrderUpdateHandler {
         order_id: i32,
         event: OrderEventValue,
     ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
-        Ok(OrderEventEntry {
-            account: self.order_account(order_id).await?,
-            external_id: order_id.to_string(),
-            order_id: self.order_reference(order_id).await?,
-            event,
-            replayed: false,
-        })
-    }
-
-    async fn order_account(&self, order_id: i32) -> Result<AccountId, ExternalBrokerClientError> {
-        self.find_order_account(order_id)
+        self.find_entry(order_id, event)
             .await?
             .ok_or_else(|| ExternalBrokerClientError::new("no known account"))
+    }
+
+    async fn find_entry(
+        &self,
+        order_id: i32,
+        event: OrderEventValue,
+    ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
+        Ok(
+            if let Some(account) = self.find_order_account(order_id).await? {
+                Some(OrderEventEntry {
+                    account,
+                    external_id: order_id.to_string(),
+                    order_id: self.order_reference(order_id).await?,
+                    event,
+                    replayed: false,
+                })
+            } else {
+                None
+            },
+        )
     }
 
     async fn find_order_account(
@@ -1185,19 +1198,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fail_cancellation_without_known_account() {
+    async fn skip_cancellation_without_known_account() {
         assert_eq!(
             create_handler()
                 .handle(status_update(9, OrderStatusKind::Cancelled))
                 .await
-                .unwrap_err()
-                .to_string(),
-            "order 9: no known account",
+                .unwrap(),
+            None,
         );
     }
 
     #[tokio::test]
-    async fn fail_cancellation_for_unmanaged_account() {
+    async fn skip_cancellation_for_unmanaged_account() {
         let handler = create_handler();
 
         handler
@@ -1209,9 +1221,8 @@ mod tests {
             handler
                 .handle(status_update(5, OrderStatusKind::Cancelled))
                 .await
-                .unwrap_err()
-                .to_string(),
-            "order 5: no known account",
+                .unwrap(),
+            None,
         );
     }
 
@@ -2068,6 +2079,23 @@ mod tests {
                 .map(|entry| entry.order_id)
                 .collect::<Vec<_>>(),
             [None, None, None],
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_live_cancellation_of_replayed_completed_order() {
+        let handler = create_handler();
+
+        assert_eq!(
+            handler.handle_snapshot(sample_snapshot()).await.unwrap(),
+            [sample_snapshot_cancellation()],
+        );
+        assert_eq!(
+            handler
+                .handle(status_update(3, OrderStatusKind::Cancelled))
+                .await
+                .unwrap(),
+            None,
         );
     }
 
