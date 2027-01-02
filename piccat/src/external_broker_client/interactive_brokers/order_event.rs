@@ -751,37 +751,58 @@ fn is_snapshot_interruption(error: &ibapi::Error) -> bool {
 async fn fetch_order_snapshot(
     client: &Client,
 ) -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
-    match async {
-        Ok::<_, ibapi::Error>(OrderSnapshot {
-            open_orders: client
-                .open_orders()
-                .await?
-                .collect_to_end_within(SNAPSHOT_TIMEOUT)
-                .await?,
-            completed_orders: client
-                .completed_orders(ApiOnly::No)
-                .await?
-                .collect_to_end_within(SNAPSHOT_TIMEOUT)
-                .await?,
-            executions: client
-                .executions(ExecutionFilter {
-                    last_n_days: EXECUTION_DAYS,
-                    ..Default::default()
-                })
-                .await?
-                .collect_to_end_within(SNAPSHOT_TIMEOUT)
-                .await?,
-        })
-    }
-    .await
-    {
+    convert_snapshot_result(
+        async {
+            Ok(OrderSnapshot {
+                open_orders: async {
+                    client
+                        .open_orders()
+                        .await?
+                        .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                        .await
+                }
+                .await
+                .map_err(|error| ("open orders", error))?,
+                completed_orders: async {
+                    client
+                        .completed_orders(ApiOnly::No)
+                        .await?
+                        .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                        .await
+                }
+                .await
+                .map_err(|error| ("completed orders", error))?,
+                executions: async {
+                    client
+                        .executions(ExecutionFilter {
+                            last_n_days: EXECUTION_DAYS,
+                            ..Default::default()
+                        })
+                        .await?
+                        .collect_to_end_within(SNAPSHOT_TIMEOUT)
+                        .await
+                }
+                .await
+                .map_err(|error| ("executions", error))?,
+            })
+        }
+        .await,
+    )
+}
+
+fn convert_snapshot_result(
+    result: Result<OrderSnapshot, (&str, ibapi::Error)>,
+) -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
+    match result {
         Ok(snapshot) => Ok(Some(snapshot)),
-        Err(error) if is_snapshot_interruption(&error) => {
+        Err((_, error)) if is_snapshot_interruption(&error) => {
             warn!(%error, "order snapshot interrupted");
 
             Ok(None)
         }
-        Err(error) => Err(error.into()),
+        Err((listing, error)) => Err(ExternalBrokerClientError::new(format!(
+            "{listing}: {error}"
+        ))),
     }
 }
 
@@ -2659,6 +2680,27 @@ mod tests {
             ibapi::Error::UnexpectedWireFormat("foo".into()),
         ] {
             assert!(!is_snapshot_interruption(&error));
+        }
+    }
+
+    #[test]
+    fn skip_interrupted_snapshot() {
+        assert!(
+            convert_snapshot_result(Err(("open orders", ibapi::Error::Timeout)))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn name_failing_listing_in_snapshot_error() {
+        for listing in ["open orders", "completed orders", "executions"] {
+            assert_eq!(
+                convert_snapshot_result(Err((listing, ibapi::Error::Shutdown))).err(),
+                Some(ExternalBrokerClientError::new(format!(
+                    "{listing}: client shut down"
+                ))),
+            );
         }
     }
 
