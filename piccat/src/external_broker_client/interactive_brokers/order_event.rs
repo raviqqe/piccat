@@ -920,7 +920,7 @@ mod tests {
         }
     }
 
-    fn cancelled_snapshot() -> OrderSnapshot {
+    fn sample_snapshot() -> OrderSnapshot {
         OrderSnapshot {
             completed_orders: vec![completed_order(
                 3,
@@ -932,7 +932,7 @@ mod tests {
         }
     }
 
-    fn snapshot_cancellation() -> OrderEventEntry {
+    fn sample_snapshot_cancellation() -> OrderEventEntry {
         snapshot_entry(
             3,
             OrderEventValue::Cancellation {
@@ -941,12 +941,11 @@ mod tests {
         )
     }
 
-    async fn fetch_cancelled_snapshot() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError>
-    {
-        Ok(Some(cancelled_snapshot()))
+    async fn fetch_sample_snapshot() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
+        Ok(Some(sample_snapshot()))
     }
 
-    async fn fail_fetch() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
+    async fn panic_on_fetch() -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
         panic!("unexpected snapshot fetch")
     }
 
@@ -1725,10 +1724,10 @@ mod tests {
     async fn replay_cancellation_from_completed_orders() {
         assert_eq!(
             create_handler()
-                .handle_snapshot(cancelled_snapshot())
+                .handle_snapshot(sample_snapshot())
                 .await
                 .unwrap(),
-            [snapshot_cancellation()],
+            [sample_snapshot_cancellation()],
         );
     }
 
@@ -1915,7 +1914,7 @@ mod tests {
                         snapshot_open_order(2, TEST_CLIENT_ID, ""),
                         snapshot_order_status(2, TEST_CLIENT_ID, OrderStatusKind::Cancelled),
                     ],
-                    completed_orders: cancelled_snapshot().completed_orders,
+                    completed_orders: sample_snapshot().completed_orders,
                     executions: vec![snapshot_execution(7, TEST_CLIENT_ID, "foo.01")],
                 })
                 .await
@@ -1927,7 +1926,7 @@ mod tests {
                         reason: "order cancelled as Cancelled: ".into(),
                     },
                 ),
-                snapshot_cancellation(),
+                sample_snapshot_cancellation(),
                 snapshot_entry(7, execution("foo", 1)),
             ],
         );
@@ -1937,10 +1936,10 @@ mod tests {
     async fn replay_on_start() {
         assert_eq!(
             create_handler()
-                .process(OrderInput::Replay, fetch_cancelled_snapshot)
+                .process(OrderInput::Replay, fetch_sample_snapshot)
                 .await
                 .unwrap(),
-            [snapshot_cancellation()],
+            [sample_snapshot_cancellation()],
         );
     }
 
@@ -1951,11 +1950,11 @@ mod tests {
                 create_handler()
                     .process(
                         OrderInput::Update(Ok(SubscriptionItem::Gap(gap)).into()),
-                        fetch_cancelled_snapshot,
+                        fetch_sample_snapshot,
                     )
                     .await
                     .unwrap(),
-                [snapshot_cancellation()],
+                [sample_snapshot_cancellation()],
             );
         }
     }
@@ -1967,11 +1966,11 @@ mod tests {
                 create_handler()
                     .process(
                         OrderInput::Notice(NoticeEvent::Notice(notice(None, code, "restored"))),
-                        fetch_cancelled_snapshot,
+                        fetch_sample_snapshot,
                     )
                     .await
                     .unwrap(),
-                [snapshot_cancellation()],
+                [sample_snapshot_cancellation()],
             );
         }
     }
@@ -1982,11 +1981,11 @@ mod tests {
             create_handler()
                 .process(
                     OrderInput::Notice(NoticeEvent::Gap(Gap::Lagged { skipped: 1 })),
-                    fetch_cancelled_snapshot,
+                    fetch_sample_snapshot,
                 )
                 .await
                 .unwrap(),
-            [snapshot_cancellation()],
+            [sample_snapshot_cancellation()],
         );
     }
 
@@ -2000,7 +1999,7 @@ mod tests {
         ] {
             assert_eq!(
                 create_handler()
-                    .process(OrderInput::Notice(event), fail_fetch)
+                    .process(OrderInput::Notice(event), panic_on_fetch)
                     .await
                     .unwrap(),
                 [],
@@ -2039,7 +2038,7 @@ mod tests {
                     OrderInput::Update(
                         Ok(SubscriptionItem::Data(execution_update(7, "foo.01"))).into(),
                     ),
-                    fail_fetch,
+                    panic_on_fetch,
                 )
                 .await
                 .unwrap(),
@@ -2058,7 +2057,7 @@ mod tests {
             create_handler()
                 .process(
                     OrderInput::Update(Err(ibapi::Error::Shutdown).into()),
-                    fail_fetch
+                    panic_on_fetch
                 )
                 .await
                 .is_err()
@@ -2072,12 +2071,12 @@ mod tests {
                 stream::iter([Ok(SubscriptionItem::Data(execution_update(7, "foo.01")))]),
                 stream::pending(),
                 create_handler(),
-                fetch_cancelled_snapshot,
+                fetch_sample_snapshot,
             )
             .collect::<Vec<_>>()
             .await,
             [
-                Ok(snapshot_cancellation()),
+                Ok(sample_snapshot_cancellation()),
                 Ok(OrderEventEntry {
                     account: TEST_ACCOUNT,
                     external_id: "7".into(),
@@ -2103,14 +2102,17 @@ mod tests {
                     move || {
                         count.fetch_add(1, Ordering::SeqCst);
 
-                        fetch_cancelled_snapshot()
+                        fetch_sample_snapshot()
                     }
                 },
             )
             .take(2)
             .collect::<Vec<_>>()
             .await,
-            [Ok(snapshot_cancellation()), Ok(snapshot_cancellation())],
+            [
+                Ok(sample_snapshot_cancellation()),
+                Ok(sample_snapshot_cancellation())
+            ],
         );
         assert_eq!(count.load(Ordering::SeqCst), 2);
     }
@@ -2135,7 +2137,7 @@ mod tests {
     }
 
     #[test]
-    fn interrupt_snapshot_on_connection_loss() {
+    fn interrupt_snapshot_on_transient_errors() {
         for error in [
             ibapi::Error::ConnectionReset,
             ibapi::Error::Reconnecting,
