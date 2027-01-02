@@ -1,0 +1,945 @@
+//! A subscription manager.
+
+mod contract_subscription;
+mod error;
+mod slot;
+mod stream;
+
+use self::contract_subscription::ContractSubscription;
+pub use self::{
+    error::SubscriptionManagerError, slot::SubscriptionSlot, stream::SubscriptionStream,
+};
+use crate::{
+    contract_lock_set::ContractLockSet,
+    external_broker_client::ExternalBrokerClientError,
+    subscription::{Subscription, SubscriptionKind},
+    subscription_store::SubscriptionStore,
+};
+use alloc::sync::Arc;
+use jiff::Timestamp;
+use piccat_core::{ContractId, Timer, TransientJobProcessor};
+use scc::HashMap;
+use tokio::{
+    spawn,
+    sync::{Semaphore, watch},
+};
+use tracing::warn;
+
+/// A subscription manager.
+pub struct SubscriptionManager<T> {
+    kind: SubscriptionKind,
+    limit: usize,
+    permits: Arc<Semaphore>,
+    // Map entries block other contracts too. Hold these locks across slow operations instead.
+    locks: ContractLockSet,
+    subscriptions: HashMap<ContractId, ContractSubscription<T>>,
+    store: Arc<dyn SubscriptionStore + Send + Sync>,
+    transient_job_processor: Arc<TransientJobProcessor>,
+    timer: Arc<dyn Timer + Send + Sync>,
+}
+
+impl<T: Send + Sync + 'static> SubscriptionManager<T> {
+    /// Creates a manager.
+    pub fn new(
+        kind: SubscriptionKind,
+        limit: Option<usize>,
+        store: Arc<dyn SubscriptionStore + Send + Sync>,
+        transient_job_processor: Arc<TransientJobProcessor>,
+        timer: Arc<dyn Timer + Send + Sync>,
+    ) -> Self {
+        let limit = limit.unwrap_or(usize::MAX).min(Semaphore::MAX_PERMITS);
+
+        Self {
+            kind,
+            limit,
+            permits: Semaphore::new(limit).into(),
+            locks: Default::default(),
+            subscriptions: Default::default(),
+            store,
+            transient_job_processor,
+            timer,
+        }
+    }
+
+    /// Restores subscriptions.
+    pub async fn restore<E: From<SubscriptionManagerError>>(
+        self: &Arc<Self>,
+        start: impl AsyncFn(SubscriptionSlot<T>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for subscription in self
+            .store
+            .list(self.kind)
+            .await
+            .map_err(SubscriptionManagerError::from)?
+        {
+            let contract_id = subscription.contract_id();
+
+            match self
+                .join_since(contract_id, Some(subscription.subscribed_at()))
+                .await
+            {
+                Ok(Some(slot)) => start(slot).await?,
+                Ok(None) => {}
+                Err(SubscriptionManagerError::LimitReached(limit)) => {
+                    warn!(
+                        kind = %self.kind,
+                        limit,
+                        contract = %contract_id,
+                        "deleting subscription beyond the limit",
+                    );
+
+                    self.store
+                        .delete(contract_id, self.kind)
+                        .await
+                        .map_err(SubscriptionManagerError::from)?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Returns a slot for a new stream unless a contract is subscribed.
+    pub async fn join(
+        self: &Arc<Self>,
+        contract_id: ContractId,
+    ) -> Result<Option<SubscriptionSlot<T>>, SubscriptionManagerError> {
+        self.join_since(contract_id, None).await
+    }
+
+    async fn join_since(
+        self: &Arc<Self>,
+        contract_id: ContractId,
+        since: Option<Timestamp>,
+    ) -> Result<Option<SubscriptionSlot<T>>, SubscriptionManagerError> {
+        let lock = self.locks.lock(contract_id).await;
+
+        if self.is_subscribed(contract_id).await {
+            return Ok(None);
+        }
+
+        let permit = self
+            .permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SubscriptionManagerError::LimitReached(self.limit))?;
+
+        Ok(Some(SubscriptionSlot::new(
+            self.clone(),
+            Subscription::new(
+                contract_id,
+                self.kind,
+                match since {
+                    Some(since) => since,
+                    None => self.timer.now().await,
+                },
+            ),
+            permit,
+            lock,
+        )))
+    }
+
+    /// Removes a subscription of a contract and stops its stream.
+    pub async fn leave(
+        self: &Arc<Self>,
+        contract_id: ContractId,
+    ) -> Result<(), SubscriptionManagerError> {
+        let manager = self.clone();
+        let lock = self.locks.lock(contract_id).await;
+
+        if !self.subscriptions.contains_async(&contract_id).await {
+            return Err(SubscriptionManagerError::ContractNotSubscribed(contract_id));
+        }
+
+        // Keep the store and memory consistent on cancellation.
+        spawn(async move {
+            let _lock = lock;
+
+            manager.store.delete(contract_id, manager.kind).await?;
+
+            // Keep the lock because the old consumer could change a new stream.
+            if let Some(stream) = manager
+                .subscriptions
+                .remove_async(&contract_id)
+                .await
+                .and_then(|(_, subscription)| subscription.into_stream())
+            {
+                stream.stop().await;
+            }
+
+            Ok(())
+        })
+        .await?
+    }
+
+    /// Returns whether a contract is subscribed.
+    pub async fn is_subscribed(&self, contract_id: ContractId) -> bool {
+        self.subscriptions
+            .read_async(&contract_id, |_, subscription| subscription.is_subscribed())
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Returns IDs of subscribed contracts.
+    pub async fn contract_ids(&self) -> Vec<ContractId> {
+        let mut ids = vec![];
+
+        self.subscriptions
+            .iter_async(|id, subscription| {
+                if subscription.is_subscribed() {
+                    ids.push(*id);
+                }
+
+                true
+            })
+            .await;
+
+        ids
+    }
+
+    /// Reads a stream.
+    pub async fn read<U>(
+        &self,
+        contract_id: ContractId,
+        read: impl FnOnce(&SubscriptionStream<T>) -> U,
+    ) -> Result<U, SubscriptionManagerError> {
+        Ok(self
+            .subscriptions
+            .read_async(&contract_id, |_, subscription| {
+                subscription.stream().map(|result| result.map(read))
+            })
+            .await
+            .flatten()
+            .ok_or(SubscriptionManagerError::ContractNotSubscribed(contract_id))??)
+    }
+
+    /// Returns a receiver of an error.
+    pub async fn receiver(
+        &self,
+        contract_id: ContractId,
+    ) -> Result<watch::Receiver<Option<ExternalBrokerClientError>>, SubscriptionManagerError> {
+        self.subscriptions
+            .read_async(&contract_id, |_, subscription| subscription.receiver())
+            .await
+            .ok_or(SubscriptionManagerError::ContractNotSubscribed(contract_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        TursoContractStore, TursoSubscriptionStore,
+        contract_store::ContractStore,
+        store::turso::create_test_database,
+        subscription_store::{PausedSubscriptionStore, SubscriptionStoreOperation},
+        test::sample_time,
+    };
+    use alloc::collections::BTreeSet;
+    use core::{cell::Cell, future::pending, time::Duration};
+    use piccat_core::{ClockTimer, ContractValue, Currency, JobError};
+    use std::sync::mpsc::channel;
+    use tokio::{
+        sync::oneshot,
+        task::{JoinHandle, yield_now},
+        time::timeout,
+    };
+
+    const KIND: SubscriptionKind = SubscriptionKind::MarketData;
+    const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+    const BLOCK_TIMEOUT: Duration = Duration::from_millis(50);
+
+    type StreamSender = oneshot::Sender<ExternalBrokerClientError>;
+
+    async fn create_store<const N: usize>() -> (TursoSubscriptionStore, [ContractId; N]) {
+        let database = create_test_database().await;
+        let contract_store = TursoContractStore::new(database.clone());
+        let mut ids = vec![];
+
+        for index in 0..N {
+            ids.push(
+                contract_store
+                    .create(&ContractValue::new(
+                        index.to_string(),
+                        Currency::Usd,
+                        "SMART".into(),
+                    ))
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        (
+            TursoSubscriptionStore::new(database),
+            ids.try_into().unwrap(),
+        )
+    }
+
+    fn create_manager_with_limit(
+        store: Arc<dyn SubscriptionStore + Send + Sync>,
+        limit: Option<usize>,
+    ) -> Arc<SubscriptionManager<()>> {
+        SubscriptionManager::new(
+            KIND,
+            limit,
+            store,
+            TransientJobProcessor::new().into(),
+            Arc::new(ClockTimer::new()),
+        )
+        .into()
+    }
+
+    async fn create_manager<const N: usize>(
+        limit: Option<usize>,
+    ) -> (
+        Arc<SubscriptionManager<()>>,
+        Arc<TursoSubscriptionStore>,
+        [ContractId; N],
+    ) {
+        let (store, ids) = create_store().await;
+        let store = Arc::new(store);
+
+        (create_manager_with_limit(store.clone(), limit), store, ids)
+    }
+
+    async fn create_paused_manager<const N: usize>(
+        operation: SubscriptionStoreOperation,
+        limit: Option<usize>,
+    ) -> (
+        Arc<SubscriptionManager<()>>,
+        Arc<PausedSubscriptionStore>,
+        [ContractId; N],
+    ) {
+        let (store, ids) = create_store().await;
+        let store = Arc::new(PausedSubscriptionStore::new(store, operation));
+
+        (create_manager_with_limit(store.clone(), limit), store, ids)
+    }
+
+    async fn start(slot: SubscriptionSlot<()>) -> Result<StreamSender, SubscriptionManagerError> {
+        let (sender, receiver) = oneshot::channel();
+
+        slot.start((), async move {
+            Ok::<_, SubscriptionManagerError>(
+                receiver
+                    .await
+                    .unwrap_or_else(|_| ExternalBrokerClientError::new("sender dropped")),
+            )
+        })
+        .await?;
+
+        Ok(sender)
+    }
+
+    // Returns a sender only if a new stream starts.
+    async fn subscribe(
+        manager: &Arc<SubscriptionManager<()>>,
+        contract_id: ContractId,
+    ) -> Result<Option<StreamSender>, SubscriptionManagerError> {
+        Ok(if let Some(slot) = manager.join(contract_id).await? {
+            Some(start(slot).await?)
+        } else {
+            None
+        })
+    }
+
+    fn spawn_subscription(
+        manager: &Arc<SubscriptionManager<()>>,
+        contract_id: ContractId,
+    ) -> JoinHandle<Result<Option<StreamSender>, SubscriptionManagerError>> {
+        let manager = manager.clone();
+
+        spawn(async move { subscribe(&manager, contract_id).await })
+    }
+
+    fn spawn_leave(
+        manager: &Arc<SubscriptionManager<()>>,
+        contract_id: ContractId,
+    ) -> JoinHandle<Result<(), SubscriptionManagerError>> {
+        let manager = manager.clone();
+
+        spawn(async move { manager.leave(contract_id).await })
+    }
+
+    async fn read(
+        manager: &SubscriptionManager<()>,
+        contract_id: ContractId,
+    ) -> Result<Timestamp, SubscriptionManagerError> {
+        manager
+            .read(contract_id, SubscriptionStream::subscribed_at)
+            .await
+    }
+
+    async fn wait_until(condition: impl AsyncFn() -> bool) {
+        timeout(TEST_TIMEOUT, async {
+            while !condition().await {
+                yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn fail(
+        manager: &SubscriptionManager<()>,
+        contract_id: ContractId,
+        sender: StreamSender,
+    ) {
+        sender.send(stream_error()).unwrap();
+        wait_until(async || !manager.is_subscribed(contract_id).await).await;
+    }
+
+    fn stream_error() -> ExternalBrokerClientError {
+        ExternalBrokerClientError::new("stream broken")
+    }
+
+    async fn stored(store: &impl SubscriptionStore) -> BTreeSet<ContractId> {
+        store
+            .list(KIND)
+            .await
+            .unwrap()
+            .iter()
+            .map(Subscription::contract_id)
+            .collect()
+    }
+
+    async fn assert_blocked<T>(handle: &mut JoinHandle<T>) {
+        assert!(timeout(BLOCK_TIMEOUT, handle).await.is_err());
+    }
+
+    mod stream {
+        use super::*;
+
+        #[tokio::test]
+        async fn start_stream() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id).await);
+            assert_eq!(manager.contract_ids().await, [id]);
+            assert!(manager.receiver(id).await.unwrap().borrow().is_none());
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+
+        #[tokio::test]
+        async fn join_stream_twice() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+            let time = read(&manager, id).await;
+
+            assert!(subscribe(&manager, id).await.unwrap().is_none());
+            assert_eq!(read(&manager, id).await, time);
+        }
+
+        #[tokio::test]
+        async fn reject_contract_not_subscribed() {
+            let (manager, store, [id, other_id]) = create_manager(None).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+            let error = SubscriptionManagerError::ContractNotSubscribed(other_id);
+
+            assert!(!manager.is_subscribed(other_id).await);
+            assert_eq!(manager.contract_ids().await, [id]);
+            assert_eq!(read(&manager, other_id).await.as_ref(), Err(&error));
+            assert_eq!(
+                manager.receiver(other_id).await.err().as_ref(),
+                Some(&error),
+            );
+            assert_eq!(manager.leave(other_id).await, Err(error));
+            assert!(manager.is_subscribed(id).await);
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+
+        #[tokio::test]
+        async fn end_stream_on_leave() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+            let receiver = manager.receiver(id).await.unwrap();
+
+            manager.leave(id).await.unwrap();
+
+            wait_until(async || sender.is_closed()).await;
+            assert!(!manager.is_subscribed(id).await);
+            assert!(receiver.has_changed().is_err());
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn keep_error_until_new_stream() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+            let receiver = manager.receiver(id).await.unwrap();
+
+            fail(&manager, id, sender).await;
+
+            assert_eq!(manager.contract_ids().await, []);
+            assert_eq!(
+                read(&manager, id).await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert_eq!(*receiver.borrow(), Some(stream_error()));
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+
+            let sender = subscribe(&manager, id).await.unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id).await);
+            assert!(receiver.has_changed().is_err());
+        }
+
+        #[tokio::test]
+        async fn leave_after_stream_failure() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+
+            fail(&manager, id, sender).await;
+            manager.leave(id).await.unwrap();
+
+            assert_eq!(
+                read(&manager, id).await,
+                Err(SubscriptionManagerError::ContractNotSubscribed(id)),
+            );
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+    }
+
+    mod concurrency {
+        use super::*;
+
+        #[tokio::test]
+        async fn subscribe_during_leave() {
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Delete, None).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+            let leave = spawn_leave(&manager, id);
+
+            store.wait_pause().await;
+
+            let mut subscription = spawn_subscription(&manager, id);
+
+            assert_blocked(&mut subscription).await;
+            store.resume();
+            leave.await.unwrap().unwrap();
+
+            let sender = subscription.await.unwrap().unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id).await);
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+
+        #[tokio::test]
+        async fn leave_during_subscription() {
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Create, None).await;
+            let subscription = spawn_subscription(&manager, id);
+
+            store.wait_pause().await;
+
+            let mut leave = spawn_leave(&manager, id);
+
+            assert_blocked(&mut leave).await;
+            store.resume();
+
+            let _sender = subscription.await.unwrap().unwrap();
+
+            leave.await.unwrap().unwrap();
+            assert!(!manager.is_subscribed(id).await);
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn start_one_stream_for_concurrent_subscriptions() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let subscriptions = [0; 2].map(|_| spawn_subscription(&manager, id));
+            let mut senders = vec![];
+
+            for subscription in subscriptions {
+                senders.extend(subscription.await.unwrap().unwrap());
+            }
+
+            assert_eq!(senders.len(), 1);
+            assert!(manager.is_subscribed(id).await);
+        }
+
+        #[tokio::test]
+        async fn use_other_contracts_with_occupied_slot() {
+            // Some other contracts almost surely share a map bucket with the first one.
+            let (manager, _, [id, other_ids @ ..]) = create_manager::<17>(None).await;
+            let mut senders = vec![];
+
+            for id in other_ids {
+                senders.push(subscribe(&manager, id).await.unwrap());
+            }
+
+            let _slot = manager.join(id).await.unwrap().unwrap();
+
+            timeout(TEST_TIMEOUT, async {
+                assert_eq!(manager.contract_ids().await.len(), other_ids.len());
+
+                for id in other_ids {
+                    read(&manager, id).await.unwrap();
+                    manager.leave(id).await.unwrap();
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn start_new_stream_after_old_consumer_ends() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let (start_sender, start_receiver) = oneshot::channel();
+            let (resume_sender, resume_receiver) = channel();
+            let slot = manager.join(id).await.unwrap().unwrap();
+
+            slot.start((), async move {
+                start_sender.send(()).unwrap();
+                // Block the thread to delay cancellation.
+                resume_receiver.recv().unwrap();
+
+                pending::<Result<_, SubscriptionManagerError>>().await
+            })
+            .await
+            .unwrap();
+            start_receiver.await.unwrap();
+
+            let mut leave = spawn_leave(&manager, id);
+
+            wait_until(async || !manager.is_subscribed(id).await).await;
+
+            let mut subscription = spawn_subscription(&manager, id);
+
+            assert_blocked(&mut leave).await;
+            assert_blocked(&mut subscription).await;
+            resume_sender.send(()).unwrap();
+            timeout(TEST_TIMEOUT, leave)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(
+                timeout(TEST_TIMEOUT, subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        #[tokio::test]
+        async fn take_start_time_after_locking_contract() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let slot = manager.join(id).await.unwrap();
+            let mut subscription = spawn_subscription(&manager, id);
+
+            assert_blocked(&mut subscription).await;
+
+            let time = Timestamp::now();
+
+            drop(slot);
+
+            let _sender = subscription.await.unwrap().unwrap();
+
+            assert!(read(&manager, id).await.unwrap() >= time);
+        }
+    }
+
+    mod cancellation {
+        use super::*;
+
+        #[tokio::test]
+        async fn finish_starting_stream() {
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Create, None).await;
+            let slot = manager.join(id).await.unwrap().unwrap();
+            let start = spawn(slot.start((), async {
+                pending::<Result<_, SubscriptionManagerError>>().await
+            }));
+
+            store.wait_pause().await;
+            start.abort();
+            assert!(start.await.unwrap_err().is_cancelled());
+            store.resume();
+
+            wait_until(async || manager.is_subscribed(id).await).await;
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+
+        #[tokio::test]
+        async fn finish_leave() {
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Delete, None).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+            let leave = spawn_leave(&manager, id);
+
+            store.wait_pause().await;
+            leave.abort();
+            assert!(leave.await.unwrap_err().is_cancelled());
+            store.resume();
+
+            wait_until(async || !manager.is_subscribed(id).await).await;
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn unlock_contract_during_opening_of_stream() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let subscription = spawn({
+                let manager = manager.clone();
+
+                async move {
+                    let _slot = manager.join(id).await.unwrap().unwrap();
+
+                    pending::<()>().await;
+                }
+            });
+            let mut other_subscription = spawn_subscription(&manager, id);
+
+            assert_blocked(&mut other_subscription).await;
+            subscription.abort();
+
+            assert!(
+                timeout(TEST_TIMEOUT, other_subscription)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        #[tokio::test]
+        async fn change_nothing_on_dropped_slot() {
+            let (manager, store, [id]) = create_manager(Some(1)).await;
+
+            drop(manager.join(id).await.unwrap().unwrap());
+
+            assert!(!manager.is_subscribed(id).await);
+            assert_eq!(stored(store.as_ref()).await, [].into());
+            assert!(manager.join(id).await.unwrap().is_some());
+        }
+    }
+
+    mod limit {
+        use super::*;
+
+        #[tokio::test]
+        async fn reject_contract_beyond_limit() {
+            let (manager, store, [id, other_id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+
+            assert_eq!(
+                subscribe(&manager, other_id).await.err(),
+                Some(SubscriptionManagerError::LimitReached(1)),
+            );
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+
+        #[tokio::test]
+        async fn reject_every_contract_with_zero_limit() {
+            let (manager, _, [id]) = create_manager(Some(0)).await;
+
+            assert_eq!(
+                subscribe(&manager, id).await.err(),
+                Some(SubscriptionManagerError::LimitReached(0)),
+            );
+        }
+
+        #[tokio::test]
+        async fn join_stream_at_limit() {
+            let (manager, _, [id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+
+            assert!(subscribe(&manager, id).await.unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn release_slot_on_leave() {
+            let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id).await.unwrap();
+
+            manager.leave(id).await.unwrap();
+
+            assert!(subscribe(&manager, other_id).await.unwrap().is_some());
+        }
+
+        #[tokio::test]
+        async fn release_slot_on_stream_failure() {
+            let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
+            let sender = subscribe(&manager, id).await.unwrap().unwrap();
+
+            fail(&manager, id, sender).await;
+
+            assert!(subscribe(&manager, other_id).await.unwrap().is_some());
+        }
+    }
+
+    mod consumer {
+        use super::*;
+
+        async fn panicking_consumer() -> Result<ExternalBrokerClientError, SubscriptionManagerError>
+        {
+            panic!("test panic")
+        }
+
+        #[tokio::test]
+        async fn report_panic() {
+            let (manager, _, [id]) = create_manager(None).await;
+
+            manager
+                .join(id)
+                .await
+                .unwrap()
+                .unwrap()
+                .start((), panicking_consumer())
+                .await
+                .unwrap();
+
+            assert!(matches!(
+                timeout(TEST_TIMEOUT, manager.transient_job_processor.run())
+                    .await
+                    .unwrap(),
+                Err(JobError::Job(message))
+                    if message.starts_with("join: ") && message.contains("test panic"),
+            ));
+        }
+
+        #[tokio::test]
+        async fn ignore_cancellation() {
+            let (manager, _, [id]) = create_manager(None).await;
+
+            manager
+                .join(id)
+                .await
+                .unwrap()
+                .unwrap()
+                .start((), pending::<Result<_, SubscriptionManagerError>>())
+                .await
+                .unwrap();
+            manager.leave(id).await.unwrap();
+
+            assert!(
+                timeout(BLOCK_TIMEOUT, manager.transient_job_processor.run())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
+    mod restoration {
+        use super::*;
+
+        async fn create_subscriptions(
+            store: &impl SubscriptionStore,
+            subscriptions: impl IntoIterator<Item = (ContractId, u64)>,
+        ) {
+            for (contract_id, hours) in subscriptions {
+                store
+                    .create(&Subscription::new(
+                        contract_id,
+                        KIND,
+                        sample_time() + Duration::from_hours(hours),
+                    ))
+                    .await
+                    .unwrap();
+            }
+        }
+
+        // Returns the number of started streams.
+        async fn restore(manager: &Arc<SubscriptionManager<()>>) -> usize {
+            let count = Cell::new(0);
+
+            manager
+                .restore(async |slot| {
+                    count.set(count.get() + 1);
+                    slot.start((), pending::<Result<_, SubscriptionManagerError>>())
+                        .await
+                })
+                .await
+                .unwrap();
+
+            count.get()
+        }
+
+        #[tokio::test]
+        async fn restore_nothing() {
+            let (manager, ..) = create_manager::<0>(None).await;
+
+            assert_eq!(restore(&manager).await, 0);
+        }
+
+        #[tokio::test]
+        async fn restore_stream_with_start_time() {
+            let (manager, store, [id]) = create_manager(None).await;
+
+            create_subscriptions(store.as_ref(), [(id, 1)]).await;
+
+            assert_eq!(restore(&manager).await, 1);
+            assert_eq!(
+                read(&manager, id).await,
+                Ok(sample_time() + Duration::from_hours(1)),
+            );
+        }
+
+        #[tokio::test]
+        async fn restore_latest_and_delete_excess_subscriptions() {
+            let (manager, store, [id, other_id, latest_id]) = create_manager(Some(2)).await;
+
+            create_subscriptions(store.as_ref(), [(id, 0), (other_id, 1), (latest_id, 2)]).await;
+
+            assert_eq!(restore(&manager).await, 2);
+            assert_eq!(stored(store.as_ref()).await, [other_id, latest_id].into());
+            assert_eq!(
+                manager
+                    .contract_ids()
+                    .await
+                    .into_iter()
+                    .collect::<BTreeSet<_>>(),
+                [other_id, latest_id].into(),
+            );
+        }
+
+        #[tokio::test]
+        async fn ignore_other_kinds() {
+            let (manager, store, [id]) = create_manager(None).await;
+
+            store
+                .create(&Subscription::new(
+                    id,
+                    SubscriptionKind::MarketDepth,
+                    sample_time(),
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(restore(&manager).await, 0);
+            assert_eq!(
+                store
+                    .list(SubscriptionKind::MarketDepth)
+                    .await
+                    .unwrap()
+                    .len(),
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn fail_and_keep_subscription_without_stream() {
+            let (manager, store, [id]) = create_manager(None).await;
+
+            create_subscriptions(store.as_ref(), [(id, 0)]).await;
+
+            assert_eq!(
+                manager
+                    .restore(async |_| Err(SubscriptionManagerError::Client(stream_error())))
+                    .await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert!(!manager.is_subscribed(id).await);
+            assert_eq!(stored(store.as_ref()).await, [id].into());
+        }
+    }
+}
