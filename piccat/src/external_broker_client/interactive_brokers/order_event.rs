@@ -50,9 +50,9 @@ struct OrderSnapshot {
 }
 
 enum OrderInput {
+    Notice(NoticeEvent),
     Replay,
     Update(Box<Result<SubscriptionItem<OrderUpdate>, ibapi::Error>>),
-    Notice(NoticeEvent),
 }
 
 struct OrderUpdateHandler {
@@ -88,6 +88,12 @@ impl OrderUpdateHandler {
         fetch_snapshot: impl Fn() -> F,
     ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
         Ok(match input {
+            OrderInput::Notice(event) if is_replay_trigger(&event) => {
+                info!(%event, "order replay triggered");
+
+                self.replay(fetch_snapshot).await?
+            }
+            OrderInput::Notice(_) => vec![],
             OrderInput::Replay => self.replay(fetch_snapshot).await?,
             OrderInput::Update(item) => match (*item)? {
                 SubscriptionItem::Data(update) => self.handle(update).await?.into_iter().collect(),
@@ -100,15 +106,6 @@ impl OrderUpdateHandler {
                     self.replay(fetch_snapshot).await?
                 }
             },
-            OrderInput::Notice(event) => {
-                if is_replay_trigger(&event) {
-                    info!(%event, "order replay triggered");
-
-                    self.replay(fetch_snapshot).await?
-                } else {
-                    vec![]
-                }
-            }
         })
     }
 
