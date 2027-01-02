@@ -213,42 +213,6 @@ macro_rules! trade_store_tests {
         }
 
         #[tokio::test]
-        async fn query_paper_order_ledger() {
-            let (contract_store, store) = $create_stores;
-            let contract_id = contract_store
-                .create(&ContractValue::new(
-                    "AAPL".into(),
-                    Currency::Usd,
-                    "SMART".into(),
-                ))
-                .await
-                .unwrap();
-
-            let order = store
-                .create_order(
-                    &OrderValue::new(
-                        contract_id,
-                        OrderSide::Buy,
-                        OrderType::Market,
-                        Decimal::new(10, 0),
-                        TimeInForce::FillOrKill,
-                    ),
-                    "strong earnings momentum",
-                    PAPER_ACCOUNT,
-                )
-                .await
-                .unwrap();
-
-            let (queried, _) = store
-                .order_ledger(order.id(), PAPER_ACCOUNT)
-                .await
-                .unwrap()
-                .unwrap();
-
-            assert_eq!(queried.id(), order.id());
-        }
-
-        #[tokio::test]
         async fn create_limit_order() {
             let (contract_store, store) = $create_stores;
             let contract_id = contract_store

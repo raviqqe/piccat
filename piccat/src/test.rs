@@ -164,6 +164,55 @@ pub fn sample_fulfillment() -> OrderFulfillment {
     )
 }
 
+pub fn sample_fill_events() -> [OrderEventValue; 2] {
+    let fulfillment = sample_fulfillment();
+
+    [
+        OrderEventValue::Execution(Execution::new(
+            "execution-1".into(),
+            0,
+            fulfillment.price(),
+            fulfillment.quantity(),
+            sample_time(),
+        )),
+        OrderEventValue::Commission(ExecutionCommission::new(
+            "execution-1".into(),
+            0,
+            Money::new(fulfillment.commission(), fulfillment.commission_currency()),
+        )),
+    ]
+}
+
+pub fn sample_cancellation() -> OrderEventValue {
+    OrderEventValue::Cancellation {
+        reason: "cancelled".into(),
+    }
+}
+
+pub fn sample_rejection() -> OrderEventValue {
+    OrderEventValue::Rejection {
+        reason: "rejected".into(),
+    }
+}
+
+pub fn execution(id: &str, revision: u32, quantity: i64) -> OrderEventValue {
+    OrderEventValue::Execution(Execution::new(
+        id.into(),
+        revision,
+        Decimal::new(150, 0),
+        Decimal::new(quantity, 0),
+        sample_time(),
+    ))
+}
+
+pub fn commission(execution_id: &str, revision: u32, currency: Currency) -> OrderEventValue {
+    OrderEventValue::Commission(ExecutionCommission::new(
+        execution_id.into(),
+        revision,
+        Money::new(Decimal::new(125, 2), currency),
+    ))
+}
+
 pub fn sample_trading_day() -> TradingDay {
     TradingDay::new(
         date(2025, 1, 15),
@@ -245,7 +294,6 @@ pub fn histogram_count(exporter: &InMemoryMetricExporter, name: &str) -> Option<
 
 type Hook = Mutex<Option<BoxFuture<'static, Result<(), StoreError>>>>;
 
-/// A trade store that runs hooks around its calls.
 pub struct HookedTradeStore {
     store: TursoTradeStore,
     pub before_insertion: Hook,
@@ -373,6 +421,28 @@ pub async fn create_order(store: &HookedTradeStore, account: AccountId) -> Order
         .unwrap()
 }
 
+pub async fn create_order_ledger(database: &turso::Database) -> Arc<OrderLedger> {
+    OrderLedger::new(Arc::new(TursoTradeStore::new(
+        database.clone(),
+        Arc::new(ClockTimer::new()),
+    )))
+    .await
+    .unwrap()
+    .into()
+}
+
+pub async fn stored_values(store: &impl TradeStore, order_id: Uuid) -> Vec<OrderEventValue> {
+    store
+        .order_ledger(order_id, LIVE_ACCOUNT)
+        .await
+        .unwrap()
+        .unwrap()
+        .1
+        .iter()
+        .map(|event| event.value().clone())
+        .collect()
+}
+
 async fn create_database() -> turso::Database {
     let database = turso::Builder::new_local(":memory:")
         .experimental_custom_types(true)
@@ -465,22 +535,8 @@ pub async fn create_broker(
     )
 }
 
-/// Fills an order with the sample fulfillment.
 pub async fn fill_order(order_ledger: &OrderLedger, order_id: Uuid, account: AccountId) {
-    for event in [
-        OrderEventValue::Execution(Execution::new(
-            "execution-1".into(),
-            0,
-            Decimal::new(15000, 2),
-            Decimal::new(10, 0),
-            sample_time(),
-        )),
-        OrderEventValue::Commission(ExecutionCommission::new(
-            "execution-1".into(),
-            0,
-            Money::new(Decimal::new(125, 2), Currency::Usd),
-        )),
-    ] {
+    for event in sample_fill_events() {
         order_ledger.append(order_id, account, event).await.unwrap();
     }
 }

@@ -278,7 +278,7 @@ impl OrderUpdateHandler {
                     .map(|value| value.parse::<i32>())
                     .transpose()?
                 {
-                    let (id, revision) = split_execution_id(&report.execution_id);
+                    let (id, revision) = split_execution_id(&report.execution_id)?;
 
                     Some(
                         self.entry(
@@ -591,7 +591,7 @@ async fn request_order_snapshot(client: &Client) -> Result<OrderSnapshot, ibapi:
 }
 
 fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
-    let (id, revision) = split_execution_id(&execution.execution_id);
+    let (id, revision) = split_execution_id(&execution.execution_id)?;
     let quantity = Decimal::try_from(execution.shares)?;
 
     if id.is_empty() {
@@ -614,20 +614,16 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
     }
 }
 
-fn split_execution_id(id: &str) -> (&str, u32) {
+fn split_execution_id(id: &str) -> Result<(&str, u32), ExternalBrokerClientError> {
     id.rsplit_once('.')
         .and_then(|(id, revision)| Some((id, revision.parse().ok()?)))
-        .unwrap_or_else(|| {
-            warn!(execution_id = id, "execution ID without revision");
-
-            (id, 0)
-        })
+        .ok_or_else(|| ExternalBrokerClientError::new(format!("invalid execution ID: {id}")))
 }
 
 fn convert_execution_time(time: &str) -> Result<Timestamp, ExternalBrokerClientError> {
     match WireTime::parse(time) {
         Some(WireTime::Utc(time)) => Ok(Timestamp::from_nanosecond(time.unix_timestamp_nanos())?),
-        Some(WireTime::Zoned { local, zone }) => convert_time(local, &TimeZone::get(&zone)?),
+        Some(WireTime::Zoned { local, zone }) => convert_time(local, &TimeZone::get(zone.trim())?),
         Some(WireTime::Other(_)) | None => Err(ExternalBrokerClientError::new(format!(
             "invalid execution time: {time}",
         ))),
@@ -966,25 +962,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skip_submitted_status() {
-        assert!(
-            create_handler()
-                .handle(status_update(1, OrderStatusKind::Submitted))
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn skip_filled_status() {
-        assert!(
-            create_handler()
-                .handle(status_update(2, OrderStatusKind::Filled))
-                .await
-                .unwrap()
-                .is_none()
-        );
+    async fn skip_submitted_and_filled_statuses() {
+        for status in [OrderStatusKind::Submitted, OrderStatusKind::Filled] {
+            assert!(
+                create_handler()
+                    .handle(status_update(1, status))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
     }
 
     #[tokio::test]
@@ -1003,47 +990,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_cancellation_for_cancelled_status() {
-        let handler = create_handler();
+    async fn emit_cancellation_for_cancelled_statuses() {
+        for (status, reason) in [
+            (OrderStatusKind::Cancelled, "order cancelled as Cancelled: "),
+            (
+                OrderStatusKind::ApiCancelled,
+                "order cancelled as ApiCancelled: ",
+            ),
+        ] {
+            let handler = create_handler();
 
-        handler.handle(open_order_update(9, "")).await.unwrap();
+            handler.handle(open_order_update(9, "")).await.unwrap();
 
-        assert_eq!(
-            handler
-                .handle(status_update(9, OrderStatusKind::Cancelled))
-                .await
-                .unwrap(),
-            Some(OrderEventEntry {
-                account: TEST_ACCOUNT,
-                external_id: "9".into(),
-                order_id: None,
-                event: OrderEventValue::Cancellation {
-                    reason: "order cancelled as Cancelled: ".into(),
-                },
-            }),
-        );
-    }
-
-    #[tokio::test]
-    async fn emit_cancellation_for_api_cancelled_status() {
-        let handler = create_handler();
-
-        handler.handle(open_order_update(10, "")).await.unwrap();
-
-        assert_eq!(
-            handler
-                .handle(status_update(10, OrderStatusKind::ApiCancelled))
-                .await
-                .unwrap(),
-            Some(OrderEventEntry {
-                account: TEST_ACCOUNT,
-                external_id: "10".into(),
-                order_id: None,
-                event: OrderEventValue::Cancellation {
-                    reason: "order cancelled as ApiCancelled: ".into(),
-                },
-            }),
-        );
+            assert_eq!(
+                handler.handle(status_update(9, status)).await.unwrap(),
+                Some(OrderEventEntry {
+                    account: TEST_ACCOUNT,
+                    external_id: "9".into(),
+                    order_id: None,
+                    event: OrderEventValue::Cancellation {
+                        reason: reason.into(),
+                    },
+                }),
+            );
+        }
     }
 
     #[tokio::test]
@@ -1152,15 +1122,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_execution_without_revision() {
+    async fn fail_execution_without_revision() {
         assert_eq!(
             create_handler()
                 .handle(execution_update(7, "foo"))
                 .await
-                .unwrap()
-                .unwrap()
-                .event,
-            execution("foo", 0),
+                .unwrap_err()
+                .to_string(),
+            "invalid execution ID: foo",
         );
     }
 
@@ -1213,7 +1182,7 @@ mod tests {
                 test_accounts(),
                 TEST_CLIENT_ID,
             )
-            .handle(execution_update(7, ""))
+            .handle(execution_update(7, ".01"))
             .await
             .unwrap_err()
             .to_string(),
@@ -1221,7 +1190,7 @@ mod tests {
         );
         assert!(
             cache
-                .get(&execution_key(TEST_NAMESPACE, ""))
+                .get(&execution_key(TEST_NAMESPACE, ".01"))
                 .await
                 .unwrap()
                 .is_none()
@@ -1277,23 +1246,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_commission_without_revision() {
-        let handler = create_handler();
+    async fn fail_commission_without_revision() {
+        let cache = Arc::new(MemoryCache::new());
 
-        handler.handle(execution_update(7, "foo")).await.unwrap();
+        cache
+            .set(&execution_key(TEST_NAMESPACE, "foo"), "7", None)
+            .await
+            .unwrap();
 
         assert_eq!(
-            handler
-                .handle(commission_update("foo", 1.25, "USD"))
-                .await
-                .unwrap()
-                .unwrap()
-                .event,
-            OrderEventValue::Commission(ExecutionCommission::new(
-                "foo".into(),
-                0,
-                Money::new(Decimal::new(125, 2), Currency::Usd),
-            )),
+            OrderUpdateHandler::new(
+                cache,
+                TEST_NAMESPACE.to_owned(),
+                TEST_TTL,
+                test_accounts(),
+                TEST_CLIENT_ID,
+            )
+            .handle(commission_update("foo", 1.25, "USD"))
+            .await
+            .unwrap_err()
+            .to_string(),
+            "invalid execution ID: foo",
         );
     }
 
@@ -2186,17 +2159,15 @@ mod tests {
 
     #[test]
     fn reject_execution_without_id() {
-        for execution_id in ["", ".01"] {
-            assert_eq!(
-                convert_execution(&IbExecution {
-                    execution_id: execution_id.into(),
-                    ..sample_execution()
-                })
-                .unwrap_err()
-                .to_string(),
-                "execution of order 7 reported with no ID",
-            );
-        }
+        assert_eq!(
+            convert_execution(&IbExecution {
+                execution_id: ".01".into(),
+                ..sample_execution()
+            })
+            .unwrap_err()
+            .to_string(),
+            "execution of order 7 reported with no ID",
+        );
     }
 
     #[test]
@@ -2216,38 +2187,47 @@ mod tests {
 
     #[test]
     fn reject_execution_with_invalid_time() {
-        assert_eq!(
-            convert_execution(&IbExecution {
-                time: "foo".into(),
-                ..sample_execution()
-            })
-            .unwrap_err()
-            .to_string(),
-            "invalid execution time: foo",
-        );
+        for time in ["foo", "20261110 20:17:28 Foo/Bar"] {
+            assert!(
+                convert_execution(&IbExecution {
+                    time: time.into(),
+                    ..sample_execution()
+                })
+                .is_err(),
+                "{time}",
+            );
+        }
     }
 
     #[test]
     fn split_execution_id_with_revision() {
         assert_eq!(
-            split_execution_id("0000e1a7.6b0717ad.01.01"),
+            split_execution_id("0000e1a7.6b0717ad.01.01").unwrap(),
             ("0000e1a7.6b0717ad.01", 1),
         );
         assert_eq!(
-            split_execution_id("0000e1a7.6b0717ad.01.02"),
+            split_execution_id("0000e1a7.6b0717ad.01.02").unwrap(),
             ("0000e1a7.6b0717ad.01", 2),
         );
     }
 
     #[test]
-    fn keep_execution_id_without_period() {
-        assert_eq!(split_execution_id("foo"), ("foo", 0));
+    fn reject_execution_id_without_period() {
+        for id in ["", "foo"] {
+            assert_eq!(
+                split_execution_id(id).unwrap_err().to_string(),
+                format!("invalid execution ID: {id}"),
+            );
+        }
     }
 
     #[test]
-    fn keep_execution_id_with_invalid_revision() {
+    fn reject_execution_id_with_invalid_revision() {
         for id in ["foo.", "foo.bar", "foo.-1", "foo.1a"] {
-            assert_eq!(split_execution_id(id), (id, 0));
+            assert_eq!(
+                split_execution_id(id).unwrap_err().to_string(),
+                format!("invalid execution ID: {id}"),
+            );
         }
     }
 
@@ -2264,6 +2244,20 @@ mod tests {
         for time in [
             "20261110 20:17:28 US/Central",
             "20261111 02:17:28 Europe/London",
+        ] {
+            assert_eq!(
+                convert_execution_time(time).unwrap(),
+                "2026-11-11T02:17:28Z".parse::<Timestamp>().unwrap(),
+                "{time}",
+            );
+        }
+    }
+
+    #[test]
+    fn trim_time_zone_of_execution_time() {
+        for time in [
+            "20261110 20:17:28 US/Central ",
+            "20261110 20:17:28  US/Central",
         ] {
             assert_eq!(
                 convert_execution_time(time).unwrap(),
