@@ -5,48 +5,26 @@ use piccat_core::ContractId;
 use scc::HashMap;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
-type LockMap = HashMap<ContractId, Arc<Mutex<()>>>;
+/// A contract lock.
+pub type ContractLock = OwnedMutexGuard<()>;
 
 /// A contract lock set.
 #[derive(Default)]
 pub struct ContractLockSet {
-    // Mixing synchronous and asynchronous access can deadlock.
-    locks: Arc<LockMap>,
+    locks: HashMap<ContractId, Arc<Mutex<()>>>,
 }
 
 impl ContractLockSet {
     /// Locks a contract.
     pub async fn lock(&self, contract_id: ContractId) -> ContractLock {
-        let lock = self.locks.entry_sync(contract_id).or_default().clone();
-        let reference = LockReference {
-            contract_id,
-            locks: self.locks.clone(),
-        };
+        let lock = self
+            .locks
+            .entry_async(contract_id)
+            .await
+            .or_default()
+            .clone();
 
-        ContractLock {
-            _guard: lock.lock_owned().await,
-            _reference: reference,
-        }
-    }
-}
-
-/// A contract lock.
-pub struct ContractLock {
-    // Release the lock before its reference.
-    _guard: OwnedMutexGuard<()>,
-    _reference: LockReference,
-}
-
-struct LockReference {
-    contract_id: ContractId,
-    locks: Arc<LockMap>,
-}
-
-impl Drop for LockReference {
-    fn drop(&mut self) {
-        // Only the set holds an unused lock.
-        self.locks
-            .remove_if_sync(&self.contract_id, |lock| Arc::strong_count(lock) == 1);
+        lock.lock_owned().await
     }
 }
 
@@ -60,17 +38,12 @@ mod tests {
     const CONTRACT: ContractId = ContractId::new(1);
     const OTHER_CONTRACT: ContractId = ContractId::new(2);
 
-    fn count(locks: &ContractLockSet) -> usize {
-        locks.locks.len()
-    }
-
     #[tokio::test]
     async fn lock_contract_again() {
         let locks = ContractLockSet::default();
 
         drop(locks.lock(CONTRACT).await);
 
-        assert_eq!(count(&locks), 0);
         assert!(locks.lock(CONTRACT).now_or_never().is_some());
     }
 
@@ -80,7 +53,6 @@ mod tests {
         let _lock = locks.lock(CONTRACT).await;
 
         assert!(locks.lock(OTHER_CONTRACT).now_or_never().is_some());
-        assert_eq!(count(&locks), 1);
     }
 
     #[tokio::test]
@@ -95,28 +67,25 @@ mod tests {
 
         drop(lock);
 
-        let lock = other_lock.await;
+        let _lock = other_lock.await;
 
         assert!(locks.lock(CONTRACT).now_or_never().is_none());
-        assert_eq!(count(&locks), 1);
-
-        drop(lock);
-
-        assert_eq!(count(&locks), 0);
     }
 
     #[tokio::test]
-    async fn remove_lock_after_cancelled_wait() {
+    async fn lock_other_contracts_during_wait() {
         let locks = ContractLockSet::default();
-        let lock = locks.lock(CONTRACT).await;
-        let mut other_lock = Box::pin(locks.lock(CONTRACT));
+        let _lock = locks.lock(CONTRACT).await;
+        let other_lock = locks.lock(CONTRACT);
+
+        pin!(other_lock);
 
         assert!(poll!(&mut other_lock).is_pending());
 
-        drop(lock);
-        drop(other_lock);
-
-        assert_eq!(count(&locks), 0);
+        // Some other contracts almost surely share a map bucket with the first one.
+        for id in 2..=17 {
+            assert!(locks.lock(ContractId::new(id)).now_or_never().is_some());
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -142,27 +111,6 @@ mod tests {
             .collect::<Vec<_>>()
         {
             task.await.unwrap();
-        }
-
-        assert_eq!(count(&locks), 0);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn remove_lock_after_concurrent_cancelled_waits() {
-        let locks = Arc::new(ContractLockSet::default());
-
-        for _ in 0..10_000 {
-            for task in [0; 4].map(|_| {
-                let locks = locks.clone();
-
-                spawn(async move {
-                    drop(locks.lock(CONTRACT).now_or_never());
-                })
-            }) {
-                task.await.unwrap();
-            }
-
-            assert_eq!(count(&locks), 0);
         }
     }
 }
