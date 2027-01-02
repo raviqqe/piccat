@@ -45,11 +45,12 @@ impl ExternalOrderStore for PostgresExternalOrderStore {
             .execute(
                 &client
                     .prepare_cached(
-                        "insert into external_orders (order_id, broker, external_id, metadata, created_at)
-                         values ($1, $2::text::broker, $3, $4, $5)
-                         on conflict (order_id) do update set external_id = excluded.external_id
-                         where external_orders.broker = excluded.broker
-                             and external_orders.external_id = excluded.external_id",
+                        "insert into external_orders \
+                             (order_id, broker, external_id, metadata, created_at) \
+                         values ($1, $2::text::broker, $3, $4, $5) \
+                         on conflict (order_id) do update set external_id = excluded.external_id \
+                         where external_orders.broker = excluded.broker \
+                           and external_orders.external_id = excluded.external_id",
                     )
                     .await?,
                 &[

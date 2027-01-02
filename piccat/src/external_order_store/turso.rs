@@ -42,7 +42,7 @@ impl ExternalOrderStore for TursoExternalOrderStore {
                  values (?1, ?2, ?3, ?4, ?5) \
                  on conflict (order_id) do update set external_id = excluded.external_id \
                  where external_orders.broker = excluded.broker \
-                     and external_orders.external_id = excluded.external_id",
+                   and external_orders.external_id = excluded.external_id",
                 (
                     order_id.to_string(),
                     external_order.broker().to_string(),
