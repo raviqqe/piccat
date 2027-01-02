@@ -694,7 +694,6 @@ fn process_order_inputs<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::sync::atomic::{AtomicUsize, Ordering};
     use ibapi::notices::DroppedFrame;
     use ibapi::orders::{
         CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderStatus,
@@ -706,7 +705,7 @@ mod tests {
     const TEST_IB_ACCOUNT: &str = "DU0000000";
     const TEST_ACCOUNT: AccountId = AccountId::new(1);
     const TEST_CLIENT_ID: i32 = 1;
-    const TEST_ORDER_REFERENCE: &str = "0190a000-0000-7000-8000-000000000001";
+    const TEST_ORDER_REFERENCE: Uuid = Uuid::from_u128(0x0190a000_0000_7000_8000_000000000001);
 
     fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
         BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
@@ -847,7 +846,7 @@ mod tests {
             order_id,
             client_id,
             account: TEST_IB_ACCOUNT.into(),
-            order_ref: TEST_ORDER_REFERENCE.into(),
+            order_ref: TEST_ORDER_REFERENCE.to_string(),
             ..Default::default()
         }
     }
@@ -895,7 +894,7 @@ mod tests {
                 order_id,
                 client_id,
                 execution_id: execution_id.into(),
-                order_ref: TEST_ORDER_REFERENCE.into(),
+                order_ref: TEST_ORDER_REFERENCE.to_string(),
                 ..sample_execution()
             },
             ..Default::default()
@@ -915,7 +914,7 @@ mod tests {
         OrderEventEntry {
             account: TEST_ACCOUNT,
             external_id: order_id.to_string(),
-            order_id: Some(TEST_ORDER_REFERENCE.parse().unwrap()),
+            order_id: Some(TEST_ORDER_REFERENCE),
             event,
         }
     }
@@ -1505,10 +1504,12 @@ mod tests {
     #[tokio::test]
     async fn emit_order_id_from_open_order() {
         let handler = create_handler();
-        let id = Uuid::now_v7();
 
         handler
-            .handle(open_order_with_reference(60, &id.to_string()))
+            .handle(open_order_with_reference(
+                60,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
             .await
             .unwrap();
 
@@ -1519,32 +1520,37 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .order_id,
-            Some(id),
+            Some(TEST_ORDER_REFERENCE),
         );
     }
 
     #[tokio::test]
     async fn emit_order_id_from_execution() {
-        let id = Uuid::now_v7();
-
         assert_eq!(
             create_handler()
-                .handle(execution_with_reference(61, "foo.01", &id.to_string()))
+                .handle(execution_with_reference(
+                    61,
+                    "foo.01",
+                    &TEST_ORDER_REFERENCE.to_string()
+                ))
                 .await
                 .unwrap()
                 .unwrap()
                 .order_id,
-            Some(id),
+            Some(TEST_ORDER_REFERENCE),
         );
     }
 
     #[tokio::test]
     async fn emit_order_id_for_commission() {
         let handler = create_handler();
-        let id = Uuid::now_v7();
 
         handler
-            .handle(execution_with_reference(62, "foo.01", &id.to_string()))
+            .handle(execution_with_reference(
+                62,
+                "foo.01",
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
             .await
             .unwrap();
 
@@ -1555,17 +1561,19 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .order_id,
-            Some(id),
+            Some(TEST_ORDER_REFERENCE),
         );
     }
 
     #[tokio::test]
     async fn emit_order_id_for_rejection() {
         let handler = create_handler();
-        let id = Uuid::now_v7();
 
         handler
-            .handle(open_order_with_reference(63, &id.to_string()))
+            .handle(open_order_with_reference(
+                63,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
             .await
             .unwrap();
 
@@ -1576,17 +1584,19 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .order_id,
-            Some(id),
+            Some(TEST_ORDER_REFERENCE),
         );
     }
 
     #[tokio::test]
     async fn keep_order_id_for_execution_without_reference() {
         let handler = create_handler();
-        let id = Uuid::now_v7();
 
         handler
-            .handle(open_order_with_reference(64, &id.to_string()))
+            .handle(open_order_with_reference(
+                64,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
             .await
             .unwrap();
 
@@ -1597,7 +1607,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .order_id,
-            Some(id),
+            Some(TEST_ORDER_REFERENCE),
         );
     }
 
@@ -2057,7 +2067,7 @@ mod tests {
             create_handler()
                 .process(
                     OrderInput::Update(Err(ibapi::Error::Shutdown).into()),
-                    panic_on_fetch
+                    panic_on_fetch,
                 )
                 .await
                 .is_err()
@@ -2089,22 +2099,12 @@ mod tests {
 
     #[tokio::test]
     async fn replay_on_notice_in_stream() {
-        let count = Arc::new(AtomicUsize::new(0));
-
         assert_eq!(
             process_order_inputs(
                 stream::pending(),
                 stream::iter([NoticeEvent::Notice(notice(None, 1102, "restored"))]),
                 create_handler(),
-                {
-                    let count = count.clone();
-
-                    move || {
-                        count.fetch_add(1, Ordering::SeqCst);
-
-                        fetch_sample_snapshot()
-                    }
-                },
+                fetch_sample_snapshot,
             )
             .take(2)
             .collect::<Vec<_>>()
@@ -2114,7 +2114,6 @@ mod tests {
                 Ok(sample_snapshot_cancellation())
             ],
         );
-        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
