@@ -11,14 +11,18 @@ pub type ContractLock = OwnedMutexGuard<()>;
 /// A contract lock set.
 #[derive(Default)]
 pub struct ContractLockSet {
-    // Mixing synchronous and asynchronous access can deadlock.
     locks: HashMap<ContractId, Arc<Mutex<()>>>,
 }
 
 impl ContractLockSet {
     /// Locks a contract.
     pub async fn lock(&self, contract_id: ContractId) -> ContractLock {
-        let lock = self.locks.entry_sync(contract_id).or_default().clone();
+        let lock = self
+            .locks
+            .entry_async(contract_id)
+            .await
+            .or_default()
+            .clone();
 
         lock.lock_owned().await
     }
