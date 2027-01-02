@@ -17,7 +17,7 @@ use opentelemetry::{
 };
 use piccat::{BrokerClient, ClientError};
 use piccat_core::{
-    Bar, Contract, ContractId, Currency, Order, OrderFulfillment, OrderSide, OrderType, OrderValue,
+    Bar, Contract, ContractId, Currency, OrderEvent, OrderSide, OrderStatus, OrderType, OrderValue,
     Portfolio, Position, TimeInForce, Timer,
 };
 use rust_decimal::Decimal;
@@ -28,8 +28,7 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 type BarStream = BoxStream<'static, Result<Bar, ClientError>>;
-type OrderOutcomeStream =
-    BoxStream<'static, Result<(Order, Result<OrderFulfillment, String>), ClientError>>;
+type OrderEventStream = BoxStream<'static, Result<OrderEvent, ClientError>>;
 
 struct Metrics {
     algorithms: Counter<u64>,
@@ -61,7 +60,6 @@ impl Metrics {
 #[derive(Clone, Copy, Debug)]
 struct PendingOrder {
     id: Uuid,
-    created_at: Timestamp,
     submitted_at: Timestamp,
     cancellation: Option<Cancellation>,
 }
@@ -89,7 +87,7 @@ pub struct Trader {
     bar_stream: Option<BarStream>,
     latest_bar: Option<Bar>,
     bar_time: Option<Timestamp>,
-    order_outcome_stream: Option<OrderOutcomeStream>,
+    order_event_stream: Option<OrderEventStream>,
     pending_order: Option<PendingOrder>,
     submission_failure: Option<SubmissionFailure>,
     settling: bool,
@@ -115,7 +113,7 @@ impl Trader {
             bar_stream: None,
             latest_bar: None,
             bar_time: None,
-            order_outcome_stream: None,
+            order_event_stream: None,
             pending_order: None,
             submission_failure: None,
             settling: false,
@@ -174,12 +172,8 @@ impl Trader {
             .subscribe_market_data(&[contract_id].into())
             .await?;
 
-        if self.order_outcome_stream.is_none() {
-            self.order_outcome_stream = Some(
-                self.broker
-                    .stream_order_outcomes(self.pending_order.map_or(now, |order| order.created_at))
-                    .await?,
-            );
+        if self.order_event_stream.is_none() {
+            self.order_event_stream = Some(self.broker.stream_order_events(None).await?);
         }
 
         if self.settling || self.pending_order.is_some() || self.is_cooling_down(now) {
@@ -268,8 +262,8 @@ impl Trader {
     async fn receive(&mut self) -> Result<(), Error> {
         select! {
             result = Self::receive_bar(self.bar_stream.as_mut(), &mut self.latest_bar) => result,
-            result = Self::receive_order_outcome(
-                self.order_outcome_stream.as_mut(),
+            result = Self::receive_order_event(
+                self.order_event_stream.as_mut(),
                 self.pending_order.map(|order| order.id),
             ) => result,
         }
@@ -277,7 +271,7 @@ impl Trader {
         .inspect_err(|_| {
             self.bar_stream = None;
             self.latest_bar = None;
-            self.order_outcome_stream = None;
+            self.order_event_stream = None;
         })
     }
 
@@ -294,8 +288,8 @@ impl Trader {
         Ok(())
     }
 
-    async fn receive_order_outcome(
-        stream: Option<&mut OrderOutcomeStream>,
+    async fn receive_order_event(
+        stream: Option<&mut OrderEventStream>,
         order_id: Option<Uuid>,
     ) -> Result<(), Error> {
         let Some(stream) = stream else {
@@ -303,11 +297,11 @@ impl Trader {
         };
 
         stream
-            .try_filter(|(order, _)| ready(Some(order.id()) == order_id))
+            .try_filter(|event| ready(Some(event.order_id()) == order_id))
             .try_next()
             .await?
             .map(drop)
-            .ok_or(Error::OrderOutcomeStreamEnded)
+            .ok_or(Error::OrderEventStreamEnded)
     }
 
     fn combine_positions(&self, portfolio: &Portfolio, contracts: &[Contract]) -> Portfolio {
@@ -366,13 +360,20 @@ impl Trader {
             self.broker.order_outcome(order_id).await?,
             order.cancellation,
         ) {
-            (Some((_, Some(Ok(fulfillment)))), _) => info!(
-                %order_id,
-                price = %fulfillment.price(),
-                quantity = %fulfillment.quantity(),
-                "order fulfilled",
-            ),
-            (Some((_, Some(Err(error)))), _) => error!(%order_id, error, "order failed"),
+            (Some((_, outcome, _)), _) if outcome.status().is_final() => {
+                if let Some(fulfillment) = outcome.fulfillment() {
+                    info!(
+                        %order_id,
+                        price = %fulfillment.price(),
+                        quantity = %fulfillment.quantity(),
+                        "order executed",
+                    );
+                }
+
+                if outcome.status() != OrderStatus::Filled {
+                    error!(%order_id, reason = outcome.reason(), "order failed");
+                }
+            }
             (_, None) if has_elapsed(self.config.order_timeout(), order.submitted_at, now) => {
                 self.metrics.orders_timed_out.add(1, &[]);
                 error!(%order_id, "order timed out");
@@ -389,7 +390,7 @@ impl Trader {
                 self.cancel_order(order, cancellation.requested_at).await;
                 return Ok(());
             }
-            (Some((_, None)), _) => {
+            (Some(_), _) => {
                 info!(%order_id, "waiting for order");
                 return Ok(());
             }
@@ -569,7 +570,6 @@ impl Trader {
             .add(1, &[KeyValue::new("side", order.side().to_string())]);
         self.pending_order = Some(PendingOrder {
             id: order.id(),
-            created_at: order.created_at(),
             submitted_at: now,
             cancellation: None,
         });
@@ -609,7 +609,10 @@ mod tests {
         data::{AggregatedMetrics, MetricData},
     };
     use piccat::StubBrokerClient;
-    use piccat_core::{Bar, Money, Order, OrderFulfillment, RiskLimit, RiskLimitError, StubTimer};
+    use piccat_core::{
+        Bar, Money, Order, OrderEventValue, OrderFulfillment, OrderOutcome, RiskLimit,
+        RiskLimitError, StubTimer,
+    };
     use pretty_assertions::assert_eq;
     use std::sync::Mutex;
     use tokio::time::{Instant, sleep, timeout};
@@ -732,6 +735,58 @@ mod tests {
         OrderValue::new(AAPL_ID, side, OrderType::Market, quantity, TimeInForce::Day)
     }
 
+    fn partial_fulfillment() -> OrderFulfillment {
+        OrderFulfillment::new(
+            Decimal::new(100, 0),
+            Decimal::new(5, 0),
+            Decimal::ONE,
+            Currency::Usd,
+        )
+    }
+
+    fn filled() -> OrderOutcome {
+        OrderOutcome::new(
+            OrderStatus::Filled,
+            Some(OrderFulfillment::new(
+                Decimal::new(100, 0),
+                Decimal::new(10, 0),
+                Decimal::ONE,
+                Currency::Usd,
+            )),
+            None,
+        )
+    }
+
+    fn cancelled() -> OrderOutcome {
+        OrderOutcome::new(OrderStatus::Cancelled, None, Some("cancelled".into()))
+    }
+
+    fn rejected() -> OrderOutcome {
+        OrderOutcome::new(OrderStatus::Rejected, None, Some("rejected".into()))
+    }
+
+    fn cancellation_event(order: &Order) -> OrderEvent {
+        OrderEvent::new(
+            1,
+            order.id(),
+            OrderEventValue::Cancellation {
+                reason: "cancelled".into(),
+            },
+            Timestamp::now(),
+        )
+    }
+
+    fn rejection_event(order: &Order) -> OrderEvent {
+        OrderEvent::new(
+            1,
+            order.id(),
+            OrderEventValue::Rejection {
+                reason: "rejected".into(),
+            },
+            Timestamp::now(),
+        )
+    }
+
     fn target(quantity: Decimal) -> Option<AlgorithmOutput> {
         Some(AlgorithmOutput::new(
             Some(TargetPosition::new(quantity, "reason".into())),
@@ -798,7 +853,7 @@ mod tests {
         trader.broker = Arc::new(stub);
         trader.bar_stream = None;
         trader.latest_bar = None;
-        trader.order_outcome_stream = None;
+        trader.order_event_stream = None;
     }
 
     fn last_input_times(algorithm: &StubAlgorithm) -> Vec<Timestamp> {
@@ -1149,7 +1204,7 @@ mod tests {
             trader.broker = Arc::new(
                 default_stub()
                     .with_bars(AAPL_ID, (0..7).map(traded_bar).collect())
-                    .with_order_outcomes(vec![(order.clone(), Err("rejected".into()))])
+                    .with_order_outcomes(vec![(order.clone(), rejected())])
                     .with_submitted_order(order),
             );
             trader.trade().await.unwrap();
@@ -1771,15 +1826,7 @@ mod tests {
             replace_broker(
                 &mut trader,
                 stub_with_bar(5)
-                    .with_order_outcomes(vec![(
-                        order,
-                        Ok(OrderFulfillment::new(
-                            Decimal::new(100, 0),
-                            Decimal::new(10, 0),
-                            Decimal::ONE,
-                            Currency::Usd,
-                        )),
-                    )])
+                    .with_order_outcomes(vec![(order, filled())])
                     .with_portfolio(position(Decimal::new(10, 0))),
             );
             trader.trade().await.unwrap();
@@ -1803,7 +1850,7 @@ mod tests {
             replace_broker(
                 &mut trader,
                 stub_with_bar(5)
-                    .with_order_outcomes(vec![(order.clone(), Err("rejected".into()))])
+                    .with_order_outcomes(vec![(order.clone(), rejected())])
                     .with_submitted_order(order),
             );
             trader.trade().await.unwrap();
@@ -1811,6 +1858,76 @@ mod tests {
             trader.trade().await.unwrap();
 
             assert_eq!(algorithm.inputs().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn wait_for_working_order() {
+            for outcome in [
+                OrderOutcome::new(OrderStatus::Accepted, None, None),
+                OrderOutcome::new(
+                    OrderStatus::PartiallyFilled,
+                    Some(partial_fulfillment()),
+                    None,
+                ),
+            ] {
+                let order = order(OrderSide::Buy, Decimal::new(10, 0));
+                let stub = stub_with_bar(5).with_order_outcomes(vec![(order.clone(), outcome)]);
+                let requests = stub.cancel_order_requests();
+                let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+                let mut trader = create_trader_with_timer(
+                    default_stub().with_submitted_order(order),
+                    algorithm.clone(),
+                    default_config(),
+                    StubTimer::new(vec![time(0), time(0), time(299)]),
+                );
+
+                trader.trade().await.unwrap();
+                replace_broker(&mut trader, stub);
+                trader.trade().await.unwrap();
+
+                assert!(trader.pending_order.is_some());
+                assert_eq!(algorithm.inputs().len(), 1);
+                assert!(requests.lock().await.is_empty());
+            }
+        }
+
+        #[tokio::test]
+        async fn resume_after_cancellation_with_partial_fill() {
+            let order = order(OrderSide::Buy, Decimal::new(10, 0));
+            let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
+            let mut trader = create_trader(
+                default_stub().with_submitted_order(order.clone()),
+                algorithm.clone(),
+                default_config(),
+            );
+
+            trader.trade().await.unwrap();
+            replace_broker(
+                &mut trader,
+                stub_with_bar(5)
+                    .with_order_outcomes(vec![(
+                        order.clone(),
+                        OrderOutcome::new(
+                            OrderStatus::Cancelled,
+                            Some(partial_fulfillment()),
+                            Some("cancelled".into()),
+                        ),
+                    )])
+                    .with_portfolio(position(Decimal::new(5, 0)))
+                    .with_submitted_order(order),
+            );
+            trader.trade().await.unwrap();
+            trader.wait().await;
+            trader.trade().await.unwrap();
+
+            assert_eq!(
+                algorithm
+                    .inputs()
+                    .iter()
+                    .map(|input| input.position().quantity())
+                    .collect::<Vec<_>>(),
+                [Decimal::ZERO, Decimal::new(5, 0)],
+            );
         }
 
         #[tokio::test]
@@ -1891,7 +2008,7 @@ mod tests {
             replace_broker(
                 &mut trader,
                 stub_with_bar(5)
-                    .with_order_outcomes(vec![(order.clone(), Err("cancelled".into()))])
+                    .with_order_outcomes(vec![(order.clone(), cancelled())])
                     .with_submitted_order(order),
             );
             trader.trade().await.unwrap();
@@ -2074,22 +2191,10 @@ mod tests {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
 
             for (outcomes, submitted_at, cancellation) in [
+                (vec![(order.clone(), filled())], time(0), None),
+                (vec![(order.clone(), rejected())], time(0), None),
                 (
-                    vec![(
-                        order.clone(),
-                        Ok(OrderFulfillment::new(
-                            Decimal::new(100, 0),
-                            Decimal::new(10, 0),
-                            Decimal::ONE,
-                            Currency::Usd,
-                        )),
-                    )],
-                    time(0),
-                    None,
-                ),
-                (vec![(order.clone(), Err("rejected".into()))], time(0), None),
-                (
-                    vec![(order.clone(), Err("cancelled".into()))],
+                    vec![(order.clone(), cancelled())],
                     time(0),
                     Some(Cancellation {
                         requested_at: time(0),
@@ -2114,7 +2219,6 @@ mod tests {
                 );
                 trader.pending_order = Some(PendingOrder {
                     id: order.id(),
-                    created_at: order.created_at(),
                     submitted_at,
                     cancellation,
                 });
@@ -2147,7 +2251,7 @@ mod tests {
             trader.broker = Arc::new(
                 default_stub()
                     .with_bars(AAPL_ID, (0..7).map(traded_bar).collect())
-                    .with_order_outcomes(vec![(order.clone(), Err("rejected".into()))])
+                    .with_order_outcomes(vec![(order.clone(), rejected())])
                     .with_submitted_order(order),
             );
             sender.unbounded_send(Ok(traded_bar(5))).unwrap();
@@ -2169,16 +2273,16 @@ mod tests {
         }
     }
 
-    mod order_outcome_stream {
+    mod order_event_stream {
         use super::*;
         use futures::channel::mpsc::unbounded;
         use pretty_assertions::assert_eq;
         use tokio::join;
 
         #[tokio::test]
-        async fn open_from_current_time() {
+        async fn open_from_latest_event() {
             let stub = default_stub();
-            let requests = stub.stream_order_outcomes_requests();
+            let requests = stub.stream_order_events_requests();
             let mut trader = create_trader_with_timer(
                 stub,
                 StubAlgorithm::new(Some(Default::default())),
@@ -2189,14 +2293,14 @@ mod tests {
             trader.trade().await.unwrap();
             trader.trade().await.unwrap();
 
-            assert_eq!(*requests.lock().await, [time(0)]);
+            assert_eq!(*requests.lock().await, [None]);
         }
 
         #[tokio::test]
         async fn open_before_order_submission() {
             let stub =
                 default_stub().with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
-            let requests = stub.stream_order_outcomes_requests();
+            let requests = stub.stream_order_events_requests();
             let mut trader = create_trader_with_timer(
                 stub,
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
@@ -2207,16 +2311,16 @@ mod tests {
             trader.trade().await.unwrap();
 
             assert!(trader.pending_order.is_some());
-            assert_eq!(*requests.lock().await, [time(0)]);
+            assert_eq!(*requests.lock().await, [None]);
         }
 
         #[tokio::test]
-        async fn open_from_order_creation_time() {
+        async fn reopen_stream_for_pending_order() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let stub = default_stub().with_pending_orders(vec![order.clone()]);
-            let requests = stub.stream_order_outcomes_requests();
+            let requests = stub.stream_order_events_requests();
             let mut trader = create_trader_with_timer(
-                default_stub().with_submitted_order(order.clone()),
+                default_stub().with_submitted_order(order),
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
                 default_config(),
                 StubTimer::new(vec![time(0), time(0), time(10)]),
@@ -2226,17 +2330,18 @@ mod tests {
             replace_broker(&mut trader, stub);
             trader.trade().await.unwrap();
 
-            assert_eq!(*requests.lock().await, [order.created_at()]);
+            assert!(trader.pending_order.is_some());
+            assert_eq!(*requests.lock().await, [None]);
         }
 
         #[tokio::test(start_paused = true)]
-        async fn wake_on_outcome_of_pending_order() {
+        async fn wake_on_event_of_pending_order() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let mut trader = create_trader_with_timer(
                 default_stub()
-                    .with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
+                    .with_order_event_streams(vec![Ok(delayed_stream(vec![(
                         3,
-                        Ok((order.clone(), Err("rejected".into()))),
+                        Ok(rejection_event(&order)),
                     )]))])
                     .with_submitted_order(order),
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
@@ -2253,12 +2358,12 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn wake_on_outcome_of_cancelled_order() {
+        async fn wake_on_event_of_cancelled_order() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let (sender, receiver) = unbounded();
             let stub = default_stub()
                 .with_pending_orders(vec![order.clone()])
-                .with_order_outcome_streams(vec![Ok(receiver.boxed())])
+                .with_order_event_streams(vec![Ok(receiver.boxed())])
                 .with_submitted_order(order.clone());
             let requests = stub.cancel_order_requests();
             let mut trader = create_trader_with_timer(
@@ -2272,7 +2377,7 @@ mod tests {
             sleep(Duration::from_mins(5)).await;
             trader.trade().await.unwrap();
             sender
-                .unbounded_send(Ok((order.clone(), Err("cancelled".into()))))
+                .unbounded_send(Ok(cancellation_event(&order)))
                 .unwrap();
 
             let start = Instant::now();
@@ -2283,12 +2388,12 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn skip_outcome_of_other_order() {
+        async fn skip_event_of_other_order() {
             let mut trader = create_trader_with_timer(
                 default_stub()
-                    .with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
+                    .with_order_event_streams(vec![Ok(delayed_stream(vec![(
                         3,
-                        Ok((order(OrderSide::Sell, Decimal::ONE), Err("rejected".into()))),
+                        Ok(rejection_event(&order(OrderSide::Sell, Decimal::ONE))),
                     )]))])
                     .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0))),
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
@@ -2306,14 +2411,11 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn skip_outcome_without_pending_order() {
+        async fn skip_event_without_pending_order() {
             let mut trader = create_trader_with_timer(
-                default_stub().with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
+                default_stub().with_order_event_streams(vec![Ok(delayed_stream(vec![(
                     3,
-                    Ok((
-                        order(OrderSide::Buy, Decimal::new(10, 0)),
-                        Err("rejected".into()),
-                    )),
+                    Ok(rejection_event(&order(OrderSide::Buy, Decimal::new(10, 0)))),
                 )]))]),
                 StubAlgorithm::new(Some(Default::default())),
                 default_config(),
@@ -2332,10 +2434,10 @@ mod tests {
         async fn conclude_order_before_next_poll() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let stub = default_stub()
-                .with_order_outcomes(vec![(order.clone(), Err("rejected".into()))])
-                .with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
+                .with_order_outcomes(vec![(order.clone(), rejected())])
+                .with_order_event_streams(vec![Ok(delayed_stream(vec![(
                     3,
-                    Ok((order.clone(), Err("rejected".into()))),
+                    Ok(rejection_event(&order)),
                 )]))])
                 .with_submitted_order(order);
             let requests = stub.submit_order_requests();
@@ -2362,8 +2464,8 @@ mod tests {
         async fn conclude_order_on_poll_with_silent_stream() {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let stub = default_stub()
-                .with_order_outcomes(vec![(order.clone(), Err("rejected".into()))])
-                .with_order_outcome_streams(vec![Ok(stream::pending().boxed())])
+                .with_order_outcomes(vec![(order.clone(), rejected())])
+                .with_order_event_streams(vec![Ok(stream::pending().boxed())])
                 .with_submitted_order(order);
             let subscriptions = stub.subscribe_market_data_requests();
             let mut trader = create_trader_with_timer(
@@ -2387,8 +2489,8 @@ mod tests {
                 stream::empty().boxed(),
                 delayed_stream(vec![(5, Err(Status::unavailable("shutdown").into()))]),
             ] {
-                let stub = default_stub().with_order_outcome_streams(vec![Ok(broken_stream)]);
-                let requests = stub.stream_order_outcomes_requests();
+                let stub = default_stub().with_order_event_streams(vec![Ok(broken_stream)]);
+                let requests = stub.stream_order_events_requests();
                 let mut trader = create_trader_with_timer(
                     stub,
                     StubAlgorithm::new(Some(Default::default())),
@@ -2403,31 +2505,8 @@ mod tests {
                     assert_eq!(requests.lock().await.len(), 2);
                 });
 
-                assert_eq!(*requests.lock().await, [time(0), time(10)]);
+                assert_eq!(*requests.lock().await, [None, None]);
             }
-        }
-
-        #[tokio::test(start_paused = true)]
-        async fn reopen_broken_stream_from_order_creation_time() {
-            let order = order(OrderSide::Buy, Decimal::new(10, 0));
-            let stub = default_stub()
-                .with_pending_orders(vec![order.clone()])
-                .with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
-                    5,
-                    Err(Status::unavailable("shutdown").into()),
-                )]))])
-                .with_submitted_order(order.clone());
-            let requests = stub.stream_order_outcomes_requests();
-            let mut trader = create_trader_with_timer(
-                stub,
-                StubAlgorithm::new(target(Decimal::new(10, 0))),
-                default_config(),
-                TokioTimer::new(),
-            );
-
-            run_for(&mut trader, 11).await;
-
-            assert_eq!(*requests.lock().await, [time(0), order.created_at()]);
         }
 
         #[tokio::test(start_paused = true)]
@@ -2440,11 +2519,11 @@ mod tests {
                     )])),
                     Ok(delayed_stream(vec![(1, Ok(traded_bar(4)))])),
                 ])
-                .with_order_outcome_streams(vec![Ok(delayed_stream(vec![(
+                .with_order_event_streams(vec![Ok(delayed_stream(vec![(
                     5,
                     Err(Status::unavailable("shutdown").into()),
                 )]))]);
-            let requests = stub.stream_order_outcomes_requests();
+            let requests = stub.stream_order_events_requests();
             let algorithm = StubAlgorithm::new(Some(Default::default()));
             let mut trader = create_trader_with_timer(
                 stub,
@@ -2455,18 +2534,18 @@ mod tests {
 
             run_for(&mut trader, 12).await;
 
-            assert_eq!(*requests.lock().await, [time(0), time(10)]);
+            assert_eq!(*requests.lock().await, [None, None]);
             assert_eq!(last_input_times(&algorithm), [traded_bar(4).opened_at()]);
         }
 
         #[tokio::test(start_paused = true)]
         async fn retry_opening_stream_once_per_poll() {
-            let stub = default_stub().with_order_outcome_streams(
+            let stub = default_stub().with_order_event_streams(
                 (0..3)
                     .map(|_| Err(Status::unavailable("disconnected")))
                     .collect(),
             );
-            let requests = stub.stream_order_outcomes_requests();
+            let requests = stub.stream_order_events_requests();
             let algorithm = StubAlgorithm::new(Some(Default::default()));
             let mut trader = create_trader_with_timer(
                 stub,
@@ -2495,7 +2574,7 @@ mod tests {
             ] {
                 assert_eq!(
                     count_failed_trades(
-                        default_stub().with_order_outcome_streams(vec![Ok(broken_stream)])
+                        default_stub().with_order_event_streams(vec![Ok(broken_stream)])
                     )
                     .await,
                     [1]
@@ -2505,7 +2584,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn count_streams_broken_together_as_failed_trade() {
-            for (bar_stream, order_outcome_stream) in [
+            for (bar_stream, order_event_stream) in [
                 (stream::empty().boxed(), stream::empty().boxed()),
                 (
                     delayed_stream(vec![(5, Err(Status::unavailable("shutdown").into()))]),
@@ -2516,7 +2595,7 @@ mod tests {
                     count_failed_trades(
                         default_stub()
                             .with_bar_streams(vec![Ok(bar_stream)])
-                            .with_order_outcome_streams(vec![Ok(order_outcome_stream)])
+                            .with_order_event_streams(vec![Ok(order_event_stream)])
                     )
                     .await,
                     [1]
@@ -2527,7 +2606,7 @@ mod tests {
         #[tokio::test]
         async fn fail_to_open_stream() {
             let stub = default_stub()
-                .with_order_outcome_streams(vec![Err(Status::unavailable("disconnected"))])
+                .with_order_event_streams(vec![Err(Status::unavailable("disconnected"))])
                 .with_submitted_order(order(OrderSide::Buy, Decimal::new(10, 0)));
             let requests = stub.submit_order_requests();
             let algorithm = StubAlgorithm::new(target(Decimal::new(10, 0)));
@@ -2555,8 +2634,8 @@ mod tests {
             replace_broker(
                 &mut trader,
                 default_stub()
-                    .with_order_outcomes(vec![(order, Err("rejected".into()))])
-                    .with_order_outcome_streams(vec![Err(Status::unavailable("disconnected"))]),
+                    .with_order_outcomes(vec![(order, rejected())])
+                    .with_order_event_streams(vec![Err(Status::unavailable("disconnected"))]),
             );
 
             assert!(matches!(trader.trade().await, Err(Error::Broker(_))));
@@ -2566,22 +2645,22 @@ mod tests {
         #[tokio::test]
         async fn fail_on_ended_stream() {
             let mut trader = create_trader(
-                default_stub().with_order_outcome_streams(vec![Ok(stream::empty().boxed())]),
+                default_stub().with_order_event_streams(vec![Ok(stream::empty().boxed())]),
                 StubAlgorithm::new(None),
                 default_config(),
             );
 
             assert!(matches!(
                 trader.trade().await,
-                Err(Error::OrderOutcomeStreamEnded)
+                Err(Error::OrderEventStreamEnded)
             ));
-            assert!(trader.order_outcome_stream.is_none());
+            assert!(trader.order_event_stream.is_none());
         }
 
         #[tokio::test]
         async fn fail_on_stream_error() {
             let mut trader = create_trader(
-                default_stub().with_order_outcome_streams(vec![Ok(stream::iter([Err(
+                default_stub().with_order_event_streams(vec![Ok(stream::iter([Err(
                     Status::unavailable("shutdown").into(),
                 )])
                 .boxed())]),
@@ -2594,7 +2673,7 @@ mod tests {
                 Err(Error::Broker(ClientError::Status(status)))
                     if status.code() == Code::Unavailable
             ));
-            assert!(trader.order_outcome_stream.is_none());
+            assert!(trader.order_event_stream.is_none());
         }
     }
 
@@ -2695,7 +2774,7 @@ mod tests {
             replace_broker(
                 &mut trader,
                 stub_with_bar(5)
-                    .with_order_outcomes(vec![(order.clone(), Err("cancelled".into()))])
+                    .with_order_outcomes(vec![(order.clone(), cancelled())])
                     .with_submitted_order(order),
             );
             trader.trade().await.unwrap();
@@ -2751,15 +2830,7 @@ mod tests {
             let order = order(OrderSide::Buy, Decimal::new(10, 0));
             let mut trader = create_trader_with_timer(
                 default_stub()
-                    .with_order_outcomes(vec![(
-                        order.clone(),
-                        Ok(OrderFulfillment::new(
-                            Decimal::new(100, 0),
-                            Decimal::new(10, 0),
-                            Decimal::ONE,
-                            Currency::Usd,
-                        )),
-                    )])
+                    .with_order_outcomes(vec![(order.clone(), filled())])
                     .with_submitted_order(order),
                 StubAlgorithm::new(target(Decimal::new(10, 0))),
                 default_config(),

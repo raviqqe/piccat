@@ -99,14 +99,15 @@ message SubmitOrderResponse {
 
 message GetOrderOutcomeResponse {
   OrderOutcome outcome = 1;
+  repeated OrderEvent events = 2;
 }
 
 message ListOrderOutcomesResponse {
   repeated OrderOutcome outcomes = 1;
 }
 
-message StreamOrderOutcomesResponse {
-  OrderOutcome outcome = 1;
+message StreamOrderEventsResponse {
+  OrderEvent event = 1;
 }
 
 message CancelOrderResponse {}

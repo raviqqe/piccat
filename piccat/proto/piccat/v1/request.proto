@@ -120,8 +120,8 @@ message ListOrderOutcomesRequest {
   google.protobuf.Timestamp to = 2;
 }
 
-message StreamOrderOutcomesRequest {
-  google.protobuf.Timestamp since = 1;
+message StreamOrderEventsRequest {
+  optional uint64 after = 1;
 }
 
 message CancelOrderRequest {

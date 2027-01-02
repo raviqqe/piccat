@@ -310,13 +310,13 @@ mod tests {
 
         yield_now().await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = outputs[0].value() else {
             panic!("expected submission output");
         };
 
-        assert_eq!(output.order.contract_id(), AAPL_ID);
-        assert_eq!(output.order.side(), OrderSide::Buy);
-        assert_eq!(output.order.quantity(), Decimal::new(5, 0));
+        assert_eq!(order.contract_id(), AAPL_ID);
+        assert_eq!(order.side(), OrderSide::Buy);
+        assert_eq!(order.quantity(), Decimal::new(5, 0));
     }
 
     #[tokio::test]
@@ -347,11 +347,11 @@ mod tests {
 
         yield_now().await;
 
-        let ToolOutput::OrderSubmissionCommand(Ok(output)) = outputs[0].value() else {
+        let ToolOutput::OrderSubmissionCommand(Ok(order)) = outputs[0].value() else {
             panic!("expected submission output");
         };
 
-        assert_eq!(output.order.side(), OrderSide::Sell);
+        assert_eq!(order.side(), OrderSide::Sell);
     }
 
     #[expect(clippy::inconsistent_digit_grouping)]

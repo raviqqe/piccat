@@ -261,29 +261,38 @@ pub(crate) fn tools() -> [Tool; 31] {
         Tool {
             name: "order_cancellation_command",
             description: "Cancel a previously submitted trade order by its UUID. The cancellation \
-                          request is sent to the broker; the order is marked as failed once the \
-                          broker confirms. Fails if the order is unknown or already completed.",
+                          request is sent to the broker; the order's status becomes cancelled \
+                          once the broker confirms, and any quantity filled before then stays \
+                          filled. Executions can still arrive shortly after the cancellation, so \
+                          check portfolio_query before replacing the remaining quantity. Fails if \
+                          the order is unknown or already filled, cancelled, or rejected.",
             parameters: Some(json_schema::<OrderCancellationInput>()),
         },
         Tool {
             name: "order_outcome_list_query",
-            description: "Query order outcomes within the most recent look-back window. Returns \
-                          each order's details along with its fill price or failure message, \
-                          ordered from oldest to newest.",
+            description: "Query the outcomes of orders with any activity within the most recent \
+                          look-back window. Returns each order's details along with its status, \
+                          its fulfillment if any quantity has filled, and its cancellation or \
+                          rejection reason if any, ordered from oldest to newest.",
             parameters: Some(json_schema::<OrderOutcomeListInput>()),
         },
         Tool {
             name: "order_outcome_query",
             description: "Query the outcome of a previously submitted order by its UUID. Returns \
-                          the order details and its outcome: pending, fulfilled with fill price, \
-                          or failed with error message.",
+                          the order details, its status, its fulfillment if any quantity has \
+                          filled, and its cancellation or rejection reason if any. A cancelled \
+                          or rejected order can carry a fulfillment. Executions can still arrive \
+                          shortly after its status changes, so check portfolio_query before \
+                          replacing the remaining quantity.",
             parameters: Some(json_schema::<OrderOutcomeInput>()),
         },
         Tool {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
-                          submitted to the broker. Returns the order ID on success or a \
-                          validation error message.",
+                          submitted to the broker. Returns the submitted order on success, or an \
+                          error message if validation fails or the broker rejects the order. The \
+                          broker can also reject the order later, and such a rejection appears in \
+                          the order's outcome from order_outcome_query.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {

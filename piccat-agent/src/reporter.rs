@@ -24,7 +24,9 @@ use comrak::{
 use core::{cell::RefCell, time::Duration};
 use jiff::{Timestamp, tz::Offset};
 use piccat::BrokerClient;
-use piccat_core::{Contract, ContractId, Currency, Order, OrderFulfillment, Portfolio, Timer};
+use piccat_core::{
+    Contract, ContractId, Currency, Order, OrderOutcome, OrderStatus, Portfolio, Timer,
+};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tracing::info;
@@ -170,7 +172,7 @@ fn build_report(
     portfolio: &Portfolio,
     contracts: &HashMap<ContractId, Contract>,
     total_values: &BTreeMap<Currency, Decimal>,
-    order_outcomes: &[(Order, Result<OrderFulfillment, String>)],
+    order_outcomes: &[(Order, OrderOutcome)],
     memories: &BTreeMap<String, Vec<Memory>>,
     conversations: &BTreeMap<String, Vec<ChatMessage>>,
 ) -> Result<String, ReportError> {
@@ -278,7 +280,7 @@ fn position_list<'a>(
 
 fn activity_block<'a>(
     arena: &'a Arena<'a>,
-    order_outcomes: &[(Order, Result<OrderFulfillment, String>)],
+    order_outcomes: &[(Order, OrderOutcome)],
     contracts: &HashMap<ContractId, Contract>,
 ) -> Result<&'a AstNode<'a>, ReportError> {
     if order_outcomes.is_empty() {
@@ -309,23 +311,45 @@ fn activity_block<'a>(
                     text(arena, contract.symbol().to_owned()),
                     text(arena, contract.currency().to_string()),
                     text(arena, order.r#type().to_string()),
-                    text(
-                        arena,
-                        match outcome {
-                            Ok(fulfillment) => format!(
-                                "filled {} @ {} (commission {} {})",
-                                fulfillment.quantity(),
-                                fulfillment.price(),
-                                fulfillment.commission(),
-                                fulfillment.commission_currency(),
-                            ),
-                            Err(message) => format!("failed: {message}"),
-                        },
-                    ),
+                    text(arena, describe_outcome(outcome)),
                 ])
             })
             .collect::<Result<Vec<_>, ReportError>>()?,
     ))
+}
+
+fn describe_outcome(outcome: &OrderOutcome) -> String {
+    let fulfillment = outcome.fulfillment().map(|fulfillment| {
+        format!(
+            "{} @ {} (commission {} {})",
+            fulfillment.quantity(),
+            fulfillment.price(),
+            fulfillment.commission(),
+            fulfillment.commission_currency(),
+        )
+    });
+    let description = match (outcome.status(), fulfillment) {
+        (OrderStatus::Pending, _) => "pending".into(),
+        (OrderStatus::Accepted, _) => "accepted".into(),
+        (OrderStatus::PartiallyFilled, Some(fulfillment)) => {
+            format!("partially filled {fulfillment}")
+        }
+        (OrderStatus::PartiallyFilled, None) => "partially filled".into(),
+        (OrderStatus::Filled, Some(fulfillment)) => format!("filled {fulfillment}"),
+        (OrderStatus::Filled, None) => "filled".into(),
+        (OrderStatus::Cancelled, Some(fulfillment)) => {
+            format!("cancelled after filling {fulfillment}")
+        }
+        (OrderStatus::Rejected, Some(fulfillment)) => {
+            format!("rejected after filling {fulfillment}")
+        }
+        (OrderStatus::Cancelled | OrderStatus::Rejected, None) => "failed".into(),
+    };
+
+    match outcome.reason() {
+        Some(reason) => format!("{description}: {reason}"),
+        None => description,
+    }
 }
 
 fn memory_section<'a>(
@@ -529,7 +553,9 @@ mod tests {
         test::{contract, portfolio},
     };
     use piccat::StubBrokerClient;
-    use piccat_core::{MarketData, OrderSide, OrderType, Position, StubTimer, TimeInForce};
+    use piccat_core::{
+        MarketData, OrderFulfillment, OrderSide, OrderType, Position, StubTimer, TimeInForce,
+    };
 
     const AAPL_ID: ContractId = ContractId::new(1);
     const MSFT_ID: ContractId = ContractId::new(2);
@@ -663,12 +689,16 @@ mod tests {
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_outcomes(vec![(
                     msft_order(OrderSide::Buy),
-                    Ok(OrderFulfillment::new(
-                        Decimal::new(30000, 2),
-                        Decimal::new(5, 0),
-                        Decimal::new(125, 2),
-                        Currency::Usd,
-                    )),
+                    OrderOutcome::new(
+                        OrderStatus::Filled,
+                        Some(OrderFulfillment::new(
+                            Decimal::new(30000, 2),
+                            Decimal::new(5, 0),
+                            Decimal::new(125, 2),
+                            Currency::Usd,
+                        )),
+                        None,
+                    ),
                 )]),
             Duration::from_secs(24 * 60 * 60),
         )
@@ -693,7 +723,11 @@ mod tests {
                 .with_market_data(AAPL_ID, MarketData::new(AAPL_ID, Timestamp::now()))
                 .with_order_outcomes(vec![(
                     msft_order(OrderSide::Sell),
-                    Err("insufficient liquidity".into()),
+                    OrderOutcome::new(
+                        OrderStatus::Rejected,
+                        None,
+                        Some("insufficient liquidity".into()),
+                    ),
                 )]),
             Duration::from_secs(24 * 60 * 60),
         )
@@ -905,6 +939,131 @@ mod tests {
         assert!(fixture.report_client.sent().await.is_empty());
     }
 
+    mod describe_outcome {
+        use super::*;
+
+        fn fulfillment() -> OrderFulfillment {
+            OrderFulfillment::new(
+                Decimal::new(30000, 2),
+                Decimal::new(2, 0),
+                Decimal::new(100, 2),
+                Currency::Usd,
+            )
+        }
+
+        #[test]
+        fn describe_pending_order() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(OrderStatus::Pending, None, None)),
+                "pending",
+            );
+        }
+
+        #[test]
+        fn describe_accepted_order() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(OrderStatus::Accepted, None, None)),
+                "accepted",
+            );
+        }
+
+        #[test]
+        fn describe_partially_filled_order() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::PartiallyFilled,
+                    Some(fulfillment()),
+                    None,
+                )),
+                "partially filled 2 @ 300.00 (commission 1.00 USD)",
+            );
+        }
+
+        #[test]
+        fn describe_partially_filled_order_without_fulfillment() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(OrderStatus::PartiallyFilled, None, None)),
+                "partially filled",
+            );
+        }
+
+        #[test]
+        fn describe_filled_order() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Filled,
+                    Some(fulfillment()),
+                    None,
+                )),
+                "filled 2 @ 300.00 (commission 1.00 USD)",
+            );
+        }
+
+        #[test]
+        fn describe_filled_order_without_fulfillment() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(OrderStatus::Filled, None, None)),
+                "filled",
+            );
+        }
+
+        #[test]
+        fn describe_order_cancelled_after_partial_fill() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Cancelled,
+                    Some(fulfillment()),
+                    Some("foo".into()),
+                )),
+                "cancelled after filling 2 @ 300.00 (commission 1.00 USD): foo",
+            );
+        }
+
+        #[test]
+        fn describe_order_rejected_after_partial_fill() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Rejected,
+                    Some(fulfillment()),
+                    Some("foo".into()),
+                )),
+                "rejected after filling 2 @ 300.00 (commission 1.00 USD): foo",
+            );
+        }
+
+        #[test]
+        fn describe_failed_order() {
+            for status in [OrderStatus::Cancelled, OrderStatus::Rejected] {
+                assert_eq!(
+                    describe_outcome(&OrderOutcome::new(status, None, Some("foo".into()))),
+                    "failed: foo",
+                );
+            }
+        }
+
+        #[test]
+        fn describe_order_cancelled_after_partial_fill_without_reason() {
+            assert_eq!(
+                describe_outcome(&OrderOutcome::new(
+                    OrderStatus::Cancelled,
+                    Some(fulfillment()),
+                    None,
+                )),
+                "cancelled after filling 2 @ 300.00 (commission 1.00 USD)",
+            );
+        }
+
+        #[test]
+        fn describe_failed_order_without_reason() {
+            for status in [OrderStatus::Cancelled, OrderStatus::Rejected] {
+                assert_eq!(
+                    describe_outcome(&OrderOutcome::new(status, None, None)),
+                    "failed",
+                );
+            }
+        }
+    }
+
     mod snapshots {
         use super::*;
         use insta::assert_snapshot;
@@ -1036,12 +1195,16 @@ mod tests {
                             OrderType::Market,
                             Decimal::new(5, 0),
                         ),
-                        Ok(OrderFulfillment::new(
-                            Decimal::new(30000, 2),
-                            Decimal::new(5, 0),
-                            Decimal::new(125, 2),
-                            Currency::Usd,
-                        )),
+                        OrderOutcome::new(
+                            OrderStatus::Filled,
+                            Some(OrderFulfillment::new(
+                                Decimal::new(30000, 2),
+                                Decimal::new(5, 0),
+                                Decimal::new(125, 2),
+                                Currency::Usd,
+                            )),
+                            None,
+                        ),
                     )],
                     &BTreeMap::new(),
                     &BTreeMap::new(),
@@ -1074,7 +1237,93 @@ mod tests {
                             },
                             Decimal::new(3, 0),
                         ),
-                        Err("insufficient liquidity".into()),
+                        OrderOutcome::new(
+                            OrderStatus::Rejected,
+                            None,
+                            Some("insufficient liquidity".into()),
+                        ),
+                    )],
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                )
+                .unwrap()
+            );
+        }
+
+        #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
+        fn build_report_with_partially_filled_order() {
+            assert_snapshot!(
+                build_report(
+                    fixed_now(),
+                    INTERVAL,
+                    false,
+                    &portfolio(
+                        [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                        Default::default(),
+                    ),
+                    &contracts(),
+                    &[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                    &[(
+                        order(
+                            0x0000_0000_0000_0005,
+                            MSFT,
+                            OrderSide::Buy,
+                            OrderType::Market,
+                            Decimal::new(5, 0),
+                        ),
+                        OrderOutcome::new(
+                            OrderStatus::PartiallyFilled,
+                            Some(OrderFulfillment::new(
+                                Decimal::new(30000, 2),
+                                Decimal::new(2, 0),
+                                Decimal::new(100, 2),
+                                Currency::Usd,
+                            )),
+                            None,
+                        ),
+                    )],
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                )
+                .unwrap()
+            );
+        }
+
+        #[test]
+        #[expect(clippy::inconsistent_digit_grouping)]
+        fn build_report_with_order_cancelled_after_partial_fill() {
+            assert_snapshot!(
+                build_report(
+                    fixed_now(),
+                    INTERVAL,
+                    false,
+                    &portfolio(
+                        [(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                        Default::default(),
+                    ),
+                    &contracts(),
+                    &[(Currency::Usd, Decimal::new(100_000_00, 2))].into(),
+                    &[(
+                        order(
+                            0x0000_0000_0000_0006,
+                            MSFT,
+                            OrderSide::Sell,
+                            OrderType::Limit {
+                                price: Decimal::new(30500, 2),
+                            },
+                            Decimal::new(3, 0),
+                        ),
+                        OrderOutcome::new(
+                            OrderStatus::Cancelled,
+                            Some(OrderFulfillment::new(
+                                Decimal::new(30500, 2),
+                                Decimal::new(1, 0),
+                                Decimal::new(100, 2),
+                                Currency::Usd,
+                            )),
+                            Some("cancelled by user".into()),
+                        ),
                     )],
                     &BTreeMap::new(),
                     &BTreeMap::new(),
@@ -1124,12 +1373,16 @@ mod tests {
                                 OrderType::Market,
                                 Decimal::new(10, 0),
                             ),
-                            Ok(OrderFulfillment::new(
-                                Decimal::new(15000, 2),
-                                Decimal::new(10, 0),
-                                Decimal::new(250, 2),
-                                Currency::Usd,
-                            )),
+                            OrderOutcome::new(
+                                OrderStatus::Filled,
+                                Some(OrderFulfillment::new(
+                                    Decimal::new(15000, 2),
+                                    Decimal::new(10, 0),
+                                    Decimal::new(250, 2),
+                                    Currency::Usd,
+                                )),
+                                None,
+                            ),
                         ),
                         (
                             order(
@@ -1141,7 +1394,11 @@ mod tests {
                                 },
                                 Decimal::new(3, 0),
                             ),
-                            Err("insufficient liquidity".into()),
+                            OrderOutcome::new(
+                                OrderStatus::Rejected,
+                                None,
+                                Some("insufficient liquidity".into()),
+                            ),
                         ),
                     ],
                     &BTreeMap::new(),

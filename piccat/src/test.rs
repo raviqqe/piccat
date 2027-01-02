@@ -299,7 +299,6 @@ pub struct HookedTradeStore {
     pub before_insertion: Hook,
     pub after_insertion: Hook,
     pub after_ledger_read: Hook,
-    pub after_ledgers_read: Hook,
     pub after_event_read: Hook,
     pub after_sequence_read: Hook,
     pub event_reads: Mutex<Vec<(u64, usize)>>,
@@ -312,7 +311,6 @@ impl HookedTradeStore {
             before_insertion: Default::default(),
             after_insertion: Default::default(),
             after_ledger_read: Default::default(),
-            after_ledgers_read: Default::default(),
             after_event_read: Default::default(),
             after_sequence_read: Default::default(),
             event_reads: Default::default(),
@@ -372,11 +370,7 @@ impl TradeStore for HookedTradeStore {
         to: Timestamp,
         account: AccountId,
     ) -> Result<Vec<(Order, Vec<OrderEvent>)>, StoreError> {
-        let ledgers = self.store.order_ledgers(from, to, account).await?;
-
-        run_hook(&self.after_ledgers_read).await?;
-
-        Ok(ledgers)
+        self.store.order_ledgers(from, to, account).await
     }
 
     async fn order_events_after(

@@ -60,10 +60,56 @@ message OrderFulfillment {
   Money commission = 3;
 }
 
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_PENDING = 1;
+  ORDER_STATUS_ACCEPTED = 2;
+  ORDER_STATUS_PARTIALLY_FILLED = 3;
+  ORDER_STATUS_FILLED = 4;
+  ORDER_STATUS_CANCELLED = 5;
+  ORDER_STATUS_REJECTED = 6;
+}
+
 message OrderOutcome {
   Order order = 1;
-  oneof outcome {
-    OrderFulfillment fulfillment = 2;
-    string error = 3;
+  OrderStatus status = 2;
+  OrderFulfillment fulfillment = 3;
+  optional string reason = 4;
+}
+
+message OrderAcceptance {}
+
+message Execution {
+  string id = 1;
+  uint32 revision = 2;
+  Decimal price = 3;
+  Decimal quantity = 4;
+  google.protobuf.Timestamp executed_at = 5;
+}
+
+message ExecutionCommission {
+  string execution_id = 1;
+  uint32 revision = 2;
+  Money commission = 3;
+}
+
+message OrderCancellation {
+  string reason = 1;
+}
+
+message OrderRejection {
+  string reason = 1;
+}
+
+message OrderEvent {
+  uint64 sequence = 1;
+  Uuid order_id = 2;
+  google.protobuf.Timestamp created_at = 3;
+  oneof value {
+    OrderAcceptance acceptance = 4;
+    Execution execution = 5;
+    ExecutionCommission commission = 6;
+    OrderCancellation cancellation = 7;
+    OrderRejection rejection = 8;
   }
 }
