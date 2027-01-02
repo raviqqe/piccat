@@ -126,7 +126,7 @@ impl OrderUpdateHandler {
                     .map(|value| value.parse::<i32>())
                     .transpose()?
                 {
-                    let (id, revision) = split_execution_id(&report.execution_id);
+                    let (id, revision) = split_execution_id(&report.execution_id)?;
 
                     Some(
                         self.entry(
@@ -278,7 +278,7 @@ impl OrderUpdateHandler {
 }
 
 fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBrokerClientError> {
-    let (id, revision) = split_execution_id(&execution.execution_id);
+    let (id, revision) = split_execution_id(&execution.execution_id)?;
     let quantity = Decimal::try_from(execution.shares)?;
 
     if id.is_empty() {
@@ -301,14 +301,10 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
     }
 }
 
-fn split_execution_id(id: &str) -> (&str, u32) {
+fn split_execution_id(id: &str) -> Result<(&str, u32), ExternalBrokerClientError> {
     id.rsplit_once('.')
         .and_then(|(id, revision)| Some((id, revision.parse().ok()?)))
-        .unwrap_or_else(|| {
-            warn!(execution_id = id, "execution ID without revision");
-
-            (id, 0)
-        })
+        .ok_or_else(|| ExternalBrokerClientError::new(format!("invalid execution ID: {id}")))
 }
 
 fn convert_execution_time(time: &str) -> Result<Timestamp, ExternalBrokerClientError> {
@@ -657,15 +653,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_execution_without_revision() {
+    async fn fail_execution_without_revision() {
         assert_eq!(
             create_handler()
                 .handle(execution_update(7, "foo"))
                 .await
-                .unwrap()
-                .unwrap()
-                .event,
-            execution("foo", 0),
+                .unwrap_err()
+                .to_string(),
+            "invalid execution ID: foo",
         );
     }
 
@@ -716,7 +711,7 @@ mod tests {
                 TEST_TTL,
                 test_accounts(),
             )
-            .handle(execution_update(7, ""))
+            .handle(execution_update(7, ".01"))
             .await
             .unwrap_err()
             .to_string(),
@@ -724,7 +719,7 @@ mod tests {
         );
         assert!(
             cache
-                .get(&execution_key(TEST_NAMESPACE, ""))
+                .get(&execution_key(TEST_NAMESPACE, ".01"))
                 .await
                 .unwrap()
                 .is_none()
@@ -779,23 +774,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_commission_without_revision() {
-        let handler = create_handler();
+    async fn fail_commission_without_revision() {
+        let cache = Arc::new(MemoryCache::new());
 
-        handler.handle(execution_update(7, "foo")).await.unwrap();
+        cache
+            .set(&execution_key(TEST_NAMESPACE, "foo"), "7", None)
+            .await
+            .unwrap();
 
         assert_eq!(
-            handler
+            OrderUpdateHandler::new(cache, TEST_NAMESPACE.to_owned(), TEST_TTL, test_accounts())
                 .handle(commission_update("foo", 1.25, "USD"))
                 .await
-                .unwrap()
-                .unwrap()
-                .event,
-            OrderEventValue::Commission(ExecutionCommission::new(
-                "foo".into(),
-                0,
-                Money::new(Decimal::new(125, 2), Currency::Usd),
-            )),
+                .unwrap_err()
+                .to_string(),
+            "invalid execution ID: foo",
         );
     }
 
@@ -1042,17 +1035,15 @@ mod tests {
 
     #[test]
     fn reject_execution_without_id() {
-        for execution_id in ["", ".01"] {
-            assert_eq!(
-                convert_execution(&IbExecution {
-                    execution_id: execution_id.into(),
-                    ..sample_execution()
-                })
-                .unwrap_err()
-                .to_string(),
-                "execution of order 7 reported with no ID",
-            );
-        }
+        assert_eq!(
+            convert_execution(&IbExecution {
+                execution_id: ".01".into(),
+                ..sample_execution()
+            })
+            .unwrap_err()
+            .to_string(),
+            "execution of order 7 reported with no ID",
+        );
     }
 
     #[test]
@@ -1087,24 +1078,32 @@ mod tests {
     #[test]
     fn split_execution_id_with_revision() {
         assert_eq!(
-            split_execution_id("0000e1a7.6b0717ad.01.01"),
+            split_execution_id("0000e1a7.6b0717ad.01.01").unwrap(),
             ("0000e1a7.6b0717ad.01", 1),
         );
         assert_eq!(
-            split_execution_id("0000e1a7.6b0717ad.01.02"),
+            split_execution_id("0000e1a7.6b0717ad.01.02").unwrap(),
             ("0000e1a7.6b0717ad.01", 2),
         );
     }
 
     #[test]
-    fn keep_execution_id_without_period() {
-        assert_eq!(split_execution_id("foo"), ("foo", 0));
+    fn reject_execution_id_without_period() {
+        for id in ["", "foo"] {
+            assert_eq!(
+                split_execution_id(id).unwrap_err().to_string(),
+                format!("invalid execution ID: {id}"),
+            );
+        }
     }
 
     #[test]
-    fn keep_execution_id_with_invalid_revision() {
+    fn reject_execution_id_with_invalid_revision() {
         for id in ["foo.", "foo.bar", "foo.-1", "foo.1a"] {
-            assert_eq!(split_execution_id(id), (id, 0));
+            assert_eq!(
+                split_execution_id(id).unwrap_err().to_string(),
+                format!("invalid execution ID: {id}"),
+            );
         }
     }
 
