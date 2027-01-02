@@ -150,7 +150,8 @@ impl OrderUpdateHandler {
             .map(|execution| (execution.execution_id.as_str(), *execution))
             .collect::<BTreeMap<_, _>>();
 
-        // Old orders might reuse IB order IDs of current ones, so only open orders cache order state.
+        // Old orders might reuse IB order IDs of current ones, so only open orders cache order
+        // state.
         stream::iter(
             snapshot
                 .open_orders
