@@ -796,8 +796,8 @@ fn convert_snapshot_result(
 ) -> Result<Option<OrderSnapshot>, ExternalBrokerClientError> {
     match result {
         Ok(snapshot) => Ok(Some(snapshot)),
-        Err((_, error)) if is_snapshot_interruption(&error) => {
-            warn!(%error, "order snapshot interrupted");
+        Err((listing, error)) if is_snapshot_interruption(&error) => {
+            warn!(listing, %error, "order snapshot interrupted");
 
             Ok(None)
         }
