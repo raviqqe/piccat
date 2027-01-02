@@ -42,7 +42,7 @@ const EXECUTION_DAYS: i32 = 7;
 const REJECTED_COMPLETED_STATUS_PREFIX: &str = "Rejected";
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Default)]
+#[cfg_attr(test, derive(Default))]
 struct OrderSnapshot {
     open_orders: Vec<Orders>,
     completed_orders: Vec<CompletedOrder>,
