@@ -3,7 +3,8 @@ use crate::{
     external_broker_client::{
         ExternalBrokerClientError, OrderEventEntry, OrderEventStream,
         interactive_brokers::{
-            cache_key::cache_key, date_time::convert_time, notice::process_notice,
+            CANCELLED_ORDER_STATUSES, cache_key::cache_key, date_time::convert_time,
+            notice::process_notice,
         },
     },
 };
@@ -213,10 +214,7 @@ impl OrderUpdateHandler {
                     "order update status",
                 );
 
-                if matches!(
-                    status.status,
-                    OrderStatusKind::ApiCancelled | OrderStatusKind::Cancelled,
-                ) {
+                if CANCELLED_ORDER_STATUSES.contains(&status.status) {
                     Some(
                         self.entry(
                             status.order_id,
@@ -360,10 +358,7 @@ impl OrderUpdateHandler {
             .await?;
 
         Ok(
-            if matches!(
-                order.order_state.status,
-                OrderStatusKind::ApiCancelled | OrderStatusKind::Cancelled,
-            ) {
+            if CANCELLED_ORDER_STATUSES.contains(&order.order_state.status) {
                 Some(
                     self.entry(
                         order.order.order_id,

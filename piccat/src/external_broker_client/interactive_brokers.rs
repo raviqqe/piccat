@@ -67,6 +67,8 @@ const GENERIC_TICKS: [GenericTick; 6] = [
     GenericTick::SHORT_TERM_VOLUME,
 ];
 const REALTIME_VOLUME_VWAP_INDEX: usize = 4;
+const CANCELLED_ORDER_STATUSES: &[OrderStatusKind] =
+    &[OrderStatusKind::ApiCancelled, OrderStatusKind::Cancelled];
 const SUBMITTED_ORDER_STATUSES: &[OrderStatusKind] = &[
     OrderStatusKind::Filled,
     OrderStatusKind::Inactive,
