@@ -8,10 +8,7 @@ use crate::{
         },
     },
 };
-use alloc::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use alloc::{collections::BTreeMap, sync::Arc};
 use core::{
     future::{Future, ready},
     time::Duration,
@@ -21,8 +18,9 @@ use ibapi::{
     Client, WireTime,
     notices::{Notice, NoticeEvent},
     orders::{
-        ApiOnly, CompletedOrder, Execution as IbExecution, ExecutionFilter, Executions,
-        Order as IbOrder, OrderState, OrderStatusKind, OrderUpdate, Orders,
+        ApiOnly, CommissionAndFeesReport, CompletedOrder, Execution as IbExecution,
+        ExecutionFilter, Executions, Order as IbOrder, OrderState, OrderStatusKind, OrderUpdate,
+        Orders,
     },
     subscriptions::{Gap, Subscription, SubscriptionItem},
 };
@@ -133,34 +131,23 @@ impl OrderUpdateHandler {
         &self,
         snapshot: OrderSnapshot,
     ) -> Result<Vec<OrderEventEntry>, ExternalBrokerClientError> {
-        // Commission reports carry no client IDs, so only their execution IDs tell their clients.
-        let execution_ids = snapshot
+        let executions = snapshot
             .executions
             .iter()
             .filter_map(|row| match row {
                 Executions::ExecutionData(data) if data.execution.client_id == self.client_id => {
-                    Some(data.execution.execution_id.clone())
+                    Some(&data.execution)
                 }
                 Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
             })
-            .collect::<BTreeSet<_>>();
-        // Commission reports find their orders through executions handled before them.
-        let (executions, reports) = snapshot
-            .executions
-            .into_iter()
-            .filter_map(|row| match row {
-                Executions::ExecutionData(data) if data.execution.client_id == self.client_id => {
-                    Some(OrderUpdate::ExecutionData(data))
-                }
-                Executions::CommissionAndFeesReport(report)
-                    if execution_ids.contains(&report.execution_id) =>
-                {
-                    Some(OrderUpdate::CommissionAndFeesReport(report))
-                }
-                Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
-            })
-            .partition::<Vec<_>, _>(|update| matches!(update, OrderUpdate::ExecutionData(_)));
+            .collect::<Vec<_>>();
+        // Commission reports carry no client IDs, so only their executions tell their clients.
+        let executions_by_id = executions
+            .iter()
+            .map(|execution| (execution.execution_id.as_str(), *execution))
+            .collect::<BTreeMap<_, _>>();
 
+        // Old orders might reuse IB order IDs of current ones, so only open orders touch the cache.
         stream::iter(
             snapshot
                 .open_orders
@@ -176,21 +163,29 @@ impl OrderUpdateHandler {
                 }),
         )
         .then(|update| self.handle(update))
-        .chain(
-            stream::iter(
-                snapshot
-                    .completed_orders
-                    .into_iter()
-                    // Completed orders without order IDs are unidentifiable.
-                    .filter(|order| {
-                        order.order.client_id == self.client_id && order.order.order_id != 0
-                    }),
-            )
-            .then(|order| self.handle_completed_order(order)),
-        )
-        .chain(
-            stream::iter(executions.into_iter().chain(reports)).then(|update| self.handle(update)),
-        )
+        .chain(stream::iter(
+            snapshot
+                .completed_orders
+                .into_iter()
+                // Completed orders without order IDs are unidentifiable.
+                .filter(|order| {
+                    order.order.client_id == self.client_id && order.order.order_id != 0
+                })
+                .map(|order| self.replay_completed_order(order))
+                .chain(
+                    executions
+                        .iter()
+                        .map(|execution| self.replay_execution(execution).map(Some)),
+                )
+                .chain(snapshot.executions.iter().filter_map(|row| {
+                    match row {
+                        Executions::CommissionAndFeesReport(report) => executions_by_id
+                            .get(report.execution_id.as_str())
+                            .map(|execution| self.replay_commission(report, execution).map(Some)),
+                        Executions::ExecutionData(_) => None,
+                    }
+                })),
+        ))
         .try_filter_map(|entry| ready(Ok(entry)))
         .try_collect()
         .await
@@ -272,19 +267,10 @@ impl OrderUpdateHandler {
                     .map(|value| value.parse::<i32>())
                     .transpose()?
                 {
-                    let (id, revision) = split_execution_id(&report.execution_id)?;
-
                     Some(
                         self.entry(
                             order_id,
-                            OrderEventValue::Commission(ExecutionCommission::new(
-                                id.into(),
-                                revision,
-                                Money::new(
-                                    report.commission_and_fees.try_into()?,
-                                    report.currency.parse()?,
-                                ),
-                            )),
+                            OrderEventValue::Commission(convert_commission(&report)?),
                         )
                         .await?,
                     )
@@ -331,7 +317,7 @@ impl OrderUpdateHandler {
         })
     }
 
-    async fn handle_completed_order(
+    fn replay_completed_order(
         &self,
         order: CompletedOrder,
     ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
@@ -350,14 +336,13 @@ impl OrderUpdateHandler {
             "completed order",
         );
 
-        self.set_order_state(&order.order, &order.order_state)
-            .await?;
-
         Ok(
             if CANCELLED_ORDER_STATUSES.contains(&order.order_state.status) {
                 Some(
-                    self.entry(
+                    self.replayed_entry(
                         order.order.order_id,
+                        &order.order.account,
+                        &order.order.order_ref,
                         // Gateways list orders rejected on submission as cancelled ones.
                         if order
                             .order_state
@@ -375,13 +360,70 @@ impl OrderUpdateHandler {
                                 ),
                             }
                         },
-                    )
-                    .await?,
+                    )?,
                 )
             } else {
                 None
             },
         )
+    }
+
+    fn replay_execution(
+        &self,
+        execution: &IbExecution,
+    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
+        info!(
+            account = execution.account,
+            execution_id = execution.execution_id,
+            order_id = execution.order_id,
+            "execution data replayed",
+        );
+
+        self.replayed_entry(
+            execution.order_id,
+            &execution.account,
+            &execution.order_ref,
+            OrderEventValue::Execution(convert_execution(execution)?),
+        )
+    }
+
+    fn replay_commission(
+        &self,
+        report: &CommissionAndFeesReport,
+        execution: &IbExecution,
+    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
+        info!(
+            amount = report.commission_and_fees,
+            currency = report.currency,
+            execution_id = report.execution_id,
+            "commission report replayed",
+        );
+
+        self.replayed_entry(
+            execution.order_id,
+            &execution.account,
+            &execution.order_ref,
+            OrderEventValue::Commission(convert_commission(report)?),
+        )
+    }
+
+    fn replayed_entry(
+        &self,
+        order_id: i32,
+        ib_account: &str,
+        reference: &str,
+        event: OrderEventValue,
+    ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
+        Ok(OrderEventEntry {
+            account: self
+                .accounts
+                .get(ib_account)
+                .copied()
+                .ok_or_else(|| unknown_account_error(order_id))?,
+            external_id: order_id.to_string(),
+            order_id: parse_optional_order_reference(reference)?,
+            event,
+        })
     }
 
     async fn handle_notice(
@@ -429,9 +471,9 @@ impl OrderUpdateHandler {
     }
 
     async fn order_account(&self, order_id: i32) -> Result<AccountId, ExternalBrokerClientError> {
-        self.find_order_account(order_id).await?.ok_or_else(|| {
-            ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
-        })
+        self.find_order_account(order_id)
+            .await?
+            .ok_or_else(|| unknown_account_error(order_id))
     }
 
     async fn find_order_account(
@@ -479,11 +521,11 @@ impl OrderUpdateHandler {
         reference: &str,
     ) -> Result<(), ExternalBrokerClientError> {
         // An empty reference never overwrites one that another message reported.
-        if !reference.is_empty() {
+        if let Some(reference) = parse_optional_order_reference(reference)? {
             self.cache
                 .set(
                     &order_reference_key(&self.namespace, order_id),
-                    &parse_order_reference(reference)?.to_string(),
+                    &reference.to_string(),
                     Some(self.ttl),
                 )
                 .await?;
@@ -525,6 +567,18 @@ fn parse_order_reference(reference: &str) -> Result<Uuid, ExternalBrokerClientEr
     Uuid::parse_str(reference).map_err(|_| {
         ExternalBrokerClientError::new(format!("invalid order reference: {reference}"))
     })
+}
+
+fn parse_optional_order_reference(
+    reference: &str,
+) -> Result<Option<Uuid>, ExternalBrokerClientError> {
+    (!reference.is_empty())
+        .then(|| parse_order_reference(reference))
+        .transpose()
+}
+
+fn unknown_account_error(order_id: i32) -> ExternalBrokerClientError {
+    ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
 }
 
 fn cancellation_reason(status: &OrderStatusKind, reject_reason: &str) -> String {
@@ -606,6 +660,21 @@ fn convert_execution(execution: &IbExecution) -> Result<Execution, ExternalBroke
             convert_execution_time(&execution.time)?,
         ))
     }
+}
+
+fn convert_commission(
+    report: &CommissionAndFeesReport,
+) -> Result<ExecutionCommission, ExternalBrokerClientError> {
+    let (id, revision) = split_execution_id(&report.execution_id)?;
+
+    Ok(ExecutionCommission::new(
+        id.into(),
+        revision,
+        Money::new(
+            report.commission_and_fees.try_into()?,
+            report.currency.parse()?,
+        ),
+    ))
 }
 
 fn split_execution_id(id: &str) -> Result<(&str, u32), ExternalBrokerClientError> {
@@ -702,20 +771,24 @@ fn process_order_inputs<
 mod tests {
     use super::*;
     use ibapi::notices::DroppedFrame;
-    use ibapi::orders::{
-        CommissionAndFeesReport, ExecutionData, Order, OrderBound, OrderData, OrderStatus,
-    };
+    use ibapi::orders::{ExecutionData, Order, OrderBound, OrderData, OrderStatus};
     use piccat_core::{Currency, MemoryCache};
 
     const TEST_TTL: Duration = Duration::from_secs(60);
     const TEST_NAMESPACE: &str = "live";
     const TEST_IB_ACCOUNT: &str = "DU0000000";
     const TEST_ACCOUNT: AccountId = AccountId::new(1);
+    const OTHER_IB_ACCOUNT: &str = "DU0000001";
+    const OTHER_ACCOUNT: AccountId = AccountId::new(2);
     const TEST_CLIENT_ID: i32 = 1;
     const TEST_ORDER_REFERENCE: Uuid = Uuid::from_u128(0x0190a000_0000_7000_8000_000000000001);
 
     fn test_accounts() -> Arc<BTreeMap<String, AccountId>> {
-        BTreeMap::from([(TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT)]).into()
+        BTreeMap::from([
+            (TEST_IB_ACCOUNT.to_owned(), TEST_ACCOUNT),
+            (OTHER_IB_ACCOUNT.to_owned(), OTHER_ACCOUNT),
+        ])
+        .into()
     }
 
     fn create_handler() -> OrderUpdateHandler {
@@ -1734,6 +1807,134 @@ mod tests {
                     reason: "order cancelled as Cancelled: foo".into(),
                 },
             )),
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_cached_order_state_on_replay() {
+        let handler = create_handler();
+        let reference = Uuid::now_v7();
+        let order = Order {
+            account: OTHER_IB_ACCOUNT.into(),
+            order_ref: reference.to_string(),
+            ..snapshot_order(2, TEST_CLIENT_ID)
+        };
+        let entry = |event| OrderEventEntry {
+            account: OTHER_ACCOUNT,
+            external_id: "2".into(),
+            order_id: Some(reference),
+            event,
+        };
+
+        handler
+            .handle(open_order_with_reference(
+                2,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![CompletedOrder {
+                        order: order.clone(),
+                        ..completed_order(
+                            2,
+                            TEST_CLIENT_ID,
+                            OrderStatusKind::Cancelled,
+                            "Cancelled by Trader",
+                        )
+                    }],
+                    executions: vec![
+                        Executions::ExecutionData(ExecutionData {
+                            execution: IbExecution {
+                                order_id: 2,
+                                client_id: TEST_CLIENT_ID,
+                                account: order.account,
+                                order_ref: order.order_ref,
+                                ..sample_execution()
+                            },
+                            ..Default::default()
+                        }),
+                        snapshot_commission("foo.01"),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap(),
+            [
+                entry(OrderEventValue::Cancellation {
+                    reason: "order cancelled as Cancelled: ".into(),
+                }),
+                entry(execution("foo", 1)),
+                entry(OrderEventValue::Commission(ExecutionCommission::new(
+                    "foo".into(),
+                    1,
+                    Money::new(Decimal::new(15, 1), Currency::Usd),
+                ))),
+            ],
+        );
+        assert_eq!(
+            handler
+                .handle(status_update(2, OrderStatusKind::Cancelled))
+                .await
+                .unwrap(),
+            Some(snapshot_entry(
+                2,
+                OrderEventValue::Cancellation {
+                    reason: "order cancelled as Cancelled: ".into(),
+                },
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn skip_cached_order_reference_on_replay() {
+        let handler = create_handler();
+
+        handler
+            .handle(open_order_with_reference(
+                2,
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle_snapshot(OrderSnapshot {
+                    completed_orders: vec![CompletedOrder {
+                        order: Order {
+                            order_ref: "".into(),
+                            ..snapshot_order(2, TEST_CLIENT_ID)
+                        },
+                        ..completed_order(
+                            2,
+                            TEST_CLIENT_ID,
+                            OrderStatusKind::Cancelled,
+                            "Cancelled by Trader",
+                        )
+                    }],
+                    executions: vec![
+                        Executions::ExecutionData(ExecutionData {
+                            execution: IbExecution {
+                                order_id: 2,
+                                client_id: TEST_CLIENT_ID,
+                                ..sample_execution()
+                            },
+                            ..Default::default()
+                        }),
+                        snapshot_commission("foo.01"),
+                    ],
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|entry| entry.order_id)
+                .collect::<Vec<_>>(),
+            [None, None, None],
         );
     }
 
