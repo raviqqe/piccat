@@ -51,7 +51,7 @@ public_key = """
 account = { broker = "interactive_brokers", id = "U1234567" }
 ```
 
-Labels of clients, such as `my_agent`, appear only in logs. Several clients can use the same account.
+Labels of clients, such as `my_agent`, appear only in logs and metrics. Several clients can use the same account.
 
 Finally, restart Piccat, and start the client with its key.
 

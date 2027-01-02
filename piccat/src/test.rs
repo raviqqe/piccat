@@ -1,5 +1,5 @@
 use crate::{
-    AccountId, BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
+    AccountId, BarCalculator, Broker, Client, ClientList, ContractNewsProvider, MarketDataProvider,
     MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore, TursoContractStore,
     TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
     TursoSubscriptionStore, TursoTradeStore,
@@ -26,23 +26,36 @@ use piccat_core::{
 };
 use rust_decimal::Decimal;
 
-// The sample client ID is equal to a digest of the sample public key by OpenSSL, but in the
+// The client IDs are equal to digests of the sample and other public keys by OpenSSL, but in the
 // URL-safe alphabet without padding:
 //
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
 // ```
 pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
-pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
+pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;7QDjhCLg36TDMRxXTmFBoCDRk1EmlcsuHV7oT-AskeE";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
 
+pub fn client_for_account(account: AccountId) -> Arc<Client> {
+    Client::new(sample_public_key(), "foo".into(), account).into()
+}
+
 pub fn sample_public_key() -> PublicKey {
     PublicKey::from_der(
         STANDARD
             .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+pub fn other_public_key() -> PublicKey {
+    PublicKey::from_der(
+        STANDARD
+            .decode("MCowBQYDK2VwAyEAvccGWNmWZSMGNhdpm/VdF8GBnMnvtjuBAvzwMjZuslU=")
             .unwrap(),
     )
     .unwrap()
@@ -239,7 +252,7 @@ async fn create_database() -> turso::Database {
 pub async fn create_broker(
     client: Arc<StubExternalBrokerClient>,
 ) -> (
-    Broker,
+    Arc<Broker>,
     ContractNewsProvider,
     MarketDataProvider,
     MarketDepthProvider,
@@ -275,7 +288,8 @@ pub async fn create_broker(
             news_store.clone(),
             OrderOutcomeNotifier::new().into(),
             &opentelemetry::global::meter("piccat"),
-        ),
+        )
+        .into(),
         ContractNewsProvider::new(
             client.clone(),
             contract_store.clone(),

@@ -4,9 +4,10 @@ mod error;
 
 pub use self::error::OrderOutcomeProcessorError;
 use crate::{
-    AccountId, contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, order_outcome_notifier::OrderOutcomeNotifier,
-    telemetry::order_attributes, trade_store::TradeStore,
+    AccountId, ClientList, contract_store::ContractStore,
+    external_broker_client::ExternalBrokerClient, external_order_store::ExternalOrderStore,
+    order_outcome_notifier::OrderOutcomeNotifier, telemetry::order_attributes,
+    trade_store::TradeStore,
 };
 use alloc::sync::Arc;
 use core::time::Duration;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 const ORDER_ID_RESOLUTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_ORDER_ID_RESOLUTION_RETRY_COUNT: usize = 5;
+const UNKNOWN_CLIENT_LABEL: &str = "unknown";
 
 struct Metrics {
     orders_fulfilled: Counter<u64>,
@@ -43,6 +45,7 @@ pub struct OrderOutcomeProcessor {
     contract_store: Arc<dyn ContractStore + Send + Sync>,
     external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
     trade_store: Arc<dyn TradeStore + Send + Sync>,
+    client_list: Arc<ClientList>,
     order_outcome_notifier: Arc<OrderOutcomeNotifier>,
     metrics: Metrics,
 }
@@ -54,6 +57,7 @@ impl OrderOutcomeProcessor {
         contract_store: Arc<dyn ContractStore + Send + Sync>,
         external_order_store: Arc<dyn ExternalOrderStore + Send + Sync>,
         trade_store: Arc<dyn TradeStore + Send + Sync>,
+        client_list: Arc<ClientList>,
         order_outcome_notifier: Arc<OrderOutcomeNotifier>,
         meter: &Meter,
     ) -> Self {
@@ -62,6 +66,7 @@ impl OrderOutcomeProcessor {
             contract_store,
             external_order_store,
             trade_store,
+            client_list,
             order_outcome_notifier,
             metrics: Metrics::new(meter),
         }
@@ -91,15 +96,19 @@ impl OrderOutcomeProcessor {
                 continue;
             }
 
-            let (order, _) = self
+            let submission = self
                 .trade_store
-                .order_outcome(order_id, entry.account)
+                .order_submission(order_id)
                 .await?
                 .ok_or(OrderOutcomeProcessorError::OrderNotFound(order_id))?;
+            let order = submission.order();
             let attributes = order_attributes(
                 &self.contract_store.get(order.contract_id()).await?,
-                &order,
+                order,
                 entry.account,
+                self.client_list
+                    .client(&submission.client())
+                    .map_or(UNKNOWN_CLIENT_LABEL, |client| client.label()),
             );
 
             match &entry.outcome {
@@ -111,6 +120,7 @@ impl OrderOutcomeProcessor {
 
                     info!(
                         order_id = %order.id(),
+                        client_id = %submission.client(),
                         price = %fulfillment.price(),
                         quantity = %fulfillment.quantity(),
                         commission = %fulfillment.commission(),
@@ -124,7 +134,12 @@ impl OrderOutcomeProcessor {
                         .order_quantity_cancelled
                         .add(order.quantity().try_into()?, &attributes);
 
-                    warn!(order_id = %order.id(), %error, "order cancelled");
+                    warn!(
+                        order_id = %order.id(),
+                        client_id = %submission.client(),
+                        %error,
+                        "order cancelled",
+                    );
                 }
             }
         }
@@ -158,17 +173,21 @@ async fn resolve_order_id(
 mod tests {
     use super::*;
     use crate::{
-        TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
+        ClientId, TursoContractStore, TursoExternalOrderStore, TursoTradeStore,
         external_broker_client::{
             ExternalBrokerClientError, ExternalOrder, OrderOutcomeEntry, StubExternalBrokerClient,
         },
         store::turso::create_test_database,
-        test::{LIVE_ACCOUNT, sample_contract},
+        test::{
+            LIVE_ACCOUNT, SAMPLE_CLIENT_ID, counter_value, create_client_list, meter_provider,
+            sample_contract,
+        },
     };
     use core::iter::from_fn;
+    use opentelemetry::{KeyValue, metrics::MeterProvider};
     use piccat_core::{
-        BrokerKind, ClockTimer, ContractValue, Currency, OrderFulfillment, OrderSide, OrderType,
-        OrderValue, TimeInForce,
+        BrokerKind, ClockTimer, ContractValue, Currency, LocalSigner, OrderFulfillment, OrderSide,
+        OrderType, OrderValue, Signer, TimeInForce, test::ED25519_KEY,
     };
     use rust_decimal::Decimal;
     use turso::Database;
@@ -203,8 +222,24 @@ mod tests {
         external_order_store: &TursoExternalOrderStore,
         external_id: &str,
     ) -> Uuid {
+        register_external_order_for_client(
+            trade_store,
+            external_order_store,
+            external_id,
+            SAMPLE_CLIENT_ID.parse().unwrap(),
+        )
+        .await
+    }
+
+    async fn register_external_order_for_client(
+        trade_store: &TursoTradeStore,
+        external_order_store: &TursoExternalOrderStore,
+        external_id: &str,
+        client: ClientId,
+    ) -> Uuid {
         let order = trade_store
             .create_order(
+                Uuid::now_v7(),
                 &OrderValue::new(
                     sample_contract().id(),
                     OrderSide::Buy,
@@ -213,9 +248,11 @@ mod tests {
                     TimeInForce::FillOrKill,
                 ),
                 "registering for external order lookup",
+                client,
                 LIVE_ACCOUNT,
             )
             .await
+            .unwrap()
             .unwrap();
 
         external_order_store
@@ -255,13 +292,32 @@ mod tests {
         trade_store: Arc<TursoTradeStore>,
         order_outcome_notifier: Arc<OrderOutcomeNotifier>,
     ) -> OrderOutcomeProcessor {
+        create_processor_with_meter(
+            client,
+            database,
+            external_order_store,
+            trade_store,
+            order_outcome_notifier,
+            &opentelemetry::global::meter("piccat"),
+        )
+    }
+
+    fn create_processor_with_meter(
+        client: Arc<StubExternalBrokerClient>,
+        database: &Database,
+        external_order_store: Arc<TursoExternalOrderStore>,
+        trade_store: Arc<TursoTradeStore>,
+        order_outcome_notifier: Arc<OrderOutcomeNotifier>,
+        meter: &Meter,
+    ) -> OrderOutcomeProcessor {
         OrderOutcomeProcessor::new(
             client,
             Arc::new(TursoContractStore::new(database.clone())),
             external_order_store,
             trade_store,
+            create_client_list(&[("foo", &ED25519_KEY)]).into(),
             order_outcome_notifier,
-            &opentelemetry::global::meter("piccat"),
+            meter,
         )
     }
 
@@ -339,6 +395,62 @@ mod tests {
                 .1,
             Some(Err("rejected".into())),
         );
+    }
+
+    #[tokio::test]
+    async fn tag_metrics_with_client_label() {
+        for (client_id, label) in [
+            (
+                ClientId::from(LocalSigner::from_pem(&ED25519_KEY).unwrap().public_key()),
+                "foo",
+            ),
+            (SAMPLE_CLIENT_ID.parse().unwrap(), "unknown"),
+        ] {
+            let database = create_database_with_contract().await;
+            let timer = Arc::new(ClockTimer::new());
+            let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
+            let external_order_store =
+                Arc::new(TursoExternalOrderStore::new(database.clone(), timer));
+            let (provider, exporter) = meter_provider();
+
+            register_external_order_for_client(
+                &trade_store,
+                &external_order_store,
+                "ext-1",
+                client_id,
+            )
+            .await;
+
+            create_processor_with_meter(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .close_streams_after_items()
+                    .enqueue_order_outcome(Ok(OrderOutcomeEntry {
+                        account: LIVE_ACCOUNT,
+                        external_id: "ext-1".into(),
+                        outcome: Ok(sample_fulfillment()),
+                    }))
+                    .into(),
+                &database,
+                external_order_store,
+                trade_store,
+                OrderOutcomeNotifier::new().into(),
+                &provider.meter("test"),
+            )
+            .run()
+            .await
+            .unwrap_err();
+
+            provider.force_flush().unwrap();
+
+            assert_eq!(
+                counter_value(
+                    &exporter,
+                    "orders.fulfilled",
+                    &[KeyValue::new("client", label)],
+                ),
+                Some(1),
+            );
+        }
     }
 
     #[tokio::test]

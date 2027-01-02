@@ -76,11 +76,10 @@ where
 }
 
 /// Returns a client that made a request.
-pub fn authenticated_client<T>(request: &tonic::Request<T>) -> Result<&Client, Status> {
+pub fn authenticated_client<T>(request: &tonic::Request<T>) -> Result<&Arc<Client>, Status> {
     request
         .extensions()
         .get::<Arc<Client>>()
-        .map(AsRef::as_ref)
         .ok_or_else(unauthenticated)
 }
 

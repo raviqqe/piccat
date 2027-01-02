@@ -434,6 +434,7 @@ impl crate::BrokerClient for BrokerClient {
 
     async fn submit_order(
         &self,
+        id: Uuid,
         order: &OrderValue,
         rationale: &str,
     ) -> Result<Order, ClientError> {
@@ -443,6 +444,7 @@ impl crate::BrokerClient for BrokerClient {
             .submit_order(proto::SubmitOrderRequest {
                 order: Some(order.try_into()?),
                 rationale: rationale.into(),
+                order_id: Some(id.into()),
             })
             .await?
             .into_inner()
@@ -575,7 +577,7 @@ mod tests {
     }
 
     async fn connect(
-        broker: Broker,
+        broker: Arc<Broker>,
         contract_news_provider: ContractNewsProvider,
         market_data_provider: MarketDataProvider,
         market_depth_provider: MarketDepthProvider,
@@ -1316,7 +1318,7 @@ mod tests {
             let client = connect_default().await;
 
             let order = client
-                .submit_order(&sample_order_value(), "submitting an order")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "submitting an order")
                 .await
                 .unwrap();
 
@@ -1367,7 +1369,7 @@ mod tests {
             .await;
 
             let order = client
-                .submit_order(&sample_order_value(), "submitting an order")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "submitting an order")
                 .await
                 .unwrap();
 
@@ -1468,7 +1470,7 @@ mod tests {
             )
             .await;
             let order = client
-                .submit_order(&sample_order_value(), "submitting an order")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "submitting an order")
                 .await
                 .unwrap();
 
@@ -1484,7 +1486,7 @@ mod tests {
             assert_eq!(outcome, Ok(sample_fulfillment()));
 
             client
-                .submit_order(&sample_order_value(), "expecting rejection")
+                .submit_order(Uuid::now_v7(), &sample_order_value(), "expecting rejection")
                 .await
                 .unwrap_err();
 

@@ -130,8 +130,12 @@ pub trait BrokerClient {
     async fn market_depth(&self, contract_id: ContractId) -> Result<MarketDepth, ClientError>;
 
     /// Submits an order.
-    async fn submit_order(&self, order: &OrderValue, rationale: &str)
-    -> Result<Order, ClientError>;
+    async fn submit_order(
+        &self,
+        id: Uuid,
+        order: &OrderValue,
+        rationale: &str,
+    ) -> Result<Order, ClientError>;
 
     /// Returns an order and its outcome.
     async fn order_outcome(

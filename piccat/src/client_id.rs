@@ -48,7 +48,7 @@ impl FromStr for ClientId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::{SAMPLE_CLIENT_ID, sample_public_key};
+    use crate::test::{OTHER_CLIENT_ID, SAMPLE_CLIENT_ID, other_public_key, sample_public_key};
 
     #[test]
     fn display() {
@@ -60,10 +60,12 @@ mod tests {
 
     #[test]
     fn convert_public_key_equally_to_openssl() {
-        assert_eq!(
-            ClientId::from(&sample_public_key()).to_string(),
-            SAMPLE_CLIENT_ID,
-        );
+        for (key, id) in [
+            (sample_public_key(), SAMPLE_CLIENT_ID),
+            (other_public_key(), OTHER_CLIENT_ID),
+        ] {
+            assert_eq!(ClientId::from(&key).to_string(), id);
+        }
     }
 
     #[test]

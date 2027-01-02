@@ -7,13 +7,16 @@ impl From<BrokerError> for Status {
             BrokerError::AccountNotFound(_) | BrokerError::OrderNotFound(_) => {
                 Self::not_found(error.to_string())
             }
+            BrokerError::OrderAlreadyExists(_) => Self::already_exists(error.to_string()),
             BrokerError::ContractNotAvailable(_)
             | BrokerError::OrderAlreadyCompleted(_)
             | BrokerError::Portfolio(_) => Self::failed_precondition(error.to_string()),
-            BrokerError::Client(_) | BrokerError::ContractRule { .. } => {
-                Self::unavailable(error.to_string())
+            BrokerError::Client(_)
+            | BrokerError::ContractRule { .. }
+            | BrokerError::ShuttingDown => Self::unavailable(error.to_string()),
+            BrokerError::OrderOutcomeStreamLagged | BrokerError::OrderOutcomeUnknown(_) => {
+                Self::aborted(error.to_string())
             }
-            BrokerError::OrderOutcomeStreamLagged => Self::aborted(error.to_string()),
             BrokerError::BarBuilder(_)
             | BrokerError::Decimal(_)
             | BrokerError::Job(_)
@@ -89,6 +92,13 @@ mod tests {
     }
 
     #[test]
+    fn map_order_already_exists_to_already_exists() {
+        let status = Status::from(BrokerError::OrderAlreadyExists(Uuid::now_v7()));
+
+        assert_eq!(status.code(), tonic::Code::AlreadyExists);
+    }
+
+    #[test]
     fn map_contract_not_available_to_failed_precondition() {
         let status = Status::from(BrokerError::ContractNotAvailable(ContractValue::new(
             "AAPL".into(),
@@ -147,6 +157,20 @@ mod tests {
         let status = Status::from(BrokerError::OrderOutcomeStreamLagged);
 
         assert_eq!(status.code(), tonic::Code::Aborted);
+    }
+
+    #[test]
+    fn map_order_outcome_unknown_to_aborted() {
+        let status = Status::from(BrokerError::OrderOutcomeUnknown(Uuid::now_v7()));
+
+        assert_eq!(status.code(), tonic::Code::Aborted);
+    }
+
+    #[test]
+    fn map_shutting_down_to_unavailable() {
+        let status = Status::from(BrokerError::ShuttingDown);
+
+        assert_eq!(status.code(), tonic::Code::Unavailable);
     }
 
     #[test]

@@ -46,10 +46,8 @@ service BrokerService {
   // Orders
 
   rpc AnalyzeOrder(AnalyzeOrderRequest) returns (AnalyzeOrderResponse);
-  // TODO Tag orders with their clients, such as algorithms and agents, so that clients sharing
-  // an account can attribute orders and positions to themselves.
-  // TODO Accept order IDs from clients so that clients can retry submissions idempotently after
-  // ambiguous failures, such as timeouts and connection resets.
+  // TODO Expose clients of orders so that clients sharing an account can attribute orders and
+  // positions to themselves.
   rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
   rpc GetOrderOutcome(GetOrderOutcomeRequest) returns (GetOrderOutcomeResponse);
   // TODO List pending orders so that clients can find their working orders after restarts.

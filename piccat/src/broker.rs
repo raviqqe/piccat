@@ -1,15 +1,22 @@
 //! A broker.
 
 mod error;
+mod submission_tracker;
 
 pub use self::error::BrokerError;
+use self::submission_tracker::SubmissionTracker;
 use crate::{
-    AccountId, contract_store::ContractStore, external_broker_client::ExternalBrokerClient,
-    external_order_store::ExternalOrderStore, news_store::NewsStore,
-    order_outcome_notifier::OrderOutcomeNotifier, telemetry::order_attributes,
-    trade_store::TradeStore,
+    AccountId, Client,
+    contract_store::ContractStore,
+    external_broker_client::ExternalBrokerClient,
+    external_order_store::ExternalOrderStore,
+    news_store::NewsStore,
+    order_outcome_notifier::OrderOutcomeNotifier,
+    telemetry::order_attributes,
+    trade_store::{OrderSubmission, TradeStore},
 };
 use alloc::sync::Arc;
+use core::time::Duration;
 use futures::{
     StreamExt, TryStreamExt,
     future::try_join_all,
@@ -21,11 +28,12 @@ use piccat_core::{
     Contract, ContractId, ContractValue, Currency, NewsArticle, Order, OrderAnalysis,
     OrderFulfillment, OrderValue, Portfolio, TradingDay,
 };
-use tokio::{sync::broadcast::error::RecvError, try_join};
-use tracing::{info, warn};
+use tokio::{sync::broadcast::error::RecvError, time::timeout, try_join};
+use tracing::{error, info, warn};
 use uuid::Uuid;
 
 const MAX_CONCURRENT_QUERIES: usize = 8;
+const SUBMISSION_TIMEOUT: Duration = Duration::from_secs(20);
 
 struct Metrics {
     orders: Counter<u64>,
@@ -57,6 +65,7 @@ pub struct Broker {
     trade_store: Arc<dyn TradeStore + Send + Sync>,
     news_store: Arc<dyn NewsStore + Send + Sync>,
     order_outcome_notifier: Arc<OrderOutcomeNotifier>,
+    submissions: SubmissionTracker,
     metrics: Metrics,
 }
 
@@ -78,6 +87,7 @@ impl Broker {
             trade_store,
             news_store,
             order_outcome_notifier,
+            submissions: SubmissionTracker::new(),
             metrics: Metrics::new(meter),
         }
     }
@@ -256,25 +266,82 @@ impl Broker {
 
     /// Submits an order.
     pub async fn submit_order(
-        &self,
-        order: &OrderValue,
+        self: &Arc<Self>,
+        id: Uuid,
+        order: OrderValue,
         rationale: &str,
-        account: AccountId,
+        client: Arc<Client>,
     ) -> Result<Order, BrokerError> {
-        self.validate_account(account)?;
+        self.validate_account(client.account())?;
 
         let contract = self.contract_store.get(order.contract_id()).await?;
-        let order = self
+        let broker = self.clone();
+        let rationale = rationale.to_owned();
+        let client_id = client.id();
+
+        self.submissions
+            .spawn(id, async move {
+                broker
+                    .process_submission(id, &order, &rationale, &client, &contract)
+                    .await
+                    .inspect_err(|error| {
+                        warn!(
+                            order_id = %id,
+                            %client_id,
+                            contract_id = %order.contract_id(),
+                            quantity = %order.quantity(),
+                            side = %order.side(),
+                            type = %order.r#type(),
+                            %error,
+                            "order submission failed",
+                        );
+                    })
+            })
+            .ok_or(BrokerError::ShuttingDown)?
+            .await
+            .map_err(|error| {
+                error!(order_id = %id, %client_id, %error, "order submission aborted");
+
+                BrokerError::Join("order submission aborted".into())
+            })?
+    }
+
+    /// Stops accepting orders and waits for ongoing order submissions.
+    pub async fn wait_for_submissions(&self) {
+        if timeout(SUBMISSION_TIMEOUT, self.submissions.close())
+            .await
+            .is_err()
+        {
+            error!(
+                order_ids = ?self.submissions.unfinished_order_ids(),
+                "order submissions unfinished",
+            );
+        }
+    }
+
+    async fn process_submission(
+        &self,
+        id: Uuid,
+        order: &OrderValue,
+        rationale: &str,
+        client: &Client,
+        contract: &ContractValue,
+    ) -> Result<Order, BrokerError> {
+        let account = client.account();
+        let Some(order) = self
             .trade_store
-            .create_order(order, rationale, account)
-            .await?;
-        let attributes = order_attributes(&contract, &order, account);
+            .create_order(id, order, rationale, client.id(), account)
+            .await?
+        else {
+            return self.submitted_order(id, order, rationale, client).await;
+        };
+        let attributes = order_attributes(contract, &order, account, client.label());
         let quantity = order.quantity().try_into()?;
 
         self.metrics.orders.add(1, &attributes);
         self.metrics.order_quantity.add(quantity, &attributes);
 
-        let external_order = match self.client.submit_order(account, &order, &contract).await {
+        let external_order = match self.client.submit_order(account, &order, contract).await {
             Ok(external_order) => external_order,
             Err(error) => {
                 self.trade_store
@@ -287,16 +354,6 @@ impl Broker {
                     .order_quantity_failed
                     .add(quantity, &attributes);
 
-                warn!(
-                    order_id = %order.id(),
-                    contract_id = %order.contract_id(),
-                    quantity = %order.quantity(),
-                    side = %order.side(),
-                    type = %order.r#type(),
-                    %error,
-                    "order failed",
-                );
-
                 return Err(error.into());
             }
         };
@@ -308,6 +365,7 @@ impl Broker {
         info!(
             contract_id = %order.contract_id(),
             order_id = %order.id(),
+            client_id = %client.id(),
             quantity = %order.quantity(),
             side = %order.side(),
             type = %order.r#type(),
@@ -320,6 +378,53 @@ impl Broker {
             .add(quantity, &attributes);
 
         Ok(order)
+    }
+
+    async fn submitted_order(
+        &self,
+        id: Uuid,
+        order: &OrderValue,
+        rationale: &str,
+        client: &Client,
+    ) -> Result<Order, BrokerError> {
+        let submission = self
+            .trade_store
+            .order_submission(id)
+            .await?
+            .ok_or(BrokerError::OrderNotFound(id))?;
+
+        if submission
+            != OrderSubmission::new(
+                Order::new(
+                    id,
+                    order.contract_id(),
+                    order.side(),
+                    order.r#type(),
+                    order.quantity(),
+                    order.time_in_force(),
+                    submission.order().created_at(),
+                ),
+                rationale.into(),
+                client.id(),
+                client.account(),
+            )
+        {
+            return Err(BrokerError::OrderAlreadyExists(id));
+        }
+
+        if self.external_order_store.get(id).await?.is_none()
+            && self
+                .trade_store
+                .order_outcome(id, client.account())
+                .await?
+                .is_none_or(|(_, outcome)| outcome.is_none())
+        {
+            return Err(BrokerError::OrderOutcomeUnknown(id));
+        }
+
+        info!(order_id = %id, client_id = %client.id(), "order already submitted");
+
+        Ok(submission.into_order())
     }
 
     /// Returns an order outcome.
@@ -452,19 +557,21 @@ mod tests {
         },
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, PAPER_ACCOUNT, create_contract_with_rule, sample_contract,
-            sample_trading_day,
+            LIVE_ACCOUNT, PAPER_ACCOUNT, client_for_account, create_contract_with_rule,
+            sample_contract, sample_trading_day,
         },
         trade_store::TradeStore,
     };
     use alloc::collections::BTreeMap;
-    use core::time::Duration;
+    use core::pin::pin;
+    use futures::poll;
     use opentelemetry::KeyValue;
     use piccat_core::{
         ClockTimer, ContractValue, Currency, Money, OrderSide, OrderType, OrderValue, Position,
         PriceIncrement, TimeInForce,
     };
     use rust_decimal::Decimal;
+    use tokio::task::yield_now;
     use turso::Database;
 
     #[expect(clippy::inconsistent_digit_grouping)]
@@ -502,7 +609,11 @@ mod tests {
         database
     }
 
-    async fn create_broker() -> (Broker, Arc<StubExternalBrokerClient>, Arc<TursoTradeStore>) {
+    async fn create_broker() -> (
+        Arc<Broker>,
+        Arc<StubExternalBrokerClient>,
+        Arc<TursoTradeStore>,
+    ) {
         let database = create_database_with_sample_contract().await;
         let timer = Arc::new(ClockTimer::new());
         let client = Arc::new(StubExternalBrokerClient::new(
@@ -524,15 +635,34 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database.clone(), timer)),
                 OrderOutcomeNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
-            ),
+            )
+            .into(),
             client,
             trade_store,
         )
     }
 
+    async fn drop_request(
+        request: impl Future<Output = Result<Order, BrokerError>>,
+        condition: impl AsyncFn() -> bool,
+    ) {
+        let mut request = pin!(request);
+
+        while !condition().await {
+            assert!(poll!(&mut request).is_pending());
+            yield_now().await;
+        }
+    }
+
     mod submit_order {
         use super::*;
-        use crate::external_order_store::ExternalOrderStore;
+        use crate::{
+            external_order_store::ExternalOrderStore,
+            test::{counter_value, meter_provider, other_public_key},
+        };
+        use futures::future::join_all;
+        use opentelemetry::metrics::MeterProvider;
+        use tokio::{sync::Semaphore, time::Instant};
 
         fn sample_order_value() -> OrderValue {
             OrderValue::new(
@@ -548,7 +678,22 @@ mod tests {
 
         async fn create_broker_with_client(
             client: Arc<StubExternalBrokerClient>,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<TursoExternalOrderStore>) {
+        ) -> (
+            Arc<Broker>,
+            Arc<TursoTradeStore>,
+            Arc<TursoExternalOrderStore>,
+        ) {
+            create_broker_with_meter(client, &opentelemetry::global::meter("piccat")).await
+        }
+
+        async fn create_broker_with_meter(
+            client: Arc<StubExternalBrokerClient>,
+            meter: &Meter,
+        ) -> (
+            Arc<Broker>,
+            Arc<TursoTradeStore>,
+            Arc<TursoExternalOrderStore>,
+        ) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
@@ -557,15 +702,15 @@ mod tests {
                 timer.clone(),
             ));
 
-            let broker = Broker::new(
+            let broker = Arc::new(Broker::new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 external_order_store.clone(),
                 trade_store.clone(),
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
                 OrderOutcomeNotifier::new().into(),
-                &opentelemetry::global::meter("piccat"),
-            );
+                meter,
+            ));
 
             (broker, trade_store, external_order_store)
         }
@@ -576,9 +721,10 @@ mod tests {
 
             broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "delegating to broker client",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -591,7 +737,12 @@ mod tests {
             let (broker, _, trade_store) = create_broker().await;
 
             let order = broker
-                .submit_order(&sample_order_value(), "persisting an order", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "persisting an order",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap();
 
@@ -616,9 +767,10 @@ mod tests {
 
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "persisting an external order",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -639,7 +791,12 @@ mod tests {
             let (broker, client, _) = create_broker().await;
 
             broker
-                .submit_order(&sample_order_value(), "skipping rule", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "skipping rule",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap();
 
@@ -657,7 +814,12 @@ mod tests {
 
             assert!(matches!(
                 broker
-                    .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
+                    .submit_order(
+                        Uuid::now_v7(),
+                        sample_order_value(),
+                        "expecting rejection",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
                     .await,
                 Err(BrokerError::Client(_)),
             ));
@@ -673,7 +835,12 @@ mod tests {
             .await;
 
             broker
-                .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "expecting rejection",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap_err();
 
@@ -688,6 +855,392 @@ mod tests {
 
             assert_eq!(outcomes.len(), 1);
             assert!(outcomes[0].1.is_err());
+        }
+
+        #[tokio::test]
+        async fn return_resubmitted_order() {
+            let (broker, client, _) = create_broker().await;
+            let id = Uuid::now_v7();
+
+            for _ in 0..2 {
+                assert_eq!(
+                    broker
+                        .submit_order(
+                            id,
+                            sample_order_value(),
+                            "resubmitting",
+                            client_for_account(LIVE_ACCOUNT),
+                        )
+                        .await
+                        .unwrap()
+                        .id(),
+                    id,
+                );
+            }
+
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn submit_order_once_concurrently() {
+            let (broker, client, _) = create_broker().await;
+            let id = Uuid::now_v7();
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
+
+            for result in join_all((0..8).map(|_| submit())).await {
+                assert!(matches!(
+                    result,
+                    Ok(_) | Err(BrokerError::OrderOutcomeUnknown(_)),
+                ));
+            }
+
+            assert_eq!(submit().await.unwrap().id(), id);
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn return_resubmitted_order_after_failure() {
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected"))),
+            );
+            let (broker, trade_store, _) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
+
+            assert!(matches!(submit().await, Err(BrokerError::Client(_))));
+            assert_eq!(submit().await.unwrap().id(), id);
+            assert_eq!(client.submitted_orders().await.len(), 1);
+            assert_eq!(
+                trade_store
+                    .order_outcome(id, LIVE_ACCOUNT)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
+                Some(Err("rejected".into())),
+            );
+        }
+
+        #[tokio::test]
+        async fn reject_resubmitted_order_with_unknown_outcome() {
+            let (broker, client, trade_store) = create_broker().await;
+            let id = Uuid::now_v7();
+
+            // Simulate a broker stopped before recording the outcome.
+            trade_store
+                .create_order(
+                    id,
+                    &sample_order_value(),
+                    "resubmitting",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await,
+                Err(BrokerError::OrderOutcomeUnknown(id)),
+            );
+            assert!(client.submitted_orders().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn finish_submission_dropped_before_sending() {
+            let gate = Arc::new(Semaphore::new(0));
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(gate.clone()),
+            );
+            let (broker, trade_store, external_order_store) =
+                create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "dropping",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
+
+            drop_request(submit(), async || {
+                trade_store.order_submission(id).await.unwrap().is_some()
+            })
+            .await;
+
+            assert!(client.submitted_orders().await.is_empty());
+            assert_eq!(submit().await, Err(BrokerError::OrderOutcomeUnknown(id)));
+
+            gate.add_permits(2);
+
+            while external_order_store.get(id).await.unwrap().is_none() {
+                yield_now().await;
+            }
+
+            assert_eq!(submit().await.unwrap().id(), id);
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn finish_submission_dropped_after_sending() {
+            let gate = Arc::new(Semaphore::new(1));
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(gate.clone()),
+            );
+            let (broker, _, external_order_store) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "dropping",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
+
+            drop_request(submit(), async || {
+                !client.submitted_orders().await.is_empty()
+            })
+            .await;
+
+            assert_eq!(external_order_store.get(id).await.unwrap(), None);
+            assert_eq!(submit().await, Err(BrokerError::OrderOutcomeUnknown(id)));
+
+            gate.add_permits(1);
+
+            while external_order_store.get(id).await.unwrap().is_none() {
+                yield_now().await;
+            }
+
+            assert_eq!(submit().await.unwrap().id(), id);
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn wait_for_submission_on_shutdown() {
+            let gate = Arc::new(Semaphore::new(1));
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(gate.clone()),
+            );
+            let (broker, _, external_order_store) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+
+            drop_request(
+                broker.submit_order(
+                    id,
+                    sample_order_value(),
+                    "shutting down",
+                    client_for_account(LIVE_ACCOUNT),
+                ),
+                async || !client.submitted_orders().await.is_empty(),
+            )
+            .await;
+
+            let mut completion = pin!(broker.wait_for_submissions());
+
+            assert!(poll!(&mut completion).is_pending());
+
+            gate.add_permits(1);
+            completion.await;
+
+            assert!(external_order_store.get(id).await.unwrap().is_some());
+        }
+
+        #[tokio::test]
+        async fn report_aborted_submission() {
+            let gate = Arc::new(Semaphore::new(0));
+            let (broker, ..) = create_broker_with_client(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(gate.clone())
+                    .into(),
+            )
+            .await;
+
+            // The stub panics on a closed gate.
+            gate.close();
+
+            assert!(matches!(
+                broker
+                    .submit_order(
+                        Uuid::now_v7(),
+                        sample_order_value(),
+                        "panicking",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await,
+                Err(BrokerError::Join(message)) if message == "order submission aborted",
+            ));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn time_out_waiting_for_submission() {
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(Semaphore::new(1).into()),
+            );
+            let (broker, ..) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+
+            drop_request(
+                broker.submit_order(
+                    id,
+                    sample_order_value(),
+                    "shutting down",
+                    client_for_account(LIVE_ACCOUNT),
+                ),
+                async || !client.submitted_orders().await.is_empty(),
+            )
+            .await;
+
+            let start = Instant::now();
+
+            broker.wait_for_submissions().await;
+
+            assert_eq!(start.elapsed(), SUBMISSION_TIMEOUT);
+            assert_eq!(broker.submissions.unfinished_order_ids(), [id].into());
+        }
+
+        #[tokio::test]
+        async fn reject_order_on_shutdown() {
+            let (broker, client, _) = create_broker().await;
+
+            broker.wait_for_submissions().await;
+
+            assert_eq!(
+                broker
+                    .submit_order(
+                        Uuid::now_v7(),
+                        sample_order_value(),
+                        "shutting down",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await,
+                Err(BrokerError::ShuttingDown),
+            );
+            assert!(client.submitted_orders().await.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reject_used_order_id() {
+            let client = Arc::new(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_account(LIVE_ACCOUNT)
+                    .with_paper_account(PAPER_ACCOUNT),
+            );
+            let (broker, ..) = create_broker_with_client(client.clone()).await;
+            let id = Uuid::now_v7();
+
+            broker
+                .submit_order(
+                    id,
+                    sample_order_value(),
+                    "submitting first",
+                    client_for_account(LIVE_ACCOUNT),
+                )
+                .await
+                .unwrap();
+
+            for (order, rationale, client) in [
+                (
+                    OrderValue::new(
+                        sample_contract().id(),
+                        OrderSide::Sell,
+                        OrderType::Market,
+                        Decimal::new(5, 0),
+                        TimeInForce::FillOrKill,
+                    ),
+                    "submitting first",
+                    client_for_account(LIVE_ACCOUNT),
+                ),
+                (
+                    sample_order_value(),
+                    "submitting second",
+                    client_for_account(LIVE_ACCOUNT),
+                ),
+                (
+                    sample_order_value(),
+                    "submitting first",
+                    client_for_account(PAPER_ACCOUNT),
+                ),
+                (
+                    sample_order_value(),
+                    "submitting first",
+                    Client::new(other_public_key(), "bar".into(), LIVE_ACCOUNT).into(),
+                ),
+            ] {
+                assert_eq!(
+                    broker.submit_order(id, order, rationale, client).await,
+                    Err(BrokerError::OrderAlreadyExists(id)),
+                );
+            }
+
+            assert_eq!(client.submitted_orders().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn count_resubmitted_order_once_with_client_label() {
+            let (provider, exporter) = meter_provider();
+            let (broker, ..) = create_broker_with_meter(
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![]).into(),
+                &provider.meter("test"),
+            )
+            .await;
+            let id = Uuid::now_v7();
+
+            for _ in 0..2 {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "resubmitting",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            provider.force_flush().unwrap();
+
+            for name in ["orders", "orders.submitted"] {
+                assert_eq!(
+                    counter_value(&exporter, name, &[KeyValue::new("client", "foo")]),
+                    Some(1),
+                );
+            }
         }
     }
 
@@ -823,12 +1376,12 @@ mod tests {
 
         async fn create_broker_with_client(
             client: Arc<StubExternalBrokerClient>,
-        ) -> (Broker, Arc<TursoTradeStore>) {
+        ) -> (Arc<Broker>, Arc<TursoTradeStore>) {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
             let trade_store = Arc::new(TursoTradeStore::new(database.clone(), timer.clone()));
 
-            let broker = Broker::new(
+            let broker = Arc::new(Broker::new(
                 client,
                 Arc::new(TursoContractStore::new(database.clone())),
                 Arc::new(TursoExternalOrderStore::new(
@@ -839,7 +1392,7 @@ mod tests {
                 Arc::new(TursoNewsStore::new(database.clone(), timer.clone())),
                 OrderOutcomeNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
-            );
+            ));
 
             (broker, trade_store)
         }
@@ -849,9 +1402,10 @@ mod tests {
             let (broker, client, ..) = create_broker().await;
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "preparing for cancellation",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -877,9 +1431,10 @@ mod tests {
             let (broker, _, trade_store) = create_broker().await;
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "preparing for cancellation",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -900,9 +1455,10 @@ mod tests {
             let (broker, client, ..) = create_broker().await;
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "preparing for cancellation",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -919,9 +1475,10 @@ mod tests {
             let (broker, client, trade_store) = create_broker().await;
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "preparing for cancellation",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -948,9 +1505,10 @@ mod tests {
             .await;
             let order = broker
                 .submit_order(
-                    &sample_order_value(),
+                    Uuid::now_v7(),
+                    sample_order_value(),
                     "preparing for cancellation",
-                    LIVE_ACCOUNT,
+                    client_for_account(LIVE_ACCOUNT),
                 )
                 .await
                 .unwrap();
@@ -981,7 +1539,7 @@ mod tests {
                 .with_paper_account(PAPER_ACCOUNT)
         }
 
-        async fn create_broker_with_client(client: Arc<StubExternalBrokerClient>) -> Broker {
+        async fn create_broker_with_client(client: Arc<StubExternalBrokerClient>) -> Arc<Broker> {
             let database = create_database_with_sample_contract().await;
             let timer = Arc::new(ClockTimer::new());
 
@@ -997,6 +1555,7 @@ mod tests {
                 OrderOutcomeNotifier::new().into(),
                 &opentelemetry::global::meter("piccat"),
             )
+            .into()
         }
 
         #[tokio::test]
@@ -1005,7 +1564,12 @@ mod tests {
             let broker = create_broker_with_client(client.clone()).await;
 
             broker
-                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "paper order",
+                    client_for_account(PAPER_ACCOUNT),
+                )
                 .await
                 .unwrap();
 
@@ -1019,7 +1583,12 @@ mod tests {
             let broker = create_broker_with_client(client.clone()).await;
 
             broker
-                .submit_order(&sample_order_value(), "live order", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "live order",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap();
 
@@ -1033,7 +1602,12 @@ mod tests {
             let broker = create_broker_with_client(client.clone()).await;
 
             let order = broker
-                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "paper order",
+                    client_for_account(PAPER_ACCOUNT),
+                )
                 .await
                 .unwrap();
             broker
@@ -1051,7 +1625,12 @@ mod tests {
             let broker = create_broker_with_client(client.clone()).await;
 
             let order = broker
-                .submit_order(&sample_order_value(), "live order", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "live order",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap();
             broker.cancel_order(order.id(), LIVE_ACCOUNT).await.unwrap();
@@ -1068,7 +1647,12 @@ mod tests {
 
             assert_eq!(
                 broker
-                    .submit_order(&sample_order_value(), "unknown account", account)
+                    .submit_order(
+                        Uuid::now_v7(),
+                        sample_order_value(),
+                        "unknown account",
+                        client_for_account(account),
+                    )
                     .await
                     .unwrap_err(),
                 BrokerError::AccountNotFound(account),
@@ -1091,12 +1675,17 @@ mod tests {
         async fn tag_order_metrics_with_account() {
             let broker = create_broker_with_client(multi_account_client().into()).await;
             let order = broker
-                .submit_order(&sample_order_value(), "paper order", PAPER_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "paper order",
+                    client_for_account(PAPER_ACCOUNT),
+                )
                 .await
                 .unwrap();
 
             assert!(
-                order_attributes(&sample_contract_value(), &order, PAPER_ACCOUNT)
+                order_attributes(&sample_contract_value(), &order, PAPER_ACCOUNT, "foo")
                     .contains(&KeyValue::new("account", PAPER_ACCOUNT.to_string())),
             );
         }
@@ -1119,8 +1708,15 @@ mod tests {
         async fn return_order_outcome_by_id() {
             let (broker, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &sample_order_value(),
+                    "querying",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert_eq!(
@@ -1152,8 +1748,15 @@ mod tests {
         async fn return_no_order_outcome_for_other_account() {
             let (broker, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &sample_order_value(),
+                    "querying",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
 
             assert!(
@@ -1169,8 +1772,15 @@ mod tests {
         async fn list_order_outcomes_within_range() {
             let (broker, _, trade_store) = create_broker().await;
             let order = trade_store
-                .create_order(&sample_order_value(), "querying", LIVE_ACCOUNT)
+                .create_order(
+                    Uuid::now_v7(),
+                    &sample_order_value(),
+                    "querying",
+                    client_for_account(LIVE_ACCOUNT).id(),
+                    LIVE_ACCOUNT,
+                )
                 .await
+                .unwrap()
                 .unwrap();
 
             trade_store
@@ -1203,16 +1813,16 @@ mod tests {
     mod stream_order_outcomes {
         use super::*;
         use crate::{
-            OrderOutcomeProcessor, OrderOutcomeProcessorError,
+            ClientId, OrderOutcomeProcessor, OrderOutcomeProcessorError,
             external_broker_client::OrderOutcomeEntry,
             order_outcome_notifier,
-            test::{sample_fulfillment, sample_order_value, sample_time},
+            test::{create_client_list, sample_fulfillment, sample_order_value, sample_time},
         };
         use async_trait::async_trait;
         use core::future::ready;
-        use futures::{FutureExt, future::BoxFuture, poll};
-        use piccat_core::{StoreError, StubTimer};
-        use tokio::{sync::Mutex, time::timeout};
+        use futures::{FutureExt, future::BoxFuture};
+        use piccat_core::{StoreError, StubTimer, test::ED25519_KEY};
+        use tokio::sync::{Mutex, Semaphore};
 
         const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -1279,13 +1889,24 @@ mod tests {
                 Ok(outcome)
             }
 
+            async fn order_submission(
+                &self,
+                order_id: Uuid,
+            ) -> Result<Option<OrderSubmission>, StoreError> {
+                self.store.order_submission(order_id).await
+            }
+
             async fn create_order(
                 &self,
+                id: Uuid,
                 order: &OrderValue,
                 rationale: &str,
+                client: ClientId,
                 account: AccountId,
-            ) -> Result<Order, StoreError> {
-                self.store.create_order(order, rationale, account).await
+            ) -> Result<Option<Order>, StoreError> {
+                self.store
+                    .create_order(id, order, rationale, client, account)
+                    .await
             }
         }
 
@@ -1293,7 +1914,7 @@ mod tests {
             database: &Database,
             client: Arc<StubExternalBrokerClient>,
             trade_store: Arc<dyn TradeStore + Send + Sync>,
-        ) -> (Broker, Arc<OrderOutcomeNotifier>) {
+        ) -> (Arc<Broker>, Arc<OrderOutcomeNotifier>) {
             let timer = Arc::new(ClockTimer::new());
             let notifier = Arc::new(OrderOutcomeNotifier::new());
 
@@ -1309,14 +1930,15 @@ mod tests {
                     Arc::new(TursoNewsStore::new(database.clone(), timer)),
                     notifier.clone(),
                     &opentelemetry::global::meter("piccat"),
-                ),
+                )
+                .into(),
                 notifier,
             )
         }
 
         async fn create_broker_with_times(
             times: Vec<Timestamp>,
-        ) -> (Broker, Arc<TursoTradeStore>, Arc<OrderOutcomeNotifier>) {
+        ) -> (Arc<Broker>, Arc<TursoTradeStore>, Arc<OrderOutcomeNotifier>) {
             let database = create_database_with_sample_contract().await;
             let trade_store = Arc::new(TursoTradeStore::new(
                 database.clone(),
@@ -1333,8 +1955,15 @@ mod tests {
 
         async fn create_order(trade_store: &TursoTradeStore, account: AccountId) -> Order {
             trade_store
-                .create_order(&sample_order_value(), "streaming", account)
+                .create_order(
+                    Uuid::now_v7(),
+                    &sample_order_value(),
+                    "streaming",
+                    client_for_account(account).id(),
+                    account,
+                )
                 .await
+                .unwrap()
                 .unwrap()
         }
 
@@ -1419,7 +2048,12 @@ mod tests {
             let mut stream = stream_order_outcomes(&broker, Timestamp::MAX).await;
 
             broker
-                .submit_order(&sample_order_value(), "expecting rejection", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "expecting rejection",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap_err();
 
@@ -1427,6 +2061,50 @@ mod tests {
                 next(&mut stream).await.unwrap().unwrap().1,
                 Err("rejected".into()),
             );
+        }
+
+        #[tokio::test]
+        async fn yield_failure_of_dropped_submission_once() {
+            let database = create_database_with_sample_contract().await;
+            let gate = Arc::new(Semaphore::new(0));
+            let trade_store = Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            ));
+            let (broker, _) = create_broker_with_trade_store(
+                &database,
+                StubExternalBrokerClient::new(sample_cash(), sample_positions(), vec![])
+                    .with_submission_gate(gate.clone())
+                    .enqueue_submission(Err(ExternalBrokerClientError::new("rejected")))
+                    .into(),
+                trade_store.clone(),
+            );
+            let id = Uuid::now_v7();
+            let submit = async || {
+                broker
+                    .submit_order(
+                        id,
+                        sample_order_value(),
+                        "dropping",
+                        client_for_account(LIVE_ACCOUNT),
+                    )
+                    .await
+            };
+            let mut stream = stream_order_outcomes(&broker, Timestamp::MAX).await;
+
+            drop_request(submit(), async || {
+                trade_store.order_submission(id).await.unwrap().is_some()
+            })
+            .await;
+
+            gate.add_permits(2);
+
+            assert_eq!(
+                next(&mut stream).await,
+                Some(Ok((id, Err("rejected".into())))),
+            );
+            assert_eq!(submit().await.unwrap().id(), id);
+            assert!(poll!(stream.next()).is_pending());
         }
 
         #[tokio::test]
@@ -1446,7 +2124,12 @@ mod tests {
             let (broker, notifier) =
                 create_broker_with_trade_store(&database, client.clone(), trade_store.clone());
             let order = broker
-                .submit_order(&sample_order_value(), "streaming", LIVE_ACCOUNT)
+                .submit_order(
+                    Uuid::now_v7(),
+                    sample_order_value(),
+                    "streaming",
+                    client_for_account(LIVE_ACCOUNT),
+                )
                 .await
                 .unwrap();
             let mut stream = stream_order_outcomes(&broker, Timestamp::MAX).await;
@@ -1457,6 +2140,7 @@ mod tests {
                     Arc::new(TursoContractStore::new(database.clone())),
                     Arc::new(TursoExternalOrderStore::new(database, timer)),
                     trade_store,
+                    create_client_list(&[("foo", &ED25519_KEY)]).into(),
                     notifier,
                     &opentelemetry::global::meter("piccat"),
                 )

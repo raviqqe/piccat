@@ -5,7 +5,6 @@ use crate::{
 };
 use piccat_core::{ContractId, ContractValue, JobError, PortfolioError, StoreError};
 use thiserror::Error;
-use tokio::task::JoinError;
 use uuid::Uuid;
 
 /// A broker error.
@@ -55,15 +54,27 @@ pub enum BrokerError {
     /// An order has already completed.
     #[error("order {0} already completed")]
     OrderAlreadyCompleted(Uuid),
+    /// A used order ID.
+    #[error("order {0} already exists")]
+    OrderAlreadyExists(Uuid),
     /// An order not found.
     #[error("order {0} not found")]
     OrderNotFound(Uuid),
     /// An order outcome stream lagged.
     #[error("order outcome stream lagged")]
     OrderOutcomeStreamLagged,
+    /// An unknown order outcome.
+    #[error(
+        "outcome of order {0} unknown; submitting it again with the same ID is safe, \
+         but a new ID can place a second order"
+    )]
+    OrderOutcomeUnknown(Uuid),
     /// A portfolio error.
     #[error("portfolio: {0}")]
     Portfolio(#[from] PortfolioError),
+    /// A broker shutting down.
+    #[error("broker shutting down")]
+    ShuttingDown,
     /// A store error.
     #[error("store: {0}")]
     Store(String),
@@ -72,12 +83,6 @@ pub enum BrokerError {
 impl From<rust_decimal::Error> for BrokerError {
     fn from(error: rust_decimal::Error) -> Self {
         Self::Decimal(error.to_string())
-    }
-}
-
-impl From<JoinError> for BrokerError {
-    fn from(error: JoinError) -> Self {
-        Self::Join(error.to_string())
     }
 }
 
@@ -163,6 +168,16 @@ mod tests {
     }
 
     #[test]
+    fn display_order_already_exists() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderAlreadyExists(id).to_string(),
+            format!("order {id} already exists"),
+        );
+    }
+
+    #[test]
     fn display_order_not_found() {
         let id = Uuid::now_v7();
 
@@ -181,6 +196,19 @@ mod tests {
     }
 
     #[test]
+    fn display_order_outcome_unknown() {
+        let id = Uuid::now_v7();
+
+        assert_eq!(
+            BrokerError::OrderOutcomeUnknown(id).to_string(),
+            format!(
+                "outcome of order {id} unknown; submitting it again with the same ID is safe, \
+                 but a new ID can place a second order"
+            ),
+        );
+    }
+
+    #[test]
     fn display_account_not_found() {
         assert_eq!(
             BrokerError::AccountNotFound(AccountId::new(42)).to_string(),
@@ -194,6 +222,14 @@ mod tests {
             BrokerError::Portfolio(PortfolioError::PositionCurrencyMissing(ContractId::new(7)))
                 .to_string(),
             "portfolio: currency missing for position: 7",
+        );
+    }
+
+    #[test]
+    fn display_shutting_down() {
+        assert_eq!(
+            BrokerError::ShuttingDown.to_string(),
+            "broker shutting down",
         );
     }
 

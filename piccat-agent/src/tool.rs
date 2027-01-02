@@ -276,14 +276,21 @@ pub(crate) fn tools() -> [Tool; 31] {
             name: "order_outcome_query",
             description: "Query the outcome of a previously submitted order by its UUID. Returns \
                           the order details and its outcome: pending, fulfilled with fill price, \
-                          or failed with error message.",
+                          or failed with error message. A pending outcome does not prove that the \
+                          order was sent to the broker.",
             parameters: Some(json_schema::<OrderOutcomeInput>()),
         },
         Tool {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
-                          submitted to the broker. Returns the order ID on success or a \
-                          validation error message.",
+                          submitted to the broker. Returns the order ID on success or an error. \
+                          An error with an order ID can mean a live order, so check the order \
+                          outcome and the portfolio before submitting the order again. If the \
+                          outcome is pending or not found, do not submit again. Wait and check \
+                          again. The only exception is the error `broker shutting down`, which \
+                          means that the order was not submitted. A pending outcome does not prove \
+                          that the order was sent to the broker. Any error without an order ID \
+                          means that no order was submitted.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {

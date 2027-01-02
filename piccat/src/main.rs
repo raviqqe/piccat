@@ -2,10 +2,12 @@
 
 extern crate alloc;
 
+mod shutdown;
+
+use self::shutdown::run_until_shutdown;
 use alloc::{collections::BTreeSet, sync::Arc};
 use clap::{ArgGroup, Parser};
 use core::{cfg_select, error::Error, net::SocketAddr, time::Duration};
-use futures::FutureExt;
 use piccat::{
     AccountStore, BarCalculator, BarStore, Broker, ClientList, ContractNewsProvider, ContractStore,
     ExternalOrderStore, InteractiveBrokersExternalBrokerClient, MarketDataProvider,
@@ -37,6 +39,7 @@ use std::path::PathBuf;
 use tokio::{select, signal};
 #[cfg(feature = "postgres")]
 use tokio_postgres::Config;
+use tokio_util::sync::CancellationToken;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tracing::{error, info};
 
@@ -270,7 +273,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
 
     let order_outcome_notifier = Arc::new(OrderOutcomeNotifier::new());
 
-    let broker = Broker::new(
+    let broker = Arc::new(Broker::new(
         client.clone(),
         contract_store.clone(),
         external_order_store.clone(),
@@ -278,7 +281,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         news_store.clone(),
         order_outcome_notifier.clone(),
         &opentelemetry::global::meter(SCOPE_NAME),
-    );
+    ));
 
     for client in client_list.clients() {
         info!(
@@ -299,6 +302,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
         contract_store,
         external_order_store,
         trade_store,
+        client_list.clone(),
         order_outcome_notifier,
         &opentelemetry::global::meter(SCOPE_NAME),
     );
@@ -306,7 +310,7 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     let news_subscriber = NewsSubscriber::new(client, news_store);
 
     let address = SocketAddr::from(([0, 0, 0, 0], arguments.port));
-    let shutdown = shutdown_signal().shared();
+    let shutdown = CancellationToken::new();
 
     let router = if let Some(tls_config) = server_tls_config(&secret_store).await? {
         info!(%address, "starting broker server with TLS");
@@ -318,26 +322,38 @@ async fn run(arguments: Arguments) -> Result<(), Box<dyn Error>> {
     .layer(MetricsLayer::new(&opentelemetry::global::meter(SCOPE_NAME)))
     .add_service(create_server(
         BrokerService::new(
-            broker,
+            broker.clone(),
             contract_news_provider,
             market_data_provider,
             market_depth_provider,
-            shutdown.clone(),
+            shutdown.clone().cancelled_owned(),
         ),
         Authenticator::new(client_list, timer),
     ));
 
-    select! {
-        result = router.serve_with_shutdown(address, shutdown) => result?,
-        result = transient_job_processor.run() => result?,
-        result = permanent_job_processor.run() => result?,
-        result = order_outcome_processor.run() => result?,
-        result = news_subscriber.run() => result?,
-        result = subscription_monitor.run() => result?,
-        result = health_check::serve(arguments.health_check_port) => result?,
-    }
+    run_until_shutdown(
+        async {
+            Ok(router
+                .serve_with_shutdown(address, shutdown.cancelled())
+                .await?)
+        },
+        async { Ok(order_outcome_processor.run().await?) },
+        async {
+            select! {
+                result = transient_job_processor.run() => result?,
+                result = permanent_job_processor.run() => result?,
+                result = news_subscriber.run() => result?,
+                result = subscription_monitor.run() => result?,
+                result = health_check::serve(arguments.health_check_port) => result?,
+            }
 
-    Ok(())
+            Ok(())
+        },
+        broker.wait_for_submissions(),
+        shutdown_signal(),
+        shutdown.clone(),
+    )
+    .await
 }
 
 #[cfg(feature = "postgres")]

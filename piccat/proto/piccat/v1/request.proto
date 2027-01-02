@@ -109,6 +109,7 @@ message GetMarketDepthRequest {
 message SubmitOrderRequest {
   OrderValue order = 1;
   string rationale = 2;
+  Uuid order_id = 3;
 }
 
 message GetOrderOutcomeRequest {
