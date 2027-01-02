@@ -797,6 +797,120 @@ mod tests {
             assert!(subscribe(&manager, id, *CLIENT).await.unwrap().is_none());
             assert!(manager.is_subscribed(id, *CLIENT).await);
         }
+
+        #[tokio::test]
+        async fn join_other_contracts_with_occupied_slot() {
+            // Some other contracts almost surely share a map bucket with the first one.
+            let (manager, _, [id, other_ids @ ..]) = create_manager::<17>(None).await;
+            let mut senders = vec![];
+
+            for id in other_ids {
+                senders.push(subscribe(&manager, id, *CLIENT).await.unwrap());
+            }
+
+            let _slot = manager.join(id, *CLIENT).await.unwrap().unwrap();
+
+            timeout(TEST_TIMEOUT, async {
+                for id in other_ids {
+                    assert!(
+                        subscribe(&manager, id, *OTHER_CLIENT)
+                            .await
+                            .unwrap()
+                            .is_none()
+                    );
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn subscribe_during_leave_of_other_client() {
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Delete, None).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+            let leave = spawn_leave(&manager, id, *CLIENT);
+
+            store.wait_pause().await;
+
+            let mut subscription = spawn_subscription(&manager, id, *OTHER_CLIENT);
+
+            assert_blocked(&mut subscription).await;
+            store.resume();
+            leave.await.unwrap().unwrap();
+
+            let sender = subscription.await.unwrap().unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id, *OTHER_CLIENT).await);
+            assert_eq!(stored(store.as_ref()).await, [(id, *OTHER_CLIENT)].into());
+        }
+
+        #[tokio::test]
+        async fn start_one_stream_for_concurrent_clients() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let subscriptions =
+                [*CLIENT, *OTHER_CLIENT].map(|client| spawn_subscription(&manager, id, client));
+            let mut senders = vec![];
+
+            for subscription in subscriptions {
+                senders.extend(subscription.await.unwrap().unwrap());
+            }
+
+            assert_eq!(senders.len(), 1);
+
+            for client in [*CLIENT, *OTHER_CLIENT] {
+                assert!(manager.is_subscribed(id, client).await);
+            }
+        }
+
+        #[tokio::test]
+        async fn reject_contract_of_other_client_beyond_limit() {
+            let (manager, store, [id, other_id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            assert_eq!(
+                subscribe(&manager, other_id, *OTHER_CLIENT).await.err(),
+                Some(SubscriptionManagerError::LimitReached(1)),
+            );
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
+        }
+
+        #[tokio::test]
+        async fn join_stream_of_other_client_at_limit() {
+            let (manager, _, [id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            assert!(
+                subscribe(&manager, id, *OTHER_CLIENT)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+
+        #[tokio::test]
+        async fn release_slot_with_last_client() {
+            let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            subscribe(&manager, id, *OTHER_CLIENT).await.unwrap();
+            manager.leave(id, *CLIENT).await.unwrap();
+
+            assert_eq!(
+                subscribe(&manager, other_id, *CLIENT).await.err(),
+                Some(SubscriptionManagerError::LimitReached(1)),
+            );
+
+            manager.leave(id, *OTHER_CLIENT).await.unwrap();
+
+            assert!(
+                subscribe(&manager, other_id, *CLIENT)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
     }
 
     mod concurrency {
@@ -804,26 +918,24 @@ mod tests {
 
         #[tokio::test]
         async fn subscribe_during_leave() {
-            for client in [*CLIENT, *OTHER_CLIENT] {
-                let (manager, store, [id]) =
-                    create_paused_manager(SubscriptionStoreOperation::Delete, None).await;
-                let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
-                let leave = spawn_leave(&manager, id, *CLIENT);
+            let (manager, store, [id]) =
+                create_paused_manager(SubscriptionStoreOperation::Delete, None).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+            let leave = spawn_leave(&manager, id, *CLIENT);
 
-                store.wait_pause().await;
+            store.wait_pause().await;
 
-                let mut subscription = spawn_subscription(&manager, id, client);
+            let mut subscription = spawn_subscription(&manager, id, *CLIENT);
 
-                assert_blocked(&mut subscription).await;
-                store.resume();
-                leave.await.unwrap().unwrap();
+            assert_blocked(&mut subscription).await;
+            store.resume();
+            leave.await.unwrap().unwrap();
 
-                let sender = subscription.await.unwrap().unwrap();
+            let sender = subscription.await.unwrap().unwrap();
 
-                assert!(sender.is_some());
-                assert!(manager.is_subscribed(id, client).await);
-                assert_eq!(stored(store.as_ref()).await, [(id, client)].into());
-            }
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id, *CLIENT).await);
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
         #[tokio::test]
@@ -849,8 +961,7 @@ mod tests {
         #[tokio::test]
         async fn start_one_stream_for_concurrent_subscriptions() {
             let (manager, _, [id]) = create_manager(None).await;
-            let subscriptions =
-                [*CLIENT, *OTHER_CLIENT].map(|client| spawn_subscription(&manager, id, client));
+            let subscriptions = [0; 2].map(|_| spawn_subscription(&manager, id, *CLIENT));
             let mut senders = vec![];
 
             for subscription in subscriptions {
@@ -858,10 +969,7 @@ mod tests {
             }
 
             assert_eq!(senders.len(), 1);
-
-            for client in [*CLIENT, *OTHER_CLIENT] {
-                assert!(manager.is_subscribed(id, client).await);
-            }
+            assert!(manager.is_subscribed(id, *CLIENT).await);
         }
 
         #[tokio::test]
@@ -881,7 +989,6 @@ mod tests {
 
                 for id in other_ids {
                     read(&manager, id, *CLIENT).await.unwrap();
-                    subscribe(&manager, id, *OTHER_CLIENT).await.unwrap();
                     manager.leave(id, *CLIENT).await.unwrap();
                 }
             })
@@ -911,7 +1018,7 @@ mod tests {
 
             wait_until(async || !manager.is_subscribed(id, *CLIENT).await).await;
 
-            let mut subscription = spawn_subscription(&manager, id, *OTHER_CLIENT);
+            let mut subscription = spawn_subscription(&manager, id, *CLIENT);
 
             assert_blocked(&mut leave).await;
             assert_blocked(&mut subscription).await;
@@ -963,7 +1070,7 @@ mod tests {
                 async move {
                     manager.leave(id, *CLIENT).await.unwrap();
 
-                    let slot = manager.join(id, *OTHER_CLIENT).await.unwrap().unwrap();
+                    let slot = manager.join(id, *CLIENT).await.unwrap().unwrap();
 
                     slot.start(0, pending::<Result<_, SubscriptionManagerError>>())
                         .await
@@ -981,9 +1088,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(
-                manager
-                    .read(id, *OTHER_CLIENT, |stream| *stream.state())
-                    .await,
+                manager.read(id, *CLIENT, |stream| *stream.state()).await,
                 Ok(0),
             );
         }
@@ -992,7 +1097,7 @@ mod tests {
         async fn take_start_time_after_locking_contract() {
             let (manager, _, [id]) = create_manager(None).await;
             let slot = manager.join(id, *CLIENT).await.unwrap();
-            let mut subscription = spawn_subscription(&manager, id, *OTHER_CLIENT);
+            let mut subscription = spawn_subscription(&manager, id, *CLIENT);
 
             assert_blocked(&mut subscription).await;
 
@@ -1002,7 +1107,7 @@ mod tests {
 
             let _sender = subscription.await.unwrap().unwrap();
 
-            assert!(read(&manager, id, *OTHER_CLIENT).await.unwrap() >= time);
+            assert!(read(&manager, id, *CLIENT).await.unwrap() >= time);
         }
     }
 
@@ -1182,7 +1287,7 @@ mod tests {
                     pending::<()>().await;
                 }
             });
-            let mut other_subscription = spawn_subscription(&manager, id, *OTHER_CLIENT);
+            let mut other_subscription = spawn_subscription(&manager, id, *CLIENT);
 
             assert_blocked(&mut other_subscription).await;
             subscription.abort();
@@ -1205,7 +1310,7 @@ mod tests {
 
             assert!(!manager.is_subscribed(id, *CLIENT).await);
             assert_eq!(stored(store.as_ref()).await, [].into());
-            assert!(manager.join(id, *OTHER_CLIENT).await.unwrap().is_some());
+            assert!(manager.join(id, *CLIENT).await.unwrap().is_some());
         }
     }
 
@@ -1217,13 +1322,10 @@ mod tests {
             let (manager, store, [id, other_id]) = create_manager(Some(1)).await;
             let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
 
-            for client in [*CLIENT, *OTHER_CLIENT] {
-                assert_eq!(
-                    subscribe(&manager, other_id, client).await.err(),
-                    Some(SubscriptionManagerError::LimitReached(1)),
-                );
-            }
-
+            assert_eq!(
+                subscribe(&manager, other_id, *CLIENT).await.err(),
+                Some(SubscriptionManagerError::LimitReached(1)),
+            );
             assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
         }
 
@@ -1242,9 +1344,7 @@ mod tests {
             let (manager, _, [id]) = create_manager(Some(1)).await;
             let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
 
-            for client in [*CLIENT, *OTHER_CLIENT] {
-                assert!(subscribe(&manager, id, client).await.unwrap().is_none());
-            }
+            assert!(subscribe(&manager, id, *CLIENT).await.unwrap().is_none());
         }
 
         #[tokio::test]
@@ -1253,29 +1353,6 @@ mod tests {
             let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
 
             manager.leave(id, *CLIENT).await.unwrap();
-
-            assert!(
-                subscribe(&manager, other_id, *CLIENT)
-                    .await
-                    .unwrap()
-                    .is_some()
-            );
-        }
-
-        #[tokio::test]
-        async fn release_slot_with_last_client() {
-            let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
-            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
-
-            subscribe(&manager, id, *OTHER_CLIENT).await.unwrap();
-            manager.leave(id, *CLIENT).await.unwrap();
-
-            assert_eq!(
-                subscribe(&manager, other_id, *CLIENT).await.err(),
-                Some(SubscriptionManagerError::LimitReached(1)),
-            );
-
-            manager.leave(id, *OTHER_CLIENT).await.unwrap();
 
             assert!(
                 subscribe(&manager, other_id, *CLIENT)
@@ -1427,6 +1504,35 @@ mod tests {
 
         #[tokio::test]
         async fn restore_latest_and_delete_excess_subscriptions() {
+            let (manager, store, [id, other_id, latest_id]) = create_manager(Some(2)).await;
+
+            create_subscriptions(
+                store.as_ref(),
+                [
+                    (id, *CLIENT, 0),
+                    (other_id, *CLIENT, 1),
+                    (latest_id, *CLIENT, 2),
+                ],
+            )
+            .await;
+
+            assert_eq!(restore(&manager).await, 2);
+            assert_eq!(
+                stored(store.as_ref()).await,
+                [(other_id, *CLIENT), (latest_id, *CLIENT)].into(),
+            );
+            assert_eq!(
+                manager
+                    .contract_ids(*CLIENT)
+                    .await
+                    .into_iter()
+                    .collect::<BTreeSet<_>>(),
+                [other_id, latest_id].into(),
+            );
+        }
+
+        #[tokio::test]
+        async fn delete_excess_subscriptions_of_every_client() {
             let (manager, store, [id, other_id, latest_id]) = create_manager(Some(2)).await;
 
             create_subscriptions(
