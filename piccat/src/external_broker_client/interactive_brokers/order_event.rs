@@ -10,6 +10,7 @@ use crate::{
 };
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::{
+    fmt::Display,
     future::{Future, ready},
     time::Duration,
 };
@@ -168,24 +169,41 @@ impl OrderUpdateHandler {
         .chain(stream::iter(
             executions
                 .iter()
-                .map(|execution| self.replay_execution(execution).map(Some))
+                .map(|execution| {
+                    self.replay_execution(execution)
+                        .map(Some)
+                        .map_err(|error| row_error("execution", &execution.execution_id, error))
+                })
                 .chain(snapshot.executions.iter().filter_map(|row| {
                     match row {
                         Executions::CommissionAndFeesReport(report) => executions_by_id
                             .get(report.execution_id.as_str())
-                            .map(|execution| self.replay_commission(report, execution).map(Some)),
+                            .map(|execution| {
+                                self.replay_commission(report, execution).map(Some).map_err(
+                                    |error| {
+                                        row_error(
+                                            "commission report for execution",
+                                            &report.execution_id,
+                                            error,
+                                        )
+                                    },
+                                )
+                            }),
                         Executions::ExecutionData(_) => None,
                     }
                 }))
                 .chain(
                     snapshot
                         .completed_orders
-                        .into_iter()
+                        .iter()
                         // Completed orders without order IDs are unidentifiable.
                         .filter(|order| {
                             order.order.client_id == self.client_id && order.order.order_id != 0
                         })
-                        .map(|order| self.replay_completed_order(order)),
+                        .map(|order| {
+                            self.replay_completed_order(order)
+                                .map_err(|error| row_error("order", order.order.order_id, error))
+                        }),
                 ),
         ))
         .try_filter_map(|entry| ready(Ok(entry)))
@@ -196,6 +214,27 @@ impl OrderUpdateHandler {
     async fn handle(
         &self,
         update: OrderUpdate,
+    ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
+        self.handle_update(&update)
+            .await
+            .map_err(|error| match &update {
+                OrderUpdate::CommissionAndFeesReport(report) => row_error(
+                    "commission report for execution",
+                    &report.execution_id,
+                    error,
+                ),
+                OrderUpdate::ExecutionData(data) => {
+                    row_error("execution", &data.execution.execution_id, error)
+                }
+                OrderUpdate::OpenOrder(data) => row_error("order", data.order.order_id, error),
+                OrderUpdate::OrderBound(bound) => row_error("order", bound.order_id, error),
+                OrderUpdate::OrderStatus(status) => row_error("order", status.order_id, error),
+            })
+    }
+
+    async fn handle_update(
+        &self,
+        update: &OrderUpdate,
     ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
         Ok(match update {
             OrderUpdate::OrderStatus(status) => {
@@ -272,7 +311,7 @@ impl OrderUpdateHandler {
                     Some(
                         self.entry(
                             order_id,
-                            OrderEventValue::Commission(convert_commission(&report)?),
+                            OrderEventValue::Commission(convert_commission(report)?),
                         )
                         .await?,
                     )
@@ -321,7 +360,7 @@ impl OrderUpdateHandler {
 
     fn replay_completed_order(
         &self,
-        order: CompletedOrder,
+        order: &CompletedOrder,
     ) -> Result<Option<OrderEventEntry>, ExternalBrokerClientError> {
         if order.order.what_if {
             info!(order_id = order.order.order_id, "skipping what-if order");
@@ -352,7 +391,7 @@ impl OrderUpdateHandler {
                             .starts_with(REJECTED_COMPLETED_STATUS_PREFIX)
                         {
                             OrderEventValue::Rejection {
-                                reason: order.order_state.completed_status,
+                                reason: order.order_state.completed_status.clone(),
                             }
                         } else {
                             OrderEventValue::Cancellation {
@@ -417,11 +456,9 @@ impl OrderUpdateHandler {
         event: OrderEventValue,
     ) -> Result<OrderEventEntry, ExternalBrokerClientError> {
         Ok(OrderEventEntry {
-            account: self
-                .accounts
-                .get(ib_account)
-                .copied()
-                .ok_or_else(|| unknown_account_error(order_id))?,
+            account: self.accounts.get(ib_account).copied().ok_or_else(|| {
+                ExternalBrokerClientError::new(format!("unknown account: {ib_account}"))
+            })?,
             external_id: order_id.to_string(),
             order_id: parse_optional_order_reference(reference)?,
             event,
@@ -475,7 +512,7 @@ impl OrderUpdateHandler {
     async fn order_account(&self, order_id: i32) -> Result<AccountId, ExternalBrokerClientError> {
         self.find_order_account(order_id)
             .await?
-            .ok_or_else(|| unknown_account_error(order_id))
+            .ok_or_else(|| ExternalBrokerClientError::new("no known account"))
     }
 
     async fn find_order_account(
@@ -579,8 +616,12 @@ fn parse_optional_order_reference(
         .transpose()
 }
 
-fn unknown_account_error(order_id: i32) -> ExternalBrokerClientError {
-    ExternalBrokerClientError::new(format!("no known account for order {order_id}"))
+fn row_error(
+    kind: &str,
+    id: impl Display,
+    error: ExternalBrokerClientError,
+) -> ExternalBrokerClientError {
+    ExternalBrokerClientError::new(format!("{kind} {id}: {error}"))
 }
 
 fn cancellation_reason(status: &OrderStatusKind, reject_reason: &str) -> String {
@@ -1138,7 +1179,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "no known account for order 9",
+            "order 9: no known account",
         );
     }
 
@@ -1157,7 +1198,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "no known account for order 5",
+            "order 5: no known account",
         );
     }
 
@@ -1198,7 +1239,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "invalid execution ID: foo",
+            "execution foo: invalid execution ID: foo",
         );
     }
 
@@ -1235,7 +1276,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "no known account for order 5",
+            "execution foo.01: no known account",
         );
     }
 
@@ -1255,7 +1296,7 @@ mod tests {
             .await
             .unwrap_err()
             .to_string(),
-            "invalid execution ID: .01",
+            "execution .01: invalid execution ID: .01",
         );
         assert!(
             cache
@@ -1335,7 +1376,7 @@ mod tests {
             .await
             .unwrap_err()
             .to_string(),
-            "invalid execution ID: foo",
+            "commission report for execution foo: invalid execution ID: foo",
         );
     }
 
@@ -1422,7 +1463,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "unknown currency: FOO",
+            "commission report for execution foo.01: unknown currency: FOO",
         );
     }
 
@@ -1695,9 +1736,15 @@ mod tests {
 
     #[tokio::test]
     async fn fail_on_invalid_order_reference() {
-        for update in [
-            open_order_with_reference(65, "foo"),
-            execution_with_reference(65, "foo.01", "foo"),
+        for (update, message) in [
+            (
+                open_order_with_reference(65, "foo"),
+                "order 65: invalid order reference: foo",
+            ),
+            (
+                execution_with_reference(65, "foo.01", "foo"),
+                "execution foo.01: invalid order reference: foo",
+            ),
         ] {
             assert_eq!(
                 create_handler()
@@ -1705,7 +1752,7 @@ mod tests {
                     .await
                     .unwrap_err()
                     .to_string(),
-                "invalid order reference: foo",
+                message,
             );
         }
     }
@@ -1732,8 +1779,69 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "invalid order reference: foo",
+            "order 3: invalid order reference: foo",
         );
+    }
+
+    #[tokio::test]
+    async fn name_failing_rows_in_replay_errors() {
+        for (snapshot, message) in [
+            (
+                OrderSnapshot {
+                    executions: vec![Executions::ExecutionData(ExecutionData {
+                        execution: IbExecution {
+                            client_id: TEST_CLIENT_ID,
+                            time: "foo".into(),
+                            ..sample_execution()
+                        },
+                        ..Default::default()
+                    })],
+                    ..Default::default()
+                },
+                "execution foo.01: invalid execution time: foo",
+            ),
+            (
+                OrderSnapshot {
+                    executions: vec![
+                        snapshot_execution(7, TEST_CLIENT_ID, "foo.01"),
+                        Executions::CommissionAndFeesReport(CommissionAndFeesReport {
+                            execution_id: "foo.01".into(),
+                            currency: "FOO".into(),
+                            ..Default::default()
+                        }),
+                    ],
+                    ..Default::default()
+                },
+                "commission report for execution foo.01: unknown currency: FOO",
+            ),
+            (
+                OrderSnapshot {
+                    completed_orders: vec![CompletedOrder {
+                        order: Order {
+                            account: "DU999999".into(),
+                            ..snapshot_order(3, TEST_CLIENT_ID)
+                        },
+                        ..completed_order(
+                            3,
+                            TEST_CLIENT_ID,
+                            OrderStatusKind::Cancelled,
+                            "Cancelled by Trader",
+                        )
+                    }],
+                    ..Default::default()
+                },
+                "order 3: unknown account: DU999999",
+            ),
+        ] {
+            assert_eq!(
+                create_handler()
+                    .handle_snapshot(snapshot)
+                    .await
+                    .unwrap_err()
+                    .to_string(),
+                message,
+            );
+        }
     }
 
     #[tokio::test]
