@@ -561,6 +561,146 @@ mod tests {
         }
     }
 
+    mod stream {
+        use super::*;
+
+        #[tokio::test]
+        async fn start_stream() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id, *CLIENT).await);
+            assert_eq!(manager.contract_ids(*CLIENT).await, [id]);
+            assert!(
+                manager
+                    .receiver(id, *CLIENT)
+                    .await
+                    .unwrap()
+                    .borrow()
+                    .is_none()
+            );
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
+        }
+
+        #[tokio::test]
+        async fn join_stream_twice() {
+            let (manager, _, [id]) = create_manager(None).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+            let time = read(&manager, id, *CLIENT).await;
+
+            assert!(subscribe(&manager, id, *CLIENT).await.unwrap().is_none());
+            assert_eq!(read(&manager, id, *CLIENT).await, time);
+        }
+
+        #[tokio::test]
+        async fn reject_contract_not_subscribed() {
+            let (manager, store, [id, other_id]) = create_manager(None).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+            let error = SubscriptionManagerError::ContractNotSubscribed(other_id);
+
+            assert!(!manager.is_subscribed(other_id, *CLIENT).await);
+            assert_eq!(manager.contract_ids(*CLIENT).await, [id]);
+            assert_eq!(
+                read(&manager, other_id, *CLIENT).await.as_ref(),
+                Err(&error),
+            );
+            assert_eq!(
+                manager.receiver(other_id, *CLIENT).await.err().as_ref(),
+                Some(&error),
+            );
+            assert_eq!(manager.leave(other_id, *CLIENT).await, Err(error));
+            assert!(manager.is_subscribed(id, *CLIENT).await);
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
+        }
+
+        #[tokio::test]
+        async fn end_stream_on_leave() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
+            let receiver = manager.receiver(id, *CLIENT).await.unwrap();
+
+            manager.leave(id, *CLIENT).await.unwrap();
+
+            wait_until(async || sender.is_closed()).await;
+            assert!(!manager.is_subscribed(id, *CLIENT).await);
+            assert!(receiver.has_changed().is_err());
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn delete_only_own_kind_on_leave() {
+            for kind in SubscriptionKind::ALL {
+                let (manager, store, id) = create_manager_with_every_kind(kind, None).await;
+                let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+                manager.leave(id, *CLIENT).await.unwrap();
+
+                assert_only_kind_deleted(store.as_ref(), kind).await;
+            }
+        }
+
+        #[tokio::test]
+        async fn keep_error_until_new_stream() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
+            let receiver = manager.receiver(id, *CLIENT).await.unwrap();
+
+            fail(&manager, id, *CLIENT, sender).await;
+
+            assert_eq!(manager.contract_ids(*CLIENT).await, []);
+            assert_eq!(
+                read(&manager, id, *CLIENT).await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert_eq!(*receiver.borrow(), Some(stream_error()));
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
+
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            assert!(sender.is_some());
+            assert!(manager.is_subscribed(id, *CLIENT).await);
+            assert!(receiver.has_changed().is_err());
+        }
+
+        #[tokio::test]
+        async fn leave_after_stream_failure() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
+
+            fail(&manager, id, *CLIENT, sender).await;
+            manager.leave(id, *CLIENT).await.unwrap();
+
+            assert_eq!(
+                read(&manager, id, *CLIENT).await,
+                Err(SubscriptionManagerError::ContractNotSubscribed(id)),
+            );
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+
+        #[tokio::test]
+        async fn keep_error_on_dropped_slot() {
+            let (manager, store, [id]) = create_manager(None).await;
+            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
+            let receiver = manager.receiver(id, *CLIENT).await.unwrap();
+
+            fail(&manager, id, *CLIENT, sender).await;
+            drop(manager.join(id, *CLIENT).await.unwrap().unwrap());
+
+            assert_eq!(
+                read(&manager, id, *CLIENT).await,
+                Err(SubscriptionManagerError::Client(stream_error())),
+            );
+            assert_eq!(*receiver.borrow(), Some(stream_error()));
+            assert!(receiver.has_changed().is_ok());
+            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
+
+            manager.leave(id, *CLIENT).await.unwrap();
+
+            assert_eq!(stored(store.as_ref()).await, [].into());
+        }
+    }
+
     mod clients {
         use super::*;
 
@@ -590,16 +730,6 @@ mod tests {
                 stored(store.as_ref()).await,
                 [(id, *CLIENT), (id, *OTHER_CLIENT)].into(),
             );
-        }
-
-        #[tokio::test]
-        async fn join_stream_twice() {
-            let (manager, _, [id]) = create_manager(None).await;
-            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
-            let time = read(&manager, id, *CLIENT).await;
-
-            assert!(subscribe(&manager, id, *CLIENT).await.unwrap().is_none());
-            assert_eq!(read(&manager, id, *CLIENT).await, time);
         }
 
         #[tokio::test]
@@ -646,18 +776,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn delete_only_own_kind_on_leave() {
-            for kind in SubscriptionKind::ALL {
-                let (manager, store, id) = create_manager_with_every_kind(kind, None).await;
-                let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
-
-                manager.leave(id, *CLIENT).await.unwrap();
-
-                assert_only_kind_deleted(store.as_ref(), kind).await;
-            }
-        }
-
-        #[tokio::test]
         async fn keep_error_on_new_stream_of_other_client() {
             let (manager, _, [id]) = create_manager(None).await;
             let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
@@ -678,43 +796,6 @@ mod tests {
 
             assert!(subscribe(&manager, id, *CLIENT).await.unwrap().is_none());
             assert!(manager.is_subscribed(id, *CLIENT).await);
-        }
-
-        #[tokio::test]
-        async fn leave_after_stream_failure() {
-            let (manager, store, [id]) = create_manager(None).await;
-            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
-
-            fail(&manager, id, *CLIENT, sender).await;
-            manager.leave(id, *CLIENT).await.unwrap();
-
-            assert_eq!(
-                read(&manager, id, *CLIENT).await,
-                Err(SubscriptionManagerError::ContractNotSubscribed(id)),
-            );
-            assert_eq!(stored(store.as_ref()).await, [].into());
-        }
-
-        #[tokio::test]
-        async fn keep_error_on_dropped_slot() {
-            let (manager, store, [id]) = create_manager(None).await;
-            let sender = subscribe(&manager, id, *CLIENT).await.unwrap().unwrap();
-            let receiver = manager.receiver(id, *CLIENT).await.unwrap();
-
-            fail(&manager, id, *CLIENT, sender).await;
-            drop(manager.join(id, *CLIENT).await.unwrap().unwrap());
-
-            assert_eq!(
-                read(&manager, id, *CLIENT).await,
-                Err(SubscriptionManagerError::Client(stream_error())),
-            );
-            assert_eq!(*receiver.borrow(), Some(stream_error()));
-            assert!(receiver.has_changed().is_ok());
-            assert_eq!(stored(store.as_ref()).await, [(id, *CLIENT)].into());
-
-            manager.leave(id, *CLIENT).await.unwrap();
-
-            assert_eq!(stored(store.as_ref()).await, [].into());
         }
     }
 
@@ -1167,6 +1248,21 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn release_slot_on_leave() {
+            let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
+            let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
+
+            manager.leave(id, *CLIENT).await.unwrap();
+
+            assert!(
+                subscribe(&manager, other_id, *CLIENT)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        #[tokio::test]
         async fn release_slot_with_last_client() {
             let (manager, _, [id, other_id]) = create_manager(Some(1)).await;
             let _sender = subscribe(&manager, id, *CLIENT).await.unwrap();
@@ -1298,6 +1394,19 @@ mod tests {
             let (manager, ..) = create_manager::<0>(None).await;
 
             assert_eq!(restore(&manager).await, 0);
+        }
+
+        #[tokio::test]
+        async fn restore_stream_with_start_time() {
+            let (manager, store, [id]) = create_manager(None).await;
+
+            create_subscriptions(store.as_ref(), [(id, *CLIENT, 1)]).await;
+
+            assert_eq!(restore(&manager).await, 1);
+            assert_eq!(
+                read(&manager, id, *CLIENT).await,
+                Ok(sample_time() + Duration::from_hours(1)),
+            );
         }
 
         #[tokio::test]
