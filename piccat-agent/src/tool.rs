@@ -290,7 +290,9 @@ pub(crate) fn tools() -> [Tool; 31] {
             name: "order_submission_command",
             description: "Submit a trade order. The order is validated against risk rules and \
                           submitted to the broker. Returns the submitted order on success, or an \
-                          error message if validation fails or the broker rejects the order.",
+                          error message if validation fails or the broker rejects the order. The \
+                          broker can also reject the order later, and such a rejection appears in \
+                          the order's outcome from order_outcome_query.",
             parameters: Some(json_schema::<OrderSubmissionInput>()),
         },
         Tool {
