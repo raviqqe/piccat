@@ -74,27 +74,30 @@ macro_rules! external_order_store_tests {
         }
 
         #[tokio::test]
-        async fn keep_same_external_order_in_either_order() {
+        async fn keep_first_of_duplicate_external_orders() {
             let (contract_store, trade_store, store) = $create_stores;
-            let submitted_order = ExternalOrder::new(
+            let submitted_external_order = ExternalOrder::new(
                 "ext-1".into(),
                 BrokerKind::InteractiveBrokers,
                 json!({ "perm_id": 7 }),
             );
-            let recovered_order =
+            let recovered_external_order =
                 ExternalOrder::new("ext-1".into(), BrokerKind::InteractiveBrokers, json!(null));
             let contract_id = create_contract(&contract_store).await;
 
-            for (first_order, second_order) in [
-                (&submitted_order, &recovered_order),
-                (&recovered_order, &submitted_order),
+            for (first_external_order, second_external_order) in [
+                (&submitted_external_order, &recovered_external_order),
+                (&recovered_external_order, &submitted_external_order),
             ] {
                 let order_id = create_order(&trade_store, contract_id).await;
 
-                store.create(order_id, first_order).await.unwrap();
-                store.create(order_id, second_order).await.unwrap();
+                store.create(order_id, first_external_order).await.unwrap();
+                store.create(order_id, second_external_order).await.unwrap();
 
-                assert_eq!(store.get(order_id).await.unwrap().as_ref(), Some(first_order));
+                assert_eq!(
+                    store.get(order_id).await.unwrap().as_ref(),
+                    Some(first_external_order),
+                );
             }
         }
 
