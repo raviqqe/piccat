@@ -463,6 +463,24 @@ mod tests {
     use piccat_core::{ContractId, Currency};
     use rust_decimal::Decimal;
 
+    fn sample_execution() -> Execution {
+        Execution::new(
+            "foo".into(),
+            1,
+            Decimal::new(15000, 2),
+            Decimal::new(10, 0),
+            sample_time(),
+        )
+    }
+
+    fn sample_execution_commission() -> ExecutionCommission {
+        ExecutionCommission::new(
+            "foo".into(),
+            1,
+            Money::new(Decimal::new(125, 2), Currency::Usd),
+        )
+    }
+
     mod order_side {
         use super::*;
 
@@ -810,54 +828,25 @@ mod tests {
         }
 
         #[test]
-        fn round_trip_pending() {
-            let outcome = || OrderOutcome::new(OrderStatus::Pending, None, None);
-
-            assert_eq!(
-                decode_order_outcome(encode_order_outcome(sample_order(), outcome()).unwrap())
-                    .unwrap(),
-                (sample_order(), outcome()),
-            );
-        }
-
-        #[test]
-        fn round_trip_filled() {
-            let outcome =
-                || OrderOutcome::new(OrderStatus::Filled, Some(sample_fulfillment()), None);
-
-            assert_eq!(
-                decode_order_outcome(encode_order_outcome(sample_order(), outcome()).unwrap())
-                    .unwrap(),
-                (sample_order(), outcome()),
-            );
-        }
-
-        #[test]
-        fn round_trip_rejected() {
-            let outcome = || OrderOutcome::new(OrderStatus::Rejected, None, Some("foo".into()));
-
-            assert_eq!(
-                decode_order_outcome(encode_order_outcome(sample_order(), outcome()).unwrap())
-                    .unwrap(),
-                (sample_order(), outcome()),
-            );
-        }
-
-        #[test]
-        fn round_trip_cancelled_with_fulfillment() {
-            let outcome = || {
+        fn round_trip() {
+            for outcome in [
+                OrderOutcome::new(OrderStatus::Pending, None, None),
+                OrderOutcome::new(OrderStatus::Filled, Some(sample_fulfillment()), None),
+                OrderOutcome::new(OrderStatus::Rejected, None, Some("foo".into())),
                 OrderOutcome::new(
                     OrderStatus::Cancelled,
                     Some(sample_fulfillment()),
                     Some("foo".into()),
-                )
-            };
-
-            assert_eq!(
-                decode_order_outcome(encode_order_outcome(sample_order(), outcome()).unwrap())
+                ),
+            ] {
+                assert_eq!(
+                    decode_order_outcome(
+                        encode_order_outcome(sample_order(), outcome.clone()).unwrap()
+                    )
                     .unwrap(),
-                (sample_order(), outcome()),
-            );
+                    (sample_order(), outcome),
+                );
+            }
         }
 
         #[test]
@@ -915,21 +904,12 @@ mod tests {
     mod execution {
         use super::*;
 
-        fn sample() -> Execution {
-            Execution::new(
-                "foo".into(),
-                1,
-                Decimal::new(15000, 2),
-                Decimal::new(10, 0),
-                sample_time(),
-            )
-        }
-
         #[test]
         fn round_trip() {
             assert_eq!(
-                Execution::try_from(proto::Execution::try_from(&sample()).unwrap()).unwrap(),
-                sample(),
+                Execution::try_from(proto::Execution::try_from(&sample_execution()).unwrap())
+                    .unwrap(),
+                sample_execution(),
             );
         }
 
@@ -953,7 +933,7 @@ mod tests {
             assert_eq!(
                 Execution::try_from(proto::Execution {
                     price: None,
-                    ..proto::Execution::try_from(&sample()).unwrap()
+                    ..proto::Execution::try_from(&sample_execution()).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("price"),
@@ -965,7 +945,7 @@ mod tests {
             assert_eq!(
                 Execution::try_from(proto::Execution {
                     quantity: None,
-                    ..proto::Execution::try_from(&sample()).unwrap()
+                    ..proto::Execution::try_from(&sample_execution()).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("quantity"),
@@ -977,7 +957,7 @@ mod tests {
             assert_eq!(
                 Execution::try_from(proto::Execution {
                     executed_at: None,
-                    ..proto::Execution::try_from(&sample()).unwrap()
+                    ..proto::Execution::try_from(&sample_execution()).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("executed_at"),
@@ -988,22 +968,14 @@ mod tests {
     mod execution_commission {
         use super::*;
 
-        fn sample() -> ExecutionCommission {
-            ExecutionCommission::new(
-                "foo".into(),
-                1,
-                Money::new(Decimal::new(125, 2), Currency::Usd),
-            )
-        }
-
         #[test]
         fn round_trip() {
             assert_eq!(
                 ExecutionCommission::try_from(
-                    proto::ExecutionCommission::try_from(&sample()).unwrap()
+                    proto::ExecutionCommission::try_from(&sample_execution_commission()).unwrap()
                 )
                 .unwrap(),
-                sample(),
+                sample_execution_commission(),
             );
         }
 
@@ -1012,71 +984,55 @@ mod tests {
             assert_eq!(
                 ExecutionCommission::try_from(proto::ExecutionCommission {
                     commission: None,
-                    ..proto::ExecutionCommission::try_from(&sample()).unwrap()
+                    ..proto::ExecutionCommission::try_from(&sample_execution_commission()).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("commission"),
             );
+        }
+
+        #[test]
+        fn reject_overflowing_commission() {
+            assert!(matches!(
+                proto::ExecutionCommission::try_from(&ExecutionCommission::new(
+                    "foo".into(),
+                    0,
+                    Money::new(Decimal::MAX, Currency::Usd),
+                ))
+                .unwrap_err(),
+                EncodeError::Overflow(_),
+            ));
         }
     }
 
     mod order_event {
         use super::*;
 
-        fn sample(value: OrderEventValue) -> OrderEvent {
+        fn event(value: OrderEventValue) -> OrderEvent {
             OrderEvent::new(42, Uuid::from_u128(1), value, sample_time())
         }
 
-        fn values() -> [OrderEventValue; 5] {
-            [
+        #[test]
+        fn round_trip_each_value() {
+            for value in [
                 OrderEventValue::Acceptance,
-                OrderEventValue::Execution(Execution::new(
-                    "foo".into(),
-                    1,
-                    Decimal::new(15000, 2),
-                    Decimal::new(10, 0),
-                    sample_time(),
-                )),
-                OrderEventValue::Commission(ExecutionCommission::new(
-                    "foo".into(),
-                    1,
-                    Money::new(Decimal::new(125, 2), Currency::Usd),
-                )),
+                OrderEventValue::Execution(sample_execution()),
+                OrderEventValue::Commission(sample_execution_commission()),
                 OrderEventValue::Cancellation {
                     reason: "foo".into(),
                 },
                 OrderEventValue::Rejection {
                     reason: "foo".into(),
                 },
-            ]
-        }
-
-        #[test]
-        fn round_trip_each_value() {
-            for value in values() {
+            ] {
                 assert_eq!(
                     OrderEvent::try_from(
-                        proto::OrderEvent::try_from(sample(value.clone())).unwrap()
+                        proto::OrderEvent::try_from(event(value.clone())).unwrap()
                     )
                     .unwrap(),
-                    sample(value),
+                    event(value),
                 );
             }
-        }
-
-        #[test]
-        fn reject_overflowing_commission() {
-            assert!(matches!(
-                proto::OrderEvent::try_from(sample(OrderEventValue::Commission(
-                    ExecutionCommission::new(
-                        "foo".into(),
-                        0,
-                        Money::new(Decimal::MAX, Currency::Usd),
-                    )
-                )))
-                .unwrap_err(),
-                EncodeError::Overflow(_),
-            ));
         }
 
         #[test]
@@ -1084,7 +1040,7 @@ mod tests {
             assert_eq!(
                 OrderEvent::try_from(proto::OrderEvent {
                     order_id: None,
-                    ..proto::OrderEvent::try_from(sample(OrderEventValue::Acceptance)).unwrap()
+                    ..proto::OrderEvent::try_from(event(OrderEventValue::Acceptance)).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("order_id"),
@@ -1096,7 +1052,7 @@ mod tests {
             assert_eq!(
                 OrderEvent::try_from(proto::OrderEvent {
                     value: None,
-                    ..proto::OrderEvent::try_from(sample(OrderEventValue::Acceptance)).unwrap()
+                    ..proto::OrderEvent::try_from(event(OrderEventValue::Acceptance)).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("value"),
@@ -1108,7 +1064,7 @@ mod tests {
             assert_eq!(
                 OrderEvent::try_from(proto::OrderEvent {
                     created_at: None,
-                    ..proto::OrderEvent::try_from(sample(OrderEventValue::Acceptance)).unwrap()
+                    ..proto::OrderEvent::try_from(event(OrderEventValue::Acceptance)).unwrap()
                 })
                 .unwrap_err(),
                 DecodeError::MissingField("created_at"),
