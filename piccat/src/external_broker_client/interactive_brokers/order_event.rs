@@ -654,7 +654,7 @@ fn is_snapshot_interruption(error: &ibapi::Error) -> bool {
             ibapi::Error::Gap(_)
                 | ibapi::Error::Timeout
                 | ibapi::Error::TwsLinkLost
-                | ibapi::Error::UnexpectedEndOfStream
+                | ibapi::Error::UnexpectedEndOfStream,
         )
 }
 
@@ -1668,7 +1668,7 @@ mod tests {
                 .handle(execution_with_reference(
                     61,
                     "foo.01",
-                    &TEST_ORDER_REFERENCE.to_string()
+                    &TEST_ORDER_REFERENCE.to_string(),
                 ))
                 .await
                 .unwrap()
@@ -2372,7 +2372,7 @@ mod tests {
         assert_eq!(
             create_handler()
                 .process(OrderInput::Replay, || ready(Err(
-                    ExternalBrokerClientError::new("foo")
+                    ExternalBrokerClientError::new("foo"),
                 )))
                 .await,
             Err(ExternalBrokerClientError::new("foo")),
@@ -2452,7 +2452,7 @@ mod tests {
             .await,
             [
                 Ok(sample_snapshot_cancellation()),
-                Ok(sample_snapshot_cancellation())
+                Ok(sample_snapshot_cancellation()),
             ],
         );
     }
@@ -2628,7 +2628,7 @@ mod tests {
         assert_ne!(execution_key("live", "foo"), execution_key("paper", "foo"));
         assert_ne!(
             order_reference_key("live", 30),
-            order_reference_key("paper", 30)
+            order_reference_key("paper", 30),
         );
         assert_ne!(
             reject_reason_key("live", 30),
