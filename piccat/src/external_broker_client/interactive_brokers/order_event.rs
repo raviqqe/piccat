@@ -147,17 +147,20 @@ impl OrderUpdateHandler {
                 Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
             })
             .collect::<BTreeSet<_>>();
-        // Commission reports follow their executions.
+        // Commission reports find their orders through executions handled before them.
         let (executions, reports) = snapshot
             .executions
             .into_iter()
             .filter_map(|row| match row {
-                Executions::ExecutionData(data) => execution_ids
-                    .contains(&data.execution.execution_id)
-                    .then_some(OrderUpdate::ExecutionData(data)),
-                Executions::CommissionAndFeesReport(report) => execution_ids
-                    .contains(&report.execution_id)
-                    .then_some(OrderUpdate::CommissionAndFeesReport(report)),
+                Executions::ExecutionData(data) if data.execution.client_id == self.client_id => {
+                    Some(OrderUpdate::ExecutionData(data))
+                }
+                Executions::CommissionAndFeesReport(report)
+                    if execution_ids.contains(&report.execution_id) =>
+                {
+                    Some(OrderUpdate::CommissionAndFeesReport(report))
+                }
+                Executions::ExecutionData(_) | Executions::CommissionAndFeesReport(_) => None,
             })
             .partition::<Vec<_>, _>(|update| matches!(update, OrderUpdate::ExecutionData(_)));
 
