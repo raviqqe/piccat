@@ -240,9 +240,9 @@ mod tests {
         external_broker_client::{ExternalBrokerClientError, StubExternalBrokerClient},
         store::turso::create_test_database,
         test::{
-            LIVE_ACCOUNT, PAPER_ACCOUNT, commission, counter_value, create_order_ledger, execution,
-            f64_counter_value, meter_provider, sample_cancellation, sample_contract,
-            sample_rejection, stored_values,
+            LIVE_ACCOUNT, PAPER_ACCOUNT, commission, counter_value, create_order,
+            create_order_ledger, execution, f64_counter_value, meter_provider, sample_cancellation,
+            sample_contract, sample_rejection, stored_values,
         },
         trade_store::TradeStore,
     };
@@ -286,12 +286,12 @@ mod tests {
         database
     }
 
-    async fn create_order(
+    async fn register_external_order(
+        database: &Database,
         trade_store: &TursoTradeStore,
-        account: AccountId,
         quantity: Decimal,
     ) -> Uuid {
-        trade_store
+        let order = trade_store
             .create_order(
                 &OrderValue::new(
                     sample_contract().id(),
@@ -300,27 +300,18 @@ mod tests {
                     quantity,
                     TimeInForce::Day,
                 ),
-                "creating an order",
-                account,
+                "registering for external order lookup",
+                LIVE_ACCOUNT,
             )
-            .await
-            .unwrap()
-            .id()
-    }
-
-    async fn register_external_order(
-        database: &Database,
-        trade_store: &TursoTradeStore,
-        quantity: Decimal,
-    ) -> Uuid {
-        let order_id = create_order(trade_store, LIVE_ACCOUNT, quantity).await;
-
-        TursoExternalOrderStore::new(database.clone(), Arc::new(ClockTimer::new()))
-            .create(order_id, &sample_external_order())
             .await
             .unwrap();
 
-        order_id
+        TursoExternalOrderStore::new(database.clone(), Arc::new(ClockTimer::new()))
+            .create(order.id(), &sample_external_order())
+            .await
+            .unwrap();
+
+        order.id()
     }
 
     fn sample_external_order() -> ExternalOrder {
@@ -499,8 +490,11 @@ mod tests {
     #[tokio::test]
     async fn append_event_by_order_id() {
         let database = create_database_with_contract().await;
-        let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
-        let order_id = create_order(&trade_store, LIVE_ACCOUNT, Decimal::new(10, 0)).await;
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
+        let order_id = create_order(&trade_store, LIVE_ACCOUNT).await.id();
 
         assert_eq!(
             run_processor(
@@ -515,7 +509,7 @@ mod tests {
             Err(OrderEventProcessorError::StreamEnded),
         );
         assert_eq!(
-            stored_values(&trade_store, order_id).await,
+            stored_values(trade_store.as_ref(), order_id).await,
             [OrderEventValue::Acceptance],
         );
     }
@@ -524,11 +518,14 @@ mod tests {
     async fn store_missing_external_order() {
         let database = create_database_with_contract().await;
         let order_id = create_order(
-            &TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new())),
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
             LIVE_ACCOUNT,
-            Decimal::new(10, 0),
         )
-        .await;
+        .await
+        .id();
 
         assert_eq!(
             run_processor(
@@ -575,10 +572,13 @@ mod tests {
     #[tokio::test]
     async fn prefer_order_id_to_external_id() {
         let database = create_database_with_contract().await;
-        let trade_store = TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new()));
+        let trade_store = Arc::new(TursoTradeStore::new(
+            database.clone(),
+            Arc::new(ClockTimer::new()),
+        ));
         let old_order_id =
             register_external_order(&database, &trade_store, Decimal::new(10, 0)).await;
-        let order_id = create_order(&trade_store, LIVE_ACCOUNT, Decimal::new(10, 0)).await;
+        let order_id = create_order(&trade_store, LIVE_ACCOUNT).await.id();
 
         assert_eq!(
             run_processor(
@@ -593,21 +593,24 @@ mod tests {
             Err(OrderEventProcessorError::StreamEnded),
         );
         assert_eq!(
-            stored_values(&trade_store, order_id).await,
+            stored_values(trade_store.as_ref(), order_id).await,
             [OrderEventValue::Acceptance],
         );
-        assert_eq!(stored_values(&trade_store, old_order_id).await, []);
+        assert_eq!(stored_values(trade_store.as_ref(), old_order_id).await, []);
     }
 
     #[tokio::test]
     async fn accept_submitted_external_order_after_recovery() {
         let database = create_database_with_contract().await;
         let order_id = create_order(
-            &TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new())),
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
             LIVE_ACCOUNT,
-            Decimal::new(10, 0),
         )
-        .await;
+        .await
+        .id();
 
         run_processor(
             &database,
@@ -666,11 +669,14 @@ mod tests {
     async fn skip_event_for_order_id_of_other_account() {
         let database = create_database_with_contract().await;
         let order_id = create_order(
-            &TursoTradeStore::new(database.clone(), Arc::new(ClockTimer::new())),
+            &Arc::new(TursoTradeStore::new(
+                database.clone(),
+                Arc::new(ClockTimer::new()),
+            )),
             PAPER_ACCOUNT,
-            Decimal::new(10, 0),
         )
-        .await;
+        .await
+        .id();
 
         assert_eq!(
             run_processor(
