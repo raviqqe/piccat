@@ -79,13 +79,13 @@ impl OrderOutcome {
                 None
             }
         });
-        let fulfillment = (quantity > Decimal::ZERO).then(|| {
+        let fulfillment = if quantity > Decimal::ZERO {
             let turnover = executions
                 .values()
                 .map(|execution| execution.price().saturating_mul(execution.quantity()))
                 .fold(Decimal::ZERO, Decimal::saturating_add);
 
-            OrderFulfillment::new(
+            Some(OrderFulfillment::new(
                 turnover
                     .checked_div(quantity)
                     .unwrap_or(if turnover.is_sign_negative() {
@@ -104,8 +104,10 @@ impl OrderOutcome {
                     .next()
                     .map(|commission| commission.commission().currency())
                     .unwrap_or_default(),
-            )
-        });
+            ))
+        } else {
+            None
+        };
 
         Self {
             status: if fulfillment.is_some() && quantity >= order.quantity() {
