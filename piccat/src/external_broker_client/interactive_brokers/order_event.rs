@@ -542,7 +542,14 @@ fn is_replay_trigger(event: &NoticeEvent) -> bool {
 }
 
 fn is_snapshot_interruption(error: &ibapi::Error) -> bool {
-    error.is_connection_lost() || matches!(error, ibapi::Error::TwsLinkLost | ibapi::Error::Timeout)
+    error.is_connection_lost()
+        || matches!(
+            error,
+            ibapi::Error::Gap(_)
+                | ibapi::Error::Timeout
+                | ibapi::Error::TwsLinkLost
+                | ibapi::Error::UnexpectedEndOfStream
+        )
 }
 
 async fn fetch_order_snapshot(
@@ -2140,8 +2147,10 @@ mod tests {
         for error in [
             ibapi::Error::ConnectionReset,
             ibapi::Error::Reconnecting,
-            ibapi::Error::TwsLinkLost,
+            ibapi::Error::Gap(Gap::Lagged { skipped: 1 }),
             ibapi::Error::Timeout,
+            ibapi::Error::TwsLinkLost,
+            ibapi::Error::UnexpectedEndOfStream,
         ] {
             assert!(is_snapshot_interruption(&error));
         }
@@ -2149,7 +2158,10 @@ mod tests {
 
     #[test]
     fn fail_snapshot_on_other_errors() {
-        for error in [ibapi::Error::Shutdown, ibapi::Error::UnexpectedEndOfStream] {
+        for error in [
+            ibapi::Error::Shutdown,
+            ibapi::Error::UnexpectedWireFormat("foo".into()),
+        ] {
             assert!(!is_snapshot_interruption(&error));
         }
     }
