@@ -1036,6 +1036,21 @@ mod tests {
         }
 
         #[test]
+        fn reject_overflowing_value() {
+            assert!(matches!(
+                proto::OrderEvent::try_from(event(OrderEventValue::Commission(
+                    ExecutionCommission::new(
+                        "foo".into(),
+                        0,
+                        Money::new(Decimal::MAX, Currency::Usd),
+                    )
+                )))
+                .unwrap_err(),
+                EncodeError::Overflow(_),
+            ));
+        }
+
+        #[test]
         fn reject_missing_order_id() {
             assert_eq!(
                 OrderEvent::try_from(proto::OrderEvent {
