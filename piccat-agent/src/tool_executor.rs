@@ -1505,24 +1505,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn return_not_found_for_unknown_order_outcome() {
-        let executor = create_executor(default_stub(), default_executor_config()).await;
-        let input = ToolCall::new(
-            "call-4".into(),
-            ToolInput::OrderOutcomeQuery(OrderOutcomeInput {
-                order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
-            }),
-        );
-
-        let output = executor.execute(&input).await;
-
-        let ToolOutput::OrderOutcomeQuery(Err(error)) = output.value() else {
-            panic!("expected error");
-        };
-        assert!(error.to_string().contains("not found"));
-    }
-
-    #[tokio::test]
     async fn return_order_outcome() {
         #[expect(clippy::inconsistent_digit_grouping)]
         let outcome = || {
@@ -1561,6 +1543,24 @@ mod tests {
             }
             .into())),
         );
+    }
+
+    #[tokio::test]
+    async fn return_not_found_for_unknown_order_outcome() {
+        let executor = create_executor(default_stub(), default_executor_config()).await;
+        let input = ToolCall::new(
+            "call-4".into(),
+            ToolInput::OrderOutcomeQuery(OrderOutcomeInput {
+                order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7".parse().unwrap(),
+            }),
+        );
+
+        let output = executor.execute(&input).await;
+
+        let ToolOutput::OrderOutcomeQuery(Err(error)) = output.value() else {
+            panic!("expected error");
+        };
+        assert!(error.to_string().contains("not found"));
     }
 
     #[tokio::test]
