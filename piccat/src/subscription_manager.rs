@@ -224,6 +224,17 @@ impl<T: Send + Sync + 'static> SubscriptionManager<T> {
             .await
             .ok_or(SubscriptionManagerError::ContractNotSubscribed(contract_id))
     }
+
+    /// Updates a state of a stream.
+    pub async fn update(&self, contract_id: ContractId, update: impl FnOnce(&mut T)) {
+        self.subscriptions
+            .update_async(&contract_id, |_, subscription| {
+                if let Some(stream) = subscription.stream_mut() {
+                    update(stream.state_mut());
+                }
+            })
+            .await;
+    }
 }
 
 #[cfg(test)]
@@ -243,7 +254,7 @@ mod tests {
     use tokio::{
         sync::oneshot,
         task::{JoinHandle, yield_now},
-        time::timeout,
+        time::{sleep, timeout},
     };
 
     const KIND: SubscriptionKind = SubscriptionKind::MarketData;
@@ -276,10 +287,10 @@ mod tests {
         )
     }
 
-    fn create_manager_with_limit(
+    fn create_manager_with_limit<T: Send + Sync + 'static>(
         store: Arc<dyn SubscriptionStore + Send + Sync>,
         limit: Option<usize>,
-    ) -> Arc<SubscriptionManager<()>> {
+    ) -> Arc<SubscriptionManager<T>> {
         SubscriptionManager::new(
             KIND,
             limit,
@@ -627,6 +638,58 @@ mod tests {
                     .unwrap()
                     .is_some()
             );
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn keep_consumer_from_changing_new_stream() {
+            let (store, [id]) = create_store().await;
+            let manager = create_manager_with_limit::<usize>(Arc::new(store), None);
+            let (start_sender, start_receiver) = oneshot::channel();
+            let (resume_sender, resume_receiver) = channel();
+            let (end_sender, end_receiver) = oneshot::channel();
+            let slot = manager.join(id).await.unwrap().unwrap();
+
+            slot.start(0, {
+                let manager = manager.clone();
+
+                async move {
+                    start_sender.send(()).unwrap();
+                    // Block the thread to delay cancellation.
+                    resume_receiver.recv().unwrap();
+                    manager.update(id, |state| *state = 42).await;
+                    end_sender.send(()).unwrap();
+
+                    pending::<Result<_, SubscriptionManagerError>>().await
+                }
+            })
+            .await
+            .unwrap();
+            start_receiver.await.unwrap();
+
+            let resubscription = spawn({
+                let manager = manager.clone();
+
+                async move {
+                    manager.leave(id).await.unwrap();
+
+                    let slot = manager.join(id).await.unwrap().unwrap();
+
+                    slot.start(0, pending::<Result<_, SubscriptionManagerError>>())
+                        .await
+                        .unwrap();
+                }
+            });
+
+            // Give the new stream a chance to start too early.
+            sleep(BLOCK_TIMEOUT).await;
+            resume_sender.send(()).unwrap();
+            end_receiver.await.unwrap();
+            timeout(TEST_TIMEOUT, resubscription)
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(manager.read(id, |stream| *stream.state()).await, Ok(0));
         }
 
         #[tokio::test]

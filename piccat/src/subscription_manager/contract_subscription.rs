@@ -27,6 +27,11 @@ impl<T> ContractSubscription<T> {
         }
     }
 
+    /// Returns a mutable stream.
+    pub const fn stream_mut(&mut self) -> Option<&mut SubscriptionStream<T>> {
+        self.stream.as_mut()
+    }
+
     /// Returns a receiver of an error.
     pub fn receiver(&self) -> watch::Receiver<Option<ExternalBrokerClientError>> {
         self.sender.subscribe()
