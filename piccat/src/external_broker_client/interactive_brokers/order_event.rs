@@ -2422,6 +2422,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn keep_cached_execution_reference_on_replay() {
+        let handler = create_handler();
+
+        handler
+            .handle(execution_with_reference(
+                7,
+                "foo.01",
+                &TEST_ORDER_REFERENCE.to_string(),
+            ))
+            .await
+            .unwrap();
+        handler
+            .handle_snapshot(OrderSnapshot {
+                executions: vec![Executions::ExecutionData(ExecutionData {
+                    execution: IbExecution {
+                        client_id: TEST_CLIENT_ID,
+                        ..sample_execution()
+                    },
+                    ..Default::default()
+                })],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            handler
+                .handle(commission_update("foo.01", 1.5, "USD"))
+                .await
+                .unwrap()
+                .unwrap()
+                .order_id,
+            Some(TEST_ORDER_REFERENCE),
+        );
+    }
+
+    #[tokio::test]
     async fn skip_executions_of_other_clients() {
         assert_eq!(
             create_handler()
