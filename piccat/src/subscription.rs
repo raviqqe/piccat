@@ -3,12 +3,14 @@
 mod kind;
 
 pub use self::kind::{SubscriptionKind, SubscriptionKindError};
+use crate::ClientId;
 use jiff::Timestamp;
 use piccat_core::ContractId;
 
 /// A broker subscription.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Subscription {
+    client: ClientId,
     contract_id: ContractId,
     kind: SubscriptionKind,
     subscribed_at: Timestamp,
@@ -17,15 +19,22 @@ pub struct Subscription {
 impl Subscription {
     /// Creates a subscription.
     pub const fn new(
+        client: ClientId,
         contract_id: ContractId,
         kind: SubscriptionKind,
         subscribed_at: Timestamp,
     ) -> Self {
         Self {
+            client,
             contract_id,
             kind,
             subscribed_at,
         }
+    }
+
+    /// Returns a client ID.
+    pub const fn client(&self) -> ClientId {
+        self.client
     }
 
     /// Returns a contract ID.

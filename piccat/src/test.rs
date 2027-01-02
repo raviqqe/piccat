@@ -1,8 +1,8 @@
 use crate::{
-    AccountId, BarCalculator, Broker, ClientList, ContractNewsProvider, MarketDataProvider,
-    MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore, TursoContractStore,
-    TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore, TursoSizeTickStore,
-    TursoSubscriptionStore, TursoTradeStore,
+    AccountId, BarCalculator, Broker, Client, ClientId, ClientList, ContractNewsProvider,
+    MarketDataProvider, MarketDepthProvider, OrderOutcomeNotifier, TursoBarStore,
+    TursoContractStore, TursoExternalOrderStore, TursoNewsStore, TursoPriceTickStore,
+    TursoSizeTickStore, TursoSubscriptionStore, TursoTradeStore,
     contract_store::ContractStore,
     external_broker_client::{ContractRule, StubExternalBrokerClient},
     grpc::{Authenticator, BrokerService, client_token::sign_token, proto},
@@ -25,24 +25,40 @@ use piccat_core::{
     test::{ED25519_KEY, encode_public_key},
 };
 use rust_decimal::Decimal;
+use std::sync::LazyLock;
 
-// The sample client ID is equal to a digest of the sample public key by OpenSSL, but in the
+// The client IDs are equal to digests of the sample and other public keys by OpenSSL, but in the
 // URL-safe alphabet without padding:
 //
 // ```sh
 // openssl dgst -sha256 -binary <public key in DER> | openssl base64
 // ```
 pub const SAMPLE_CLIENT_ID: &str = "ni:///sha-256;rqUpCViYxz_FjWcsThC-qUozQJ7ne5xL9UPPL7Actt8";
-pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;jhstY_Y_uHZFICekFgnLlQS-UH66nIZ-ZM3ARJ7Vgrw";
+pub const OTHER_CLIENT_ID: &str = "ni:///sha-256;7QDjhCLg36TDMRxXTmFBoCDRk1EmlcsuHV7oT-AskeE";
 pub const SAMPLE_SYMBOL: &str = "AAPL";
 pub const SAMPLE_EXCHANGE: &str = "SMART";
 pub const LIVE_ACCOUNT: AccountId = AccountId::new(1);
 pub const PAPER_ACCOUNT: AccountId = AccountId::new(2);
+pub static CLIENT: LazyLock<ClientId> = LazyLock::new(|| SAMPLE_CLIENT_ID.parse().unwrap());
+pub static OTHER_CLIENT: LazyLock<ClientId> = LazyLock::new(|| OTHER_CLIENT_ID.parse().unwrap());
+
+pub fn client_for_account(account: AccountId) -> Arc<Client> {
+    Client::new(sample_public_key(), "foo".into(), account).into()
+}
 
 pub fn sample_public_key() -> PublicKey {
     PublicKey::from_der(
         STANDARD
             .decode("MCowBQYDK2VwAyEATuGZEKNJq3JwuB09C9pmFoUrpl4f6DsdngAICBbvV/4=")
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+pub fn other_public_key() -> PublicKey {
+    PublicKey::from_der(
+        STANDARD
+            .decode("MCowBQYDK2VwAyEAvccGWNmWZSMGNhdpm/VdF8GBnMnvtjuBAvzwMjZuslU=")
             .unwrap(),
     )
     .unwrap()

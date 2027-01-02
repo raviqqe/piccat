@@ -1,7 +1,10 @@
 //! A paused subscription store.
 
 use super::{SubscriptionStore, TursoSubscriptionStore};
-use crate::subscription::{Subscription, SubscriptionKind};
+use crate::{
+    ClientId,
+    subscription::{Subscription, SubscriptionKind},
+};
 use async_trait::async_trait;
 use piccat_core::{ContractId, store::StoreError};
 use tokio::sync::Notify;
@@ -63,9 +66,14 @@ impl SubscriptionStore for PausedSubscriptionStore {
         &self,
         contract_id: ContractId,
         kind: SubscriptionKind,
+        client: ClientId,
     ) -> Result<(), StoreError> {
         self.pause(SubscriptionStoreOperation::Delete).await;
-        self.store.delete(contract_id, kind).await
+        self.store.delete(contract_id, kind, client).await
+    }
+
+    async fn retain_clients(&self, clients: &[ClientId]) -> Result<(), StoreError> {
+        self.store.retain_clients(clients).await
     }
 
     async fn list(&self, kind: SubscriptionKind) -> Result<Vec<Subscription>, StoreError> {

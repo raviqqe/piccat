@@ -4,6 +4,7 @@ mod error;
 
 pub use self::error::ContractNewsError;
 use crate::{
+    ClientId,
     contract_store::ContractStore,
     external_broker_client::{ExternalBrokerClient, ExternalBrokerClientError},
     news_store::NewsStore,
@@ -60,8 +61,12 @@ impl ContractNewsProvider {
     }
 
     /// Subscribes to news for a contract.
-    pub async fn subscribe(&self, contract_id: ContractId) -> Result<(), ContractNewsError> {
-        if let Some(slot) = self.subscription_manager.join(contract_id).await? {
+    pub async fn subscribe(
+        &self,
+        contract_id: ContractId,
+        client: ClientId,
+    ) -> Result<(), ContractNewsError> {
+        if let Some(slot) = self.subscription_manager.join(contract_id, client).await? {
             self.start_subscription(slot).await?;
         }
 
@@ -102,9 +107,12 @@ impl ContractNewsProvider {
     }
 
     /// Unsubscribes from news for a contract.
-    // TODO Keep subscriptions that other subscribers still use.
-    pub async fn unsubscribe(&self, contract_id: ContractId) -> Result<(), ContractNewsError> {
-        Ok(self.subscription_manager.leave(contract_id).await?)
+    pub async fn unsubscribe(
+        &self,
+        contract_id: ContractId,
+        client: ClientId,
+    ) -> Result<(), ContractNewsError> {
+        Ok(self.subscription_manager.leave(contract_id, client).await?)
     }
 
     /// Returns news articles for a contract.
@@ -112,8 +120,11 @@ impl ContractNewsProvider {
         &self,
         contract_id: ContractId,
         since: Timestamp,
+        client: ClientId,
     ) -> Result<Vec<NewsArticle>, ContractNewsError> {
-        self.subscription_manager.read(contract_id, |_| ()).await?;
+        self.subscription_manager
+            .read(contract_id, client, |_| ())
+            .await?;
 
         Ok(self
             .news_store
@@ -130,7 +141,7 @@ mod tests {
         external_broker_client::StubExternalBrokerClient,
         store::turso::create_test_database,
         subscription_manager::SubscriptionManagerError,
-        test::{sample_contract, sample_time},
+        test::{CLIENT, OTHER_CLIENT, sample_contract, sample_time},
     };
     use core::time::Duration;
     use piccat_core::{ClockTimer, ContractValue, Currency};
@@ -215,7 +226,7 @@ mod tests {
 
         assert_eq!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
             Err(ContractNewsError::SubscriptionManager(
                 SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
@@ -227,11 +238,14 @@ mod tests {
     async fn return_empty_buffer_after_subscription() {
         let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         assert!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await
                 .unwrap()
                 .is_empty(),
@@ -244,14 +258,17 @@ mod tests {
             create_provider_with_contract_news(vec![sample_article("1"), sample_article("2")])
                 .await;
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         for _ in 0..4 {
             yield_now().await;
         }
 
         let articles = provider
-            .articles(sample_contract().id(), Timestamp::MIN)
+            .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
             .await
             .unwrap();
 
@@ -264,8 +281,14 @@ mod tests {
     async fn reuse_existing_subscription() {
         let (provider, client, _) = create_provider_with_contract_news(vec![]).await;
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         assert_eq!(client.contract_news_subscription_count(), 1);
     }
@@ -274,7 +297,10 @@ mod tests {
     async fn pass_contract_to_external_broker_client() {
         let (provider, client, _) = create_provider_with_contract_news(vec![]).await;
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         assert_eq!(client.contract_news_subscribers().await, ["AAPL"]);
     }
@@ -289,7 +315,10 @@ mod tests {
         );
         let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         for _ in 0..8 {
             yield_now().await;
@@ -298,7 +327,7 @@ mod tests {
         assert!(news_store.latest(Timestamp::MIN).await.unwrap().is_empty());
         assert_eq!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await
                 .unwrap()
                 .iter()
@@ -318,7 +347,7 @@ mod tests {
         let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
         assert!(matches!(
-            provider.subscribe(sample_contract().id()).await,
+            provider.subscribe(sample_contract().id(), *CLIENT).await,
             Err(ContractNewsError::Client(_)),
         ));
     }
@@ -334,7 +363,10 @@ mod tests {
         );
         let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         for _ in 0..4 {
             yield_now().await;
@@ -342,7 +374,7 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
             Err(ContractNewsError::SubscriptionManager(
                 SubscriptionManagerError::Client(_)
@@ -361,7 +393,10 @@ mod tests {
         );
         let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         for _ in 0..4 {
             yield_now().await;
@@ -369,18 +404,21 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
             Err(ContractNewsError::SubscriptionManager(
                 SubscriptionManagerError::Client(_)
             )),
         ));
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         assert!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await
                 .unwrap()
                 .is_empty(),
@@ -399,7 +437,10 @@ mod tests {
         );
         let provider = create_provider(&database, client, transient_job_processor.clone());
 
-        provider.subscribe(sample_contract().id()).await.unwrap();
+        provider
+            .subscribe(sample_contract().id(), *CLIENT)
+            .await
+            .unwrap();
 
         for _ in 0..4 {
             yield_now().await;
@@ -407,7 +448,7 @@ mod tests {
 
         assert!(matches!(
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await,
             Err(ContractNewsError::SubscriptionManager(
                 SubscriptionManagerError::Client(_)
@@ -428,7 +469,7 @@ mod tests {
             let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
 
             assert_eq!(
-                provider.unsubscribe(sample_contract().id()).await,
+                provider.unsubscribe(sample_contract().id(), *CLIENT).await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
@@ -439,12 +480,18 @@ mod tests {
         async fn fail_article_query_after_unsubscription() {
             let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
                 provider
-                    .articles(sample_contract().id(), Timestamp::MIN)
+                    .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
@@ -456,11 +503,17 @@ mod tests {
         async fn fail_second_unsubscription() {
             let (provider, _, _) = create_provider_with_contract_news(vec![]).await;
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
-                provider.unsubscribe(sample_contract().id()).await,
+                provider.unsubscribe(sample_contract().id(), *CLIENT).await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
@@ -471,13 +524,22 @@ mod tests {
         async fn resubscribe_after_unsubscription() {
             let (provider, client, _) = create_provider_with_contract_news(vec![]).await;
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
-            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(client.contract_news_subscription_count(), 2);
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await
                 .unwrap();
         }
@@ -493,22 +555,96 @@ mod tests {
             );
             let provider = create_provider(&database, client, TransientJobProcessor::new().into());
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             for _ in 0..4 {
                 yield_now().await;
             }
 
-            provider.unsubscribe(sample_contract().id()).await.unwrap();
+            provider
+                .unsubscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
                 provider
-                    .articles(sample_contract().id(), Timestamp::MIN)
+                    .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                     .await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::ContractNotSubscribed(sample_contract().id())
                 )),
             );
+        }
+    }
+
+    mod clients {
+        use super::*;
+
+        #[tokio::test]
+        async fn hide_articles_of_other_client() {
+            let provider = create_provider(
+                &create_database_with_sample_contract().await,
+                stub_client(),
+                TransientJobProcessor::new().into(),
+            );
+            let id = sample_contract().id();
+
+            provider.subscribe(id, *CLIENT).await.unwrap();
+
+            assert_eq!(
+                provider.articles(id, Timestamp::MIN, *OTHER_CLIENT).await,
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(id)
+                )),
+            );
+            assert_eq!(
+                provider.unsubscribe(id, *OTHER_CLIENT).await,
+                Err(ContractNewsError::SubscriptionManager(
+                    SubscriptionManagerError::ContractNotSubscribed(id)
+                )),
+            );
+            provider
+                .articles(id, Timestamp::MIN, *CLIENT)
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn share_articles() {
+            let client = Arc::new(
+                StubExternalBrokerClient::new(Default::default(), Default::default(), vec![])
+                    .enqueue_contract_news_articles(vec![sample_article("foo")]),
+            );
+            let provider = create_provider(
+                &create_database_with_sample_contract().await,
+                client.clone(),
+                TransientJobProcessor::new().into(),
+            );
+            let id = sample_contract().id();
+
+            provider.subscribe(id, *CLIENT).await.unwrap();
+
+            for _ in 0..4 {
+                yield_now().await;
+            }
+
+            provider.subscribe(id, *OTHER_CLIENT).await.unwrap();
+
+            assert_eq!(client.contract_news_subscription_count(), 1);
+
+            for client in [*CLIENT, *OTHER_CLIENT] {
+                assert_eq!(
+                    provider
+                        .articles(id, Timestamp::MIN, client)
+                        .await
+                        .unwrap()
+                        .len(),
+                    1,
+                );
+            }
         }
     }
 
@@ -538,17 +674,20 @@ mod tests {
                 Some(1),
             );
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
-                provider.subscribe(other).await,
+                provider.subscribe(other, *CLIENT).await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::LimitReached(1)
                 )),
             );
             assert_eq!(client.contract_news_subscription_count(), 1);
             assert_eq!(
-                provider.articles(other, Timestamp::MIN).await,
+                provider.articles(other, Timestamp::MIN, *CLIENT).await,
                 Err(ContractNewsError::SubscriptionManager(
                     SubscriptionManagerError::ContractNotSubscribed(other)
                 )),
@@ -579,13 +718,16 @@ mod tests {
             );
 
             assert!(matches!(
-                provider.subscribe(sample_contract().id()).await,
+                provider.subscribe(sample_contract().id(), *CLIENT).await,
                 Err(ContractNewsError::Client(_)),
             ));
 
-            provider.subscribe(other).await.unwrap();
+            provider.subscribe(other, *CLIENT).await.unwrap();
 
-            provider.articles(other, Timestamp::MIN).await.unwrap();
+            provider
+                .articles(other, Timestamp::MIN, *CLIENT)
+                .await
+                .unwrap();
         }
     }
 
@@ -602,7 +744,10 @@ mod tests {
                 TransientJobProcessor::new().into(),
             );
 
-            provider.subscribe(sample_contract().id()).await.unwrap();
+            provider
+                .subscribe(sample_contract().id(), *CLIENT)
+                .await
+                .unwrap();
 
             assert_eq!(
                 store
@@ -622,7 +767,7 @@ mod tests {
                 stub_client(),
                 TransientJobProcessor::new().into(),
             )
-            .subscribe(sample_contract().id())
+            .subscribe(sample_contract().id(), *CLIENT)
             .await
             .unwrap();
 
@@ -634,7 +779,7 @@ mod tests {
             provider.restore_subscriptions().await.unwrap();
 
             provider
-                .articles(sample_contract().id(), Timestamp::MIN)
+                .articles(sample_contract().id(), Timestamp::MIN, *CLIENT)
                 .await
                 .unwrap();
         }

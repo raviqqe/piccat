@@ -67,7 +67,7 @@ mod tests {
         contract_store::ContractStore,
         store::turso::create_test_database,
         subscription::Subscription,
-        test::{meter_provider, sample_time},
+        test::{CLIENT, meter_provider, sample_time},
     };
     use opentelemetry::metrics::MeterProvider;
     use opentelemetry_sdk::metrics::{
@@ -96,7 +96,12 @@ mod tests {
 
         for &(contract_id, kind) in subscriptions {
             store
-                .create(&Subscription::new(contract_id, kind, sample_time()))
+                .create(&Subscription::new(
+                    *CLIENT,
+                    contract_id,
+                    kind,
+                    sample_time(),
+                ))
                 .await
                 .unwrap();
         }

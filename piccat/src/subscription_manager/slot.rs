@@ -1,8 +1,6 @@
 //! A subscription slot.
 
-use super::{
-    ContractSubscription, SubscriptionManager, SubscriptionManagerError, SubscriptionStream,
-};
+use super::{SubscriptionManager, SubscriptionManagerError, SubscriptionStream};
 use crate::{
     contract_lock_set::ContractLock, external_broker_client::ExternalBrokerClientError,
     subscription::Subscription,
@@ -60,7 +58,11 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
             manager.store.create(&subscription).await?;
 
             // Keep the entry so that an immediate failure reaches the client.
-            let entry = manager.subscriptions.entry_async(contract_id).await;
+            let mut entry = manager
+                .subscriptions
+                .entry_async(contract_id)
+                .await
+                .or_default();
             let tracker = TaskTracker::new();
             let consumer = tracker.spawn({
                 let manager = manager.clone();
@@ -77,15 +79,15 @@ impl<T: Send + Sync + 'static> SubscriptionSlot<T> {
                 }
             });
 
-            drop(
-                entry.insert_entry(ContractSubscription::new(SubscriptionStream::new(
-                    state,
-                    subscription.subscribed_at(),
-                    consumer.abort_handle(),
-                    tracker,
-                    permit,
-                ))),
-            );
+            entry.get_mut().set_stream(SubscriptionStream::new(
+                state,
+                subscription.subscribed_at(),
+                consumer.abort_handle(),
+                tracker,
+                permit,
+            ));
+            entry.get_mut().add_client(subscription.client());
+            drop(entry);
 
             manager.transient_job_processor.spawn(async move {
                 match consumer.await {
